@@ -54,10 +54,12 @@ test("theme radiogroup moves selection with arrow keys", async ({ page }) => {
   const group = page.getByRole("radiogroup", { name: "Theme" });
   const checked = group.getByRole("radio", { checked: true });
   await checked.focus();
-  const before = await checked.textContent();
+  // The options are icons, so each one's name is its label, not visible text.
+  const before = await checked.getAttribute("aria-label");
+  expect(before).toBeTruthy();
   await page.keyboard.press("ArrowRight");
   const after = group.getByRole("radio", { checked: true });
-  await expect(after).not.toHaveText(before ?? "");
+  await expect(after).not.toHaveAttribute("aria-label", before ?? "");
   await expect(after).toBeFocused();
   await expect(group.getByRole("radio", { checked: false }).first()).toHaveAttribute("tabindex", "-1");
 });
