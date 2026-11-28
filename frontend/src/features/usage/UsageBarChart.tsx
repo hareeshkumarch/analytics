@@ -31,9 +31,9 @@ export function UsageBarChart({
         <Tooltip
           cursor={{ fill: gridColor, fillOpacity: 0.45 }}
           formatter={(value) => [formatValue(Number(value)), seriesLabel]}
-          contentStyle={{ borderRadius: 8, border: `1px solid ${gridColor}`, background: popoverColor, color: inkColor, fontSize: 12, boxShadow: "0 8px 24px rgb(0 0 0 / 0.12)" }}
+          contentStyle={{ borderRadius: 4, border: `1px solid ${gridColor}`, background: popoverColor, color: inkColor, fontSize: 12, boxShadow: "0 8px 24px rgb(0 0 0 / 0.12)" }}
         />
-        <Bar dataKey={dataKey} fill={barColor} maxBarSize={36} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+        <Bar dataKey={dataKey} fill={barColor} maxBarSize={36} radius={[2, 2, 0, 0]} isAnimationActive={false} />
       </BarChart>
     </ResponsiveContainer>
   );

@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import type { ChartOut } from "@/lib/api/types";
 import { HScroll } from "@/components/HScroll";
 import { EvidenceContext } from "@/components/SafeMarkdown";
-import { Skeleton, tableHeadCls } from "@/components/ui";
+import { Skeleton, tableHeadCls, textBtnCls } from "@/components/ui";
 import { useThemeColor } from "@/lib/theme";
 
 export type AnswerChart = ChartOut;
@@ -76,11 +76,12 @@ function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boo
       </div>
       {!small && (
         <details className="mt-2 text-xs text-secondary">
-          <summary className="inline-flex min-h-[28px] cursor-pointer list-none select-none items-center hover:text-ink [&::-webkit-details-marker]:hidden">
-            Show data
+          <summary className={`${textBtnCls} list-none select-none [&::-webkit-details-marker]:hidden`}>
+            <span className="[details[open]_&]:hidden">Show data</span>
+            <span className="hidden [details[open]_&]:inline">Hide data</span>
           </summary>
           <div className="mt-1.5 max-h-56 overflow-auto rounded-lg border border-border">
-            <HScroll label={`${chart.title} data`}>
+            <HScroll bar label={`${chart.title} data`}>
               <table className="w-full border-collapse text-left">
                 <thead>
                   <tr className={tableHeadCls}>
@@ -113,7 +114,7 @@ function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boo
             <button
               type="button"
               onClick={() => openEvidence(chart.evidence_id)}
-              className="inline-flex min-h-[28px] items-center underline decoration-border-strong underline-offset-4 hover:text-ink"
+              className={textBtnCls}
             >
               View source query
             </button>

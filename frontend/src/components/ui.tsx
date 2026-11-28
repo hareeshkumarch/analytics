@@ -10,22 +10,66 @@ export function cx(...parts: (string | false | null | undefined)[]): string {
 /*
  * Control rules (keep every control on these, never restyle one at the call site):
  *   Height  32px default, 28px small. Controls that share a row share a height.
- *   Shape   8px corners on buttons, fields and chips; badges are pills.
- *   Fill    primary is near-black (near-white in dark); secondary is a 5% ink wash with a hairline ring;
- *           ghost has no fill until hovered. No coloured borders on hover.
+ *   Shape   3px corners (`rounded-md`) on buttons, fields and chips; only status badges are pills.
+ *   Fill    primary is solid near-black (near-white in dark); secondary is the card surface with a crisp 1px
+ *           edge that darkens on hover; ghost has no fill until hovered. No translucent washes: a control's
+ *           edge must be visible on the page background and on a card.
+ *   Off     a disabled primary turns flat grey so it can't be mistaken for a secondary button; other
+ *           disabled controls fade to half strength. Disabled controls don't react to hover.
+ *   Busy    a button that is disabled because its own action is running (it holds a <Spinner />) keeps its
+ *           normal fill and shows a progress cursor: grey and faded mean "not available", never "working".
  *   Text    14px at weight 450; small controls 13px.
  */
-// A slight press (scale 0.98) on click; disabled controls don't move.
+// A slight press (scale 0.98) on click; disabled controls don't move. The `[&:disabled:has([data-spinner])]`
+// classes match a disabled button that holds a <Spinner />, meaning its own action is in flight. They are written
+// out in full because Tailwind only generates classes it can read as literal text.
 const btnBase =
-  "inline-flex shrink-0 items-center justify-center rounded-md font-medium transition-[color,background-color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:scale-100";
+  "inline-flex shrink-0 select-none items-center justify-center rounded-md font-medium transition-[color,background-color,box-shadow,transform] duration-100 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:scale-100 [&:disabled:has([data-spinner])]:cursor-progress [&:disabled:has([data-spinner])]:opacity-100";
 const btnMd = "min-h-[32px] gap-1.5 px-3 text-base";
 const btnSmSize = "min-h-[28px] gap-1.5 px-2.5 text-sm";
-const solid = "bg-accent text-on-accent hover:bg-accent-hover disabled:opacity-45";
-/** Border, fill and hover shared by every outlined control: secondary buttons, chips, fields. */
+const solid =
+  "bg-accent text-on-accent hover:bg-accent-hover active:bg-accent disabled:bg-ink/[0.12] disabled:text-ink/45 disabled:hover:bg-ink/[0.12] [&:disabled:has([data-spinner])]:bg-accent [&:disabled:has([data-spinner])]:text-on-accent";
+/** Fill, edge and hover shared by every outlined control: secondary buttons, suggestion chips, icon buttons. */
 export const outlineCls =
-  "bg-ink/[0.05] ring-1 ring-inset ring-ink/10 transition-colors hover:bg-ink/[0.08] dark:bg-ink/[0.15] dark:ring-0 dark:hover:bg-ink/[0.22]";
-const outlined = `${outlineCls} text-ink disabled:opacity-50`;
-const quiet = "text-ink hover:bg-ink/[0.05] disabled:opacity-50 dark:hover:bg-ink/[0.08]";
+  "bg-surface ring-1 ring-inset ring-ink/25 hover:bg-panel hover:ring-ink/50 dark:bg-ink/[0.06] dark:hover:bg-ink/[0.12]";
+/** Cancels the hover of `outlineCls` on a disabled control. */
+const outlineOff =
+  "disabled:opacity-50 disabled:hover:bg-surface disabled:hover:ring-ink/25 dark:disabled:hover:bg-ink/[0.06]";
+const outlined = `${outlineCls} ${outlineOff} text-ink`;
+const quiet =
+  "text-ink hover:bg-ink/[0.07] disabled:opacity-50 disabled:hover:bg-transparent dark:hover:bg-ink/[0.1] dark:disabled:hover:bg-transparent";
+
+/** A suggested question or other tappable chip whose label may wrap: outlined like a secondary button. */
+export const chipBtnCls = `${outlineCls} ${outlineOff} inline-flex min-h-[32px] items-center rounded-md px-2.5 py-1.5 text-left text-base text-ink transition-[color,background-color,box-shadow,transform] duration-100 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:scale-100`;
+/** A 28px icon-only button with no edge: dismiss, clear. Always give it an aria-label. */
+export const iconBtnCls =
+  "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]";
+/** A small underlined text action under a chart or table ("Show data", "View source query"). */
+export const textBtnCls =
+  "inline-flex min-h-[28px] cursor-pointer items-center rounded-sm text-xs text-secondary underline decoration-border-strong underline-offset-4 transition-colors hover:text-ink hover:decoration-ink";
+
+/** The selected option of a chip row or a segmented control: a raised tile with a firm edge. */
+export const selectedCls = "bg-surface ring-1 ring-inset ring-ink/40 dark:bg-ink/[0.14]";
+/**
+ * Track behind a segmented control (theme, Quick/Deep). The options inside use `selectedCls` when on.
+ * Keep the fill at 5%: the unselected labels are secondary text, which only clears 4.5:1 on washes this light.
+ */
+export const segmentTrackCls = "rounded-md bg-ink/[0.05] p-0.5 ring-1 ring-inset ring-ink/10 dark:bg-ink/[0.08]";
+/**
+ * The current row of a navigation list (sidebar pages, question history): a plain tint, clearly stronger than the
+ * hover tint, with a heavier label added at the call site. No accent bar or coloured edge. Keep the fill at 7%:
+ * history rows carry secondary text, which only clears 4.5:1 on washes this light.
+ */
+export const navActiveCls = "bg-ink/[0.07] text-ink dark:bg-ink/[0.14]";
+/** Hover of a navigation row that isn't current: about half the strength of the current row. */
+export const navIdleCls = "hover:bg-ink/[0.04] dark:hover:bg-ink/[0.07]";
+/** Edge of a menu, listbox or other floating panel. */
+export const popoverCls = "rounded-lg border border-ink/20 bg-popover shadow-pop";
+/** Surface of a centred dialog. */
+export const dialogCls = "rounded-xl border border-ink/20 bg-popover shadow-pop";
+/** Backdrop behind a dialog or drawer. */
+export const overlayCls =
+  "fixed inset-0 z-50 bg-black/45 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in dark:bg-black/65";
 
 export const btn = {
   primary: `${btnBase} ${btnMd} ${solid}`,
@@ -42,15 +86,26 @@ export const btnSm = {
   ghost: `${btnBase} ${btnSmSize} ${quiet}`,
 };
 
-export const dangerConfirmBtnCls = `${btnBase} ${btnMd} ${outlined} text-err ring-err/70 hover:bg-err-soft/50 hover:text-err dark:ring-1 dark:ring-err/70`;
+/** Large buttons for the landing page's calls to action: 40px, and 44px on phones for thumbs. */
+const btnLgSize = "min-h-[44px] gap-2 px-5 text-md sm:min-h-[40px]";
+export const btnLg = {
+  primary: `${btnBase} ${btnLgSize} ${solid}`,
+  secondary: `${btnBase} ${btnLgSize} ${outlined}`,
+  /** On the landing page's one inverted (ink) band the fills swap: solid paper, and a paper outline. */
+  onInk: `${btnBase} ${btnLgSize} bg-canvas text-ink hover:bg-canvas/85`,
+  onInkOutline: `${btnBase} ${btnLgSize} text-canvas ring-1 ring-inset ring-canvas/45 hover:bg-canvas/10 hover:ring-canvas/70`,
+};
+
+/** Confirms a destructive action: solid red, so it never reads as the safe choice next to Cancel. */
+export const dangerConfirmBtnCls = `${btnBase} ${btnMd} bg-err text-surface hover:bg-err/90 disabled:opacity-50 disabled:hover:bg-err`;
 
 export const inputBaseCls =
-  "w-full rounded-md border border-border-strong bg-surface px-2.5 text-[16px] sm:text-base text-ink placeholder:text-secondary transition-shadow focus:border-focus focus:outline-none focus:ring-[3px] focus:ring-focus/15 disabled:opacity-60 dark:bg-ink/[0.05]";
+  "w-full rounded-md border border-border-strong bg-surface px-2.5 text-[16px] sm:text-base text-ink placeholder:text-secondary transition-shadow focus:border-focus focus:outline-none focus:ring-[3px] focus:ring-focus/15 disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-err dark:bg-ink/[0.05]";
 
 /** Default 32px field. */
 export const inputCls = `min-h-[32px] ${inputBaseCls}`;
 /** 28px field for filter bars, next to small buttons and chips. */
-export const inputSmCls = `min-h-[32px] sm:h-7 ${inputBaseCls}`;
+export const inputSmCls = `min-h-[32px] sm:h-7 sm:min-h-[28px] ${inputBaseCls}`;
 
 export const cardCls = "rounded-xl border border-border bg-surface";
 
@@ -62,7 +117,7 @@ export const tableHeadCls = "bg-panel text-xs text-secondary";
 
 export function Spinner({ className = "h-3.5 w-3.5" }: { className?: string }) {
   return (
-    <span aria-hidden="true" className={`${className} inline-block animate-spin rounded-full border-2 border-current border-t-transparent`} />
+    <span aria-hidden="true" data-spinner="" className={`${className} inline-block animate-spin rounded-full border-2 border-current border-t-transparent`} />
   );
 }
 
@@ -189,7 +244,7 @@ export function Badge({
 }) {
   const t = BADGE_TONES[tone];
   return (
-    <span className={`inline-flex min-h-[24px] shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium ${t.pill}`}>
+    <span className={`inline-flex min-h-[24px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium ${t.pill}`}>
       {dot && <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${t.dot} ${pulse ? "animate-pulse" : ""}`} />}
       {children}
     </span>
@@ -220,6 +275,8 @@ export function SearchInput({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
+          // A filter narrows a list as you type; Enter must never submit a form the field happens to sit in.
+          if (e.key === "Enter") e.preventDefault();
           if (e.key === "Escape" && value) {
             e.preventDefault();
             onChange("");
@@ -237,7 +294,7 @@ export function SearchInput({
           type="button"
           onClick={() => onChange("")}
           aria-label="Clear search"
-          className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-secondary hover:text-ink"
+          className={cx(iconBtnCls, "absolute top-1/2 -translate-y-1/2", dense ? "right-0 sm:h-6 sm:w-6 sm:right-0.5" : "right-0.5")}
         >
           <Icon name="x" className="h-3.5 w-3.5" />
         </button>
@@ -272,7 +329,7 @@ export function FilterChips<T extends string>({
   const slide = useSlidingIndicator<HTMLDivElement>(`${value}|${options.map((o) => `${o.label}:${o.count ?? ""}`).join(",")}`);
   return (
     <div ref={slide.ref} role="group" aria-label={label} className={cx("relative flex", fill ? "flex-nowrap gap-1" : "flex-wrap gap-1.5", className)}>
-      {slide.indicator("rounded-md bg-ink/[0.07] dark:bg-ink/[0.15]")}
+      {slide.indicator(`rounded-md ${selectedCls}`)}
       {options.map((o) => {
         const active = o.value === value;
         return (
@@ -285,8 +342,8 @@ export function FilterChips<T extends string>({
               "relative inline-flex min-h-[28px] items-center gap-1.5 whitespace-nowrap rounded-md transition-colors",
               fill ? "flex-auto justify-center px-1.5 text-xs" : "px-2.5 text-sm",
               active
-                ? cx("font-medium text-ink", !slide.ready && "bg-ink/[0.07] dark:bg-ink/[0.15]")
-                : "text-secondary hover:bg-ink/[0.05] hover:text-ink"
+                ? cx("font-medium text-ink", !slide.ready && selectedCls)
+                : "text-secondary hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]"
             )}
           >
             {o.label}

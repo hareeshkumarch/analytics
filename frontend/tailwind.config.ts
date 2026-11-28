@@ -6,14 +6,16 @@ const config: Config = {
   content: ["./src/**/*.{ts,tsx}"],
   darkMode: ["class", '[data-theme="dark"]'],
   theme: {
+    // Sharp corners. Controls (buttons, fields, chips) use `md`; cards and dialogs use `xl`; only status
+    // badges, dots and avatars use `full`. Change the look of the whole app here, not at the call site.
     borderRadius: {
       none: "0px",
-      sm: "4px",
-      DEFAULT: "6px",
-      md: "8px",
-      lg: "10px",
-      xl: "14px",
-      "2xl": "14px",
+      sm: "2px",
+      DEFAULT: "2px",
+      md: "3px",
+      lg: "4px",
+      xl: "6px",
+      "2xl": "8px",
       full: "9999px",
     },
     extend: {
@@ -86,8 +88,11 @@ const config: Config = {
         "toast-in": { from: { opacity: "0", scale: "0.98", translate: "0 -8px" }, to: { opacity: "1", scale: "1", translate: "0 0" } },
         "toast-out": { from: { opacity: "1", scale: "1" }, to: { opacity: "0", scale: "0.98", translate: "0 -4px" } },
         "check-in": { from: { opacity: "0", scale: "0.5" }, to: { opacity: "1", scale: "1" } },
-        "nav-progress": { from: { scale: "0 1" }, to: { scale: "0.9 1" } },
         shimmer: { from: { backgroundPosition: "150% 0" }, to: { backgroundPosition: "-50% 0" } },
+        // Landing page only: a longer, softer entrance than the app's, and a headline line that slides up from
+        // behind its own baseline (its parent clips it).
+        rise: { from: { opacity: "0", translate: "0 14px" }, to: { opacity: "1", translate: "0 0" } },
+        "line-up": { from: { translate: "0 110%" }, to: { translate: "0 0" } },
       },
       animation: {
         "fade-in": "fade-in 180ms cubic-bezier(0.2, 0, 0, 1) backwards",
@@ -101,9 +106,9 @@ const config: Config = {
         "toast-in": "toast-in 200ms cubic-bezier(0.2, 0, 0, 1) backwards",
         "toast-out": "toast-out 150ms ease-in both",
         "check-in": "check-in 220ms cubic-bezier(0.2, 0, 0, 1) backwards",
-        // Fast start, long ease toward 90%: reads as progress without claiming to know when the page arrives.
-        "nav-progress": "nav-progress 8s cubic-bezier(0.1, 0.7, 0.2, 1) both",
         shimmer: "shimmer 1.6s ease-in-out infinite",
+        rise: "rise 700ms cubic-bezier(0.16, 1, 0.3, 1) backwards",
+        "line-up": "line-up 900ms cubic-bezier(0.16, 1, 0.3, 1) backwards",
       },
     },
   },

@@ -3,7 +3,8 @@
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, errorMessage } from "@/lib/api/client";
-import { EmptyState, Notice, Skeleton, Spinner, btn, cx, inputCls } from "@/components/ui";
+import { Icon } from "@/components/Icon";
+import { EmptyState, Notice, Skeleton, Spinner, btn, cx, dangerConfirmBtnCls, iconBtnCls, inputCls } from "@/components/ui";
 import { toast } from "@/lib/toast";
 import { SnapshotSummary, relativeTime, useWorkspace } from "@/lib/workspace";
 
@@ -20,6 +21,8 @@ export function NotesTab({ snapshot }: { snapshot: SnapshotSummary }) {
   const ws = useWorkspace();
   const qc = useQueryClient();
   const [draft, setDraft] = useState("");
+  /** The note whose Delete was clicked and is waiting for a second, confirming click. */
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   const base = ws.path(`/snapshots/${encodeURIComponent(snapshot.snapshot_id)}/notes`);
   // Notes belong to the source, so every version of it shares one list.
   const key = ["dataset-notes", ws.id, snapshot.source_id];
@@ -100,22 +103,42 @@ export function NotesTab({ snapshot }: { snapshot: SnapshotSummary }) {
       {list.length === 0 ? (
         <EmptyState title="No notes yet" body="Without notes the assistant relies on column names and the approved definitions alone." />
       ) : (
-        <ul className="divide-y divide-border rounded-xl border border-border" aria-label="Notes for this source">
+        <ul className="divide-y divide-border rounded-lg border border-border" aria-label="Notes for this source">
           {list.map((note) => (
             <li key={note.note_id} className="flex items-start justify-between gap-3 px-3.5 py-2.5">
               <span className="min-w-0">
                 <span className="block break-words text-base text-ink">{note.text}</span>
                 <span className="block text-xs text-secondary">Added {relativeTime(note.created_at)}</span>
               </span>
-              <button
-                type="button"
-                className={btn.ghost}
-                disabled={remove.isPending}
-                aria-label={`Delete note: ${note.text}`}
-                onClick={() => remove.mutate(note.note_id)}
-              >
-                Delete
-              </button>
+              {/* Two steps: a note is read on every question and can't be brought back once deleted. */}
+              {confirmId === note.note_id ? (
+                <span className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    className={dangerConfirmBtnCls}
+                    disabled={remove.isPending}
+                    aria-label={`Confirm delete note: ${note.text}`}
+                    onClick={() => remove.mutate(note.note_id, { onSettled: () => setConfirmId(null) })}
+                  >
+                    {remove.isPending && <Spinner />}
+                    Delete note
+                  </button>
+                  <button type="button" className={btn.secondary} disabled={remove.isPending} onClick={() => setConfirmId(null)}>
+                    Keep
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className={cx(iconBtnCls, "hover:!text-err")}
+                  disabled={remove.isPending}
+                  aria-label={`Delete note: ${note.text}`}
+                  title="Delete note"
+                  onClick={() => setConfirmId(note.note_id)}
+                >
+                  <Icon name="trash" className="h-4 w-4" />
+                </button>
+              )}
             </li>
           ))}
         </ul>

@@ -2,6 +2,7 @@
 
 import React, { useRef } from "react";
 import { Icon } from "@/components/Icon";
+import { segmentTrackCls, selectedCls } from "@/components/ui";
 import { ThemePreference, useTheme } from "@/lib/theme";
 
 const OPTIONS: { value: ThemePreference; label: string }[] = [
@@ -37,7 +38,7 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
         onClick={() => choose(NEXT[preference])}
         aria-label={`Theme: ${current}. Switch to ${NEXT[preference]}`}
         title={`Theme: ${current}`}
-        className="flex h-8 w-8 items-center justify-center rounded-md text-secondary transition-colors hover:bg-ink/[0.05] hover:text-ink dark:hover:bg-ink/[0.08]"
+        className="flex h-8 w-8 items-center justify-center rounded-md text-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]"
       >
         <ThemeIcon name={preference} />
       </button>
@@ -45,30 +46,35 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
   }
 
   return (
-    <div role="radiogroup" aria-label="Theme" className="grid grid-cols-3 rounded-md bg-ink/[0.05] p-0.5">
-      {OPTIONS.map((o, index) => {
-        const active = preference === o.value;
-        return (
-          <button
-            key={o.value}
-            ref={(el) => {
-              radios.current[index] = el;
-            }}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            tabIndex={active ? 0 : -1}
-            onKeyDown={(e) => onRadioKey(e, index)}
-            onClick={() => choose(o.value)}
-            className={`flex h-7 items-center rounded justify-center gap-1.5 text-xs transition-colors ${
-              active ? "bg-popover font-medium text-ink shadow-[0_0_0_1px_rgb(var(--ink)/0.08)]" : "text-body hover:text-ink"
-            }`}
-          >
-            <ThemeIcon name={o.value} className="h-[14px] w-[14px]" />
-            {o.label}
-          </button>
-        );
-      })}
+    // Icons only, with the word "Theme" beside them: three labelled buttons were squeezed into the sidebar's width.
+    <div className="flex items-center justify-between gap-3 pl-2">
+      <span className="text-sm text-secondary">Theme</span>
+      <div role="radiogroup" aria-label="Theme" className={`inline-flex ${segmentTrackCls}`}>
+        {OPTIONS.map((o, index) => {
+          const active = preference === o.value;
+          return (
+            <button
+              key={o.value}
+              ref={(el) => {
+                radios.current[index] = el;
+              }}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              aria-label={o.label}
+              title={`${o.label} theme`}
+              tabIndex={active ? 0 : -1}
+              onKeyDown={(e) => onRadioKey(e, index)}
+              onClick={() => choose(o.value)}
+              className={`flex h-7 w-9 items-center justify-center rounded transition-colors ${
+                active ? `${selectedCls} text-ink` : "text-secondary hover:text-ink"
+              }`}
+            >
+              <ThemeIcon name={o.value} className="h-[15px] w-[15px]" />
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

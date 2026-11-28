@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ConnectorLogo, logoIdForFamily } from "@/components/ConnectorLogo";
 import { Icon } from "@/components/Icon";
 import { RichSelect } from "@/components/RichSelect";
-import { Badge, Spinner, btnSm, cx, useSlidingIndicator } from "@/components/ui";
+import { Badge, Spinner, btn, cx, segmentTrackCls, selectedCls, useSlidingIndicator } from "@/components/ui";
 import type { SnapshotOut } from "@/lib/api/types";
 import { PRESET_SUMMARY } from "@/lib/routing";
 import type { RunMode } from "@/lib/types";
@@ -139,9 +139,9 @@ export function AskComposer({
               ref={modeSlide.ref}
               role="group"
               aria-label="Run mode"
-              className="relative inline-flex min-h-[32px] items-center rounded-md bg-ink/[0.05] p-[2px] dark:bg-ink/[0.08]"
+              className={cx("relative inline-flex min-h-[32px] items-center", segmentTrackCls)}
             >
-              {modeSlide.indicator("rounded bg-popover shadow-[0_0_0_1px_rgb(var(--ink)/0.08)]")}
+              {modeSlide.indicator(cx("rounded", selectedCls))}
               {(["quick", "deep"] as const).map((mode) => (
                 <button
                   key={mode}
@@ -152,7 +152,7 @@ export function AskComposer({
                   className={cx(
                     "relative min-h-[28px] rounded px-2.5 text-sm font-medium capitalize transition-colors",
                     runMode === mode
-                      ? cx("text-ink", !modeSlide.ready && "bg-popover shadow-[0_0_0_1px_rgb(var(--ink)/0.08)]")
+                      ? cx("text-ink", !modeSlide.ready && selectedCls)
                       : "text-secondary hover:text-ink",
                   )}
                 >
@@ -165,7 +165,8 @@ export function AskComposer({
               <div className="min-w-[140px] flex-1 basis-[140px] sm:flex-none sm:basis-auto">
                 <RichSelect
                   dense
-                  triggerClassName="w-full sm:w-auto sm:min-w-[168px] sm:max-w-[320px]"
+                  // 32px like the mode switch and the send button on the same row.
+                  triggerClassName="!h-8 w-full sm:w-auto sm:min-w-[168px] sm:max-w-[320px]"
                   ariaLabel="Dataset"
                   value={selectedSnapshot?.snapshot_id ?? ""}
                   placeholder={snapshotsLoading ? "Loading datasets…" : datasetRemoved ? "Choose replacement dataset" : "No approved dataset"}
@@ -185,7 +186,7 @@ export function AskComposer({
                 />
               </div>
             ) : selectedSnapshot ? (
-              <span className="inline-flex min-h-[28px] items-center gap-1.5 rounded-md border border-border bg-panel/60 px-2.5 text-xs text-secondary">
+              <span className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md border border-border bg-panel/60 px-2.5 text-sm text-secondary">
                 <ConnectorLogo id={logoIdForFamily(selectedSnapshot.source_family) ?? "file"} size="sm" />
                 <span className="max-w-[180px] truncate text-body">
                   {datasetLabel(selectedSnapshot)} · v{selectedSnapshot.version}
@@ -197,7 +198,7 @@ export function AskComposer({
 
             <Link
               href="/settings#routing"
-              className={cx(btnSm.ghost, "whitespace-nowrap")}
+              className={cx(btn.ghost, "whitespace-nowrap !px-2 text-sm")}
               title="Which models answer: applies to every question in this workspace. Change it in Settings."
             >
               <span className="text-secondary">Models</span>
@@ -213,7 +214,7 @@ export function AskComposer({
               type="submit"
               aria-label={submitLabel}
               disabled={!canSend}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand text-on-accent transition-[background-color,opacity,transform] duration-150 ease-out hover:bg-brand-hover enabled:active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand text-on-accent transition-[background-color,color,transform] duration-100 ease-out hover:bg-brand-hover enabled:active:scale-95 disabled:cursor-not-allowed disabled:bg-ink/[0.12] disabled:text-ink/45"
             >
               {submitting ? <Spinner className="h-4 w-4" /> : <Icon name="arrow-up" className="h-[17px] w-[17px]" />}
             </button>

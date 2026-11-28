@@ -13,7 +13,7 @@ import { ConnectorLogo, logoIdForFamily } from "@/components/ConnectorLogo";
 import { Icon } from "@/components/Icon";
 import { PageHeader } from "@/components/PageHeader";
 import { RichSelect, RichOption } from "@/components/RichSelect";
-import { Badge, EmptyState, FilterChips, Notice, SearchInput, Skeleton, Spinner, btn, btnSm, cardCls, cx, dangerConfirmBtnCls, inputCls } from "@/components/ui";
+import { Badge, EmptyState, FilterChips, Notice, SearchInput, Skeleton, Spinner, btn, cardCls, cx, dangerConfirmBtnCls, inputCls } from "@/components/ui";
 import { datasetLabel, relativeTime, useHealth, useServerDown, useWorkspace } from "@/lib/workspace";
 import type { PinOut, UpdatePinRequest } from "@/lib/api/types";
 import { excerptMarkdown, headlineFigure } from "@/lib/text";
@@ -430,7 +430,7 @@ export function DashboardView() {
 
       {visible.length > 0 && (
         <ul className="grid gap-3 xl:grid-cols-2">
-          {visible.map((pin) => {
+          {visible.map((pin, index) => {
             const run = pin.shown_run ?? undefined;
             const updating = isUpdating(pin);
             const latestFailed = pin.latest_run_status === "failed";
@@ -477,7 +477,12 @@ export function DashboardView() {
               { label: "Unpin", danger: true, separatorAbove: true, onSelect: () => setConfirmUnpin(pin.pin_id) },
             ];
             return (
-              <li key={pin.pin_id} className={cx(cardCls, "flex flex-col gap-3 p-5")}>
+              <li
+                key={pin.pin_id}
+                // Cards arrive a beat apart, capped so a long list never keeps the last ones waiting.
+                style={{ animationDelay: `${Math.min(index, 5) * 45}ms` }}
+                className={cx(cardCls, "flex animate-fade-up flex-col gap-3 p-5")}
+              >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   {renamingPin === pin.pin_id ? (
                     <form
@@ -495,10 +500,12 @@ export function DashboardView() {
                         maxLength={maxPinTitleChars}
                         className={cx(inputCls, "min-w-[160px] flex-1")}
                       />
-                      <button type="submit" disabled={!renameTitle.trim() || saving} className={btnSm.primary}>
+                      {/* Same 32px height as the field they sit beside. */}
+                      <button type="submit" disabled={!renameTitle.trim() || saving} className={btn.primary}>
+                        {saving && <Spinner />}
                         Save
                       </button>
-                      <button type="button" onClick={() => setRenamingPin(null)} disabled={saving} className={btnSm.ghost}>
+                      <button type="button" onClick={() => setRenamingPin(null)} disabled={saving} className={btn.secondary}>
                         Cancel
                       </button>
                     </form>
@@ -518,7 +525,7 @@ export function DashboardView() {
                       Updating
                     </Badge>
                   ) : latestFailed ? (
-                    <Badge tone="warn" dot>
+                    <Badge tone="err" dot>
                       Re-run failed
                     </Badge>
                   ) : !snap && run ? (
@@ -572,7 +579,7 @@ export function DashboardView() {
                     pinned {relativeTime(pin.created_at)}
                   </p>
                   {confirmUnpin === pin.pin_id ? (
-                    <span className="flex flex-wrap items-center gap-1.5">
+                    <span className="ml-auto flex flex-wrap items-center gap-2">
                       <span className="text-sm text-body">Unpin this answer?</span>
                       <button
                         type="button"
@@ -587,7 +594,7 @@ export function DashboardView() {
                       <button
                         ref={cancelUnpinRef}
                         type="button"
-                        className={btn.ghost}
+                        className={btn.secondary}
                         onClick={() => {
                           setConfirmUnpin(null);
                           window.requestAnimationFrame(() =>
@@ -600,21 +607,23 @@ export function DashboardView() {
                       </button>
                     </span>
                   ) : (
-                    <span id={`pin-actions-${pin.pin_id}`} className="ml-auto flex flex-wrap items-center gap-1.5">
+                    <span id={`pin-actions-${pin.pin_id}`} className="ml-auto flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        className={newer ? btn.primary : btn.ghost}
+                        className={newer ? btn.primary : btn.secondary}
                         onClick={() => void rerun(pin)}
-                        disabled={busy || !canRefresh}
+                        disabled={busy || updating || !canRefresh}
                         aria-label={`${newer ? "Re-run on new data" : "Re-run"} ${pin.title}`}
                         title={!canRefresh ? "Dataset was deleted" : newer ? `Ask again using v${newer}` : "Ask the same question again"}
                       >
-                        {busy && <Spinner />}
+                        {(busy || updating) && <Spinner />}
+                        {/* The card's "Updating" badge names the state; the button only shows it is busy. */}
                         {newer ? "Re-run on new data" : "Re-run"}
                       </button>
                       <ActionMenu
                         menuLabel={`More actions for ${pin.title}`}
                         triggerText={exporting ? "Exporting…" : "More"}
+                        triggerLabel={`More actions for ${pin.title}`}
                         disabled={busy || saving || exporting}
                         actions={menuActions}
                       />
@@ -661,7 +670,7 @@ export function DashboardView() {
                       {saving && <Spinner />}
                       Save alert
                     </button>
-                    <button type="button" className={btn.ghost} onClick={() => setAlertPin(null)}>
+                    <button type="button" className={btn.secondary} onClick={() => setAlertPin(null)}>
                       Cancel
                     </button>
                     {alertError && (

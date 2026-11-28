@@ -130,7 +130,7 @@ function ModelUsage({
           <h2 id="usage-models" className={sectionTitleCls}>
             By model
           </h2>
-          <p className="mt-0.5 text-xs text-secondary">All model calls in the last {windowLabel.toLowerCase()} across all modes and statuses. Bars show {barLabel}.</p>
+          <p className="mt-0.5 text-xs text-secondary">All model calls {windowLabel === "All time" ? "of all time" : `in the last ${windowLabel.toLowerCase()}`} across all modes and statuses. Bars show {barLabel}.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <FilterChips
@@ -436,7 +436,7 @@ export function UsageView() {
       .filter((pt): pt is NonNullable<typeof pt> => pt !== null);
     return fillBucketGaps(points, windowFilter);
   }, [data, runs, windowFilter]);
-  const metricLabel = metric === "tokens" ? "Tokens" : metric === "cost" ? "Cost (USD)" : "Runs";
+  const metricLabel = metric === "tokens" ? "Tokens" : metric === "cost" ? "Cost (USD)" : "Questions";
   const hasAnyWorkspaceRuns = (data?.run_count ?? 0) > 0;
 
   function clearFilters() {
@@ -525,7 +525,7 @@ export function UsageView() {
       )}
 
       {failed ? null : !isLoading && !error && data && !hasAnyWorkspaceRuns ? (
-        <div className={cardCls}>
+        <div className={cx(cardCls, "overflow-hidden")}>
           <EmptyState
             title="No usage recorded yet"
             body="Ask your first question to start tracking token spend, model calls, and tool latency here."
@@ -617,7 +617,7 @@ export function UsageView() {
                       const cost = formatCost(Number(r.total_cost_usd) || 0);
                       return (
                         <tr key={r.run_id} className="border-t border-border align-top">
-                          <td className="whitespace-nowrap px-3.5 py-3 text-secondary" title={r.created_at ?? undefined}>
+                          <td className="whitespace-nowrap px-3.5 py-3 text-secondary" title={r.created_at ? new Date(r.created_at).toLocaleString() : undefined}>
                             {relativeTime(r.created_at)}
                           </td>
                           <td className="max-w-[320px] px-3.5 py-3">

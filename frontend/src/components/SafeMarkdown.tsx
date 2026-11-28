@@ -38,7 +38,8 @@ function EvidenceChip({ id, suffix }: { id: string; suffix?: string }) {
       onClick={() => open(id)}
       aria-label={`Source ${label}: show the query and rows behind this figure`}
       title="Show the query and rows behind this figure"
-      className="relative ml-1 inline-flex h-[18px] min-w-[20px] items-center justify-center rounded-sm bg-accent-soft px-1 align-[0.15em] text-xs font-semibold leading-none text-accent transition-colors after:absolute after:-inset-[3px] after:content-[''] hover:bg-accent hover:text-on-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+      // The hairline ring gives the chip an edge at rest: its soft fill alone is nearly the page colour in light theme.
+      className="relative ml-1 inline-flex h-[18px] min-w-[20px] items-center justify-center rounded-sm bg-accent-soft px-1 align-[0.15em] text-xs font-semibold leading-none text-accent ring-1 ring-inset ring-ink/25 transition-colors after:absolute after:-inset-[3px] after:content-[''] hover:bg-accent hover:text-on-accent hover:ring-accent"
     >
       {label}
     </button>
@@ -438,7 +439,7 @@ export const SafeMarkdown = memo(function SafeMarkdown({ content }: { content: s
                       {b.lang}
                     </div>
                   )}
-                  <HScroll label={b.lang ? `${b.lang} code block` : "Code block"}>
+                  <HScroll bar fadeFrom="from-panel" label={b.lang ? `${b.lang} code block` : "Code block"}>
                     <pre className="px-3.5 py-3 font-mono text-sm leading-relaxed text-ink">
                       <code>{b.text}</code>
                     </pre>
@@ -449,6 +450,8 @@ export const SafeMarkdown = memo(function SafeMarkdown({ content }: { content: s
               return (
                 <HScroll
                   key={key}
+                  bar
+                  fadeFrom="from-canvas"
                   className="rounded-lg border border-border"
                   label={`Table: ${b.head.slice(0, 3).join(", ")}`}
                 >

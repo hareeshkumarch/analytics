@@ -291,6 +291,8 @@ test("dashboard supports rename, in-place rerun, and export; usage decouples mod
   await expect(modelGroup.getByText("Bars show cost.")).toBeVisible();
 
   await page.goto("/settings");
+  // The key editor opens inside the provider's row.
+  await page.getByRole("button", { name: /Manage key/ }).click();
   await page.getByRole("button", { name: "Remove key" }).click();
   await page.getByRole("button", { name: "Confirm remove" }).click();
   await expect(page.getByRole("button", { name: "Remove key" })).toHaveCount(0);

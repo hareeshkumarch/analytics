@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
-import { inputSmCls } from "@/components/ui";
+import { inputSmCls, outlineCls, popoverCls } from "@/components/ui";
 import type { RichOption } from "@/lib/types";
 
 export type { RichOption };
@@ -46,6 +46,7 @@ export function RichSelect({
   const [activeIdx, setActiveIdx] = useState(-1);
   const [dropUp, setDropUp] = useState(false);
   const [alignRight, setAlignRight] = useState(false);
+  const [listMax, setListMax] = useState(288);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -107,10 +108,14 @@ export function RichSelect({
     const rect = triggerRef.current.getBoundingClientRect();
     const panelHeight = Math.min(listRef.current?.scrollHeight ?? 280, 288);
     const spaceBelow = window.innerHeight - rect.bottom;
-    setDropUp(spaceBelow < panelHeight + 16 && rect.top > spaceBelow);
+    const up = spaceBelow < panelHeight + 16 && rect.top > spaceBelow;
+    setDropUp(up);
+    // Never taller than the room on the side it opens to: the list scrolls instead of running off the screen.
+    const room = (up ? rect.top : spaceBelow) - 24 - (searchable ? 52 : 0);
+    setListMax(Math.max(128, Math.min(288, room)));
     const minMenuWidth = Math.min(Math.max(rect.width, 260), window.innerWidth - 32);
     setAlignRight(rect.left + minMenuWidth > window.innerWidth - 16 && rect.right >= minMenuWidth);
-  }, [open]);
+  }, [open, searchable]);
 
   useEffect(() => {
     if (open && searchable) searchRef.current?.focus();
@@ -205,8 +210,8 @@ export function RichSelect({
         onKeyDown={handleKeyDown}
         className={`flex w-full items-center justify-between gap-1.5 rounded-md text-left text-base text-ink transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
           dense
-            ? // Filter-bar selectors read as text with a chevron, and fill only on hover.
-              `h-7 px-2.5 font-medium hover:bg-ink/[0.05] dark:hover:bg-ink/[0.08] ${open ? "bg-ink/[0.05] dark:bg-ink/[0.08]" : ""}`
+            ? // Filter-bar selectors are 28px and outlined like the small buttons beside them, so they read as controls.
+              `h-7 px-2.5 font-medium ${outlineCls} ${open ? "!bg-panel !ring-ink/50 dark:!bg-ink/[0.12]" : ""}`
             : `min-h-[32px] border bg-surface px-2.5 dark:bg-ink/[0.05] ${open ? "border-focus ring-[3px] ring-focus/15" : "border-border-strong"}`
         } ${triggerClassName}`}
       >
@@ -225,7 +230,7 @@ export function RichSelect({
 
       {open && (
         <div
-          className={`absolute z-50 w-full min-w-[min(260px,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] animate-pop-in overflow-hidden rounded-xl border border-ink/[0.08] bg-popover p-1 shadow-pop ${
+          className={`absolute z-50 w-full min-w-[min(260px,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] animate-pop-in overflow-hidden p-1 ${popoverCls} ${
             dropUp ? "bottom-full mb-1.5" : "top-full mt-1.5"
           } ${alignRight ? "right-0" : "left-0"} ${dropUp ? (alignRight ? "origin-bottom-right" : "origin-bottom-left") : alignRight ? "origin-top-right" : "origin-top-left"}`}
         >
@@ -252,7 +257,8 @@ export function RichSelect({
             aria-labelledby={nameText ? labelId : undefined}
             aria-label={nameText ? undefined : placeholder}
             tabIndex={-1}
-            className="max-h-72 space-y-0.5 overflow-y-auto overscroll-contain p-1.5"
+            style={{ maxHeight: listMax }}
+            className="space-y-0.5 overflow-y-auto overscroll-contain p-1.5"
           >
             {shown.length === 0 && <li className="px-3 py-2.5 text-sm text-secondary">No matches</li>}
             {shown.map((opt, idx) => {
@@ -269,7 +275,7 @@ export function RichSelect({
                   onPointerEnter={() => !opt.disabled && setActiveIdx(idx)}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => choose(idx)}
-                  className={`flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 text-base transition-colors ${
+                  className={`flex cursor-pointer items-center justify-between gap-3 rounded px-2 py-1.5 text-base transition-colors ${
                     opt.disabled ? "cursor-not-allowed opacity-50" : ""
                   } ${isActive ? "bg-ink/[0.08] dark:bg-ink/[0.14]" : ""} text-ink`}
                 >
@@ -283,7 +289,7 @@ export function RichSelect({
                         </span>
                       )}
                     </div>
-                    {opt.sublabel && <div className="mt-0.5 truncate text-xs text-secondary">{opt.sublabel}</div>}
+                    {opt.sublabel && <div className="mt-0.5 line-clamp-2 text-xs leading-snug text-secondary">{opt.sublabel}</div>}
                   </div>
                   {isSelected && <Icon name="check" className="h-4 w-4 shrink-0 text-ink" strokeWidth={2} />}
                 </li>

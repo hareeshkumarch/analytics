@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Icon } from "@/components/Icon";
+import { iconBtnCls } from "@/components/ui";
 import { errorMessage } from "@/lib/api/client";
 import { EXPORT_FORMATS, downloadAnswerExport, type ExportFormat } from "@/lib/exportAnswer";
 import { ActionMenu, type MenuAction } from "@/components/ActionMenu";
@@ -59,7 +60,7 @@ export function AnswerMenu({
               type="button"
               onClick={() => setError(null)}
               aria-label="Dismiss export error"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-secondary transition-colors hover:bg-panel hover:text-ink"
+              className={iconBtnCls}
             >
               <Icon name="x" className="h-3.5 w-3.5" />
             </button>

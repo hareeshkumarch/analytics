@@ -118,14 +118,14 @@ function Field({ field, id, value, error, disabled, onChange, sheetsHint }: Fiel
             {...shared}
             type={revealed ? "text" : "password"}
             onChange={(e) => onChange(field.key, e.target.value)}
-            className={cx(inputCls, "pr-16", field.readOnly && "bg-panel text-secondary", error && "border-err")}
+            className={cx(inputCls, "pr-16", field.readOnly && "!bg-panel text-secondary", error && "border-err")}
           />
           <button
             type="button"
             onClick={() => setRevealed((r) => !r)}
             aria-label={revealed ? `Hide ${field.label}` : `Show ${field.label}`}
             aria-pressed={revealed}
-            className="absolute right-1 top-1/2 flex h-7 min-w-[44px] -translate-y-1/2 items-center justify-center rounded-md px-2 text-xs text-secondary transition-colors hover:text-ink"
+            className="absolute right-0.5 top-1/2 flex h-7 min-w-[44px] -translate-y-1/2 items-center justify-center rounded-md px-2 text-sm text-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]"
           >
             {revealed ? "Hide" : "Show"}
           </button>
@@ -136,7 +136,7 @@ function Field({ field, id, value, error, disabled, onChange, sheetsHint }: Fiel
           type={field.type === "number" ? "number" : field.type === "url" ? "url" : "text"}
           inputMode={field.type === "number" ? "numeric" : field.type === "url" ? "url" : undefined}
           onChange={(e) => onChange(field.key, e.target.value)}
-          className={cx(inputCls, field.readOnly && "bg-panel text-secondary", error && "border-err")}
+          className={cx(inputCls, field.readOnly && "!bg-panel text-secondary", error && "border-err")}
         />
       )}
       {sheetsHint && <SheetsLinkHint field={field} value={text} onChange={onChange} />}

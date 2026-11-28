@@ -11,7 +11,8 @@ import { useUiStore } from "@/lib/store";
 import { PRESET_SUMMARY, useRoutingPolicy } from "@/lib/routing";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { EvidencePanel } from "@/features/ask/EvidencePanel";
-import { Badge, FilterChips, Notice, SearchInput, SkeletonRows, btn, btnSm, cx, outlineCls } from "@/components/ui";
+import { Icon } from "@/components/Icon";
+import { Badge, FilterChips, Notice, SearchInput, SkeletonRows, btn, btnSm, chipBtnCls, cx, navActiveCls, navIdleCls, popoverCls } from "@/components/ui";
 import {
   datasetLabel,
   relativeTime,
@@ -68,10 +69,10 @@ const HistoryItem = React.memo(function HistoryItem({
       type="button"
       aria-current={active ? "true" : undefined}
       onClick={() => onSelect(id, runId)}
-      className={cx("block w-full rounded-md px-2 py-1.5 text-left transition-colors", active ? "bg-ink/[0.05] text-ink dark:bg-ink/[0.15]" : "text-ink hover:bg-ink/[0.05] dark:hover:bg-ink/[0.08]")}
+      className={cx("block w-full rounded-md px-2 py-1.5 text-left text-ink transition-colors", active ? navActiveCls : navIdleCls)}
     >
       {followUp && <span className="sr-only">Follow-up: </span>}
-      <span className="line-clamp-2 text-sm leading-snug">{question}</span>
+      <span className={cx("line-clamp-2 text-sm leading-snug", active && "font-medium")}>{question}</span>
       <span className="mt-1 flex items-center gap-1.5 text-2xs text-secondary">
         <span
           aria-hidden="true"
@@ -80,7 +81,7 @@ const HistoryItem = React.memo(function HistoryItem({
             status === "completed" ? "bg-ok-dot" : status === "failed" ? "bg-err-dot" : isTerminal(status) ? "bg-secondary" : "animate-pulse bg-warn-dot"
           )}
         />
-        {statusLabel(status)} · {mode} · {relativeTime(createdAt)}
+        {statusLabel(status)} · {mode === "deep" ? "Deep" : "Quick"} · {relativeTime(createdAt)}
       </span>
     </button>
   );
@@ -176,6 +177,7 @@ export function AskView() {
   const closers = useRef(new Map<string, () => void>());
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const historyAsideRef = useRef<HTMLElement>(null);
+  const historyButtonRef = useRef<HTMLButtonElement>(null);
   const turnRefs = useRef(new Map<string, HTMLElement | null>());
   const fetchedDetailsRef = useRef(new Set<string>());
   const unmounted = useRef(false);
@@ -599,7 +601,7 @@ export function AskView() {
       void queryClient.invalidateQueries({ queryKey: ["runs", activeWorkspaceId] });
       if (isTerminal(r.status)) closeStream(id);
     } catch (err) {
-      patch(id, () => ({ error: errorMessage(err, "Couldn't cancel the run.") }));
+      patch(id, () => ({ error: errorMessage(err, "Couldn't stop the run.") }));
     }
   }
 
@@ -771,6 +773,26 @@ export function AskView() {
   );
 
   const showHistoryControls = sortedSessions.length > 0 || Boolean(hq) || historyFilter !== "all";
+  // Below 1280px the history is a drop-down panel: Escape or a click elsewhere closes it, like a menu.
+  useEffect(() => {
+    if (!historyOpen) return;
+    const onPointer = (e: PointerEvent) => {
+      if (!historyAsideRef.current?.contains(e.target as Node)) setHistoryOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      // The search box uses Escape to clear its text first; only an unhandled Escape closes the panel.
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      setHistoryOpen(false);
+      historyButtonRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [historyOpen]);
+
   const history = (
     <nav aria-label="Question history" className="space-y-2">
       {showHistoryControls && (
@@ -939,7 +961,7 @@ export function AskView() {
                 <li key={q}>
                   <button
                     type="button"
-                    className={cx(outlineCls, "min-h-[40px] rounded-lg px-3.5 py-2 text-left text-base text-body hover:text-ink")}
+                    className={chipBtnCls}
                     onClick={() => {
                       setDraftQuestion(q);
                       textareaRef.current?.focus();
@@ -952,7 +974,8 @@ export function AskView() {
             </ul>
           </section>
         )}
-        {submitError && (
+        {/* In a conversation the same message appears just above the pinned question box, where the user is typing. */}
+        {submitError && !active && (
           <Notice tone="err" title={submitError.message}>
             {submitError.hint}
           </Notice>
@@ -970,7 +993,7 @@ export function AskView() {
                 <Badge tone="neutral">Removed dataset</Badge>
               ) : null}
               <span>
-                {activeThread.length} {activeThread.length === 1 ? "turn" : "turns"}
+                {activeThread.length} {activeThread.length === 1 ? "question" : "questions"}
               </span>
             </div>
 
@@ -1000,7 +1023,7 @@ export function AskView() {
                     else turnRefs.current.delete(turn.id);
                   }}
                   onPin={(s) => void handlePin(s)}
-                  onCancel={(s) => void handleCancel(s)}
+                  onCancel={handleCancel}
                   onRequestDelete={(s) => setConfirmDeleteId(s.id)}
                   onConfirmDelete={(s) => void handleConfirmDelete(s)}
                   onCancelDelete={() => setConfirmDeleteId(null)}
@@ -1023,6 +1046,11 @@ export function AskView() {
               // Pinned to the bottom of the viewport (above the phone tab bar) so the next question is always in
               // reach; the canvas-coloured fade lets the thread scroll underneath it.
               <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-2 bg-gradient-to-t from-canvas from-80% to-canvas/0 px-2 pb-3 pt-5 sm:bottom-0 sm:pb-5">
+                {submitError && (
+                  <Notice tone="err" title={submitError.message} className="mb-2">
+                    {submitError.hint}
+                  </Notice>
+                )}
                 {latestTurn.status === "completed" && latestTurn.runId ? (
                   <AskComposer
                     variant="followup"
@@ -1061,22 +1089,35 @@ export function AskView() {
       </div>
 
       {showHistory && (
-        <aside ref={historyAsideRef} className="order-first space-y-3 xl:sticky xl:top-8">
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={startNew} className={cx(btn.secondary, "flex-1", !active && "max-xl:hidden")}>
+        // From 1280px history is a column beside the conversation. Below that it is a panel that drops from the
+        // History button, sized like a menu, instead of spreading across the page and pushing everything down.
+        <aside ref={historyAsideRef} className="relative order-first space-y-3 xl:sticky xl:top-8">
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={startNew} className={cx(btn.secondary, "xl:flex-1", !active && "max-xl:hidden")}>
+              <Icon name="plus" className="h-3.5 w-3.5" />
               New question
             </button>
             <button
+              ref={historyButtonRef}
               type="button"
-              className={cx(btn.secondary, "xl:hidden")}
+              className={cx(btn.secondary, "ml-auto xl:hidden")}
               aria-expanded={historyOpen}
               aria-controls="ask-history"
               onClick={() => setHistoryOpen((o) => !o)}
             >
+              <Icon name="clock" className="h-3.5 w-3.5" />
               History{historyCounts.all ? ` (${historyCounts.all})` : ""}
             </button>
           </div>
-          <div id="ask-history" className={cx(historyOpen ? "block animate-fade-in" : "hidden", "xl:block xl:animate-none")}>
+          <div
+            id="ask-history"
+            className={cx(
+              historyOpen ? "block animate-pop-in" : "hidden",
+              "absolute right-0 top-full z-30 w-[min(380px,calc(100vw-2rem))] origin-top-right p-3",
+              popoverCls,
+              "xl:static xl:z-auto xl:block xl:w-auto xl:animate-none xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none",
+            )}
+          >
             {history}
           </div>
         </aside>

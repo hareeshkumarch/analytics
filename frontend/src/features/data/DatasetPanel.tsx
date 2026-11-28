@@ -7,7 +7,7 @@ import { ConnectorLogo, logoIdForFamily } from "@/components/ConnectorLogo";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { HScroll } from "@/components/HScroll";
 import { RichSelect } from "@/components/RichSelect";
-import { ActionMenu } from "@/components/ActionMenu";
+import { Icon } from "@/components/Icon";
 import { Badge, Notice, Spinner, btn, cx, dangerConfirmBtnCls } from "@/components/ui";
 import { ApiError, errorMessage } from "@/lib/api/client";
 import { useSemantics } from "@/lib/api/semantics";
@@ -160,10 +160,11 @@ export function DatasetPanel({
         <div ref={actionsWrapRef} className="flex flex-wrap items-center gap-2">
           {snapshot.unavailable_tables?.length ? (
             <Badge tone="err" dot>
-              Files missing for {snapshot.unavailable_tables.join(", ")}: import a new version
+              Files missing
             </Badge>
           ) : approved ? (
-            <Link href={`/ask?dataset=${encodeURIComponent(snapshot.snapshot_id)}`} className={btn.secondary}>
+            // The point of an approved dataset is asking about it, so this is the panel's one solid button.
+            <Link href={`/ask?dataset=${encodeURIComponent(snapshot.snapshot_id)}`} className={btn.primary}>
               Ask about this data
             </Link>
           ) : (
@@ -176,13 +177,26 @@ export function DatasetPanel({
               Import new version
             </button>
           )}
-          <ActionMenu
-            menuLabel="Dataset actions"
-            disabled={deleting}
-            actions={confirmDelete === "idle" ? [{ label: "Delete dataset…", onSelect: () => setConfirmDelete("confirm"), danger: true }] : []}
-          />
+          {/* Deleting is the only other action, so it gets its own labelled icon instead of a one-item menu. */}
+          <button
+            type="button"
+            data-delete-dataset=""
+            aria-label={`Delete ${datasetLabel(snapshot)}`}
+            title="Delete dataset"
+            disabled={deleting || confirmDelete !== "idle"}
+            onClick={() => setConfirmDelete("confirm")}
+            className={cx(btn.icon, "hover:!text-err hover:!ring-err/60")}
+          >
+            <Icon name="trash" className="h-4 w-4" />
+          </button>
         </div>
       </div>
+
+      {snapshot.unavailable_tables?.length ? (
+        <Notice tone="err" title="Stored files are missing">
+          The data for {snapshot.unavailable_tables.join(", ")} can&apos;t be read any more. Import a new version to keep asking about this dataset.
+        </Notice>
+      ) : null}
 
       {confirmDelete !== "idle" && (
         <Notice
@@ -202,12 +216,12 @@ export function DatasetPanel({
               <button
                 ref={cancelDeleteRef}
                 type="button"
-                className={btn.ghost}
+                className={btn.secondary}
                 disabled={deleting}
                 onClick={() => {
                   setConfirmDelete("idle");
                   setForceReason(null);
-                  requestAnimationFrame(() => actionsWrapRef.current?.querySelector<HTMLButtonElement>("[aria-haspopup='menu']")?.focus());
+                  requestAnimationFrame(() => actionsWrapRef.current?.querySelector<HTMLButtonElement>("[data-delete-dataset]")?.focus());
                 }}
               >
                 Cancel

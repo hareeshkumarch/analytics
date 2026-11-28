@@ -78,7 +78,9 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
 
   async function saveEdits(e: React.FormEvent) {
     e.preventDefault();
-    if (!data || updateSemantics.isPending) return;
+    // Only an explicit "Save changes" in edit mode saves. Without this, Enter in any field of the tab (the metric
+    // filter included) submitted the form and wrote a new, unapproved draft version.
+    if (!editing || !data || updateSemantics.isPending) return;
     const editedMetrics = data.metrics
       .filter((m) => !removedIds.has(m.metric_id))
       .map((m) => {
@@ -119,10 +121,13 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
             <>
               <button
                 type="button"
-                className={btn.ghost}
+                className={btn.secondary}
                 onClick={() => {
                   setEditing(false);
                   setPendingAdds([]);
+                  // Drop the unsaved renames and removals too, so nothing stale can be saved later.
+                  setDrafts({});
+                  setRemovedIds(new Set());
                 }}
                 disabled={updateSemantics.isPending}
               >
@@ -259,7 +264,7 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
                             [m.metric_id]: { ...draft, unit: ev.target.value },
                           }))
                         }
-                        className={cx(inputSmCls, "w-20 font-mono")}
+                        className={cx(inputSmCls, "!w-20 font-mono")}
                       />
                       <input
                         aria-label={`Currency for ${m.display_name}`}
@@ -272,7 +277,7 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
                             [m.metric_id]: { ...draft, currency: ev.target.value },
                           }))
                         }
-                        className={cx(inputSmCls, "w-20 font-mono uppercase")}
+                        className={cx(inputSmCls, "!w-20 font-mono uppercase")}
                       />
                     </div>
                   ) : (

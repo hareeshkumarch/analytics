@@ -12,7 +12,7 @@ import { LogoMark } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { WorkspaceSwitcher } from "@/components/WorkspaceSwitcher";
 import { Toaster } from "@/components/Toaster";
-import { Notice, Spinner, btn, cx } from "@/components/ui";
+import { Notice, Spinner, btn, cx, navActiveCls, navIdleCls } from "@/components/ui";
 import { useHealth, useReady, useServerDown } from "@/lib/workspace";
 
 // Order follows the user journey: ask, bring in data, keep answers, watch spend, configure.
@@ -42,39 +42,6 @@ function RailTip({ show, children }: { show: boolean; children: React.ReactNode 
       {children}
     </span>
   );
-}
-
-/**
- * True from a click on a link to another page of the app until that page renders, so the shell can show progress
- * at once. (A route-level loading.tsx would do this too, but it makes every static page stream a skeleton first.)
- * Gives up after 10s in case the navigation never completes.
- */
-function useNavigationPending(pathname: string | null): boolean {
-  const [pending, setPending] = useState(false);
-
-  useEffect(() => setPending(false), [pathname]);
-
-  useEffect(() => {
-    const onClick = (e: MouseEvent) => {
-      // Next's Link has already called preventDefault by now, so filter on what the click means instead.
-      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      const link = (e.target as Element | null)?.closest?.("a[href]");
-      if (!(link instanceof HTMLAnchorElement) || (link.target && link.target !== "_self") || link.hasAttribute("download")) return;
-      const url = new URL(link.href, window.location.href);
-      if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
-      setPending(true);
-    };
-    document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
-  }, []);
-
-  useEffect(() => {
-    if (!pending) return;
-    const id = window.setTimeout(() => setPending(false), 10_000);
-    return () => window.clearTimeout(id);
-  }, [pending]);
-
-  return pending;
 }
 
 /**
@@ -158,7 +125,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // When the user expands the sidebar, its labels fade in a beat behind the width so they don't pop in clipped.
   // Only after a toggle: on a page load the labels are simply there.
   const [fadeLabels, setFadeLabels] = useState(false);
-  const navPending = useNavigationPending(pathname);
   useFocusPageOnNavigate(pathname);
   const labelFade = fadeLabels ? "animate-fade-in [animation-delay:80ms]" : "";
 
@@ -195,16 +161,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const skipLink = (
+    <a
+      href="#main"
+      className="sr-only z-[60] rounded-md bg-ink px-4 py-2 text-sm font-medium text-canvas focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
+    >
+      Skip to content
+    </a>
+  );
+
+  // The landing page is the product's front door: it brings its own header and footer, and needs no sidebar,
+  // workspace switcher or server check around it.
+  if (pathname === "/") {
+    return (
+      <QueryClientProvider client={queryClient}>
+        {skipLink}
+        {children}
+      </QueryClientProvider>
+    );
+  }
+
   return (
     <QueryClientProvider client={queryClient}>
-      <a
-        href="#main"
-        className="sr-only z-[60] rounded-full bg-ink px-4 py-2 text-sm font-medium text-canvas focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
-      >
-        Skip to content
-      </a>
-      {/* Thin bar across the top while the next page loads: quick at first, then easing as it waits. */}
-      {navPending && <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-[80] h-0.5 origin-left animate-nav-progress bg-focus" />}
+      {skipLink}
       <div className="flex min-h-screen flex-col bg-canvas text-ink md:flex-row">
         <header className="sticky top-0 z-30 border-b border-border bg-canvas/95 px-4 pb-2.5 pt-3 backdrop-blur-md md:hidden">
           <div className="flex items-center gap-2">
@@ -217,7 +196,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <ThemeToggle compact />
             </div>
           </div>
-          <HScroll className="-mx-1 mt-2.5 hidden sm:block" fadeFrom="from-canvas">
+          <HScroll className="-mx-1 mt-2.5 hidden sm:block" fadeFrom="from-canvas" label="Primary navigation">
           <nav aria-label="Primary Navigation" className="flex w-max gap-1 px-1 pb-0.5">
             {NAV.map((item) => {
               const active = isActive(item.href);
@@ -227,7 +206,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   href={item.href}
                   aria-current={active ? "page" : undefined}
                   className={`inline-flex min-h-[32px] shrink-0 items-center rounded-md px-3 text-base transition-colors ${
-                    active ? "bg-ink/[0.05] font-medium text-ink dark:bg-ink/[0.15]" : "text-ink hover:bg-ink/[0.05]"
+                    active ? `${navActiveCls} font-medium` : `text-ink ${navIdleCls}`
                   }`}
                 >
                   {item.label}
@@ -274,10 +253,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   href={item.href}
                   aria-label={collapsed ? item.label : undefined}
                   aria-current={active ? "page" : undefined}
-                  className={`group relative flex h-8 items-center gap-2.5 rounded-md text-base font-medium transition-colors ${
+                  className={`group relative flex h-8 items-center gap-2.5 rounded-md text-base transition-colors ${
                     collapsed ? "justify-center" : "px-2"
                   } ${
-                    active ? "bg-ink/[0.05] text-ink dark:bg-ink/[0.15]" : "text-ink hover:bg-ink/[0.05] dark:hover:bg-ink/[0.08]"
+                    // The current page: a stronger tint and a heavier label. No accent bar.
+                    active ? `${navActiveCls} font-semibold` : `font-medium text-ink ${navIdleCls}`
                   }`}
                 >
                   <span className="text-ink">
@@ -303,8 +283,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={toggle}
               aria-expanded={!collapsed}
-              aria-label={collapsed ? `Expand sidebar (${isMac ? "⌘ B" : "Ctrl+B"})` : `Collapse sidebar (${isMac ? "⌘ B" : "Ctrl+B"})`}
-              className={`group relative flex h-8 w-full items-center gap-2.5 rounded-md text-base text-secondary transition-colors hover:bg-ink/[0.05] hover:text-ink dark:hover:bg-ink/[0.08] ${
+              aria-label={collapsed ? `Expand sidebar (${isMac ? "⌘ B" : "Ctrl B"})` : `Collapse sidebar (${isMac ? "⌘ B" : "Ctrl B"})`}
+              className={`group relative flex h-8 w-full items-center gap-2.5 rounded-md text-base text-secondary transition-colors hover:text-ink ${navIdleCls} ${
                 collapsed ? "justify-center" : "px-2"
               }`}
             >
@@ -351,7 +331,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   active ? "font-semibold text-ink" : "text-secondary hover:text-ink"
                 }`}
               >
-                <span className={`flex h-6 w-10 items-center justify-center rounded-full ${active ? "bg-ink/[0.08] text-ink" : ""}`}>
+                <span className={`flex h-6 w-10 items-center justify-center rounded-md ${active ? "bg-ink/[0.1] text-ink" : ""}`}>
                   <NavIcon name={item.icon} className="h-[17px] w-[17px]" />
                 </span>
                 {item.label}

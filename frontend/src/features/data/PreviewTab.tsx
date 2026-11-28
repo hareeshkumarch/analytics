@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { EmptyState, Notice, Skeleton, btn, cx } from "@/components/ui";
+import { EmptyState, Notice, Skeleton, btn, cx, dialogCls, overlayCls } from "@/components/ui";
 import { errorHint, errorMessage } from "@/lib/api/client";
 import { useReturnFocus } from "@/lib/focus";
 import { useSnapshotPreview } from "@/lib/api/snapshots";
@@ -101,10 +101,14 @@ export function PreviewTab({ snapshot, table }: { snapshot: SnapshotSummary; tab
 
       <Dialog.Root open={Boolean(inspected)} onOpenChange={(open) => !open && setInspected(null)}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in dark:bg-black/65" />
+          <Dialog.Overlay className={overlayCls} />
           <Dialog.Content
             onCloseAutoFocus={returnFocus}
-            className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,560px)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-ink/[0.08] bg-popover p-5 shadow-pop focus:outline-none data-[state=closed]:animate-dialog-out data-[state=open]:animate-dialog-in dark:border-border-strong">
+            className={cx(
+              "fixed left-1/2 top-1/2 z-50 w-[min(92vw,560px)] -translate-x-1/2 -translate-y-1/2 p-5 focus:outline-none data-[state=closed]:animate-dialog-out data-[state=open]:animate-dialog-in",
+              dialogCls,
+            )}
+          >
             <Dialog.Title className="font-mono text-sm font-semibold text-ink">{inspected?.column}</Dialog.Title>
             <Dialog.Description className="mt-0.5 text-xs text-secondary">
               Row {inspected ? inspected.rowIndex + 1 : 0} · {table}
@@ -113,22 +117,28 @@ export function PreviewTab({ snapshot, table }: { snapshot: SnapshotSummary; tab
               {inspected?.formatted}
             </pre>
             <div className="mt-4 flex items-center justify-end gap-2">
+              {/* Dismiss on the left, the one real action solid on the right, as in every other dialog. */}
+              <Dialog.Close asChild>
+                <button type="button" className={btn.secondary}>
+                  Close
+                </button>
+              </Dialog.Close>
               <button
                 type="button"
-                className={btn.secondary}
+                className={btn.primary}
                 onClick={() => {
                   if (!inspected) return;
-                  void navigator.clipboard?.writeText(inspected.formatted);
-                  toast("Cell value copied.");
+                  const text = inspected.formatted;
+                  // Only say "copied" once the browser has actually written it.
+                  if (!navigator.clipboard) return toast("Copying isn't available in this browser. Select the text instead.");
+                  navigator.clipboard.writeText(text).then(
+                    () => toast("Cell value copied."),
+                    () => toast("Couldn't copy. Select the text instead."),
+                  );
                 }}
               >
                 Copy value
               </button>
-              <Dialog.Close asChild>
-                <button type="button" className={btn.primary}>
-                  Close
-                </button>
-              </Dialog.Close>
             </div>
           </Dialog.Content>
         </Dialog.Portal>

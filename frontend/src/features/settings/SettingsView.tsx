@@ -6,7 +6,7 @@ import { Icon } from "@/components/Icon";
 import { apiFetch, errorHint, errorMessage } from "@/lib/api/client";
 import { RichSelect, RichOption } from "@/components/RichSelect";
 import { PageHeader } from "@/components/PageHeader";
-import { Badge, Notice, Spinner, btn, btnSm, cardCls, cx, dangerConfirmBtnCls, inputCls, sectionTitleCls } from "@/components/ui";
+import { Badge, Notice, Spinner, btn, btnSm, cardCls, cx, dangerConfirmBtnCls, iconBtnCls, inputCls, popoverCls, sectionTitleCls } from "@/components/ui";
 import { ProviderLogo } from "@/components/ConnectorLogo";
 import { BusinessTimezone } from "@/features/settings/BusinessTimezone";
 import { IncidentControls, PauseControl, providerSwitchId, useOpsSwitches } from "@/features/settings/IncidentControls";
@@ -87,9 +87,10 @@ function AddModelPopover({
         aria-haspopup="menu"
         aria-label={`Add model to ${roleLabel}`}
         onClick={() => setOpen((o) => !o)}
-        className={cx(btnSm.secondary, "border-dashed")}
+        className={btnSm.secondary}
       >
-        + Add model
+        <Icon name="plus" className="h-3 w-3" />
+        Add model
       </button>
       {open && (
         <div
@@ -98,7 +99,7 @@ function AddModelPopover({
           tabIndex={-1}
           aria-label={`Available models for ${roleLabel}`}
           onKeyDown={onMenuKey}
-          className="absolute left-0 top-full z-40 mt-1 max-h-52 min-w-[210px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-pop"
+          className={cx("absolute left-0 top-full z-40 mt-1 max-h-52 min-w-[210px] max-w-[calc(100vw-2rem)] animate-pop-in overflow-y-auto p-1", popoverCls)}
         >
           {options.map((modelId) => (
             <button
@@ -110,7 +111,7 @@ function AddModelPopover({
                 setOpen(false);
                 triggerRef.current?.focus();
               }}
-              className="flex w-full items-center rounded px-2.5 py-1.5 text-left font-mono text-xs text-ink transition-colors hover:bg-ink/[0.05] focus:bg-ink/[0.08] focus-visible:[outline-offset:-2px] dark:hover:bg-ink/[0.08] dark:focus:bg-ink/[0.14]"
+              className="flex w-full items-center rounded px-2 py-1.5 text-left font-mono text-xs text-ink transition-colors hover:bg-ink/[0.07] focus:bg-ink/[0.07] focus-visible:[outline-offset:-2px] dark:hover:bg-ink/[0.1] dark:focus:bg-ink/[0.1]"
             >
               {modelId}
             </button>
@@ -122,10 +123,9 @@ function AddModelPopover({
 }
 
 const SECTIONS = [
-  { id: "provider-key", label: "Provider key" },
+  { id: "providers", label: "Model providers" },
   { id: "routing", label: "Routing" },
   { id: "time-zone", label: "Time zone" },
-  { id: "providers", label: "Providers" },
   { id: "incident-controls", label: "Incident controls" },
 ];
 
@@ -144,6 +144,8 @@ export function SettingsView() {
   const [probing, setProbing] = useState(false);
   const [confirmRemoveKey, setConfirmRemoveKey] = useState(false);
   const [removingKey, setRemovingKey] = useState(false);
+  /** Whether the key editor is open. It sits inside the row of the provider it is for. */
+  const [keyOpen, setKeyOpen] = useState(false);
 
   const keyCardRef = useRef<HTMLFormElement>(null);
   const apiKeyInputRef = useRef<HTMLInputElement>(null);
@@ -152,6 +154,13 @@ export function SettingsView() {
   useEffect(() => {
     if (confirmRemoveKey) cancelRemoveKeyRef.current?.focus();
   }, [confirmRemoveKey]);
+
+  // When the key editor opens in a provider's row, bring it into view and put the caret in its field.
+  useEffect(() => {
+    if (!keyOpen) return;
+    keyCardRef.current?.scrollIntoView({ block: "nearest" });
+    apiKeyInputRef.current?.focus({ preventScroll: true });
+  }, [keyOpen, chosenProvider]);
 
   const [roleDraftState, setRoleDraftState] = useState<Record<string, string[]> | null>(null);
   const [ceilingDraft, setCeilingDraft] = useState("");
@@ -232,8 +241,17 @@ export function SettingsView() {
     setShowKey(false);
     setSaveMsg(null);
     setProbeMsg(null);
-    keyCardRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    window.requestAnimationFrame(() => apiKeyInputRef.current?.focus({ preventScroll: true }));
+    setConfirmRemoveKey(false);
+    setKeyOpen(true);
+  }
+
+  function closeKeyEditor() {
+    setKeyOpen(false);
+    setApiKey("");
+    setShowKey(false);
+    setSaveMsg(null);
+    setProbeMsg(null);
+    setConfirmRemoveKey(false);
   }
 
   function moveRoleModel(role: string, from: number, to: number) {
@@ -301,6 +319,7 @@ export function SettingsView() {
       setApiKey("");
       setShowKey(false);
       toast(`Key saved for ${providerLabel(savedId)}.`);
+      setKeyOpen(false);
       setConfirmRemoveKey(false);
       await refetch();
     } catch (err) {
@@ -334,6 +353,7 @@ export function SettingsView() {
         });
       } else {
         toast(`Removed key for ${providerLabel(removedId)}.`);
+        setKeyOpen(false);
       }
     } catch (err) {
       setSaveMsg({ text: errorMessage(err, "Couldn't remove the key."), hint: errorHint(err), ok: false });
@@ -360,30 +380,113 @@ export function SettingsView() {
   }
 
   const serverDown = useServerDown();
-  const providerOptions: RichOption[] = (data?.providers ?? []).map((p) => ({
-    value: p.provider_id,
-    label: providerLabel(p.provider_id),
-    icon: <ProviderLogo providerId={p.provider_id} />,
-    sublabel: p.key_status === "needs_key" ? "Saved key can't be decrypted; save it again" : p.configured ? "Key saved" : "No key yet",
-    badge: p.key_status === "needs_key" ? "Needs a key" : p.configured ? "Ready" : undefined,
-  }));
   const configuredCount = (data?.providers ?? []).filter((p) => p.configured).length;
   const rolesExpanded = customRolesOpen || hasRoleErrors;
+
+  // The key editor. It is shown inside the row of the provider it belongs to, not as a separate card with a
+  // provider picker, so the key, the provider's status and its models are all in one place.
+  const keyEditor = provider ? (
+    <form
+      id="provider-key"
+      ref={keyCardRef}
+      onSubmit={handleSaveKey}
+      className="mt-3 scroll-mt-28 space-y-3 rounded-lg border border-border bg-panel/40 p-3.5 sm:ml-[38px] sm:p-4"
+    >
+      <div className="max-w-[460px] space-y-1.5">
+        <label htmlFor="provider-api-key" className="block text-sm font-medium text-body">
+          {provider.configured ? `Replace the ${providerLabel(provider.provider_id)} API key` : `${providerLabel(provider.provider_id)} API key`}
+        </label>
+        <div className="relative">
+          <input
+            ref={apiKeyInputRef}
+            id="provider-api-key"
+            type={showKey ? "text" : "password"}
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder="Paste API key"
+            autoComplete="new-password"
+            spellCheck={false}
+            className={cx(inputCls, "pr-10")}
+          />
+          <button
+            type="button"
+            onClick={() => setShowKey((shown) => !shown)}
+            aria-label={showKey ? "Hide API key" : "Show API key"}
+            aria-pressed={showKey}
+            className={cx(iconBtnCls, "absolute right-0.5 top-1/2 -translate-y-1/2")}
+          >
+            <Icon name={showKey ? "eye-off" : "eye"} className="h-4 w-4" />
+          </button>
+        </div>
+        <p className="text-xs text-secondary">Encrypted at rest. It can&apos;t be read back after saving.</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="submit" disabled={!apiKey.trim() || saving || removingKey} className={btn.primary}>
+          {saving && <Spinner />}
+          {saving ? "Saving…" : "Save key"}
+        </button>
+        {provider.configured && (
+          <button
+            type="button"
+            onClick={() => void handleTestProvider()}
+            disabled={probing || removingKey || Boolean(apiKey.trim())}
+            className={btn.secondary}
+            title={apiKey.trim() ? "Save the new key first; the test uses the saved key" : undefined}
+          >
+            {probing && <Spinner />}
+            {probing ? "Testing…" : "Test saved key"}
+          </button>
+        )}
+        {provider.configured &&
+          (confirmRemoveKey ? (
+            <span className="flex flex-wrap items-center gap-2">
+              <button type="button" disabled={removingKey} onClick={() => void handleRemoveKey()} className={dangerConfirmBtnCls}>
+                {removingKey && <Spinner />}
+                Confirm remove
+              </button>
+              <button ref={cancelRemoveKeyRef} type="button" disabled={removingKey} onClick={() => setConfirmRemoveKey(false)} className={btn.secondary}>
+                Cancel
+              </button>
+            </span>
+          ) : (
+            <button type="button" disabled={saving || probing || removingKey} onClick={() => setConfirmRemoveKey(true)} className={cx(btn.ghost, "text-err")}>
+              <Icon name="trash" className="h-3.5 w-3.5" />
+              Remove key
+            </button>
+          ))}
+        <button type="button" onClick={closeKeyEditor} disabled={saving || removingKey} className={cx(btn.ghost, "ml-auto")}>
+          Close
+        </button>
+      </div>
+      {saveMsg && (
+        <Notice tone={saveMsg.ok ? "ok" : "err"} title={saveMsg.text}>
+          {saveMsg.hint}
+        </Notice>
+      )}
+      {probeMsg && (
+        <Notice tone={probeMsg.ok ? "ok" : "err"} title={probeMsg.text}>
+          {probeMsg.hint}
+        </Notice>
+      )}
+    </form>
+  ) : null;
 
   if (serverDown) {
     return <PageHeader title="Settings" description="Model provider keys and how questions are routed to models." />;
   }
 
   return (
-    <div className="space-y-6">
+    // One readable column: forms this short don't gain anything from spreading across a wide screen.
+    <div className="max-w-[920px] space-y-6">
       <PageHeader title="Settings" description="Model provider keys and how questions are routed to models." />
 
-      <nav aria-label="Settings sections" className="flex flex-wrap gap-1.5">
+      {/* Jump links, not actions: quiet text so they don't read as a row of buttons or as tabs with nothing selected. */}
+      <nav aria-label="Settings sections" className="-ml-2.5 flex flex-wrap items-center gap-x-0.5 gap-y-1">
         {SECTIONS.map((s) => (
           <a
             key={s.id}
             href={`#${s.id}`}
-            className={btnSm.secondary}
+            className={cx(btnSm.ghost, "text-body hover:text-ink")}
           >
             {s.label}
           </a>
@@ -396,338 +499,15 @@ export function SettingsView() {
         </Notice>
       )}
 
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
-        <form id="provider-key" ref={keyCardRef} onSubmit={handleSaveKey} className={cx(cardCls, "scroll-mt-28 space-y-4 p-5 sm:p-6")}>
-          <div>
-            <h2 className={sectionTitleCls}>Provider key</h2>
-            <p className="mt-1 text-xs text-secondary">Keys are encrypted at rest and can&apos;t be read back after saving.</p>
-          </div>
-          <RichSelect
-            label="Provider"
-            value={providerId}
-            options={providerOptions}
-            placeholder={isLoading ? "Loading providers…" : "No providers available"}
-            disabled={providerOptions.length === 0}
-            onChange={(v) => {
-              setChosenProvider(v);
-              setApiKey("");
-              setShowKey(false);
-              setSaveMsg(null);
-              setProbeMsg(null);
-              setConfirmRemoveKey(false);
-            }}
-          />
-          <div className="space-y-1.5">
-            <label htmlFor="provider-api-key" className="block text-sm font-medium text-body">
-              {provider?.configured ? "Replace API key" : "API key"}
-            </label>
-            <div className="relative">
-              <input
-                ref={apiKeyInputRef}
-                id="provider-api-key"
-                type={showKey ? "text" : "password"}
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder={provider?.configured ? "Paste a new key to replace the saved one" : "Paste API key"}
-                autoComplete="new-password"
-                spellCheck={false}
-                className={cx(inputCls, "pr-11")}
-              />
-              <button
-                type="button"
-                onClick={() => setShowKey((s) => !s)}
-                aria-label={showKey ? "Hide API key" : "Show API key"}
-                aria-pressed={showKey}
-                className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-secondary transition-colors hover:text-ink"
-              >
-                {showKey ? (
-                  <Icon name="eye-off" className="h-4 w-4" />
-                ) : (
-                  <Icon name="eye" className="h-4 w-4" />
-                )}
-              </button>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="submit" disabled={!apiKey.trim() || saving || removingKey} className={btn.primary}>
-              {saving && <Spinner />}
-              {saving ? "Saving…" : "Save key"}
-            </button>
-            {provider?.configured && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void handleTestProvider()}
-                  disabled={probing || removingKey || !providerId || Boolean(apiKey.trim())}
-                  className={btn.secondary}
-                  title={apiKey.trim() ? "Save the new key first; the test uses the saved key" : undefined}
-                >
-                  {probing && <Spinner />}
-                  {probing ? "Testing…" : "Test saved key"}
-                </button>
-                {confirmRemoveKey ? (
-                  <span className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={removingKey}
-                      onClick={() => void handleRemoveKey()}
-                      className={dangerConfirmBtnCls}
-                    >
-                      {removingKey && <Spinner />}
-                      Confirm remove
-                    </button>
-                    <button
-                      ref={cancelRemoveKeyRef}
-                      type="button"
-                      disabled={removingKey}
-                      onClick={() => setConfirmRemoveKey(false)}
-                      className={btn.ghost}
-                    >
-                      Cancel
-                    </button>
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={saving || probing || removingKey}
-                    onClick={() => setConfirmRemoveKey(true)}
-                    className={btn.ghost}
-                  >
-                    Remove key
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-          {saveMsg && (
-            <Notice tone={saveMsg.ok ? "ok" : "err"} title={saveMsg.text}>
-              {saveMsg.hint}
-            </Notice>
-          )}
-          {probeMsg && (
-            <Notice tone={probeMsg.ok ? "ok" : "err"} title={probeMsg.text}>
-              {probeMsg.hint}
-            </Notice>
-          )}
-        </form>
-
-        <section id="routing" className={cx(cardCls, "scroll-mt-28 space-y-5 p-5 sm:p-6")}>
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className={sectionTitleCls}>Routing</h2>
-              <p className="mt-1 text-xs text-secondary">Applies to every new question in this workspace.</p>
-            </div>
-            {routing.data && <Badge>{routing.updating ? "Saving…" : `Version ${routing.data.policy_version}`}</Badge>}
-          </div>
-
-          <div className="space-y-4 rounded-lg border border-border bg-panel/40 p-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-secondary">Workspace defaults</h3>
-              <span className="text-2xs text-secondary">Saves immediately on selection</span>
-            </div>
-            <RichSelect
-              label="Routing preset"
-              value={routing.data?.preset ?? ""}
-              placeholder={routing.isLoading ? "Loading…" : "Unavailable"}
-              options={PRESET_OPTIONS}
-              disabled={!routing.data || routing.updating}
-              onChange={(v) => updateRoutingChoice({ preset: v as RoutingPreset })}
-            />
-            <RichSelect
-              label="Fallback"
-              value={routing.data ? (routing.data.fallback_enabled ? "on" : "off") : ""}
-              placeholder={routing.isLoading ? "Loading…" : "Unavailable"}
-              options={FALLBACK_OPTIONS}
-              disabled={!routing.data || routing.updating}
-              onChange={(v) => updateRoutingChoice({ fallback_enabled: v === "on" })}
-            />
-          </div>
-
-          <form
-            className="space-y-4 border-t border-border pt-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              saveRouting();
-            }}
-          >
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-secondary">Cost limit &amp; role overrides</h3>
-              <span className="text-2xs text-secondary">{dirty ? "Unsaved changes — click Save routing" : "Saved with Save routing"}</span>
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="cost-ceiling" className="block text-sm font-medium text-body">
-                Cost limit per question (USD)
-              </label>
-              <input
-                id="cost-ceiling"
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="0.01"
-                value={ceilingDraft}
-                disabled={!routing.data}
-                onChange={(event) => setCeilingDraft(event.target.value)}
-                placeholder="No extra limit"
-                aria-invalid={Boolean(ceilingError)}
-                className={cx(inputCls, ceilingError && "border-err")}
-              />
-              <p className={cx("text-xs", ceilingError ? "text-err" : "text-secondary")}>
-                {ceilingError ?? "A run stops when it would spend more than this (models without declared pricing are skipped while active). Leave empty for no extra limit."}
-              </p>
-            </div>
-
-            {(routeRoles.length > 0 || isLoading) && (
-              <div className="border-t border-border pt-3">
-                <button
-                  type="button"
-                  disabled={routeRoles.length === 0}
-                  aria-expanded={rolesExpanded}
-                  aria-controls="routing-custom-roles"
-                  onClick={() => setCustomRolesOpen((o) => !o)}
-                  className="flex w-full items-center justify-between gap-2 py-1 text-left text-sm font-medium text-body transition-colors hover:text-ink"
-                >
-                  <span className="flex items-center gap-2">
-                    <span>Advanced: Customize per role</span>
-                    {changedRoles.length > 0 && <Badge tone="warn">Edited</Badge>}
-                  </span>
-                  <Icon name="chevron-down" className={cx("h-4 w-4 shrink-0 text-secondary transition-transform", rolesExpanded && "rotate-180")} />
-                </button>
-
-                {rolesExpanded && (
-                  <div id="routing-custom-roles" className="mt-3 space-y-3.5">
-                    <p className="text-xs text-secondary">
-                      Under Balanced, models are tried left to right. Lowest cost, Fastest, and Highest quality automatically reorder the models kept below.
-                    </p>
-                    {routeRoles.map((role) => {
-                      const current = roleDrafts[role] ?? [];
-                      const suggestions = (enabledModelsByRole.get(role) ?? []).filter((m) => !current.includes(m));
-                      const roleLabel = humanize(role);
-                      const errId = `route-${role}-err`;
-                      return (
-                        <div key={role} className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-medium text-body">{roleLabel}</span>
-                          </div>
-                          <div
-                            aria-describedby={roleErrors[role] ? errId : undefined}
-                            className={cx(
-                              "flex min-h-[42px] flex-wrap items-center gap-1.5 rounded-lg border bg-canvas p-2",
-                              roleErrors[role] ? "border-err" : "border-border"
-                            )}
-                          >
-                            {current.map((modelId, idx) => (
-                              <span
-                                key={modelId}
-                                draggable={Boolean(routing.data) && current.length > 1}
-                                onDragStart={() => setDragState({ role, index: idx })}
-                                onDragOver={(e) => {
-                                  if (dragState?.role === role) e.preventDefault();
-                                }}
-                                onDrop={(e) => {
-                                  e.preventDefault();
-                                  if (dragState?.role === role) moveRoleModel(role, dragState.index, idx);
-                                  setDragState(null);
-                                }}
-                                onDragEnd={() => setDragState(null)}
-                                className={cx(
-                                  "inline-flex min-h-[32px] max-w-full items-center gap-0.5 rounded-full border bg-surface px-1.5 py-0.5 font-mono text-xs text-ink",
-                                  dragState?.role === role && dragState.index === idx ? "border-dashed border-ink opacity-60" : "border-border",
-                                  current.length > 1 && "cursor-grab active:cursor-grabbing"
-                                )}
-                              >
-                                {current.length > 1 && (
-                                  <button
-                                    type="button"
-                                    disabled={!routing.data || idx === 0}
-                                    onClick={() => moveRoleModel(role, idx, idx - 1)}
-                                    aria-label={`Move ${modelId} earlier in ${roleLabel}`}
-                                    className="inline-flex h-6 w-6 items-center justify-center rounded-full text-sm leading-none text-secondary transition-colors hover:bg-ink/[0.06] hover:text-ink disabled:opacity-30"
-                                  >
-                                    ‹
-                                  </button>
-                                )}
-                                <span className="break-all px-1">{modelId}</span>
-                                {current.length > 1 && (
-                                  <button
-                                    type="button"
-                                    disabled={!routing.data || idx === current.length - 1}
-                                    onClick={() => moveRoleModel(role, idx, idx + 1)}
-                                    aria-label={`Move ${modelId} later in ${roleLabel}`}
-                                    className="inline-flex h-6 w-6 items-center justify-center rounded-full text-sm leading-none text-secondary transition-colors hover:bg-ink/[0.06] hover:text-ink disabled:opacity-30"
-                                  >
-                                    ›
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  disabled={!routing.data}
-                                  onClick={() => removeRoleModel(role, idx)}
-                                  aria-label={`Remove ${modelId} from ${roleLabel}`}
-                                  className="inline-flex h-6 w-6 items-center justify-center rounded-full text-sm leading-none text-secondary transition-colors hover:bg-err-soft/50 hover:text-err disabled:opacity-30"
-                                >
-                                  ×
-                                </button>
-                              </span>
-                            ))}
-                            <AddModelPopover
-                              roleLabel={roleLabel}
-                              options={suggestions}
-                              disabled={!routing.data}
-                              onAdd={(modelId) => addRoleModel(role, modelId)}
-                            />
-                          </div>
-                          {roleErrors[role] && (
-                            <p id={errId} className="text-xs text-err">
-                              {roleErrors[role]}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {(rolesExpanded || dirty) && (
-              <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
-                <button type="submit" className={btn.primary} disabled={!canSaveRouting}>
-                  {routing.updating && <Spinner />}
-                  Save routing
-                </button>
-                {dirty && (
-                  <button
-                    type="button"
-                    className={btn.ghost}
-                    onClick={() => {
-                      setRoleDraftState(savedRoutes);
-                      setCeilingDraft(savedCeiling);
-                      setRoutingMsg(null);
-                    }}
-                  >
-                    Reset
-                  </button>
-                )}
-                {dirty && <span className="text-xs text-secondary">Unsaved changes</span>}
-              </div>
-            )}
-          </form>
-          {routingMsg && (
-            <Notice tone={routingMsg.ok ? "ok" : "err"} title={routingMsg.text}>
-              {routingMsg.hint}
-            </Notice>
-          )}
-          {routing.error && <Notice tone="err" title="Couldn't load routing">{errorMessage(routing.error)}</Notice>}
-        </section>
-      </div>
-
-      <div id="time-zone" className="scroll-mt-28">
-        <BusinessTimezone workspaceId={ws.id} />
-      </div>
-
       <section id="providers" className={cx(cardCls, "scroll-mt-28 space-y-4 p-5 sm:p-6")}>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className={sectionTitleCls}>Providers</h2>
+          <div>
+            <h2 className={sectionTitleCls}>Model providers</h2>
+            <p className="mt-1 max-w-[620px] text-xs leading-relaxed text-secondary">
+              Add an API key for each provider you want to use. Under each one are its models and what Ledgerline uses them for; a model can run
+              once its provider has a key.
+            </p>
+          </div>
           {data && (
             <span className="text-xs text-secondary">
               {configuredCount} of {data.providers.length} ready
@@ -737,66 +517,269 @@ export function SettingsView() {
         {isLoading && <div className="h-80 animate-pulse rounded bg-panel" aria-hidden="true" />}
         {error && <Notice tone="err" title="Couldn't load providers">{errorMessage(error)}</Notice>}
         {data && data.providers.length > 0 && (
-          <div className="rounded-lg border border-border text-sm">
-            <div
-              aria-hidden="true"
-              className="hidden gap-4 bg-panel px-3.5 py-2.5 text-xs font-medium text-secondary sm:flex"
-            >
-              <span className="w-[28%]">Provider</span>
-              <span className="flex-1">Models</span>
-              <span className="w-[120px] text-right">Status</span>
-              <span className="w-[224px]" />
-            </div>
-            <ul aria-label="Providers">
-              {data.providers.map((p) => {
-                const models = data.models.filter((m) => m.provider_id === p.provider_id && m.enabled);
-                return (
-                  <li
-                    key={p.provider_id}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2.5 border-t border-border px-3.5 py-3 first:border-t-0 sm:flex sm:items-start sm:first:border-t"
-                  >
-                    <span className="order-1 inline-flex min-w-0 items-center gap-2.5 font-medium text-ink sm:w-[28%] sm:flex-none">
+          <ul aria-label="Providers" className="divide-y divide-border rounded-lg border border-border text-sm">
+            {data.providers.map((p) => {
+              const models = data.models.filter((m) => m.provider_id === p.provider_id);
+              return (
+                // One block per provider: who it is and whether it is ready on the first line, then every model it
+                // offers on lines of their own, where there is room to read the names.
+                <li key={p.provider_id} className="px-3.5 py-3.5 sm:px-4">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <span className="inline-flex min-h-[28px] min-w-0 items-center gap-2.5 text-base font-medium text-ink">
                       <ProviderLogo providerId={p.provider_id} />
                       {providerLabel(p.provider_id)}
                     </span>
-                    <span className="order-3 min-w-0 text-secondary sm:order-2 sm:flex-1">
-                      {models.length ? <Details models={models.map((m) => ({ id: m.model_id, roles: m.roles }))} /> : "None enabled"}
-                    </span>
-                    <span className="order-2 justify-self-end sm:order-3 sm:w-[120px] sm:text-right">
-                      {p.key_status === "needs_key" ? (
-                        <Badge tone="err" dot>
-                          Key unreadable
-                        </Badge>
-                      ) : p.configured ? (
-                        <Badge tone="ok" dot>
-                          Ready
-                        </Badge>
-                      ) : (
-                        <Badge tone="warn" dot>
-                          Needs a key
-                        </Badge>
-                      )}
-                    </span>
-                    <span className="order-4 flex flex-wrap items-start justify-end gap-2 sm:min-w-[224px] sm:max-w-[280px]">
+                    {p.key_status === "needs_key" ? (
+                      <Badge tone="err" dot>
+                        Key unreadable
+                      </Badge>
+                    ) : p.configured ? (
+                      <Badge tone="ok" dot>
+                        Ready
+                      </Badge>
+                    ) : (
+                      <Badge tone="warn" dot>
+                        Needs a key
+                      </Badge>
+                    )}
+                    <span className="ml-auto flex flex-wrap items-start justify-end gap-2">
                       {ops.data?.available.includes(providerSwitchId(p.provider_id)) && (
                         <PauseControl switchId={providerSwitchId(p.provider_id)} data={ops.data} />
                       )}
                       <button
                         type="button"
-                        onClick={() => selectProviderForKey(p.provider_id)}
+                        aria-expanded={keyOpen && providerId === p.provider_id}
+                        onClick={() => (keyOpen && providerId === p.provider_id ? closeKeyEditor() : selectProviderForKey(p.provider_id))}
                         className={btnSm.secondary}
                       >
                         {p.configured ? "Manage key" : "Add key"}
                         <span className="sr-only"> for {providerLabel(p.provider_id)}</span>
                       </button>
                     </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+                  </div>
+                  {/* Indented to sit under the provider's name, past its logo. */}
+                  <div className="mt-2 sm:pl-[38px]">
+                    <ModelList models={models.map((m) => ({ id: m.model_id, roles: m.roles, enabled: m.enabled }))} hasKey={p.configured} />
+                  </div>
+                  {keyOpen && providerId === p.provider_id && keyEditor}
+                </li>
+              );
+            })}
+          </ul>
         )}
       </section>
+
+      <section id="routing" className={cx(cardCls, "scroll-mt-28 space-y-5 p-5 sm:p-6")}>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className={sectionTitleCls}>Routing</h2>
+            <p className="mt-1 text-xs text-secondary">How Ledgerline chooses a model for each new question in this workspace.</p>
+          </div>
+          {routing.data && (
+            <span className="shrink-0 text-xs text-secondary">{routing.updating ? "Saving…" : `Policy version ${routing.data.policy_version}`}</span>
+          )}
+        </div>
+
+        {/* These two apply as soon as they are chosen; the hint under each says so. */}
+        <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
+          <RichSelect
+            label="Routing preset"
+            hint="Which models are preferred. Applies as soon as you choose."
+            value={routing.data?.preset ?? ""}
+            placeholder={routing.isLoading ? "Loading…" : "Unavailable"}
+            options={PRESET_OPTIONS}
+            disabled={!routing.data || routing.updating}
+            onChange={(v) => updateRoutingChoice({ preset: v as RoutingPreset })}
+          />
+          <RichSelect
+            label="Fallback"
+            hint="Whether the next model is tried when one fails. Applies as soon as you choose."
+            value={routing.data ? (routing.data.fallback_enabled ? "on" : "off") : ""}
+            placeholder={routing.isLoading ? "Loading…" : "Unavailable"}
+            options={FALLBACK_OPTIONS}
+            disabled={!routing.data || routing.updating}
+            onChange={(v) => updateRoutingChoice({ fallback_enabled: v === "on" })}
+          />
+        </div>
+
+        <form
+          className="space-y-4 border-t border-border pt-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveRouting();
+          }}
+        >
+          <div className="max-w-[420px] space-y-1.5">
+            <label htmlFor="cost-ceiling" className="block text-sm font-medium text-body">
+              Cost limit per question (USD)
+            </label>
+            <input
+              id="cost-ceiling"
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="0.01"
+              value={ceilingDraft}
+              disabled={!routing.data}
+              onChange={(event) => setCeilingDraft(event.target.value)}
+              placeholder="No extra limit"
+              aria-invalid={Boolean(ceilingError)}
+              className={cx(inputCls, ceilingError && "border-err")}
+            />
+            <p className={cx("text-xs", ceilingError ? "text-err" : "text-secondary")}>
+              {ceilingError ?? "A run stops when it would spend more than this (models without declared pricing are skipped while active). Leave empty for no extra limit."}
+            </p>
+          </div>
+
+          {(routeRoles.length > 0 || isLoading) && (
+            <div className="border-t border-border pt-3">
+              <button
+                type="button"
+                disabled={routeRoles.length === 0}
+                aria-expanded={rolesExpanded}
+                aria-controls="routing-custom-roles"
+                onClick={() => setCustomRolesOpen((o) => !o)}
+                className="flex min-h-[32px] w-full items-center justify-between gap-2 rounded-md text-left text-sm font-medium text-body transition-colors hover:text-ink disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-body"
+              >
+                <span className="flex items-center gap-2">
+                  <span>Advanced: Customize per role</span>
+                  {changedRoles.length > 0 && <Badge tone="warn">Edited</Badge>}
+                </span>
+                <Icon name="chevron-down" className={cx("h-4 w-4 shrink-0 text-secondary transition-transform", rolesExpanded && "rotate-180")} />
+              </button>
+
+              {rolesExpanded && (
+                <div id="routing-custom-roles" className="mt-3 space-y-3.5">
+                  <p className="text-xs text-secondary">
+                    Under Balanced, models are tried left to right. Lowest cost, Fastest, and Highest quality automatically reorder the models kept below.
+                  </p>
+                  {routeRoles.map((role) => {
+                    const current = roleDrafts[role] ?? [];
+                    const suggestions = (enabledModelsByRole.get(role) ?? []).filter((m) => !current.includes(m));
+                    const roleLabel = humanize(role);
+                    const errId = `route-${role}-err`;
+                    return (
+                      <div key={role} className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-medium text-body">{roleLabel}</span>
+                        </div>
+                        <div
+                          aria-describedby={roleErrors[role] ? errId : undefined}
+                          className={cx(
+                            "flex min-h-[42px] flex-wrap items-center gap-1.5 rounded-lg border bg-canvas p-2",
+                            roleErrors[role] ? "border-err" : "border-border"
+                          )}
+                        >
+                          {current.map((modelId, idx) => (
+                            <span
+                              key={modelId}
+                              draggable={Boolean(routing.data) && current.length > 1}
+                              onDragStart={() => setDragState({ role, index: idx })}
+                              onDragOver={(e) => {
+                                if (dragState?.role === role) e.preventDefault();
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                if (dragState?.role === role) moveRoleModel(role, dragState.index, idx);
+                                setDragState(null);
+                              }}
+                              onDragEnd={() => setDragState(null)}
+                              className={cx(
+                                "inline-flex min-h-[28px] max-w-full items-center gap-0.5 rounded-md border bg-surface px-1 font-mono text-xs text-ink",
+                                dragState?.role === role && dragState.index === idx ? "border-dashed border-ink opacity-60" : "border-border",
+                                current.length > 1 && "cursor-grab active:cursor-grabbing"
+                              )}
+                            >
+                              {current.length > 1 && (
+                                <button
+                                  type="button"
+                                  disabled={!routing.data || idx === 0}
+                                  onClick={() => moveRoleModel(role, idx, idx - 1)}
+                                  aria-label={`Move ${modelId} earlier in ${roleLabel}`}
+                                  className={CHIP_ICON_BTN}
+                                >
+                                  ‹
+                                </button>
+                              )}
+                              <span className="break-all px-1">{modelId}</span>
+                              {current.length > 1 && (
+                                <button
+                                  type="button"
+                                  disabled={!routing.data || idx === current.length - 1}
+                                  onClick={() => moveRoleModel(role, idx, idx + 1)}
+                                  aria-label={`Move ${modelId} later in ${roleLabel}`}
+                                  className={CHIP_ICON_BTN}
+                                >
+                                  ›
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={!routing.data}
+                                onClick={() => removeRoleModel(role, idx)}
+                                aria-label={`Remove ${modelId} from ${roleLabel}`}
+                                className={cx(CHIP_ICON_BTN, "ml-0.5 hover:!bg-err-soft hover:!text-err")}
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))}
+                          <AddModelPopover
+                            roleLabel={roleLabel}
+                            options={suggestions}
+                            disabled={!routing.data}
+                            onAdd={(modelId) => addRoleModel(role, modelId)}
+                          />
+                        </div>
+                        {roleErrors[role] && (
+                          <p id={errId} className="text-xs text-err">
+                            {roleErrors[role]}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Always in view, so it is clear how the cost limit and per-role models get saved. */}
+          {routing.data && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border pt-4">
+              <button type="submit" className={btn.primary} disabled={!canSaveRouting}>
+                {routing.updating && <Spinner />}
+                Save routing
+              </button>
+              {dirty && (
+                <button
+                  type="button"
+                  className={btn.secondary}
+                  disabled={routing.updating}
+                  onClick={() => {
+                    setRoleDraftState(savedRoutes);
+                    setCeilingDraft(savedCeiling);
+                    setRoutingMsg(null);
+                  }}
+                >
+                  Discard changes
+                </button>
+              )}
+              <span className="text-xs text-secondary">{dirty ? "Unsaved changes" : "Saves the cost limit and the per-role models."}</span>
+            </div>
+          )}
+        </form>
+        {routingMsg && (
+          <Notice tone={routingMsg.ok ? "ok" : "err"} title={routingMsg.text}>
+            {routingMsg.hint}
+          </Notice>
+        )}
+        {routing.error && <Notice tone="err" title="Couldn't load routing">{errorMessage(routing.error)}</Notice>}
+      </section>
+
+      <div id="time-zone" className="scroll-mt-28">
+        <BusinessTimezone workspaceId={ws.id} />
+      </div>
 
       <div id="incident-controls" className="scroll-mt-28">
         <IncidentControls />
@@ -805,27 +788,27 @@ export function SettingsView() {
   );
 }
 
-function Details({ models }: { models: { id: string; roles: string[] }[] }) {
+/** 24px move/remove buttons inside a model chip. */
+const CHIP_ICON_BTN =
+  "inline-flex h-6 w-6 items-center justify-center rounded text-sm leading-none text-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent dark:hover:bg-ink/[0.1]";
+
+/** Every model a provider offers, always in view: its id, what it is used for, and whether it can run now. */
+function ModelList({ models, hasKey }: { models: { id: string; roles: string[]; enabled: boolean }[]; hasKey: boolean }) {
+  if (models.length === 0) return <span className="text-sm text-secondary">No models listed</span>;
   return (
-    <details className="group">
-      <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-panel/60 px-2 py-0.5 text-xs font-medium text-body transition-colors hover:border-border-strong hover:bg-panel hover:text-ink [&::-webkit-details-marker]:hidden">
-        <span>
-          {models.length} model{models.length === 1 ? "" : "s"}
-        </span>
-        <Icon name="chevron-down" className="h-3.5 w-3.5 text-secondary transition-transform group-open:rotate-180" />
-      </summary>
-      <ul className="mt-2 space-y-1">
-        {models.map((m) => (
-          <li key={m.id} className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-xs text-ink">{m.id}</span>
-            {m.roles.map((r) => (
-              <span key={r} className="rounded-sm bg-panel px-1.5 py-0.5 text-2xs text-secondary">
-                {r.replaceAll("_", " ")}
-              </span>
-            ))}
-          </li>
-        ))}
-      </ul>
-    </details>
+    <ul className="space-y-1.5">
+      {models.map((m) => (
+        <li key={m.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {/* A fixed column for the name from tablet width up, so the tags of every model line up. */}
+          <span className={cx("font-mono text-sm sm:min-w-[190px]", m.enabled ? "text-ink" : "text-secondary")}>{m.id}</span>
+          {m.roles.map((r) => (
+            <span key={r} className="rounded-sm bg-panel px-1.5 py-0.5 text-2xs text-secondary">
+              {r.replaceAll("_", " ")}
+            </span>
+          ))}
+          {!m.enabled && <span className="text-xs text-secondary">{hasKey ? "Not enabled" : "Needs a key"}</span>}
+        </li>
+      ))}
+    </ul>
   );
 }

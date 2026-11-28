@@ -2,7 +2,7 @@
 
 import React, { useId, useMemo, useState } from "react";
 import { RichSelect } from "@/components/RichSelect";
-import { btn, btnSm, cx, inputSmCls } from "@/components/ui";
+import { btn, cx, inputCls } from "@/components/ui";
 import type { FilterOp, MetricFilter, MetricFunc, NewMetric } from "@/lib/api/semantics";
 import type { SnapshotSummary } from "@/lib/workspace";
 
@@ -144,7 +144,7 @@ export function AddMetricForm({ tables, onAdd }: { tables: TableDetail[]; onAdd:
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block space-y-1.5">
           <span className="block text-sm font-medium text-body">Name</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Net sales" className={inputSmCls} />
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Net sales" className={inputCls} />
         </label>
         {tables.length > 1 && (
           <RichSelect
@@ -186,7 +186,7 @@ export function AddMetricForm({ tables, onAdd }: { tables: TableDetail[]; onAdd:
             onChange={(e) => setCurrency(e.target.value)}
             maxLength={16}
             placeholder="INR, USD…"
-            className={cx(inputSmCls, "font-mono uppercase")}
+            className={cx(inputCls, "font-mono uppercase")}
           />
         </label>
       </div>
@@ -217,12 +217,12 @@ export function AddMetricForm({ tables, onAdd }: { tables: TableDetail[]; onAdd:
                   value={c.value}
                   onChange={(e) => updateCondition(i, { value: e.target.value })}
                   placeholder={c.op === "in" ? "paid, settled" : "Value"}
-                  className={inputSmCls}
+                  className={inputCls}
                 />
               )}
               <button
                 type="button"
-                className={btnSm.ghost}
+                className={btn.ghost}
                 aria-label={`Remove condition ${i + 1}`}
                 onClick={() => setConditions((prev) => prev.filter((_, j) => j !== i))}
               >
@@ -242,7 +242,7 @@ export function AddMetricForm({ tables, onAdd }: { tables: TableDetail[]; onAdd:
         {conditions.length < MAX_CONDITIONS && (
           <button
             type="button"
-            className={btnSm.ghost}
+            className={btn.ghost}
             onClick={() => setConditions((prev) => [...prev, { field_id: "", op: "eq", value: "" }])}
           >
             + Add a condition

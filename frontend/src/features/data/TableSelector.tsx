@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { SearchInput, btn } from "@/components/ui";
+import { SearchInput, btnSm } from "@/components/ui";
 import type { DiscoveredTable } from "@/lib/api/connectors";
 
 export function tableMeta(t: DiscoveredTable): string {
@@ -39,11 +39,11 @@ export function TableSelector({
           {selected.length} of {tables.length} table{tables.length === 1 ? "" : "s"} selected
           {hiddenSelected > 0 && <span className="text-secondary"> ({hiddenSelected} outside filter)</span>}
         </p>
-        <div className="flex gap-1">
-          <button type="button" className={btn.ghost} onClick={() => setVisible(true)}>
+        <div className="flex gap-2">
+          <button type="button" className={btnSm.secondary} onClick={() => setVisible(true)}>
             {q ? "Select matches" : "Select all"}
           </button>
-          <button type="button" className={btn.ghost} onClick={() => setVisible(false)}>
+          <button type="button" className={btnSm.secondary} onClick={() => setVisible(false)}>
             {q ? "Clear matches" : "Clear"}
           </button>
         </div>

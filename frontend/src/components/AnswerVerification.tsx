@@ -53,8 +53,9 @@ export function AnswerVerification({ outcome, criteria }: { outcome: string | nu
         </summary>
         <ul className="mt-1.5 animate-fade-in space-y-1">
           {criteria.map((c) => (
-            <li key={c.criterion} className="flex gap-2">
-              <span className={c.status === "verified" ? "text-ok" : c.status === "failed" ? "text-err" : "text-secondary"}>
+            // A fixed status column keeps every criterion starting at the same place.
+            <li key={c.criterion} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2">
+              <span className={`whitespace-nowrap ${c.status === "verified" ? "text-ok" : c.status === "failed" ? "text-err" : "text-secondary"}`}>
                 {STATUS_LABELS[c.status] ?? c.status}
               </span>
               <span className="text-body">

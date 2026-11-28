@@ -4,7 +4,7 @@ import React, { useId, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, errorMessage } from "@/lib/api/client";
-import { Badge, Notice, btnSm, cardCls, cx, inputCls, sectionTitleCls } from "@/components/ui";
+import { Badge, Notice, Spinner, btnSm, cardCls, cx, inputCls, sectionTitleCls, textBtnCls } from "@/components/ui";
 import { providerLabel } from "@/lib/workspace";
 import type { OpsSwitchListOut, OpsSwitchOut, SetOpsSwitchRequest } from "@/lib/api/types";
 
@@ -84,6 +84,7 @@ export function PauseControl({ switchId, data }: { switchId: string; data: OpsSw
       />
       <span className="flex flex-wrap gap-2">
         <button type="submit" className={btnSm.primary} disabled={mutation.isPending}>
+          {mutation.isPending && <Spinner />}
           {current ? "Resume" : "Pause"}
         </button>
         <button
@@ -143,7 +144,7 @@ export function IncidentControls() {
           )}
           {query.data && query.data.history.length > 0 && (
             <details className="text-xs text-secondary">
-              <summary className="cursor-pointer list-none text-sm text-ink [&::-webkit-details-marker]:hidden">Recent changes</summary>
+              <summary className={cx(textBtnCls, "list-none [&::-webkit-details-marker]:hidden")}>Recent changes</summary>
               <ul className="mt-2 space-y-1">
                 {query.data.history.slice(0, 10).map((h, i) => (
                   <li key={`${h.switch_id}-${h.changed_at}-${i}`}>

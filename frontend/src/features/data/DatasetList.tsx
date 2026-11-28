@@ -57,7 +57,8 @@ export function DatasetList({
 
   const q = query.trim().toLowerCase();
   const matches = q
-    ? snapshots.filter((s) => `${s.tables.join(" ")} ${s.source_id} ${familyLabel(s.source_family)}`.toLowerCase().includes(q))
+    ? // Includes the name shown on the row (display_name), so typing what you see always finds it.
+      snapshots.filter((s) => `${datasetLabel(s)} ${s.tables.join(" ")} ${s.source_id} ${familyLabel(s.source_family)}`.toLowerCase().includes(q))
     : snapshots;
   const approvedCount = matches.filter((s) => s.approved).length;
   const visible = status === "all" ? matches : matches.filter((s) => Boolean(s.approved) === (status === "approved"));
@@ -92,8 +93,11 @@ export function DatasetList({
                   aria-current={active ? "true" : undefined}
                   onClick={() => onSelect(s.snapshot_id)}
                   className={cx(
-                    "flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors",
-                    active ? "border-border-strong bg-ink/[0.05]" : "border-border bg-surface hover:bg-sidebar"
+                    "flex w-full items-center gap-3 rounded-md border px-3 py-2.5 text-left transition-colors",
+                    // Selected: a firmer edge and a light tint. Hover on the others stays lighter than that.
+                    active
+                      ? "border-ink/50 bg-ink/[0.06] dark:bg-ink/[0.12]"
+                      : "border-ink/20 bg-surface hover:border-ink/40 hover:bg-ink/[0.03] dark:bg-transparent dark:hover:bg-ink/[0.06]"
                   )}
                 >
                   <ConnectorLogo id={logoIdForFamily(s.source_family) ?? "file"} />

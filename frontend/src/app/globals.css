@@ -134,12 +134,29 @@ td {
   mask-image: radial-gradient(ellipse at center, #000 30%, transparent 72%);
 }
 
+/* Ledger ruling behind the landing page's hero: horizontal hairlines, faded out towards the edges. */
+.bg-ledger-lines {
+  background-image: linear-gradient(to bottom, transparent 39px, rgb(var(--pattern-dot)) 39px);
+  background-size: 100% 40px;
+  -webkit-mask-image: radial-gradient(ellipse 62% 72% at 50% 34%, #000 22%, transparent 76%);
+  mask-image: radial-gradient(ellipse 62% 72% at 50% 34%, #000 22%, transparent 76%);
+}
+
 /* Horizontal scrollers (HScroll) show edge fades instead of a bar. */
 .scrollbar-none {
   scrollbar-width: none;
 }
 .scrollbar-none::-webkit-scrollbar {
   display: none;
+}
+/* Wide tables and code keep the thin bar for mouse users, whose wheel can't scroll sideways; touch screens swipe. */
+@media (pointer: coarse) {
+  .scrollbar-touch-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-touch-none::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 :focus-visible {
@@ -173,6 +190,62 @@ td {
   50% {
     opacity: 0;
   }
+}
+
+/* Charts draw themselves once when they appear: bars grow from the baseline a beat apart, lines are wiped in from
+   the left. CSS only, so a React re-render never restarts it; the reduced-motion rule at the end switches it off. */
+@keyframes bar-grow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@keyframes wipe-right {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+.recharts-bar-rectangle > path {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: bar-grow 520ms cubic-bezier(0.2, 0, 0, 1) backwards;
+}
+.recharts-bar-rectangle:nth-child(2) > path { animation-delay: 30ms; }
+.recharts-bar-rectangle:nth-child(3) > path { animation-delay: 60ms; }
+.recharts-bar-rectangle:nth-child(4) > path { animation-delay: 90ms; }
+.recharts-bar-rectangle:nth-child(5) > path { animation-delay: 120ms; }
+.recharts-bar-rectangle:nth-child(6) > path { animation-delay: 150ms; }
+.recharts-bar-rectangle:nth-child(7) > path { animation-delay: 180ms; }
+.recharts-bar-rectangle:nth-child(8) > path { animation-delay: 210ms; }
+.recharts-bar-rectangle:nth-child(n + 9) > path { animation-delay: 240ms; }
+.recharts-line {
+  animation: wipe-right 700ms cubic-bezier(0.2, 0, 0, 1) backwards;
+}
+
+/* Scroll reveal (Reveal in features/landing/motion.tsx). An element is only hidden once the script knows it is
+   below the fold and motion is allowed, so the page reads fine without JavaScript and for reduced motion. */
+.reveal[data-reveal="hidden"] {
+  opacity: 0;
+  translate: 0 18px;
+}
+.reveal[data-reveal="shown"] {
+  transition:
+    opacity 700ms cubic-bezier(0.16, 1, 0.3, 1),
+    translate 700ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+/* A hairline inside a revealed block that draws itself from the left as the block arrives. */
+.reveal .reveal-rule {
+  transform-origin: left center;
+  transition: scale 900ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition-delay: inherit;
+}
+.reveal[data-reveal="hidden"] .reveal-rule {
+  scale: 0 1;
 }
 
 .overflow-x-auto:focus-visible,

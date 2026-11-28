@@ -2,14 +2,14 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
-import { btn } from "@/components/ui";
+import { btn, popoverCls } from "@/components/ui";
 
 /** Widest the menu can grow (it sizes to its longest item); used to decide which edge it opens from. */
 const MENU_WIDTH_PX = 300;
 // Keyboard focus shows the app's standard 2px focus outline (from globals.css), drawn inside the item; the tint
 // alone was about 1.1:1 against the menu and invisible to most people.
 const ITEM_CLS =
-  "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-base text-ink hover:bg-ink/[0.05] focus:bg-ink/[0.05] focus-visible:[outline-offset:-2px] dark:hover:bg-ink/[0.08] dark:focus:bg-ink/[0.08]";
+  "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-base text-ink hover:bg-ink/[0.07] focus:bg-ink/[0.07] focus-visible:[outline-offset:-2px] dark:hover:bg-ink/[0.1] dark:focus:bg-ink/[0.1]";
 /** Both plain items and on/off items take part in focus and arrow-key movement. */
 const ITEM_SELECTOR = "[role=menuitem],[role=menuitemcheckbox]";
 
@@ -32,10 +32,13 @@ export function ActionMenu({
   actions,
   disabled = false,
   notice,
+  triggerClassName = btn.secondary,
 }: {
   menuLabel: string;
   triggerText?: React.ReactNode;
   triggerLabel?: string;
+  /** Button style of the trigger. Outlined by default so it reads as a control next to other buttons. */
+  triggerClassName?: string;
   actions: MenuAction[];
   disabled?: boolean;
   notice?: React.ReactNode;
@@ -134,7 +137,7 @@ export function ActionMenu({
           disabled={disabled}
           onClick={() => setOpen((v) => !v)}
           aria-label={triggerLabel ?? (triggerText === "More" ? "More actions" : undefined)}
-          className={btn.ghost}
+          className={triggerClassName}
         >
           {triggerText}
           <Icon name="chevron-down" className="h-3.5 w-3.5" />
@@ -146,7 +149,7 @@ export function ActionMenu({
           tabIndex={-1}
           aria-label={menuLabel}
           onKeyDown={onMenuKey}
-          className={`absolute top-full z-30 mt-1 w-max min-w-[220px] max-w-[min(300px,calc(100vw-2rem))] animate-pop-in rounded-xl border border-ink/[0.08] bg-popover p-1 shadow-pop ${
+          className={`absolute top-full z-30 mt-1 w-max min-w-[220px] max-w-[min(300px,calc(100vw-2rem))] animate-pop-in p-1 ${popoverCls} ${
             alignRight ? "right-0 origin-top-right" : "left-0 origin-top-left"
           }`}
         >

@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
-import { btn, cx, inputCls } from "@/components/ui";
+import { btn, cx, dialogCls, inputCls, outlineCls, overlayCls, popoverCls } from "@/components/ui";
 import { apiFetch } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 import { useReturnFocus } from "@/lib/focus";
@@ -164,7 +164,8 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
         aria-label={`Workspace: ${current.name}. Switch workspace`}
         title={collapsed ? `Workspace: ${current.name}` : undefined}
         className={cx(
-          "flex items-center rounded-lg border border-border bg-surface text-left transition-colors hover:border-border-strong hover:bg-ink/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:hover:bg-ink/[0.08]",
+          "flex items-center rounded-md text-left transition-colors",
+          outlineCls,
           collapsed ? "h-8 w-8 justify-center" : "min-h-[32px] w-full justify-between gap-1.5 px-2 py-1",
         )}
       >
@@ -176,7 +177,7 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
               <span className="grid h-4 w-4 shrink-0 place-items-center rounded bg-accent/15 text-[10px] font-semibold text-accent">
                 {initial}
               </span>
-              <span className="truncate text-[12.5px] font-medium text-ink">{current.name}</span>
+              <span className="truncate text-sm font-medium text-ink">{current.name}</span>
             </span>
             <Icon name="chevron-down" className="h-3.5 w-3.5 shrink-0 text-secondary" />
           </>
@@ -191,11 +192,12 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
           aria-label="Workspaces"
           onKeyDown={onMenuKey}
           className={cx(
-            "absolute z-40 mt-1.5 origin-top-left animate-pop-in rounded-xl border border-ink/[0.08] bg-popover p-1.5 shadow-pop dark:border-border-strong",
+            "absolute z-40 mt-1.5 origin-top-left animate-pop-in p-1",
+            popoverCls,
             collapsed ? "left-0 w-56" : "left-0 right-0 min-w-[200px]",
           )}
         >
-          <p className="px-2 py-1 text-[11px] font-medium uppercase tracking-wider text-secondary">Workspaces</p>
+          <p className="px-2 py-1 text-2xs font-medium uppercase tracking-wider text-secondary">Workspaces</p>
           <div className="max-h-52 space-y-0.5 overflow-y-auto">
             {list.map((ws) => {
               const selected = ws.workspace_id === activeId;
@@ -207,9 +209,9 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
                   aria-checked={selected}
                   onClick={() => selectWorkspace(ws)}
                   className={cx(
-                    "flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition-colors",
+                    "flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-sm transition-colors",
                     ITEM_FOCUS,
-                    selected ? "bg-ink/[0.08] font-medium text-ink dark:bg-ink/[0.14]" : "text-body hover:bg-ink/[0.05] hover:text-ink dark:hover:bg-ink/[0.08]",
+                    selected ? "bg-ink/[0.08] font-medium text-ink dark:bg-ink/[0.14]" : "text-body hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]",
                   )}
                 >
                   <span className="min-w-0 truncate">{ws.name}</span>
@@ -228,7 +230,7 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
                 setCreateOpen(true);
               }}
               className={cx(
-                "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] font-medium text-accent transition-colors hover:bg-ink/[0.05] dark:hover:bg-ink/[0.08]",
+                "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm font-medium text-accent transition-colors hover:bg-ink/[0.07] dark:hover:bg-ink/[0.1]",
                 ITEM_FOCUS,
               )}
             >
@@ -252,10 +254,14 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
 
       <Dialog.Root open={createOpen} onOpenChange={setCreateOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in dark:bg-black/65" />
+          <Dialog.Overlay className={overlayCls} />
           <Dialog.Content
             onCloseAutoFocus={returnFocus}
-            className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,400px)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-ink/[0.08] bg-popover p-5 shadow-pop focus:outline-none data-[state=closed]:animate-dialog-out data-[state=open]:animate-dialog-in dark:border-border-strong">
+            className={cx(
+              "fixed left-1/2 top-1/2 z-50 w-[min(92vw,400px)] -translate-x-1/2 -translate-y-1/2 p-5 focus:outline-none data-[state=closed]:animate-dialog-out data-[state=open]:animate-dialog-in",
+              dialogCls,
+            )}
+          >
             <Dialog.Title className="text-base font-semibold text-ink">Create workspace</Dialog.Title>
             <Dialog.Description className="mt-1 text-sm text-secondary">
               Each workspace isolates its own datasets, runs, pinned answers, and model keys.
@@ -298,7 +304,7 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
               )}
               <div className="flex items-center justify-end gap-2 pt-2">
                 <Dialog.Close asChild>
-                  <button type="button" className={btn.ghost}>
+                  <button type="button" className={btn.secondary}>
                     Cancel
                   </button>
                 </Dialog.Close>

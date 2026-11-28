@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useId, useMemo, useState } from "react";
-import { btn, cx, inputCls } from "@/components/ui";
+import { btn, btnSm, cx, inputCls, segmentTrackCls, selectedCls } from "@/components/ui";
 import {
   ConnectorDef,
   DetectedFormat,
@@ -134,7 +134,7 @@ export function FileSource({
 
   return (
     <div className="space-y-4">
-      <div role="tablist" aria-label="Import method" className="inline-flex rounded-lg border border-border bg-panel p-0.5">
+      <div role="tablist" aria-label="Import method" className={cx("inline-flex", segmentTrackCls)}>
         {(
           [
             { key: "file", label: draft.file ? "Upload file · ready" : "Upload file" },
@@ -151,8 +151,8 @@ export function FileSource({
               disabled={disabled}
               onClick={() => source.setMode(tab.key)}
               className={cx(
-                "min-h-[30px] rounded-md px-3 text-xs font-medium transition-colors",
-                active ? "bg-surface text-ink shadow-sm" : "text-secondary hover:text-ink",
+                "min-h-[28px] rounded px-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+                active ? cx(selectedCls, "text-ink") : "text-secondary hover:text-ink",
               )}
             >
               {tab.label}
@@ -223,7 +223,7 @@ export function FileSource({
               Paste CSV text
             </label>
             {hasPaste && (
-              <button type="button" disabled={disabled} onClick={() => source.setText("")} className="text-xs text-secondary underline-offset-4 hover:text-ink hover:underline">
+              <button type="button" disabled={disabled} onClick={() => source.setText("")} className={btnSm.ghost}>
                 Clear text
               </button>
             )}

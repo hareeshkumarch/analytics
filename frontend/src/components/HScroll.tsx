@@ -7,11 +7,15 @@ export function HScroll({
   className = "",
   fadeFrom = "from-surface",
   label,
+  bar = false,
 }: {
   children: React.ReactNode;
   className?: string;
+  /** Colour the edge fades blend into: the background the content sits on (`from-canvas`, `from-panel`…). */
   fadeFrom?: string;
   label?: string;
+  /** Keep a thin scrollbar for mouse users. Use it for tables and code; leave it off for tab strips. */
+  bar?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
@@ -45,7 +49,7 @@ export function HScroll({
     <div className={`relative overflow-hidden ${className}`}>
       <div
         ref={ref}
-        className="scrollbar-none relative overflow-x-auto overscroll-x-contain"
+        className={`${bar ? "scrollbar-touch-none" : "scrollbar-none"} relative overflow-x-auto overscroll-x-contain`}
         tabIndex={scrollable ? 0 : undefined}
         role={scrollable ? "region" : undefined}
         aria-label={scrollable ? label ?? "Scrollable content" : undefined}

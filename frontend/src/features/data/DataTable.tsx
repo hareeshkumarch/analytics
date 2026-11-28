@@ -91,7 +91,7 @@ export function DataTable({
     );
   }
   return (
-    <HScroll className="rounded-lg border border-border" label={label}>
+    <HScroll bar className="rounded-lg border border-border" label={label}>
       {table}
     </HScroll>
   );

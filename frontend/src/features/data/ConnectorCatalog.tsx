@@ -53,7 +53,7 @@ export function ConnectorCatalog({ onSelect }: { onSelect: (id: ConnectorId) => 
               <button
                 type="button"
                 onClick={() => onSelect(c.id)}
-                className="flex h-full w-full items-start gap-3 rounded-lg border border-border bg-surface p-3.5 text-left transition-colors hover:border-border-strong hover:bg-sidebar"
+                className="flex h-full w-full items-start gap-3 rounded-md border border-ink/20 bg-surface p-3.5 text-left transition-colors hover:border-ink/45 hover:bg-panel dark:bg-transparent dark:hover:bg-ink/[0.06]"
               >
                 <ConnectorLogo id={c.id} size="md" />
                 <span className="min-w-0 flex-1">

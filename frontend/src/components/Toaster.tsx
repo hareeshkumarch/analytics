@@ -21,7 +21,7 @@ export function Toaster() {
       {toasts.map((t) => (
         <div
           key={t.id}
-          className={`pointer-events-auto flex max-w-[min(420px,100%)] items-center gap-2.5 rounded-xl border border-ink/[0.08] bg-popover py-2 pl-3.5 pr-1.5 text-sm text-ink shadow-pop ${
+          className={`pointer-events-auto flex max-w-[min(420px,100%)] items-center gap-2.5 rounded-lg border border-ink/20 bg-popover py-1.5 pl-3.5 pr-1.5 text-sm text-ink shadow-pop ${
             t.leaving ? "animate-toast-out" : "animate-toast-in"
           }`}
         >
@@ -33,7 +33,7 @@ export function Toaster() {
             type="button"
             onClick={() => dismiss(t.id)}
             aria-label="Dismiss"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-secondary transition-colors hover:bg-sidebar hover:text-ink"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]"
           >
             <Icon name="x" className="h-3.5 w-3.5" />
           </button>

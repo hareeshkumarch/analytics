@@ -17,12 +17,12 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
           }}
         />
         <style>{`
-          :root { --bg: #F7F6F2; --fg: #111111; --muted: #787671; --btn-bg: #111111; --btn-fg: #FFFFFF; --bd: #8E8D88; --sec-bg: rgba(17,17,17,0.05); }
-          :root[data-theme="dark"] { --bg: #191816; --fg: #EFEEEA; --muted: #B0AEA8; --btn-bg: #EFEEEA; --btn-fg: #191816; --bd: #716F6A; --sec-bg: rgba(239,238,234,0.15); }
+          :root { --bg: #F7F6F2; --fg: #111111; --muted: #676662; --btn-bg: #111111; --btn-fg: #FFFFFF; --bd: #8E8D88; --sec-bg: #FFFFFF; }
+          :root[data-theme="dark"] { --bg: #191816; --fg: #EFEEEA; --muted: #B0AEA8; --btn-bg: #EFEEEA; --btn-fg: #191816; --bd: #716F6A; --sec-bg: rgba(239,238,234,0.06); }
           body { background: var(--bg); color: var(--fg); font-family: Inter, system-ui, sans-serif; font-size: 14px; margin: 0; padding: 4rem 1rem; }
           main { margin: 0 auto; max-width: 32rem; }
           .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
-          .btn { display: inline-flex; min-height: 32px; align-items: center; padding: 0 0.75rem; font-size: 0.875rem; font-weight: 450; text-decoration: none; cursor: pointer; border-radius: 6px; }
+          .btn { display: inline-flex; min-height: 32px; align-items: center; padding: 0 0.75rem; font-size: 0.875rem; font-weight: 450; font-family: inherit; text-decoration: none; cursor: pointer; border-radius: 3px; }
           .btn-primary { background: var(--btn-bg); color: var(--btn-fg); border: 1px solid var(--btn-bg); }
           .btn-secondary { background: var(--sec-bg); color: var(--fg); border: 1px solid var(--bd); }
         `}</style>

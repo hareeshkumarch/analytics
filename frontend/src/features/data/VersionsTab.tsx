@@ -1,5 +1,5 @@
 import React from "react";
-import { Badge, btn, cx } from "@/components/ui";
+import { Badge, btnSm, cx } from "@/components/ui";
 import { SnapshotSummary, relativeTime } from "@/lib/workspace";
 import { DataTable, cellCls, rowCls } from "@/features/data/DataTable";
 
@@ -44,7 +44,7 @@ export function VersionsTab({
               {s.snapshot_id === snapshot.snapshot_id ? (
                 <span className="text-xs text-secondary">Viewing</span>
               ) : (
-                <button type="button" className={cx(btn.secondary, "px-3")} aria-label={`Open version ${s.version}`} onClick={() => onOpen(s.snapshot_id)}>
+                <button type="button" className={btnSm.secondary} aria-label={`Open version ${s.version}`} onClick={() => onOpen(s.snapshot_id)}>
                   Open
                 </button>
               )}

@@ -20,12 +20,13 @@ export function BusinessTimezone({ workspaceId }: { workspaceId: string }) {
             Business time zone
           </h2>
           <p className="mt-1 text-xs text-secondary">
-            Saves automatically when picked. Dates in questions, such as &ldquo;October&rdquo;, start and end at midnight in this zone.
+            Applies as soon as you choose. Dates in questions, such as &ldquo;October&rdquo;, start and end at midnight in this zone.
             Timestamps stored with a zone are converted to it; timestamps without one are read as already local.
           </p>
         </div>
         {settings.saving && <Badge>Saving…</Badge>}
       </div>
+      <div className="max-w-sm">
       <RichSelect
         label="Time zone"
         searchable
@@ -44,6 +45,7 @@ export function BusinessTimezone({ workspaceId }: { workspaceId: string }) {
           );
         }}
       />
+      </div>
       {error && <Notice tone="err" title={error} />}
       {settings.error && <Notice tone="err" title="Couldn't load workspace settings">{errorMessage(settings.error)}</Notice>}
     </section>

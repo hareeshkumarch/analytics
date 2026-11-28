@@ -8,7 +8,7 @@ import { AnswerVerification } from "@/components/AnswerVerification";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Icon } from "@/components/Icon";
 import { EvidenceContext, SafeMarkdown } from "@/components/SafeMarkdown";
-import { Badge, Details, Notice, btn, btnSm, cx, dangerConfirmBtnCls, inputBaseCls, outlineCls } from "@/components/ui";
+import { Badge, Details, Notice, Spinner, btn, btnSm, chipBtnCls, cx, dangerConfirmBtnCls, inputBaseCls } from "@/components/ui";
 import { AnswerMenu } from "@/features/ask/AnswerMenu";
 import {
   BUDGET_RESOURCES,
@@ -120,7 +120,8 @@ interface AskThreadTurnProps {
   maxClarificationChars?: number;
   registerRef?: (el: HTMLElement | null) => void;
   onPin: (session: Session) => void;
-  onCancel: (session: Session) => void;
+  /** Stops the run. The button shows "Stopping…" until the returned promise settles. */
+  onCancel: (session: Session) => void | Promise<void>;
   onRequestDelete: (session: Session) => void;
   onConfirmDelete: (session: Session) => void;
   onCancelDelete: () => void;
@@ -176,6 +177,7 @@ export function AskThreadTurn({
   const dataset = s.snapshotId ? snapshotById.get(s.snapshotId) : undefined;
   const datasetRemoved = Boolean(s.snapshotId) && !snapshotsLoading && !dataset;
   const isBusy = !isTerminal(s.status);
+  const [stopping, setStopping] = useState(false);
   const isAwaitingInput = s.status === "awaiting_input";
   const isWorking = isBusy && !isAwaitingInput;
   const canCopy = s.status === "completed" && Boolean(s.runId && s.answer);
@@ -254,8 +256,17 @@ export function AskThreadTurn({
                 {statusLabel(s.status)}
               </Badge>
               {isBusy && s.runId && (
-                <button type="button" onClick={() => onCancel(s)} className={btn.secondary}>
-                  Cancel
+                <button
+                  type="button"
+                  disabled={stopping}
+                  onClick={() => {
+                    setStopping(true);
+                    void Promise.resolve(onCancel(s)).finally(() => setStopping(false));
+                  }}
+                  className={btn.secondary}
+                >
+                  {stopping && <Spinner />}
+                  {stopping ? "Stopping…" : "Stop"}
                 </button>
               )}
             </div>
@@ -417,11 +428,11 @@ export function AskThreadTurn({
 
         {/* One row ends every answer: its actions on the left, the technical-details toggle on the right. */}
         {(canPin || canCopy || canDelete || hasTechDetails) && (
-          <div className="-ml-1 flex flex-wrap items-center gap-1">
+          <div className="flex flex-wrap items-center gap-2">
             <div
               ref={actionsRef}
               className={cx(
-                "flex flex-wrap items-center gap-1",
+                "flex flex-wrap items-center gap-2",
                 // Older turns keep their actions out of the way until hovered or focused; touch screens always show them.
                 !isLatestTurn &&
                   !confirmOpen &&
@@ -430,12 +441,12 @@ export function AskThreadTurn({
             >
               {canPin &&
                 (pinnedRunIds.has(s.runId!) ? (
-                  <Link href="/dashboard" className={btn.ghost}>
+                  <Link href="/dashboard" className={btn.secondary}>
                     <Icon name="check" className="h-3.5 w-3.5 text-ok" strokeWidth={2.25} />
                     Pinned · open Dashboard
                   </Link>
                 ) : (
-                  <button type="button" onClick={() => onPin(s)} disabled={pinningRunId === s.runId} className={btn.ghost}>
+                  <button type="button" onClick={() => onPin(s)} disabled={pinningRunId === s.runId} className={btn.secondary}>
                     <Icon name="grid" className="h-3.5 w-3.5" />
                     {pinningRunId === s.runId ? "Pinning…" : "Pin to Dashboard"}
                   </button>
@@ -452,7 +463,7 @@ export function AskThreadTurn({
                       onCancelDelete();
                       requestAnimationFrame(() => actionsRef.current?.querySelector<HTMLButtonElement>("[aria-haspopup='menu']")?.focus());
                     }}
-                    className={btn.ghost}
+                    className={btn.secondary}
                   >
                     Keep it
                   </button>
@@ -538,7 +549,7 @@ export function AskThreadTurn({
                     type="button"
                     disabled={submitting}
                     onClick={() => onAskSuggestion(suggestion, s)}
-                    className={cx(outlineCls, "min-h-[32px] rounded-md px-2.5 py-1.5 text-left text-base text-ink disabled:opacity-50")}
+                    className={chipBtnCls}
                   >
                     {suggestion}
                   </button>
