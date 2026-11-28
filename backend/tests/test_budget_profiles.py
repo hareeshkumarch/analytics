@@ -3,12 +3,14 @@ import os
 import re
 import tempfile
 import unittest
+from decimal import Decimal
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from app.adapters.orchestration import supervisor as supervisor_module
 from app.api.main import create_app
+from app.api.support import workspace_daily_quota
 from app.application.ports.providers import ModelRequest, ModelResponse, ToolCallResult
 from app.application.services.orchestration_service import InvestigationOrchestrator
 from app.bootstrap.container import build_container
@@ -81,13 +83,24 @@ class TestWorkspaceDailyQuota(unittest.TestCase):
             self.assertIn("daily limit of 2", refused.text)
             self.assertEqual(client.post("/api/v1/workspaces/ws2/runs", json=body).status_code, 202)
 
-    def test_no_quota_by_default(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
+    def test_limits_are_on_by_default_and_off_removes_them(self) -> None:
+        with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("WORKSPACE_DAILY_RUN_LIMIT", None)
             os.environ.pop("WORKSPACE_DAILY_COST_LIMIT_USD", None)
+            self.assertEqual(workspace_daily_quota(), (200, Decimal("25")))
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"WORKSPACE_DAILY_RUN_LIMIT": "off", "WORKSPACE_DAILY_COST_LIMIT_USD": "Off"}):
+            self.assertEqual(workspace_daily_quota(), (None, None))
             client = TestClient(create_app(build_container(artifact_root=td)))
             for _ in range(3):
                 self.assertEqual(client.post("/api/v1/workspaces/ws1/runs", json={"question": "q", "background_async": False}).status_code, 202)
+
+    def test_a_bad_limit_fails_loudly_instead_of_meaning_unlimited(self) -> None:
+        for name, raw in (("WORKSPACE_DAILY_RUN_LIMIT", "0"), ("WORKSPACE_DAILY_RUN_LIMIT", "2OO"), ("WORKSPACE_DAILY_COST_LIMIT_USD", "-5"), ("WORKSPACE_DAILY_COST_LIMIT_USD", "NaN")):
+            with self.subTest(raw=raw), patch.dict(os.environ, {name: raw}):
+                with self.assertRaises(ValueError):
+                    workspace_daily_quota()
+                with tempfile.TemporaryDirectory() as td, self.assertRaises(ValueError):
+                    create_app(build_container(artifact_root=td))  # checked at startup, not on the first question
 
 
 if __name__ == "__main__":

@@ -46,6 +46,12 @@ describe("headlineFigure", () => {
     expect(headlineFigure("Churn rose to **4.2%** this quarter.")).toBe("4.2%");
   });
 
+  it("keeps written currencies with their number", () => {
+    expect(headlineFigure("**Rs.1,000** in fees")).toBe("Rs.1,000");
+    expect(headlineFigure("**INR 2.5 crore** booked")).toBe("INR 2.5 crore");
+    expect(headlineFigure("**-Rs 300** net")).toBe("-Rs 300");
+  });
+
   it("ignores bold text without a number", () => {
     expect(headlineFigure("**Note:** no figures here.")).toBeNull();
   });

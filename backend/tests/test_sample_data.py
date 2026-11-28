@@ -30,6 +30,19 @@ class TestSampleData(unittest.TestCase):
         again = self.client.post("/api/v1/workspaces/ws1/samples/inr_acceptance/import").json()["snapshot"]
         self.assertEqual((again["source_id"], again["version"]), (snap["source_id"], 2))
 
+    def test_sample_definitions_only_sum_number_columns_and_read_plainly(self) -> None:
+        snap = self.client.post("/api/v1/workspaces/ws1/samples/inr_acceptance/import").json()["snapshot"]
+        metrics = self.client.get(f"/api/v1/workspaces/ws1/semantics/{snap['snapshot_id']}").json()["metrics"]
+        expressions = {m["expression"] for m in metrics}
+        # fee_id ("FEE-001") and fee_type ("gateway") are text: summing them was approved nonsense.
+        self.assertNotIn("SUM(fee_id)", expressions)
+        self.assertNotIn("SUM(fee_type)", expressions)
+        self.assertIn("SUM(amount_inr)", expressions)
+        names = {m["display_name"] for m in metrics}
+        self.assertIn("Fees total amount (INR)", names)
+        self.assertIn("Orders count", names)
+        self.assertFalse([n for n in names if "_" in n])
+
     def test_uploads_keep_the_name_the_client_sends(self) -> None:
         def extract(name: str | None) -> dict:
             body = {"family": "uploaded_file", "config": {"format": "csv", "raw_base64": "YSxiCjEsMgo=", "table_name": "t"}, "selected_tables": ["t"]}

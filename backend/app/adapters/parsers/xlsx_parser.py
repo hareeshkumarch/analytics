@@ -5,13 +5,14 @@ from typing import Any
 
 import openpyxl
 
-from app.adapters.parsers.inference import infer_table
+from app.adapters.parsers.inference import clean_column_names, clean_label, infer_table
 from app.adapters.parsers.registry import ParsedTable, serialize_arrow_ipc_checked
 from app.domain.errors import LimitExceededError, SecurityPolicyError, ValidationError
 from app.domain.limits import DataLimits
 
 _PRINTER_SETTINGS_PART = re.compile(r"xl/printersettings/printersettings\d+\.bin")
 _EMBEDDED_OBJECT_DIRS = ("xl/activex/", "xl/embeddings/")
+SHEET_NAME_CHARS = 64  # Excel allows 31; a crafted file can carry more, and the name becomes part of a table name
 
 
 def _reject_unsafe_part(lower_name: str) -> None:
@@ -81,16 +82,7 @@ class XlsxFileParser:
                         f"Sheet {sheet_name} exceeds max_columns_per_dataset ({len(raw_headers)})"
                     )
 
-                headers: list[str] = []
-                seen: dict[str, int] = {}
-                for idx, h in enumerate(raw_headers):
-                    name = str(h).strip() if h is not None and str(h).strip() else f"column_{idx + 1}"
-                    if name in seen:
-                        seen[name] += 1
-                        name = f"{name}_{seen[name]}"
-                    else:
-                        seen[name] = 1
-                    headers.append(name)
+                headers = clean_column_names(raw_headers)
 
                 col_lists: list[list[str | None]] = [[] for _ in headers]
                 for row_count, row in enumerate(rows, start=1):
@@ -114,7 +106,7 @@ class XlsxFileParser:
                 arrow_table, col_schemas = infer_table(headers, col_lists, opts.get("date_order"))
                 ipc_bytes = serialize_arrow_ipc_checked(arrow_table, limits, cumulative_bytes)
                 cumulative_bytes += len(ipc_bytes)
-                resolved_name = f"{table_name}__{sheet_name}" if len(sheet_names) > 1 else table_name
+                resolved_name = f"{table_name}__{clean_label(sheet_name, SHEET_NAME_CHARS)}" if len(sheet_names) > 1 else table_name
                 results.append(
                     ParsedTable(
                         table_name=resolved_name,

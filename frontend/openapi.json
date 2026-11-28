@@ -690,6 +690,74 @@
         "title": "MetricDefinitionEdit",
         "type": "object"
       },
+      "MetricFilterIn": {
+        "additionalProperties": false,
+        "properties": {
+          "field_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Field Id",
+            "type": "string"
+          },
+          "op": {
+            "enum": [
+              "eq",
+              "neq",
+              "gt",
+              "gte",
+              "lt",
+              "lte",
+              "in",
+              "is_null",
+              "is_not_null"
+            ],
+            "title": "Op",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "field_id",
+          "op"
+        ],
+        "title": "MetricFilterIn",
+        "type": "object"
+      },
       "ModeUsageOut": {
         "additionalProperties": true,
         "properties": {
@@ -917,6 +985,82 @@
           "avg_latency_ms"
         ],
         "title": "ModelUsageOut",
+        "type": "object"
+      },
+      "NewMetricDefinition": {
+        "additionalProperties": false,
+        "description": "A metric the user defines: an aggregate of one column (or '*' to count rows) with optional AND filters.",
+        "properties": {
+          "currency": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "display_name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "field_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Field Id",
+            "type": "string"
+          },
+          "filters": {
+            "items": {
+              "$ref": "#/components/schemas/MetricFilterIn"
+            },
+            "maxItems": 5,
+            "title": "Filters",
+            "type": "array"
+          },
+          "func": {
+            "enum": [
+              "sum",
+              "avg",
+              "min",
+              "max",
+              "count",
+              "count_distinct"
+            ],
+            "title": "Func",
+            "type": "string"
+          },
+          "table": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Table",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "display_name",
+          "table",
+          "func",
+          "field_id"
+        ],
+        "title": "NewMetricDefinition",
         "type": "object"
       },
       "OpsSwitchListOut": {
@@ -2592,6 +2736,14 @@
       "UpdateSemanticsRequest": {
         "additionalProperties": false,
         "properties": {
+          "add_metrics": {
+            "items": {
+              "$ref": "#/components/schemas/NewMetricDefinition"
+            },
+            "maxItems": 50,
+            "title": "Add Metrics",
+            "type": "array"
+          },
           "expected_version": {
             "minimum": 1.0,
             "title": "Expected Version",

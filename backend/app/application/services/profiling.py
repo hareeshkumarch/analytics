@@ -14,6 +14,9 @@ ISO_CURRENCIES = frozenset(
 )
 MEASURE_HINTS = ("amount", "total", "price", "cost", "revenue", "sales", "fee", "value", "balance", "spend")
 NUMERIC_TYPE_HINTS = ("int", "decimal", "float", "double", "numeric", "real")
+# A column whose name ends in one of these labels or identifies rows ("fee_id", "fee_type", "price_code"), so
+# summing it is meaningless even when it is stored as a number.
+NON_MEASURE_SUFFIXES = frozenset({"id", "key", "code", "type", "name", "status", "category"})
 _TOKEN = re.compile(r"[a-z0-9]+")
 
 
@@ -36,11 +39,29 @@ def _is_numeric(arrow_type: str) -> bool:
 
 
 def _is_measure(col: ColumnSchema) -> bool:
-    if col.currency_code and _is_numeric(col.arrow_type):
-        return True
+    # Only numbers can be summed. Parsers already turn numeric text ("₹1,000.50") into decimals, so a column that
+    # is still text holds labels or identifiers ("FEE-001", "gateway") and SUM over it fails or means nothing.
+    if not _is_numeric(col.arrow_type):
+        return False
     tokens = _tokens(col.name)
-    named_like_measure = any(hint in token for token in tokens for hint in MEASURE_HINTS)
-    return named_like_measure and (_is_numeric(col.arrow_type) or col.arrow_type.lower() in ("string", "utf8", "large_string"))
+    if tokens and tokens[-1] in NON_MEASURE_SUFFIXES:
+        return False
+    if col.currency_code:
+        return True
+    return any(hint in token for token in tokens for hint in MEASURE_HINTS)
+
+
+def _table_label(table_name: str) -> str:
+    """'order_items' -> 'Order items'."""
+    words = " ".join(_tokens(table_name)) or table_name
+    return f"{words[:1].upper()}{words[1:]}"
+
+
+def _sum_display_name(table_name: str, column_name: str, currency: str | None) -> str:
+    """'fees' + 'amount_inr' -> 'Fees total amount (INR)': no underscores, currency moved to the end."""
+    words = [t for t in _tokens(column_name) if not (currency and t == currency.lower())]
+    label = f"{_table_label(table_name)} total {' '.join(words) or 'amount'}"
+    return f"{label} ({currency})" if currency else label
 
 
 def _identifier_column(schema: TableSchema) -> str | None:
@@ -99,23 +120,27 @@ def propose_metrics_from_schema(schema: TableSchema) -> tuple[MetricDefinition, 
         proposals.append(
             MetricDefinition(
                 metric_id=f"{schema.table_name}__{col.name}__sum",
-                display_name=f"{schema.table_name} total {col.name}",
+                display_name=_sum_display_name(schema.table_name, col.name, currency),
                 expression=f"SUM({col.name})",
                 grain=schema.table_name,
                 unit=currency or "units",
                 currency=currency,
                 approved=False,
+                func="sum",
+                field_id=col.name,
             )
         )
     id_column = _identifier_column(schema)
     proposals.append(
         MetricDefinition(
             metric_id=f"{schema.table_name}__row_count",
-            display_name=f"{schema.table_name} count",
+            display_name=f"{_table_label(schema.table_name)} count",
             expression=f"COUNT(DISTINCT {id_column})" if id_column else "COUNT(*)",
             grain=schema.table_name,
             unit="count",
             approved=False,
+            func="count_distinct" if id_column else "count",
+            field_id=id_column or "*",
         )
     )
     return tuple(proposals)

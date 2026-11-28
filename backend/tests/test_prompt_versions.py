@@ -78,6 +78,13 @@ class TestEveryModelCallRecordsItsTemplate(unittest.TestCase):
                 self.assertTrue(expected <= {a.prompt_id for a in attempts}, {a.prompt_id for a in attempts})
                 specialist_systems = [s for role, s in systems if role == "data_specialist"]
                 self.assertTrue(all(s.startswith(prompts.SPECIALIST.text) for s in specialist_systems))
+                # The planner's objective is shaped by data, so it stays out of the system prompt.
+                self.assertTrue(specialist_systems)
+                for system in specialist_systems:
+                    task_line, snapshot_line = system.splitlines()[-2:]
+                    self.assertRegex(task_line, r"^Task \S+$")
+                    self.assertTrue(snapshot_line.startswith("Dataset snapshot: "))
+                    self.assertNotIn("Answer the question with figures", system)
 
 
 class TestApi(unittest.TestCase):

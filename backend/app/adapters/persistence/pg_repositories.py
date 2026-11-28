@@ -907,6 +907,14 @@ class PgSnapshotRepository:
                         db.add(sem_row)
                         db.flush()
 
+    def current_snapshot_id_for_source(self, workspace_id: str, source_id: str) -> str | None:
+        """The source's latest saved snapshot, read before a re-import replaces it (definitions carry over)."""
+        with self._sf() as db:
+            src = db.get(SourceRow, source_id)
+            if src is None or src.workspace_id != workspace_id:
+                return None
+            return src.current_snapshot_id
+
     def get_snapshot(self, snapshot_id: str) -> dict[str, Any] | None:
         with self._sf() as db:
             snap = db.get(SnapshotManifestRow, snapshot_id)
@@ -1079,8 +1087,10 @@ class PgSnapshotRepository:
         metric_edits: list[dict[str, Any]],
         *,
         remove_metric_ids: list[str] | None = None,
+        add_metrics: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """Record an edited semantic version while preserving prior versions as history."""
+        """Record an edited semantic version while preserving prior versions as history. `add_metrics` are complete,
+        already-validated user definitions appended after the existing ones."""
         edits_by_id = {str(e["metric_id"]): e for e in metric_edits}
         removed = set(remove_metric_ids or ())
         try:
@@ -1109,6 +1119,7 @@ class PgSnapshotRepository:
                             if "currency" in edit:
                                 updated["currency"] = edit["currency"]
                         next_metrics.append(updated)
+                    next_metrics.extend(dict(m) for m in add_metrics or ())
                     next_version = current.version + 1
                     next_defs = {
                         **current.definitions_json,

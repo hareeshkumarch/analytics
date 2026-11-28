@@ -1,7 +1,9 @@
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
@@ -9,7 +11,8 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.adapters.persistence.crypto import CredentialCipher
-from app.api.main import create_app, validate_loopback_bind
+from app.api.main import create_app, is_public_client, validate_loopback_bind
+from app.api.serve import bind_address
 from app.bootstrap.container import build_container
 from app.domain.errors import SecurityPolicyError
 
@@ -19,6 +22,36 @@ class TestApiAndInfra(unittest.TestCase):
         validate_loopback_bind("127.0.0.1")
         with self.assertRaises(SecurityPolicyError):
             validate_loopback_bind("0.0.0.0")
+
+    def test_the_launcher_enforces_the_loopback_bind(self) -> None:
+        cases = [
+            ({}, ("127.0.0.1", 8000)),
+            ({"API_HOST": "localhost", "API_PORT": "9000"}, ("localhost", 9000)),
+            ({"API_HOST": "0.0.0.0", "API_PUBLISHED_ON_LOOPBACK": "1"}, ("0.0.0.0", 8000)),  # the Compose container
+        ]
+        for env, expected in cases:
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=False):
+                for name in {"API_HOST", "API_PORT", "API_PUBLISHED_ON_LOOPBACK"} - env.keys():
+                    os.environ.pop(name, None)
+                self.assertEqual(bind_address(), expected)
+        for env in ({"API_HOST": "0.0.0.0"}, {"API_HOST": "192.168.1.20", "API_PUBLISHED_ON_LOOPBACK": "1"}):
+            with self.subTest(env=env), patch.dict(os.environ, {"API_PUBLISHED_ON_LOOPBACK": "", **env}), self.assertRaises(SystemExit):
+                bind_address()
+
+    def test_requests_from_internet_addresses_are_refused(self) -> None:
+        self.assertTrue(is_public_client("8.8.8.8"))
+        self.assertTrue(is_public_client("::ffff:8.8.8.8"))
+        for private in ("127.0.0.1", "::1", "172.18.0.4", "192.168.1.9", "10.0.0.2", "fd00::1", "testclient", None):
+            self.assertFalse(is_public_client(private), private)
+        with tempfile.TemporaryDirectory() as td:
+            app = create_app(build_container(artifact_root=td))
+            outside = TestClient(app, client=("8.8.8.8", 5000)).get("/api/v1/health", headers={"Host": "localhost"})
+            self.assertEqual(outside.status_code, 403)
+            self.assertEqual(outside.json()["code"], "forbidden_client")
+            self.assertEqual(TestClient(app, client=("172.18.0.4", 5000)).get("/api/v1/health").status_code, 200)
+            with patch.dict(os.environ, {"ALLOW_PUBLIC_CLIENTS": "1"}):
+                opened = create_app(build_container(artifact_root=td))
+            self.assertEqual(TestClient(opened, client=("8.8.8.8", 5000)).get("/api/v1/health").status_code, 200)
 
     def test_fastapi_health_providers_and_run_idempotency(self) -> None:
         with tempfile.TemporaryDirectory() as td:

@@ -420,7 +420,9 @@ class DeepAgentTaskRunner:
         )
         if context.trimmed or context.dropped:
             logger.info("Task %s context trimmed %s, dropped %s", task.task_id, context.trimmed, context.dropped)
-        prompt = f"{harness['system_prompt']}\n\nTask {task.task_id}: {clean_task_obj}\nDataset snapshot: {task.snapshot_id}"
+        # The objective is planner output shaped by data (column names, notes, earlier turns), so it travels in the
+        # user message ("Assigned Step Task") and never in the system prompt, which stays fixed text.
+        prompt = f"{harness['system_prompt']}\n\nTask {task.task_id}\nDataset snapshot: {task.snapshot_id}"
 
         trace: list[dict[str, Any]] = []
         evidence: list[dict[str, Any]] = []

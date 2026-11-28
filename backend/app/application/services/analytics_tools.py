@@ -12,6 +12,12 @@ from opentelemetry import trace
 from app.application.ports.providers import ToolCallResult, ToolDefinition
 from app.application.ports.query import SnapshotQueryPort
 from app.application.services.profiling import detect_currency
+from app.application.services.semantic_metrics import (
+    MetricDefinitionError,
+    definition_filters,
+    metric_parts,
+    resolve_metric_refs,
+)
 from app.domain.errors import (
     BudgetExhaustedError,
     DomainError,
@@ -29,9 +35,11 @@ from app.domain.query_ir import (
     MAX_QUERY_ROWS,
     AggregateFunction,
     AggregateMetricSpec,
+    DistributionQueryIR,
     FilterOperator,
     QueryIR,
     QueryIRParseError,
+    ReconciliationLookupQueryIR,
     parse_query_ir,
 )
 
@@ -103,12 +111,17 @@ MAX_ROWS_TO_MODEL = 50
 _STRING_LIST = {"type": "array", "items": {"type": "string"}}
 _METRIC = {
     "type": "object",
+    "description": "Either metric_id (an approved metric from inspect_schema) or func and field_id.",
     "properties": {
         "alias": {"type": "string", "description": "Output column name for the result, e.g. total_amount."},
+        "metric_id": {
+            "type": "string",
+            "description": "An approved metric's metric_id: computed exactly as approved, including its filters.",
+        },
         "func": {"type": "string", "enum": [f.value for f in AggregateFunction]},
-        "field_id": {"type": "string", "description": "Column to aggregate."},
+        "field_id": {"type": "string", "description": "Column to aggregate; '*' with count counts rows."},
     },
-    "required": ["alias", "func", "field_id"],
+    "required": ["alias"],
 }
 
 RUN_QUERY_SCHEMA: dict[str, Any] = {
@@ -233,7 +246,10 @@ RUN_QUERY_TOOL = ToolDefinition(
         "- trend: table_id, date_field, metric, grain, window\n"
         "- percentiles: table_id, field_id, percentiles, group_by\n"
         "- outliers: table_id, field_id, group_by\n"
-        "sum and avg need a numeric column. count counts the rows where field_id is not null.\n"
+        "sum and avg need a numeric column. count counts the rows where field_id is not null; field_id '*' counts all rows.\n"
+        "When inspect_schema lists an approved metric that fits, use it instead of func and field_id: "
+        '{"alias": "net_sales", "metric_id": "<metric_id>"}. It is computed exactly as approved, including its filters; '
+        "set table_id to the metric's table, and put metrics with different filters in separate queries.\n"
         "Example, revenue by region, largest first: "
         '{"operation": "aggregate", "purpose": "Revenue by region", "table_id": "orders", '
         '"metrics": [{"alias": "revenue", "func": "sum", "field_id": "amount"}], "group_by": ["region"], '
@@ -316,27 +332,43 @@ TOOL_SPECS: dict[str, ToolSpec] = {
 }
 
 
-def _normalized_expression(text: str) -> str:
-    return "".join(text.split()).lower().replace('"', "")
-
-
-def _metric_specs(ir: Any) -> list[tuple[str, AggregateFunction, str]]:
-    table = str(getattr(ir, "table_id", "") or "")
+def _metric_spec_objects(ir: Any) -> list[Any]:
     specs = list(getattr(ir, "metrics", ()) or ())
     single = getattr(ir, "metric", None)
     if single is not None:
         specs.append(single)
-    return [(table, spec.func, spec.field_id) for spec in specs]
+    return specs
+
+
+def _metric_specs(ir: Any) -> list[tuple[str, AggregateFunction, str]]:
+    table = str(getattr(ir, "table_id", "") or "")
+    return [(table, spec.func, spec.field_id) for spec in _metric_spec_objects(ir)]
 
 
 def matched_metric_ids(ir: Any, semantics: dict[str, Any] | None) -> list[str]:
+    """Approved metrics a query computed: the ones it named by metric_id, plus any definition its func(field) and
+    filters happen to reproduce. A definition with built-in filters only matches when the query has those filters,
+    so a plain SUM(amount) is never labelled as a filtered metric such as net sales."""
     definitions = (semantics or {}).get("metrics") or []
-    found: list[str] = []
-    for table, func, field_id in _metric_specs(ir):
-        wanted = f"count(distinct{field_id})" if func == AggregateFunction.COUNT_DISTINCT else f"{func.value}({field_id})"
+    query_filters = set(getattr(ir, "filters", ()) or ())
+    found: list[str] = [spec.metric_id for spec in _metric_spec_objects(ir) if spec.metric_id]
+    for spec in _metric_spec_objects(ir):
+        if spec.metric_id:
+            continue  # named explicitly: that is the metric, not whichever others share its column
+        table = str(getattr(ir, "table_id", "") or "")
+        matches: list[tuple[str, frozenset[Any]]] = []
         for definition in definitions:
-            if definition.get("grain") == table and _normalized_expression(str(definition.get("expression") or "")) == wanted.lower():
-                found.append(str(definition.get("metric_id") or definition.get("display_name") or ""))
+            if definition.get("grain") != table:
+                continue
+            try:
+                d_func, d_field = metric_parts(definition)
+                d_filters = frozenset(definition_filters(definition))
+            except MetricDefinitionError:
+                continue
+            if (d_func, d_field) == (spec.func, spec.field_id) and d_filters <= query_filters:
+                matches.append((str(definition.get("metric_id") or definition.get("display_name") or ""), d_filters))
+        # Only the most specific: sum(amount) where status = paid is net sales, not also the unfiltered total.
+        found.extend(mid for mid, f in matches if not any(f < other for _, other in matches))
     return list(dict.fromkeys(m for m in found if m))
 
 
@@ -610,8 +642,18 @@ class AnalyticsToolbox:
             "snapshot_id": self.snapshot.get("snapshot_id"),
             "definitions_approved": bool(semantics.get("approved")),
             "business_timezone": self.business_timezone,
+            # metric_id lets a query compute a definition exactly as approved (run_query_ir metric_id); table is
+            # the table it is computed over and filters are built in.
             "metric_definitions": [
-                {k: m.get(k) for k in ("display_name", "expression", "grain", "unit", "currency")}
+                {
+                    "metric_id": m.get("metric_id"),
+                    "display_name": m.get("display_name"),
+                    "table": m.get("grain"),
+                    "calculation": m.get("expression"),
+                    "unit": m.get("unit"),
+                    "currency": m.get("currency"),
+                    **({"filters": m["filters"]} if m.get("filters") else {}),
+                }
                 for m in semantics.get("metrics", [])
             ],
             "tables": tables,
@@ -718,22 +760,27 @@ class AnalyticsToolbox:
 
         A detail query is raw records by definition. So is grouping by a column that is close to unique
         (an email, an account number): each "group" is one record. So is MIN/MAX of a text column, which
-        returns a stored value rather than a figure.
+        returns a stored value rather than a figure, and a distribution of a text column, which reports
+        exactly that MIN/MAX. A reconciliation lookup returns one row per key, so its key columns are
+        judged like groupings.
         """
         if ir.operation == "detail":
             return "detail queries return individual records."
         table_id = str(getattr(ir, "table_id", "") or "")
         metrics = tuple(getattr(ir, "metrics", ()) or ()) + ((ir.metric,) if getattr(ir, "metric", None) is not None else ())
         for metric in metrics:
-            kind = self._column_type(table_id, metric.field_id).lower()
-            if metric.func in (AggregateFunction.MIN, AggregateFunction.MAX) and any(k in kind for k in ("char", "string", "text", "utf")):
+            if metric.func in (AggregateFunction.MIN, AggregateFunction.MAX) and self._is_text(table_id, metric.field_id):
                 return f"the smallest or largest value of the text column {metric.field_id!r} is a stored record value."
-        dimensions = tuple(getattr(ir, "group_by", ()) or ())
+        if isinstance(ir, DistributionQueryIR) and self._is_text(table_id, ir.field_id):
+            return f"the distribution of the text column {ir.field_id!r} reports its smallest and largest stored values."
+        groupings: list[tuple[str, str]] = [(table_id, column) for column in getattr(ir, "group_by", ()) or ()]
         if getattr(ir, "dimension_field", ""):
-            dimensions += (ir.dimension_field,)
-        for column in dimensions:
+            groupings.append((table_id, ir.dimension_field))
+        if isinstance(ir, ReconciliationLookupQueryIR):
+            groupings += [(ir.left_table_id, ir.left_key), (ir.right_table_id, ir.right_key)]
+        for group_table, column in groupings:
             probe = AggregateQueryIR(
-                table_id=table_id,
+                table_id=group_table,
                 metrics=(
                     AggregateMetricSpec("rows_with_value", AggregateFunction.COUNT, column),
                     AggregateMetricSpec("distinct_values", AggregateFunction.COUNT_DISTINCT, column),
@@ -756,8 +803,14 @@ class AnalyticsToolbox:
                 # If the check itself cannot run, treat the grouping as row-level: the policy fails closed.
                 return f"the grouping column {column!r} could not be checked."
             if distinct_values >= ROW_LEVEL_MIN_GROUPS and distinct_values * 2 > rows_with_value:
+                if isinstance(ir, ReconciliationLookupQueryIR):
+                    return f"matching on {column!r} gives about one row per key value, so each row is an individual record."
                 return f"grouping by {column!r} gives about one row per value, so each group is an individual record."
         return ""
+
+    def _is_text(self, table_id: str, column: str) -> bool:
+        kind = self._column_type(table_id, column).lower()
+        return any(k in kind for k in ("char", "string", "text", "utf"))
 
     def _run_query(self, arguments: dict[str, Any]) -> ToolOutcome:
         assert self.snapshot is not None
@@ -767,6 +820,8 @@ class AnalyticsToolbox:
             return self._invalid(RUN_QUERY_TOOL.name, "Tool arguments were not valid JSON. Send a JSON object.")
         try:
             ir = parse_query_ir(arguments)
+            # metric_id references become the approved aggregate and filters before anything is compiled.
+            ir, _ = resolve_metric_refs(ir, self.semantics)
         except QueryIRParseError as exc:
             self.budget.refund(analytical=True)
             return self._invalid(

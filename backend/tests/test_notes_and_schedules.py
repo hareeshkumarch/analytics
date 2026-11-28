@@ -6,6 +6,7 @@ import json
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 from fastapi.testclient import TestClient
 
@@ -14,7 +15,7 @@ from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.api.main import create_app
 from app.application.ports.providers import ToolCallResult
 from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
-from app.application.services.verification import headline_value
+from app.application.services.verification import headline_value, stated_figures, ungrounded_figures
 from app.bootstrap.container import build_container
 from app.domain.models import Answer
 from app.domain.providers import ProviderId
@@ -100,6 +101,43 @@ class TestHeadlineValue(unittest.TestCase):
         self.assertEqual(headline_value("It reached **1.2M** units."), 1200000)
         self.assertIsNone(headline_value("No bold figure here: 500."))
         self.assertIsNone(headline_value("**In 2026** nothing was sold."))
+
+    def test_signs_indian_scales_and_written_currencies(self) -> None:
+        # Alerts compare this number, so a lost minus sign or scale word flips them.
+        cases = {
+            "**-₹1,200**": -1200,
+            "**₹-1,200**": -1200,
+            "**−4.5%**": Decimal("-4.5"),
+            "**(₹300)**": -300,
+            "**₹2.5 crore**": 25_000_000,
+            "**₹3.2 lakh**": 320_000,
+            "**₹12 Cr**": 120_000_000,
+            "**12.5 million**": 12_500_000,
+            "**Rs.1,000**": 1000,
+            "**Rs 1,000**": 1000,
+            "**INR1,234,567**": 1_234_567,
+            "**₹12,34,567**": 1_234_567,
+            "**Revenue fell 4.5% (₹300) to ₹6,300**": Decimal("4.5"),
+            "**Up 18 (4.5%)**": 18,
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(headline_value(text), Decimal(expected))
+        # A range or a bullet is not a negative number.
+        self.assertEqual(headline_value("**10-20 orders**"), 10)
+        self.assertEqual(headline_value("**users 500**"), 500)
+
+    def test_grounding_reads_the_same_scales(self) -> None:
+        evidence = [{"evidence_id": "ev_0123456789ab", "rows": [[25_000_000]], "row_count": 1}]
+        self.assertEqual(ungrounded_figures("Sales were ₹2.5 crore [ev_0123456789ab].", evidence), [])
+        self.assertEqual(ungrounded_figures("Sales were ₹3 crore [ev_0123456789ab].", evidence), ["₹3 crore"])
+
+    def test_figure_scan_stays_linear_on_long_answers(self) -> None:
+        import time
+
+        started = time.perf_counter()
+        stated_figures(" ".join(str(n) for n in range(4000)))
+        self.assertLess(time.perf_counter() - started, 1.0)  # ~2.8s for 2,000 numbers before the context cap
 
 
 class TestScheduledPinsAndAlerts(_Case):

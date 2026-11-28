@@ -131,7 +131,7 @@ export function DatasetPanel({
   function renderTab() {
     switch (tab) {
       case "definitions":
-        return <DefinitionsTab snapshotId={snapshot.snapshot_id} />;
+        return <DefinitionsTab snapshotId={snapshot.snapshot_id} tables={snapshot.table_details ?? []} />;
       case "profile":
         return <ProfileTab snapshot={snapshot} table={table} />;
       case "preview":

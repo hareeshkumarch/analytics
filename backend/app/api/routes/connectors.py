@@ -17,6 +17,7 @@ from app.api.schemas import (
 from app.application.ports.connectors import ExtractionRequest
 from app.application.services.ingestion import table_artifact_id, table_key
 from app.application.services.profiling import propose_metrics_from_schema
+from app.application.services.semantic_metrics import MetricDefinitionError, carry_over_definitions, metric_parts
 from app.bootstrap.container import AppContainer
 from app.domain.errors import (
     DomainError,
@@ -45,11 +46,46 @@ def scoped_source_id(source_prefix: str, requested_source_id: str) -> str:
     return f"{source_prefix}{suffix}"
 
 
+def _metric_json(m: MetricDefinition) -> dict[str, Any]:
+    """A proposal as stored: the readable expression plus the structured func/field_id that queries resolve."""
+    stored: dict[str, Any] = {
+        "metric_id": m.metric_id,
+        "display_name": m.display_name,
+        "expression": m.expression,
+        "grain": m.grain,
+        "unit": m.unit,
+        "currency": m.currency,
+    }
+    if m.func and m.field_id:
+        return {**stored, "func": m.func, "field_id": m.field_id}
+    try:
+        func, field = metric_parts(stored)
+    except MetricDefinitionError:
+        return stored  # kept as a readable label; queries can't resolve it by id, but the import still succeeds
+    return {**stored, "func": func.value, "field_id": field}
+
+
 def register(ctx: ApiContext) -> APIRouter:
     router = APIRouter()
     app = ctx.app
     _db_unavailable = ctx.db_unavailable
     _upload_bytes = ctx.upload_bytes
+
+    def _previous_definitions(workspace_id: str, source_id: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str] | None:
+        """(metrics, table_details, snapshot_id) of the source's latest snapshot before this import, if any."""
+        repo = app.state.repo_snapshots
+        try:
+            previous_id = repo.current_snapshot_id_for_source(workspace_id, source_id)
+            if not previous_id:
+                return None
+            snapshot = repo.get_snapshot(previous_id) or {}
+            semantics = repo.get_semantics(previous_id) or {}
+        except SQLAlchemyError:
+            logger.exception("Could not read the previous definitions; starting from fresh proposals")
+            return None
+        if not semantics:
+            return None  # no definitions to carry: fresh proposals, nothing counts as removed
+        return list(semantics.get("metrics") or []), list(snapshot.get("table_details") or []), previous_id
 
     @router.post("/api/v1/workspaces/{workspace_id}/uploads", status_code=201)
     async def create_upload(workspace_id: str, request: Request) -> dict[str, Any]:
@@ -227,22 +263,22 @@ def register(ctx: ApiContext) -> APIRouter:
                 },
             }
             sem_id = f"sem_{uuid.uuid4().hex[:10]}"
+            proposed_json = [_metric_json(m) for m in proposed_metrics]
+            # A re-import starts from the previous version's definitions (renames, user metrics, filters) rather
+            # than fresh proposals; see carry_over_definitions. It still needs approval.
+            previous = await asyncio.to_thread(_previous_definitions, workspace_id, source_id)
             sem_dict = {
                 "semantic_version_id": sem_id,
                 "snapshot_id": manifest.snapshot_id,
                 "version": 1,
                 "approved": False,
-                "metrics": [
-                    {
-                        "metric_id": m.metric_id,
-                        "display_name": m.display_name,
-                        "expression": m.expression,
-                        "grain": m.grain,
-                        "unit": m.unit,
-                        "currency": m.currency,
-                    }
-                    for m in proposed_metrics
-                ],
+                "metrics": carry_over_definitions(
+                    proposed_json,
+                    previous[0] if previous else None,
+                    previous[1] if previous else None,
+                    snap_dict["table_details"],
+                ),
+                **({"carried_over_from": previous[2]} if previous else {}),
             }
             try:
                 app.state.repo_snapshots.save_snapshot(

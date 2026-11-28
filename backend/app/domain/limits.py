@@ -164,8 +164,10 @@ class GlobalLimits:
     max_question_chars: int = 4_000
     max_clarification_chars: int = 2_000
     max_pin_title_chars: int = 255
-    workspace_daily_runs: int | None = None
-    workspace_daily_cost_usd: Decimal | None = None
+    # On by default: scheduled pins re-run unattended, and clearing a workspace's per-run cost ceiling is allowed,
+    # so without these nothing bounds a day's spend. WORKSPACE_DAILY_*=off turns one off.
+    workspace_daily_runs: int | None = 200
+    workspace_daily_cost_usd: Decimal | None = Decimal("25")
 
 
 def _positive_int_env(name: str, default: int) -> int:

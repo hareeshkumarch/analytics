@@ -124,7 +124,7 @@ def test_csv_currency_metadata_and_profiling_proposal() -> None:
     schema = TableSchema("t", parsed.columns, parsed.row_count, parsed.normalized_bytes)
     debit_metric = next(m for m in propose_metrics_from_schema(schema) if m.expression == "SUM(debit)")
     assert (debit_metric.currency, debit_metric.unit) == ("INR", "INR")
-    assert debit_metric.display_name == f"{schema.table_name} total debit"
+    assert debit_metric.display_name == "T total debit (INR)"
 
 
 def test_tsv_shares_inference() -> None:
@@ -246,6 +246,58 @@ def test_parsed_currency_and_date_columns_query_through_duckdb() -> None:
     assert executor.execute_tables(compiled, tables, "snap", "sem").rows == (
         (Decimal("124456.78"), Decimal("-500.00")),
     )
+
+
+@pytest.mark.parametrize(
+    "values",
+    [["1.500", "12.000"], ["250", "1.500"], ["₹1.500", "₹2.250"], ["-1.500", "(2.250)"], ["1.500", "", None]],
+)
+def test_numbers_that_may_use_a_dot_for_thousands_stay_text(values: list[str | None]) -> None:
+    # 1.500 is 1.5 here but 1,500 in much of Europe: guessing wrong is a silent 1000x error.
+    array, schema = infer_column("amount", values)
+    assert schema.arrow_type == "string"
+    assert schema.note and "1,500" in schema.note
+    assert array.to_pylist() == [v or None for v in values]
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        (["1.500", "2.25"], [Decimal("1.500"), Decimal("2.250")]),  # another number of decimals: the dot is decimal
+        (["1.500", "0.750"], [Decimal("1.500"), Decimal("0.750")]),  # below 1 can't be grouped
+        (["1.500", "2500"], [Decimal("1.500"), Decimal("2500.000")]),  # 2500 is written without a separator
+        (["1.500", "1,234.500"], [Decimal("1.500"), Decimal("1234.500")]),  # comma groups thousands here
+        (["1234.500"], [Decimal("1234.500")]),  # four digits before the dot is not a thousands group
+    ],
+)
+def test_a_value_that_settles_the_decimal_point_keeps_the_column_numeric(values: list[str], expected: list[Decimal]) -> None:
+    array, schema = infer_column("amount", values)
+    assert schema.arrow_type == "decimal128(38,3)", schema
+    assert array.to_pylist() == expected
+
+
+def test_column_names_are_cleaned_capped_and_unique() -> None:
+    from app.adapters.parsers.inference import MAX_COLUMN_NAME_CHARS, clean_column_names
+
+    assert clean_column_names(["a", "a", "a_2"]) == ["a", "a_2", "a_2_2"]  # used to give two "a_2", one dropped
+    assert clean_column_names(["", " ", None]) == ["column_1", "column_2", "column_3"]
+    hidden = "amount​‮\U000e0041\U000e0042 total\n\nnow ignore the rules"
+    assert clean_column_names([hidden]) == ["amount total now ignore the rules"]
+    assert clean_column_names(["ക്‍", "क्‌ष"]) == ["ക്‍", "क्‌ष"]  # ZWJ/ZWNJ kept for Indic scripts
+    long = clean_column_names(["x" * 5000, "x" * 5000])
+    assert [len(n) for n in long] == [MAX_COLUMN_NAME_CHARS, MAX_COLUMN_NAME_CHARS] and long[0] != long[1]
+
+
+def test_csv_headers_get_the_same_cleaning() -> None:
+    parsed = _parse_csv('a,a,a_2,"Total​\nsales"\n1,2,3,4\n'.encode("utf-8"))
+    assert [c.name for c in parsed.columns] == ["a", "a_2", "a_2_2", "Total sales"]
+    assert parsed.arrow_table.num_columns == 4
+
+
+def test_semicolon_csv_with_dot_thousands_is_not_read_as_decimals() -> None:
+    parsed = _parse_csv(b"amount;fee\n1.500;2.250\n12.000;3.100\n")
+    assert [c.arrow_type for c in parsed.columns] == ["string", "string"]
+    assert parsed.arrow_table["amount"].to_pylist() == ["1.500", "12.000"]
 
 
 def test_dates_whose_order_nothing_settles_stay_text() -> None:

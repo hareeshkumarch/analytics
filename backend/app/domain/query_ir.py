@@ -49,6 +49,9 @@ class AggregateMetricSpec:
     alias: str
     func: AggregateFunction
     field_id: str
+    # An approved metric definition to compute. Set by the parser when the query names one; func and field_id are
+    # placeholders until resolve_metric_refs fills them from the definition (docs/semantic-layer.md).
+    metric_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,9 +245,17 @@ def _enum(enum_type: type[Enum], value: Any, key: str, *, failed_key: str | None
 def _metric(payload: Any, key: str) -> AggregateMetricSpec:
     if not isinstance(payload, dict):
         raise QueryIRParseError(
-            f"'{key}' must be an object with alias, func and field_id",
+            f"'{key}' must be an object with alias and either metric_id or func and field_id",
             failed_fields=(key,),
         )
+    if payload.get("metric_id") not in (None, ""):
+        if payload.get("func") not in (None, "") or payload.get("field_id") not in (None, ""):
+            raise QueryIRParseError(
+                f"'{key}' takes either metric_id or func and field_id, not both", failed_fields=(key,)
+            )
+        metric_id = _ident(payload, "metric_id", failed_key=key)
+        alias = metric_id if payload.get("alias") in (None, "") else _ident(payload, "alias", failed_key=key)
+        return AggregateMetricSpec(alias=alias, func=AggregateFunction.SUM, field_id="", metric_id=metric_id)
     return AggregateMetricSpec(
         alias=_ident(payload, "alias", failed_key=key),
         func=_enum(AggregateFunction, payload.get("func"), f"{key}.func", failed_key=key),

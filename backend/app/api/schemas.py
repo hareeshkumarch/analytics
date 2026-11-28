@@ -249,10 +249,32 @@ class MetricDefinitionEdit(StrictApiModel):
     currency: str | None = Field(default=None, max_length=16)
 
 
+METRIC_COLUMN_CHARS = 128
+
+
+class MetricFilterIn(StrictApiModel):
+    field_id: str = Field(..., min_length=1, max_length=METRIC_COLUMN_CHARS)
+    op: Literal["eq", "neq", "gt", "gte", "lt", "lte", "in", "is_null", "is_not_null"]
+    value: str | int | float | bool | list[str | int | float] | None = None
+
+
+class NewMetricDefinition(StrictApiModel):
+    """A metric the user defines: an aggregate of one column (or '*' to count rows) with optional AND filters."""
+
+    display_name: str = Field(..., min_length=1, max_length=DISPLAY_NAME_CHARS)
+    table: str = Field(..., min_length=1, max_length=METRIC_COLUMN_CHARS)
+    func: Literal["sum", "avg", "min", "max", "count", "count_distinct"]
+    field_id: str = Field(..., min_length=1, max_length=METRIC_COLUMN_CHARS)
+    filters: list[MetricFilterIn] = Field(default_factory=list, max_length=5)
+    unit: str | None = Field(default=None, max_length=32)
+    currency: str | None = Field(default=None, max_length=16)
+
+
 class UpdateSemanticsRequest(StrictApiModel):
     expected_version: int = Field(..., ge=1)
     metrics: list[MetricDefinitionEdit] = Field(default_factory=list, max_length=200)
     remove_metric_ids: list[str] = Field(default_factory=list, max_length=200)
+    add_metrics: list[NewMetricDefinition] = Field(default_factory=list, max_length=50)
 
 
 class CreateWorkspaceRequest(StrictApiModel):

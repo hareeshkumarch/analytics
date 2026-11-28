@@ -1,4 +1,5 @@
 import asyncio
+import ipaddress
 import logging
 import os
 import threading
@@ -48,6 +49,7 @@ from app.domain.providers import ProviderId
 
 from app.api.context import ApiContext
 from app.api import run_service
+from app.api.support import workspace_daily_quota
 from app.api.routes import connectors, exports, pins, runs, settings, snapshots, system, usage
 
 ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "testserver", "api", "edge"})
@@ -60,6 +62,17 @@ def validate_loopback_bind(host: str) -> None:
         raise SecurityPolicyError(
             f"Refusing to bind auth-free POC to non-loopback host {host!r}; only 127.0.0.1 is permitted."
         )
+
+
+def is_public_client(host: str | None) -> bool:
+    """True for an internet address. Loopback, private networks (Docker's, a LAN) and non-IP test clients are not."""
+    try:
+        address = ipaddress.ip_address((host or "").split("%")[0])
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return address.is_global
 
 
 @asynccontextmanager
@@ -78,6 +91,7 @@ def create_app(
     session_factory: sessionmaker[Session] | None = None,
 ) -> FastAPI:
     configure_logging()
+    workspace_daily_quota()  # a typo in WORKSPACE_DAILY_* stops startup instead of failing every question
     app = FastAPI(
         title="Agentic Analytics Workspace API",
         version="0.1.0",
@@ -172,6 +186,20 @@ def create_app(
         allow_headers=["Content-Type", "Idempotency-Key", "Last-Event-ID", "X-Request-ID"],
         expose_headers=["X-Request-ID"],
     )
+
+    allow_public_clients = os.environ.get("ALLOW_PUBLIC_CLIENTS", "").strip() == "1"
+
+    @app.middleware("http")
+    async def public_client_guard(request: Request, call_next: Any) -> Any:
+        # The API has no sign-in. The Host check below stops browsers (DNS rebinding) but any script can send
+        # "Host: localhost", so a request that arrives from an internet address is refused outright: that only
+        # happens when the port was published beyond 127.0.0.1 by mistake.
+        if not allow_public_clients and request.client is not None and is_public_client(request.client.host):
+            return JSONResponse(
+                status_code=403,
+                content={"code": "forbidden_client", "message": "This API only accepts requests from this machine or its private network"},
+            )
+        return await call_next(request)
 
     @app.middleware("http")
     async def host_header_guard(request: Request, call_next: Any) -> Any:

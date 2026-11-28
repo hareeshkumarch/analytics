@@ -1013,6 +1013,18 @@ export interface components {
             /** Unit */
             unit?: string | null;
         };
+        /** MetricFilterIn */
+        MetricFilterIn: {
+            /** Field Id */
+            field_id: string;
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "in" | "is_null" | "is_not_null";
+            /** Value */
+            value?: string | number | boolean | (string | number)[] | null;
+        };
         /** ModeUsageOut */
         ModeUsageOut: {
             /** Cost Usd */
@@ -1097,6 +1109,29 @@ export interface components {
             unsettled_calls: number;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * NewMetricDefinition
+         * @description A metric the user defines: an aggregate of one column (or '*' to count rows) with optional AND filters.
+         */
+        NewMetricDefinition: {
+            /** Currency */
+            currency?: string | null;
+            /** Display Name */
+            display_name: string;
+            /** Field Id */
+            field_id: string;
+            /** Filters */
+            filters?: components["schemas"]["MetricFilterIn"][];
+            /**
+             * Func
+             * @enum {string}
+             */
+            func: "sum" | "avg" | "min" | "max" | "count" | "count_distinct";
+            /** Table */
+            table: string;
+            /** Unit */
+            unit?: string | null;
         };
         /** OpsSwitchListOut */
         OpsSwitchListOut: {
@@ -1628,6 +1663,8 @@ export interface components {
         };
         /** UpdateSemanticsRequest */
         UpdateSemanticsRequest: {
+            /** Add Metrics */
+            add_metrics?: components["schemas"]["NewMetricDefinition"][];
             /** Expected Version */
             expected_version: number;
             /** Metrics */

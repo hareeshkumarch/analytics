@@ -4,7 +4,8 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { Badge, EmptyState, Notice, SearchInput, Skeleton, Spinner, btn, btnSm, cx, inputSmCls } from "@/components/ui";
 import { errorHint, errorMessage } from "@/lib/api/client";
-import { isVersionConflict, useApproveSemantics, useSemantics, useUpdateSemantics } from "@/lib/api/semantics";
+import { isVersionConflict, useApproveSemantics, useSemantics, useUpdateSemantics, type NewMetric } from "@/lib/api/semantics";
+import { AddMetricForm, previewExpression, type TableDetail } from "@/features/data/AddMetricForm";
 import { DataTable, cellCls, rowCls } from "@/features/data/DataTable";
 import { toast } from "@/lib/toast";
 
@@ -14,7 +15,7 @@ interface DraftMetric {
   currency: string;
 }
 
-export function DefinitionsTab({ snapshotId }: { snapshotId: string }) {
+export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string; tables?: TableDetail[] }) {
   const semantics = useSemantics(snapshotId);
   const approve = useApproveSemantics(snapshotId);
   const updateSemantics = useUpdateSemantics(snapshotId);
@@ -24,6 +25,8 @@ export function DefinitionsTab({ snapshotId }: { snapshotId: string }) {
   const [editing, setEditing] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, DraftMetric>>({});
   const [removedIds, setRemovedIds] = useState<Set<string>>(() => new Set());
+  // Metrics the user defined in this edit session; saved with the draft (the server checks them then).
+  const [pendingAdds, setPendingAdds] = useState<NewMetric[]>([]);
 
   const metrics = data?.metrics;
   const visibleMetrics = useMemo(() => {
@@ -68,6 +71,7 @@ export function DefinitionsTab({ snapshotId }: { snapshotId: string }) {
     }
     setDrafts(init);
     setRemovedIds(new Set());
+    setPendingAdds([]);
     updateSemantics.reset();
     setEditing(true);
   }
@@ -91,9 +95,11 @@ export function DefinitionsTab({ snapshotId }: { snapshotId: string }) {
         expected_version: data.version,
         metrics: editedMetrics,
         remove_metric_ids: Array.from(removedIds),
+        add_metrics: pendingAdds,
       });
       setEditing(false);
-      toast("Definitions updated.");
+      setPendingAdds([]);
+      toast(pendingAdds.length ? `Definitions updated: ${pendingAdds.length} metric${pendingAdds.length === 1 ? "" : "s"} added.` : "Definitions updated.");
     } catch {
       // Handled via updateSemantics.error Notice below.
     }
@@ -111,7 +117,15 @@ export function DefinitionsTab({ snapshotId }: { snapshotId: string }) {
         <div className="flex flex-wrap items-center gap-2">
           {editing ? (
             <>
-              <button type="button" className={btn.ghost} onClick={() => setEditing(false)} disabled={updateSemantics.isPending}>
+              <button
+                type="button"
+                className={btn.ghost}
+                onClick={() => {
+                  setEditing(false);
+                  setPendingAdds([]);
+                }}
+                disabled={updateSemantics.isPending}
+              >
                 Cancel
               </button>
               <button type="submit" className={btn.primary} disabled={updateSemantics.isPending}>
@@ -121,7 +135,7 @@ export function DefinitionsTab({ snapshotId }: { snapshotId: string }) {
             </>
           ) : (
             <>
-              {count > 0 && (
+              {(count > 0 || tables.length > 0) && (
                 <button type="button" className={btn.secondary} onClick={startEditing} disabled={approve.isPending || semantics.isFetching}>
                   Edit definitions
                 </button>
@@ -186,9 +200,16 @@ export function DefinitionsTab({ snapshotId }: { snapshotId: string }) {
         </div>
       )}
 
-      {count === 0 ? (
-        <EmptyState title="No metrics were proposed" body="Approving still lets Ask query the imported tables directly." />
-      ) : visibleMetrics.length === 0 ? (
+      {count === 0 && pendingAdds.length === 0 ? (
+        <EmptyState
+          title="No metrics were proposed"
+          body={
+            editing
+              ? "Add the metrics your business uses below."
+              : "Approving still lets Ask query the imported tables directly. Edit definitions to add your own metrics."
+          }
+        />
+      ) : visibleMetrics.length === 0 && pendingAdds.length === 0 ? (
         <EmptyState title="No matching metrics" body="Clear the filter to see every proposed metric." />
       ) : (
         <DataTable
@@ -279,8 +300,33 @@ export function DefinitionsTab({ snapshotId }: { snapshotId: string }) {
               </tr>
             );
           })}
+          {pendingAdds.map((m, i) => (
+            <tr key={`new-${i}`} className={rowCls}>
+              <td className={cx(cellCls, "font-medium text-ink")}>
+                <span className="inline-flex items-center gap-2">
+                  {m.display_name}
+                  <Badge tone="neutral">New</Badge>
+                </span>
+              </td>
+              <td className={cx(cellCls, "font-mono text-xs text-body")}>{previewExpression(m)}</td>
+              <td className={cx(cellCls, "font-mono text-xs text-secondary")}>{m.table}</td>
+              <td className={cx(cellCls, "text-secondary")}>{m.currency?.toUpperCase() ?? (m.func.startsWith("count") ? "count" : "")}</td>
+              <td className={cx(cellCls, "text-right")}>
+                <button
+                  type="button"
+                  className={btnSm.ghost}
+                  aria-label={`Discard new metric ${m.display_name}`}
+                  onClick={() => setPendingAdds((prev) => prev.filter((_, j) => j !== i))}
+                >
+                  Discard
+                </button>
+              </td>
+            </tr>
+          ))}
         </DataTable>
       )}
+
+      {editing && tables.length > 0 && <AddMetricForm tables={tables} onAdd={(m) => setPendingAdds((prev) => [...prev, m])} />}
     </form>
   );
 }

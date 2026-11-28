@@ -5,12 +5,37 @@ import { ApiError, apiFetch } from "@/lib/api/client";
 import { useWorkspace } from "@/lib/workspace";
 import type { ApproveSemanticsRequest } from "@/lib/api/types";
 
+export type MetricFunc = "sum" | "avg" | "min" | "max" | "count" | "count_distinct";
+export type FilterOp = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "in" | "is_null" | "is_not_null";
+
+export interface MetricFilter {
+  field_id: string;
+  op: FilterOp;
+  value?: string | number | boolean | (string | number)[] | null;
+}
+
 interface MetricDefinition {
   metric_id: string;
   display_name: string;
+  /** Readable calculation, including any built-in conditions (e.g. SUM(amount) WHERE status = 'paid'). */
   expression: string;
   grain: string;
   unit: string;
+  currency?: string | null;
+  func?: string;
+  field_id?: string;
+  filters?: MetricFilter[];
+  user_defined?: boolean;
+}
+
+/** A metric the user defines on the Data page (field_id "*" with count = number of rows). */
+export interface NewMetric {
+  display_name: string;
+  table: string;
+  func: MetricFunc;
+  field_id: string;
+  filters: MetricFilter[];
+  unit?: string | null;
   currency?: string | null;
 }
 
@@ -47,6 +72,7 @@ export function useUpdateSemantics(snapshotId: string) {
       expected_version: number;
       metrics: { metric_id: string; display_name: string; unit?: string | null; currency?: string | null }[];
       remove_metric_ids?: string[];
+      add_metrics?: NewMetric[];
     }) =>
       apiFetch<SemanticVersion>(ws.path(`/semantics/${encodeURIComponent(snapshotId)}`), {
         method: "PATCH",

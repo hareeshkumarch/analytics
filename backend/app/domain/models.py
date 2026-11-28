@@ -137,6 +137,10 @@ class MetricDefinition:
     required_filters: tuple[str, ...] = ()
     timezone: str = "UTC"
     approved: bool = False
+    # The structured calculation queries resolve. Set for proposals so a column name never has to be parsed
+    # back out of `expression` (a column called "Distinct sales" or "Amount (INR" would not survive that).
+    func: str = ""
+    field_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)

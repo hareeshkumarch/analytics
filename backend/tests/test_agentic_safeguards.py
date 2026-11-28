@@ -196,7 +196,8 @@ def _publish_customers(container) -> dict:
 class TestRowLevelDataPolicy(unittest.TestCase):
     def _run(self, box: AnalyticsToolbox, **query) -> dict:
         base = {"operation": "aggregate", "purpose": "p", "table_id": "customers", "metrics": [{"alias": "total", "func": "sum", "field_id": "amount"}]}
-        return json.loads(box.execute(ToolCallResult("c", "run_query_ir", {**base, **query})).content)
+        args = {key: value for key, value in {**base, **query}.items() if value is not None}  # None drops a base key
+        return json.loads(box.execute(ToolCallResult("c", "run_query_ir", args)).content)
 
     def _box(self, td: str) -> AnalyticsToolbox:
         c = build_container(artifact_root=td)
@@ -231,6 +232,31 @@ class TestRowLevelDataPolicy(unittest.TestCase):
             self.assertTrue(first_email["rows_withheld"])
             smallest_amount = self._run(box, metrics=[{"alias": "low", "func": "min", "field_id": "amount"}])
             self.assertEqual(smallest_amount["rows"], [[0.0]])
+
+    def test_distribution_of_a_text_column_is_withheld(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            box = self._box(td)
+            emails = self._run(box, operation="distribution", field_id="email", metrics=None)
+            self.assertEqual(emails["rows"], [])
+            self.assertTrue(emails["rows_withheld"])
+            self.assertNotIn("person0@example.com", json.dumps(emails))
+            amounts = self._run(box, operation="distribution", field_id="amount", buckets=2, metrics=None)
+            self.assertNotIn("rows_withheld", amounts)
+            self.assertTrue(amounts["rows"])
+
+    def test_reconciliation_keyed_on_an_identifier_is_withheld(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            box = self._box(td)
+            sides = {"operation": "reconciliation_lookup", "left_table_id": "customers", "right_table_id": "customers",
+                     "left_amount_field": "amount", "right_amount_field": "amount", "table_id": None, "metrics": None}
+            by_email = self._run(box, **sides, left_key="email", right_key="email")
+            self.assertEqual(by_email["rows"], [])
+            self.assertTrue(by_email["rows_withheld"])
+            self.assertNotIn("person0@example.com", json.dumps(by_email))
+            self.assertIn("matching on 'email'", by_email["note"])
+            by_region = self._run(box, **sides, left_key="region", right_key="region")
+            self.assertNotIn("rows_withheld", by_region)
+            self.assertEqual(len(by_region["rows"]), 2)
 
     def test_providers_allowed_to_see_raw_records_get_the_rows(self) -> None:
         with tempfile.TemporaryDirectory() as td:

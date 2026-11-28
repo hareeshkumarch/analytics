@@ -12,11 +12,16 @@ UNREVIEWED_DETAIL = "Not independently reviewed; only Deep mode runs an evidence
 
 _DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?)?\b")
 _LIST_MARKER = re.compile(r"^\s*\d+[.)]\s", re.MULTILINE)
+_CURRENCY = r"[$€£₹¥]|(?i:rs)\.?|INR|USD|EUR|GBP"
 _NUMBER = re.compile(
-    r"(?<![\w.])([$€£₹¥]?)"
-    r"(-?(?:\d{1,3}(?:,\d{3})+|[1-9]\d?(?:,\d{2})*,\d{3}|\d+)(?:\.\d+)?)"
-    r"\s?(%|[KMB]\b|k\b|bn\b)?"
+    r"(?<![\w.])"
+    rf"(?:([-−])(?={_CURRENCY}))?"  # a sign before the symbol: -₹1,200
+    rf"({_CURRENCY})?\s?"
+    r"([-−]?)"  # or after it: ₹-1,200, -1,200, −4.5% (U+2212)
+    r"((?:\d{1,3}(?:,\d{3})+|[1-9]\d?(?:,\d{2})*,\d{3}|\d+)(?:\.\d+)?)"
+    r"\s?(%|[KMB]\b|k\b|(?i:lakhs?|lacs?|crores?|cr|million|mn|billion|bn)\b)?"
 )
+_CONTEXT_CHARS = 48  # how far the year/ordinal/list checks look around a number; keeps the scan linear
 _SEGMENT = re.compile(r"(?<=[.!?;:])\s+|\n+")
 _MONTHS = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 YEAR_MIN, YEAR_MAX = Decimal(1900), Decimal(2100)
@@ -35,7 +40,27 @@ _STRUCTURAL_BEFORE = re.compile(
 )
 _ORDINAL_AFTER = re.compile(r"^(?:st|nd|rd|th)\b", re.IGNORECASE)
 _LEADING_YEAR = re.compile(r"^(\d{4})-\d{2}")
-_SCALE = {"k": Decimal(1_000), "K": Decimal(1_000), "M": Decimal(1_000_000), "B": Decimal(1_000_000_000), "bn": Decimal(1_000_000_000)}
+_SCALE = {
+    "k": Decimal(1_000),
+    "K": Decimal(1_000),
+    "M": Decimal(1_000_000),
+    "B": Decimal(1_000_000_000),
+    "bn": Decimal(1_000_000_000),
+    "billion": Decimal(1_000_000_000),
+    "million": Decimal(1_000_000),
+    "mn": Decimal(1_000_000),
+    "lakh": Decimal(100_000),
+    "lakhs": Decimal(100_000),
+    "lac": Decimal(100_000),
+    "lacs": Decimal(100_000),
+    "crore": Decimal(10_000_000),
+    "crores": Decimal(10_000_000),
+    "cr": Decimal(10_000_000),
+}
+
+
+def _scale_of(suffix: str) -> Decimal:
+    return _SCALE.get(suffix) or _SCALE.get(suffix.lower()) or Decimal(1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,17 +90,22 @@ def _is_year(value: Decimal, before: str, after: str) -> bool:
 def _figures(segment: str) -> list[_Figure]:
     figures: list[_Figure] = []
     for match in _NUMBER.finditer(segment):
-        symbol, digits, suffix = match.group(1), match.group(2), match.group(3) or ""
-        before, after = segment[: match.start()], segment[match.end() :]
+        sign = match.group(1) or match.group(3)
+        symbol, digits, suffix = match.group(2) or "", match.group(4), match.group(5) or ""
+        before = segment[max(0, match.start() - _CONTEXT_CHARS) : match.start()]
+        after = segment[match.end() : match.end() + _CONTEXT_CHARS]
         if _ORDINAL_AFTER.match(after):
             continue
         mantissa = Decimal(digits.replace(",", ""))
+        # "-₹1,200", "−4.5%" and the accounting "(₹300)" are negative; a percent in brackets is just an aside.
+        if sign or (symbol and before.endswith("(") and after.startswith(")")):
+            mantissa = -mantissa
         decimals = len(digits.split(".")[1]) if "." in digits else 0
         if _plain_integer(symbol, suffix, digits) and (
             _is_identifier(digits) or _is_year(mantissa, before, after) or _STRUCTURAL_BEFORE.search(before) or _YEAR_RANGE_BEFORE.search(before)
         ):
             continue
-        figures.append(_Figure(match.group(0).strip(), mantissa, decimals, _SCALE.get(suffix, Decimal(1)), suffix == "%"))
+        figures.append(_Figure(match.group(0).strip(), mantissa, decimals, _scale_of(suffix), suffix == "%"))
     return figures
 
 

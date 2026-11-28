@@ -5,8 +5,9 @@ const EVIDENCE_ID_EXACT_RE = new RegExp(`^${EVIDENCE_ID_PATTERN}$`);
 const EVIDENCE_ID_ANY_RE = new RegExp(EVIDENCE_ID_PATTERN, "g");
 const BOLD_SPAN_RE = /\*\*([^*\n]{1,120}?)\*\*/g;
 const DATE_RE = /\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?)?\b/g;
+// Same currencies as the backend's alert figure (verification.py), so the card shows the number alerts compare.
 const FIGURE_SCAN_RE =
-  /(?<![\w.])(?:[-−]?[₹$€£¥]\s?|[₹$€£¥]\s?[-−]|[-−])(\d[\d,]*(?:\.\d+)?)(?:\s?(%|[KMB]\b|k\b|bn\b|lakh|crore|million|billion))?|(?<![\w.])(\d[\d,]*(?:\.\d+)?)(?:\s?(%|[KMB]\b|k\b|bn\b|lakh|crore|million|billion))?/g;
+  /(?<![\w.])(?:[-−]?(?:[₹$€£¥]|[Rr]s\.?|INR|USD|EUR|GBP)\s?|(?:[₹$€£¥]|[Rr]s\.?|INR|USD|EUR|GBP)\s?[-−]|[-−])(\d[\d,]*(?:\.\d+)?)(?:\s?(%|[KMB]\b|k\b|bn\b|lakh|crore|million|billion))?|(?<![\w.])(\d[\d,]*(?:\.\d+)?)(?:\s?(%|[KMB]\b|k\b|bn\b|lakh|crore|million|billion))?/g;
 const ORDINAL_AFTER_RE = /^(?:st|nd|rd|th)\b/i;
 const YEAR_BEFORE_RE =
   /\b(?:in|since|during|from|to|until|till|by|of|for|year|years|fy|cy|before|after|through|between|and|early|late|mid|calendar|fiscal)\s*$/i;

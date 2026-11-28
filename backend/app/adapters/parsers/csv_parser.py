@@ -1,10 +1,10 @@
 import codecs
 import csv
 import io
-from typing import Any
+from typing import Any, Sequence
 
 
-from app.adapters.parsers.inference import infer_table
+from app.adapters.parsers.inference import clean_column_names, infer_table
 from app.adapters.parsers.registry import ParsedTable, serialize_arrow_ipc_checked
 from app.domain.errors import LimitExceededError, ValidationError
 from app.domain.limits import DataLimits
@@ -57,6 +57,32 @@ def _sniff_delimiter(text: str) -> str:
     return next((d for d in SNIFF_DELIMITERS if _consistent(lines, d)), guess)
 
 
+def _columns(data_rows: list[list[str]], width: int, limits: DataLimits) -> list[Sequence[str]]:
+    """Rows to columns, short rows padded with "". Checks run in bulk; the per-cell loop runs only to name the
+    first bad row or cell in the error, so messages are the same as before."""
+    if not data_rows:
+        return [[] for _ in range(width)]
+    if max(map(len, data_rows)) > width:
+        _raise_first_problem(data_rows, width, limits)
+    padded = data_rows
+    if min(map(len, data_rows)) < width:
+        padded = [row if len(row) == width else row + [""] * (width - len(row)) for row in data_rows]
+    columns: list[Sequence[str]] = list(zip(*padded))
+    if any(max(map(len, column)) > limits.max_chars_per_cell for column in columns):
+        _raise_first_problem(data_rows, width, limits)
+    return columns
+
+
+def _raise_first_problem(data_rows: list[list[str]], width: int, limits: DataLimits) -> None:
+    for r_idx, row in enumerate(data_rows):
+        if len(row) > width:
+            raise ValidationError(f"Row {r_idx + 2} has more columns than header ({len(row)} > {width})")
+        for c_idx in range(width):
+            val = row[c_idx] if c_idx < len(row) else ""
+            if len(val) > limits.max_chars_per_cell:
+                raise LimitExceededError(f"Cell at row {r_idx + 2}, col {c_idx + 1} exceeds max_chars_per_cell")
+
+
 class CsvFileParser:
     format_name = "csv"
 
@@ -89,16 +115,7 @@ class CsvFileParser:
                 f"CSV has {len(raw_headers)} columns, exceeding limit of {limits.max_columns_per_dataset}"
             )
 
-        headers: list[str] = []
-        seen: dict[str, int] = {}
-        for idx, h in enumerate(raw_headers):
-            name = h.strip() if h.strip() else f"column_{idx + 1}"
-            if name in seen:
-                seen[name] += 1
-                name = f"{name}_{seen[name]}"
-            else:
-                seen[name] = 1
-            headers.append(name)
+        headers = clean_column_names(raw_headers)
 
         data_rows = rows[1:]
         if len(data_rows) > limits.max_rows_per_dataset:
@@ -106,17 +123,7 @@ class CsvFileParser:
                 f"CSV has {len(data_rows)} rows, exceeding limit of {limits.max_rows_per_dataset}"
             )
 
-        col_lists: list[list[str | None]] = [[] for _ in headers]
-        for r_idx, row in enumerate(data_rows):
-            if len(row) > len(headers):
-                raise ValidationError(f"Row {r_idx + 2} has more columns than header ({len(row)} > {len(headers)})")
-            for c_idx in range(len(headers)):
-                val = row[c_idx] if c_idx < len(row) else ""
-                if len(val) > limits.max_chars_per_cell:
-                    raise LimitExceededError(f"Cell at row {r_idx + 2}, col {c_idx + 1} exceeds max_chars_per_cell")
-                col_lists[c_idx].append(val)
-
-        arrow_table, col_schemas = infer_table(headers, col_lists, opts.get("date_order"))
+        arrow_table, col_schemas = infer_table(headers, _columns(data_rows, len(headers), limits), opts.get("date_order"))
         ipc_bytes = serialize_arrow_ipc_checked(arrow_table, limits)
         return [
             ParsedTable(

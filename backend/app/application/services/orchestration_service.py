@@ -451,7 +451,9 @@ class InvestigationOrchestrator:
             tool_calls=remaining_tools,
         )
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": f"{harness['system_prompt']}\n\nTask {task.task_id}: {clean_task_obj}\nDataset snapshot: {task.snapshot_id}"},
+            # The objective is planner output shaped by data (column names, notes, earlier turns), so it travels in the
+            # user message ("Assigned Step Task") and never in the system prompt, which stays fixed text.
+            {"role": "system", "content": f"{harness['system_prompt']}\n\nTask {task.task_id}\nDataset snapshot: {task.snapshot_id}"},
             {"role": "user", "content": context.text},
         ]
 

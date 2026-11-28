@@ -12,6 +12,7 @@ from app.domain.query_ir import (
     MAX_BUCKETS,
     MAX_QUERY_ROWS,
     AggregateFunction,
+    AggregateMetricSpec,
     AggregateQueryIR,
     ComparePeriodsQueryIR,
     ContributionBreakdownQueryIR,
@@ -254,6 +255,25 @@ class SqlGlotQueryCompiler:
                 failed_fields=(key,),
             )
 
+    def _metric_sql(self, table_id: str, spec: AggregateMetricSpec, schemas: dict[str, TableSchema], key: str) -> str:
+        """The SQL a metric aggregates. field_id "*" with count is a row count (approved row-count metrics are
+        COUNT(*)); it compiles to the constant 1 so it also works inside compare_periods' CASE expressions."""
+        if spec.metric_id and not spec.field_id:
+            raise QueryValidationError(
+                f"Metric {spec.metric_id!r} was not resolved to an approved definition", failed_fields=(key,)
+            )
+        if table_id not in schemas:
+            raise QueryValidationError(f"Unknown table_id: {table_id!r}", failed_fields=("table_id",))
+        if spec.field_id == "*":
+            if spec.func != AggregateFunction.COUNT:
+                raise QueryValidationError(
+                    "'*' can only be counted: use func count with field_id '*' to count rows", failed_fields=(key,)
+                )
+            return "1"
+        col_sql = self._validate_field(table_id, spec.field_id, schemas)
+        self._require_numeric(schemas[table_id], spec.func, spec.field_id, key)
+        return col_sql
+
     def _compile_agg_expr(
         self, func: AggregateFunction, col_sql: str, alias: str
     ) -> str:
@@ -279,8 +299,7 @@ class SqlGlotQueryCompiler:
             tbl_sql = _quote_ident(ir.table_id)
             select_parts = [self._validate_field(ir.table_id, g, schemas) for g in ir.group_by]
             for m in ir.metrics:
-                col_sql = self._validate_field(ir.table_id, m.field_id, schemas)
-                self._require_numeric(schemas[ir.table_id], m.func, m.field_id, "metrics")
+                col_sql = self._metric_sql(ir.table_id, m, schemas, "metrics")
                 select_parts.append(self._compile_agg_expr(m.func, col_sql, m.alias))
             where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params)
             group_sql = (
@@ -324,8 +343,7 @@ class SqlGlotQueryCompiler:
             date_sql = self._validate_field(ir.table_id, ir.date_field, schemas)
             if not _is_temporal(schemas[ir.table_id], ir.date_field):
                 date_sql = f"TRY_CAST({date_sql} AS TIMESTAMP)"
-            metric_col = self._validate_field(ir.table_id, ir.metric.field_id, schemas)
-            self._require_numeric(schemas[ir.table_id], ir.metric.func, ir.metric.field_id, "metric")
+            metric_col = self._metric_sql(ir.table_id, ir.metric, schemas, "metric")
             agg_fn = ir.metric.func.value.upper()
             if ir.metric.func == AggregateFunction.COUNT_DISTINCT:
                 raise QueryValidationError(
@@ -350,8 +368,7 @@ class SqlGlotQueryCompiler:
         elif isinstance(ir, ContributionBreakdownQueryIR):
             tbl_sql = _quote_ident(ir.table_id)
             dim_sql = self._validate_field(ir.table_id, ir.dimension_field, schemas)
-            metric_col = self._validate_field(ir.table_id, ir.metric.field_id, schemas)
-            self._require_numeric(schemas[ir.table_id], ir.metric.func, ir.metric.field_id, "metric")
+            metric_col = self._metric_sql(ir.table_id, ir.metric, schemas, "metric")
             agg_sql = self._compile_agg_expr(ir.metric.func, metric_col, ir.metric.alias)
             where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params)
             sql = (
@@ -434,8 +451,7 @@ class SqlGlotQueryCompiler:
             assert schema is not None
             if not _is_temporal(schema, ir.date_field):
                 date_sql = f"TRY_CAST({date_sql} AS TIMESTAMP)"
-            metric_col = self._validate_field(ir.table_id, ir.metric.field_id, schemas)
-            self._require_numeric(schema, ir.metric.func, ir.metric.field_id, "metric")
+            metric_col = self._metric_sql(ir.table_id, ir.metric, schemas, "metric")
             agg = (
                 f"COUNT(DISTINCT {metric_col})"
                 if ir.metric.func == AggregateFunction.COUNT_DISTINCT

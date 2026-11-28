@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import tempfile
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 from zoneinfo import ZoneInfo
 
 
@@ -178,12 +178,31 @@ MAX_RUNS_WITH_EVIDENCE = 200
 
 
 
+DAILY_LIMIT_OFF = frozenset({"off", "none", "unlimited"})
+
+
+def _daily_limit(name: str, default: Any, parse: Callable[[str], Any]) -> Any:
+    """An env override for a daily limit: empty keeps the default, "off" removes it, and a value must be positive.
+    A typo fails loudly at the first request instead of silently leaving the workspace unlimited."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    if raw.lower() in DAILY_LIMIT_OFF:
+        return None
+    try:
+        value = parse(raw)
+        positive = value > 0 and value.is_finite() if isinstance(value, Decimal) else value > 0
+    except (ValueError, ArithmeticError) as exc:
+        raise ValueError(f"{name}={raw!r} is not a number; use a positive number or 'off'") from exc
+    if not positive:
+        raise ValueError(f"{name}={raw!r} must be a positive number; use 'off' to remove the limit")
+    return value
+
+
 def workspace_daily_quota() -> tuple[int | None, Decimal | None]:
-    runs = os.environ.get("WORKSPACE_DAILY_RUN_LIMIT", "").strip()
-    cost = os.environ.get("WORKSPACE_DAILY_COST_LIMIT_USD", "").strip()
     return (
-        int(runs) if runs else DEFAULT_GLOBAL_LIMITS.workspace_daily_runs,
-        Decimal(cost) if cost else DEFAULT_GLOBAL_LIMITS.workspace_daily_cost_usd,
+        _daily_limit("WORKSPACE_DAILY_RUN_LIMIT", DEFAULT_GLOBAL_LIMITS.workspace_daily_runs, int),
+        _daily_limit("WORKSPACE_DAILY_COST_LIMIT_USD", DEFAULT_GLOBAL_LIMITS.workspace_daily_cost_usd, Decimal),
     )
 
 

@@ -6,15 +6,27 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.adapters.query.snapshot_engine import table_schemas
+from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.api.schemas import (
     CreateDatasetNoteRequest,
     ApproveSemanticsRequest,
+    NewMetricDefinition,
     UpdateSemanticsRequest,
 )
-from app.application.services.profiling import profile_arrow_table
+from app.application.services.profiling import detect_currency, profile_arrow_table
+from app.application.services.semantic_metrics import new_metric_id, readable_expression
+from app.domain.query_ir import (
+    AggregateFunction,
+    AggregateMetricSpec,
+    AggregateQueryIR,
+    FilterOperator,
+    FilterPredicate,
+)
 from app.bootstrap.container import AppContainer
 from app.domain.errors import (
     NotFoundError,
+    QueryValidationError,
     VersionConflictError,
 )
 from app.domain.limits import (
@@ -28,6 +40,49 @@ logger = logging.getLogger(__name__)
 
 # Notes are handed to the agents with the schema, so a dataset keeps only a short, curated list.
 MAX_DATASET_NOTES = 20
+
+
+_COUNTING = (AggregateFunction.COUNT, AggregateFunction.COUNT_DISTINCT)
+
+
+def _user_metric(snapshot: dict[str, Any], metric: NewMetricDefinition) -> dict[str, Any]:
+    """Validate a user-defined metric by compiling it against the snapshot's schema, then build its stored form."""
+    func = AggregateFunction(metric.func)
+    filters = tuple(FilterPredicate(field_id=f.field_id, op=FilterOperator(f.op), value=f.value) for f in metric.filters)
+    name = " ".join(metric.display_name.split())
+    if not name:
+        raise HTTPException(status_code=422, detail="Metric display name cannot be blank")
+    try:
+        SqlGlotQueryCompiler().compile(
+            AggregateQueryIR(
+                table_id=metric.table,
+                metrics=(AggregateMetricSpec(alias="value", func=func, field_id=metric.field_id),),
+                filters=filters,
+            ),
+            table_schemas(snapshot),
+        )
+    except QueryValidationError as exc:
+        raise HTTPException(status_code=422, detail=f"{name}: {exc}") from exc
+    currency = metric.currency.strip().upper() if metric.currency and metric.currency.strip() else None
+    if currency is None and func not in _COUNTING:
+        # Amounts get the currency proposals would give them (from the values, or a name such as amount_inr)
+        # unless the user names another.
+        table: dict[str, Any] = next((t for t in snapshot.get("table_details") or [] if t.get("name") == metric.table), {})
+        column: dict[str, Any] = next((c for c in table.get("columns") or [] if c.get("name") == metric.field_id), {})
+        currency = detect_currency(metric.field_id, column.get("currency"))
+    unit =metric.unit.strip() if metric.unit and metric.unit.strip() else ("count" if func in _COUNTING else currency or "units")
+    return {
+        "metric_id": new_metric_id(),
+        "display_name": name,
+        "expression": readable_expression(func, metric.field_id, filters),
+        "grain": metric.table,
+        "unit": unit,
+        "currency": currency,
+        "func": func.value,
+        "field_id": metric.field_id,
+        "filters": [{"field_id": f.field_id, "op": f.op.value, "value": f.value} for f in filters],
+        "user_defined": True,
+    }
 
 
 def _table_or_first(snap: dict[str, Any], table: str | None) -> str:
@@ -157,7 +212,8 @@ def register(ctx: ApiContext) -> APIRouter:
 
     @router.patch("/api/v1/workspaces/{workspace_id}/semantics/{snapshot_id}")
     def update_semantics(workspace_id: str, snapshot_id: str, payload: UpdateSemanticsRequest) -> dict[str, Any]:
-        _get_workspace_snapshot(workspace_id, snapshot_id)
+        snapshot = _get_workspace_snapshot(workspace_id, snapshot_id)
+        added = [_user_metric(snapshot, m) for m in payload.add_metrics]
         edits = [
             {
                 "metric_id": m.metric_id,
@@ -175,6 +231,7 @@ def register(ctx: ApiContext) -> APIRouter:
                 payload.expected_version,
                 edits,
                 remove_metric_ids=payload.remove_metric_ids,
+                add_metrics=added,
             )
         except NotFoundError as exc:
             raise HTTPException(status_code=404, detail="Semantic version not found") from exc
