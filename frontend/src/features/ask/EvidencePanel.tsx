@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api/client";
 import { HScroll } from "@/components/HScroll";
 import { Details, Notice, Skeleton, btn } from "@/components/ui";
+import { useReturnFocus } from "@/lib/focus";
 
 export interface EvidenceRecord {
   evidence_id: string;
@@ -32,7 +33,8 @@ function cell(value: unknown): string {
   return String(value);
 }
 
-/** Side sheet showing the query and rows behind a cited figure. Radix handles focus trap, Escape and focus return. */
+/** Side sheet showing the query and rows behind a cited figure. Radix traps focus and handles Escape; on close, focus
+ * goes back to the source chip that opened it. */
 export function EvidencePanel({
   workspaceId,
   runId,
@@ -55,6 +57,7 @@ export function EvidencePanel({
   });
 
   const [copiedSql, setCopiedSql] = useState(false);
+  const returnFocus = useReturnFocus(true);
   const ev = query.data;
   const shown = ev?.rows?.length ?? 0;
 
@@ -75,6 +78,7 @@ export function EvidencePanel({
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in" />
         <Dialog.Content
           aria-describedby={undefined}
+          onCloseAutoFocus={returnFocus}
           className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[640px] flex-col border-l border-border bg-surface shadow-pop focus:outline-none data-[state=closed]:animate-drawer-out data-[state=open]:animate-drawer-in"
         >
           <header className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">

@@ -147,6 +147,11 @@ td {
   outline-offset: 1px;
 }
 
+/* A page heading focused after navigation (AppShell) is a reading position, not a control: no ring. */
+[data-route-focus]:focus-visible {
+  outline: none;
+}
+
 /* Blinking caret after the last line of an answer that is still streaming in (AskThreadTurn). The markdown root
    is the wrapper's only child; the caret goes after its last paragraph or heading, or its last list item. */
 .streaming-caret > div > :is(p, h1, h2, h3, h4):last-child::after,

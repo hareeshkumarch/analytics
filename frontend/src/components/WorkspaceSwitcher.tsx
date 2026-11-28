@@ -8,11 +8,15 @@ import { Icon } from "@/components/Icon";
 import { btn, cx, inputCls } from "@/components/ui";
 import { apiFetch } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
+import { useReturnFocus } from "@/lib/focus";
 import { WORKSPACE_STORAGE_KEY, useUiStore } from "@/lib/store";
 import { toast } from "@/lib/toast";
 
 type Workspace = components["schemas"]["WorkspaceOut"];
 type WorkspaceList = components["schemas"]["WorkspaceListOut"];
+
+const MENU_ITEMS = "[role=menuitemradio],[role=menuitem]";
+const ITEM_FOCUS = "focus-visible:[outline-offset:-2px]";
 
 export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
   const activeId = useUiStore((s) => s.activeWorkspaceId);
@@ -27,7 +31,16 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
   const [customId, setCustomId] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
+  // The dialog is opened from a menu item that unmounts with the menu, so focus returns to the switcher button.
+  const returnFocus = useReturnFocus(createOpen, triggerRef);
+
+  function closeMenu(refocus: boolean) {
+    setMenuOpen(false);
+    if (refocus) triggerRef.current?.focus();
+  }
 
   useEffect(() => {
     if (createOpen) {
@@ -52,15 +65,38 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) setMenuOpen(false);
     }
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setMenuOpen(false);
+      if (e.key !== "Escape") return;
+      setMenuOpen(false);
+      triggerRef.current?.focus();
     }
     window.addEventListener("mousedown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
+    // Like other menus: focus starts on the current workspace so arrow keys move from there.
+    const items = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>(MENU_ITEMS) ?? []);
+    (items.find((el) => el.getAttribute("aria-checked") === "true") ?? items[0])?.focus();
     return () => {
       window.removeEventListener("mousedown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [menuOpen]);
+
+  function onMenuKey(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (e.key === "Tab") {
+      setMenuOpen(false);
+      return;
+    }
+    const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>(MENU_ITEMS));
+    if (!items.length) return;
+    const index = items.indexOf(document.activeElement as HTMLButtonElement);
+    let next: number | null = null;
+    if (e.key === "ArrowDown") next = (index + 1) % items.length;
+    else if (e.key === "ArrowUp") next = (index - 1 + items.length) % items.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = items.length - 1;
+    if (next === null) return;
+    e.preventDefault();
+    items[next]?.focus();
+  }
 
   const workspacesQuery = useQuery<WorkspaceList>({
     queryKey: ["workspaces"],
@@ -79,8 +115,8 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
     business_timezone: "UTC",
   };
 
-  function selectWorkspace(ws: Workspace) {
-    setMenuOpen(false);
+  function selectWorkspace(ws: Workspace, refocus = true) {
+    closeMenu(refocus);
     if (ws.workspace_id === activeId) return;
     setWorkspaceId(ws.workspace_id);
     queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "workspaces" });
@@ -107,7 +143,8 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
       setName("");
       setCustomId("");
       setFormError(null);
-      selectWorkspace(created);
+      // The closing dialog returns focus to the switcher button itself.
+      selectWorkspace(created, false);
     },
     onError: (err) => {
       setFormError(err instanceof Error ? err.message : "Could not create workspace");
@@ -119,6 +156,7 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
   return (
     <div ref={rootRef} className={cx("relative", collapsed && "flex justify-center")}>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setMenuOpen((o) => !o)}
         aria-haspopup="menu"
@@ -147,8 +185,11 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
 
       {menuOpen && (
         <div
+          ref={menuRef}
           role="menu"
+          tabIndex={-1}
           aria-label="Workspaces"
+          onKeyDown={onMenuKey}
           className={cx(
             "absolute z-40 mt-1.5 origin-top-left animate-pop-in rounded-xl border border-ink/[0.08] bg-popover p-1.5 shadow-pop dark:border-border-strong",
             collapsed ? "left-0 w-56" : "left-0 right-0 min-w-[200px]",
@@ -167,6 +208,7 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
                   onClick={() => selectWorkspace(ws)}
                   className={cx(
                     "flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition-colors",
+                    ITEM_FOCUS,
                     selected ? "bg-ink/[0.08] font-medium text-ink dark:bg-ink/[0.14]" : "text-body hover:bg-ink/[0.05] hover:text-ink dark:hover:bg-ink/[0.08]",
                   )}
                 >
@@ -185,7 +227,10 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
                 setFormError(null);
                 setCreateOpen(true);
               }}
-              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] font-medium text-accent transition-colors hover:bg-ink/[0.05] dark:hover:bg-ink/[0.08]"
+              className={cx(
+                "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] font-medium text-accent transition-colors hover:bg-ink/[0.05] dark:hover:bg-ink/[0.08]",
+                ITEM_FOCUS,
+              )}
             >
               <svg
                 aria-hidden="true"
@@ -208,7 +253,9 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
       <Dialog.Root open={createOpen} onOpenChange={setCreateOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in dark:bg-black/65" />
-          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,400px)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-ink/[0.08] bg-popover p-5 shadow-pop focus:outline-none data-[state=closed]:animate-dialog-out data-[state=open]:animate-dialog-in dark:border-border-strong">
+          <Dialog.Content
+            onCloseAutoFocus={returnFocus}
+            className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,400px)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-ink/[0.08] bg-popover p-5 shadow-pop focus:outline-none data-[state=closed]:animate-dialog-out data-[state=open]:animate-dialog-in dark:border-border-strong">
             <Dialog.Title className="text-base font-semibold text-ink">Create workspace</Dialog.Title>
             <Dialog.Description className="mt-1 text-sm text-secondary">
               Each workspace isolates its own datasets, runs, pinned answers, and model keys.
@@ -244,7 +291,11 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
                   className={cx(inputCls, "font-mono text-[16px] sm:text-xs")}
                 />
               </label>
-              {formError && <p className="text-xs text-err">{formError}</p>}
+              {formError && (
+                <p role="alert" className="text-xs text-err">
+                  {formError}
+                </p>
+              )}
               <div className="flex items-center justify-end gap-2 pt-2">
                 <Dialog.Close asChild>
                   <button type="button" className={btn.ghost}>

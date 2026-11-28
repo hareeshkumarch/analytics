@@ -77,6 +77,30 @@ function useNavigationPending(pathname: string | null): boolean {
   return pending;
 }
 
+/**
+ * After moving to another page, put focus on that page's heading (or <main>) so keyboard and screen-reader users
+ * start at the new content instead of on the sidebar link they used. Skipped on first load, for query-string
+ * changes, and when the page has already focused something inside <main> itself.
+ */
+function useFocusPageOnNavigate(pathname: string | null) {
+  const previous = useRef(pathname);
+  useEffect(() => {
+    if (previous.current === pathname) return;
+    previous.current = pathname;
+    const id = window.requestAnimationFrame(() => {
+      const main = document.getElementById("main");
+      if (!main || main.contains(document.activeElement)) return;
+      const heading = main.querySelector<HTMLElement>("h1");
+      if (heading) {
+        if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+        heading.dataset.routeFocus = "";
+      }
+      (heading ?? main).focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [pathname]);
+}
+
 /** One explanation for the whole app when the API is unreachable, instead of an error per request. */
 function ServerDownNotice() {
   const health = useHealth();
@@ -135,6 +159,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Only after a toggle: on a page load the labels are simply there.
   const [fadeLabels, setFadeLabels] = useState(false);
   const navPending = useNavigationPending(pathname);
+  useFocusPageOnNavigate(pathname);
   const labelFade = fadeLabels ? "animate-fade-in [animation-delay:80ms]" : "";
 
   useEffect(() => {

@@ -30,7 +30,6 @@ interface AskComposerProps {
   datasetRemoved?: boolean;
   presetSummary: string | null;
   routingLoading: boolean;
-  isMac: boolean;
   maxLength?: number;
   budget?: string;
   healthError?: boolean;
@@ -56,7 +55,6 @@ export function AskComposer({
   datasetRemoved = false,
   presetSummary,
   routingLoading,
-  isMac,
   maxLength,
   budget,
   healthError = false,
@@ -122,13 +120,10 @@ export function AskComposer({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.key !== "Enter") return;
-            const modSubmit = e.metaKey || e.ctrlKey;
-            const plainFollowUpSubmit = isFollowUp && !e.shiftKey && !e.altKey;
-            if (modSubmit || plainFollowUpSubmit) {
-              e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
-            }
+            // One rule for every question box: Enter sends, Shift+Enter starts a new line. Ctrl/⌘+Enter still sends.
+            if (e.nativeEvent.isComposing || e.key !== "Enter" || e.shiftKey || e.altKey) return;
+            e.preventDefault();
+            e.currentTarget.form?.requestSubmit();
           }}
           placeholder={placeholder}
           className={cx(
@@ -211,8 +206,8 @@ export function AskComposer({
           </div>
 
           <div className="ml-auto flex shrink-0 items-center gap-2.5">
-            <span className="hidden text-xs text-secondary sm:inline">
-              {isFollowUp ? "Enter to send" : isMac ? "⌘ + Enter" : "Ctrl + Enter"}
+            <span className="hidden text-xs text-secondary sm:inline" title="Shift + Enter starts a new line">
+              Enter to send
             </span>
             <button
               type="submit"

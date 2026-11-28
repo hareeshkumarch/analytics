@@ -171,18 +171,14 @@ export function AskView() {
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>("all");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [isMac, setIsMac] = useState(false);
   const closeEvidence = useCallback(() => setOpenEvidence(null), []);
   const handleOpenEvidence = useCallback((runId: string, evidenceId: string) => setOpenEvidence({ runId, evidenceId }), []);
   const closers = useRef(new Map<string, () => void>());
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const historyAsideRef = useRef<HTMLElement>(null);
   const turnRefs = useRef(new Map<string, HTMLElement | null>());
   const fetchedDetailsRef = useRef(new Set<string>());
   const unmounted = useRef(false);
-
-  useEffect(() => {
-    setIsMac(/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent));
-  }, []);
 
   const handleUrlRun = useCallback((runId: string | null) => {
     if (runId) {
@@ -753,7 +749,6 @@ export function AskView() {
       submitting={submitting}
       presetSummary={presetSummary ?? null}
       routingLoading={routing.isLoading}
-      isMac={isMac}
       maxLength={inputLimits?.max_question_chars}
       budget={budget}
       healthError={health.isError}
@@ -809,7 +804,7 @@ export function AskView() {
         <p className="px-1 py-2 text-xs text-secondary">No questions match.</p>
       ) : (
         // On desktop the sidebar is sticky, so the list must end above the viewport bottom.
-        <ul className="max-h-[50vh] space-y-0.5 overflow-y-auto lg:max-h-[calc(100vh-17rem)]">
+        <ul className="max-h-[50vh] space-y-0.5 overflow-y-auto xl:max-h-[calc(100vh-17rem)]">
           {threads.map((thread) => (
             <li key={thread[0].id}>
               {thread.length === 1 ? (
@@ -840,10 +835,28 @@ export function AskView() {
     </nav>
   );
 
+  // Nothing to show before the first question, so the column (and its redundant "New question") stays out of the
+  // way. Kept while history loads so returning users don't see the layout jump.
+  const showHistory =
+    Boolean(active) || sortedSessions.length > 0 || runsQuery.isLoading || Boolean(runsQuery.error) || Boolean(hq) || historyFilter !== "all";
+
+  function jumpToHistory() {
+    const target = Array.from(
+      historyAsideRef.current?.querySelectorAll<HTMLElement>("button, input, a[href]") ?? [],
+    ).find((el) => el.offsetParent !== null);
+    target?.focus();
+  }
+
   return (
-    // History sits in a left column (DOM order keeps the question first for keyboard users); the conversation
-    // is one centred reading column.
-    <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[248px_minmax(0,1fr)] lg:gap-10">
+    // History sits in a left column from 1280px (DOM order keeps the question first; the skip button below reaches
+    // history directly). Below that the conversation gets the full width and history folds behind a button, so
+    // the reading column doesn't shrink to ~450px on 1024-1280px laptops.
+    <div
+      className={cx(
+        "relative grid grid-cols-1 items-start gap-6",
+        showHistory && "xl:grid-cols-[248px_minmax(0,1fr)] xl:gap-10",
+      )}
+    >
       <Suspense fallback={null}>
         <AskUrlSync onRunParam={handleUrlRun} onDatasetParam={handleUrlDataset} />
       </Suspense>
@@ -851,6 +864,20 @@ export function AskView() {
         {liveMessage}
       </p>
       {active && <h1 className="sr-only">Ask Ledgerline</h1>}
+      {showHistory && (
+        // History is drawn first but comes after the whole conversation in the tab order; this lets keyboard users
+        // get there in one step. Out of flow (sr-only, then absolute while focused) so it never shifts the layout.
+        <button
+          type="button"
+          onClick={jumpToHistory}
+          className={cx(
+            btn.secondary,
+            "sr-only focus:not-sr-only focus:absolute focus:left-1/2 focus:top-0 focus:z-20 focus:-translate-x-1/2",
+          )}
+        >
+          Jump to question history
+        </button>
+      )}
       <div
         className={cx(
           "mx-auto w-full min-w-0 max-w-[760px]",
@@ -858,7 +885,7 @@ export function AskView() {
           // from tablet up, and on phones the question box sits at the bottom within thumb reach.
           active
             ? "space-y-6"
-            : "flex min-h-[calc(100dvh-14rem)] flex-col gap-4 sm:min-h-[calc(100dvh-13rem)] sm:justify-center sm:pb-[6vh] md:min-h-[calc(100dvh-8rem)] lg:min-h-[calc(100dvh-4rem)]"
+            : "flex min-h-[calc(100dvh-14rem)] flex-col gap-4 sm:min-h-[calc(100dvh-13rem)] sm:justify-center sm:pb-[6vh] md:min-h-[calc(100dvh-8rem)] xl:min-h-[calc(100dvh-4rem)]"
         )}
       >
         {!active && (
@@ -1021,7 +1048,6 @@ export function AskView() {
                     }
                     presetSummary={presetSummary ?? null}
                     routingLoading={routing.isLoading}
-                    isMac={isMac}
                     maxLength={inputLimits?.max_question_chars}
                     serverDown={serverDown}
                   />
@@ -1034,25 +1060,27 @@ export function AskView() {
         )}
       </div>
 
-      <aside className="order-first space-y-3 lg:sticky lg:top-8">
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={startNew} className={cx(btn.secondary, "flex-1", !active && "max-lg:hidden")}>
-            New question
-          </button>
-          <button
-            type="button"
-            className={cx(btn.secondary, "lg:hidden")}
-            aria-expanded={historyOpen}
-            aria-controls="ask-history"
-            onClick={() => setHistoryOpen((o) => !o)}
-          >
-            History{historyCounts.all ? ` (${historyCounts.all})` : ""}
-          </button>
-        </div>
-        <div id="ask-history" className={cx(historyOpen ? "block animate-fade-in" : "hidden", "lg:block lg:animate-none")}>
-          {history}
-        </div>
-      </aside>
+      {showHistory && (
+        <aside ref={historyAsideRef} className="order-first space-y-3 xl:sticky xl:top-8">
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={startNew} className={cx(btn.secondary, "flex-1", !active && "max-xl:hidden")}>
+              New question
+            </button>
+            <button
+              type="button"
+              className={cx(btn.secondary, "xl:hidden")}
+              aria-expanded={historyOpen}
+              aria-controls="ask-history"
+              onClick={() => setHistoryOpen((o) => !o)}
+            >
+              History{historyCounts.all ? ` (${historyCounts.all})` : ""}
+            </button>
+          </div>
+          <div id="ask-history" className={cx(historyOpen ? "block animate-fade-in" : "hidden", "xl:block xl:animate-none")}>
+            {history}
+          </div>
+        </aside>
+      )}
 
       {openEvidence && (
         <ErrorBoundary key={`${openEvidence.runId}:${openEvidence.evidenceId}`} title="This evidence couldn't be shown">

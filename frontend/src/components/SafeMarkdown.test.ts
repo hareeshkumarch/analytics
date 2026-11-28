@@ -38,6 +38,25 @@ describe("SafeMarkdown", () => {
     expect(html).toContain(">2<");
   });
 
+  it("follows table alignment markers and right-aligns columns of figures", () => {
+    const html = renderMd(
+      "| Fee type | Amount (INR) | Share | Date | Note |\n|---|---|---|---|:---:|\n| gateway | **2,900.00** [ev_0123456789ab] | 70.4% | 2026-10-01 | a |\n| platform | ₹1,220.00 | — | 2026-10-02 | b |",
+    );
+    expect(html).toMatch(/<th class="[^"]*text-right[^"]*">Amount \(INR\)/);
+    expect(html).toMatch(/<td class="[^"]*text-right[^"]*"><strong[^>]*>2,900.00/);
+    expect(html).toMatch(/<td class="[^"]*text-right[^"]*">70.4%/);
+    expect(html).toMatch(/<td class="[^"]*text-center[^"]*">a</);
+    expect(html).not.toMatch(/<td class="[^"]*text-right[^"]*">gateway/);
+    expect(html).not.toMatch(/<td class="[^"]*text-right[^"]*">2026-10-01/);
+    expect(renderMd("| a | b |\n|:--|--:|\n| x | y |")).toMatch(/<td class="[^"]*text-right[^"]*">y</);
+  });
+
+  it("renders source chips at a readable size with a 24px tap area", () => {
+    const html = renderMd("Total was 50 [ev_0123456789ab].", true);
+    expect(html).not.toContain("<sup");
+    expect(html).toMatch(/<button[^>]*class="[^"]*text-xs[^"]*after:-inset-\[3px\]/);
+  });
+
   it("handles huge strings of unclosed delimiters in linear time", () => {
     const hostile = `${"[".repeat(20_000)} ${"*".repeat(20_000)} ${"`".repeat(20_000)}`;
     const start = performance.now();

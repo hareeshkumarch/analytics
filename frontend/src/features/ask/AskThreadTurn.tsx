@@ -322,10 +322,10 @@ export function AskThreadTurn({
               value={s.clarificationDraft}
               onChange={(event) => onClarificationChange(s.id, event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-                  event.preventDefault();
-                  event.currentTarget.form?.requestSubmit();
-                }
+                // Same rule as the question boxes: Enter sends, Shift+Enter starts a new line.
+                if (event.nativeEvent.isComposing || event.key !== "Enter" || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
               }}
               maxLength={maxClarificationChars}
               className={cx(inputBaseCls, "min-h-[84px] resize-y py-2.5")}

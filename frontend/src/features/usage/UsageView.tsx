@@ -74,7 +74,8 @@ const STATUS_DOT: Record<string, string> = {
   cancelled: "bg-secondary",
 };
 
-const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+// Three significant digits so axis ticks such as 2,250 read "2.25K" rather than a rounded "2.3K".
+const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumSignificantDigits: 3 });
 
 function formatCost(value: number): string {
   if (value === 0) return "$0";

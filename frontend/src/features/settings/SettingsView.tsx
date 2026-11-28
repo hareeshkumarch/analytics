@@ -110,7 +110,7 @@ function AddModelPopover({
                 setOpen(false);
                 triggerRef.current?.focus();
               }}
-              className="flex w-full items-center rounded px-2.5 py-1.5 text-left font-mono text-xs text-ink transition-colors hover:bg-ink/[0.05] focus:bg-ink/[0.08] focus:outline-none dark:hover:bg-ink/[0.08] dark:focus:bg-ink/[0.14]"
+              className="flex w-full items-center rounded px-2.5 py-1.5 text-left font-mono text-xs text-ink transition-colors hover:bg-ink/[0.05] focus:bg-ink/[0.08] focus-visible:[outline-offset:-2px] dark:hover:bg-ink/[0.08] dark:focus:bg-ink/[0.14]"
             >
               {modelId}
             </button>

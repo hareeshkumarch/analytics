@@ -15,7 +15,9 @@ const ChartPlot = dynamic(() => import("@/components/ChartPlot").then((m) => m.C
   loading: () => <Skeleton className="h-full w-full" />,
 });
 
-const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+// Three significant digits, not one decimal: the axis picks steps like 750, and one decimal printed the 2,250 tick
+// as "2.3K". "2.25K" is the value the gridline actually sits at.
+const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumSignificantDigits: 3 });
 const full = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
 const humanize = (field: string) => field.replace(/_/g, " ");
 
@@ -28,7 +30,7 @@ function numberFormats(currency: string | null | undefined): NumberFormats {
   if (!currency) return { axis: compact, value: full };
   try {
     return {
-      axis: new Intl.NumberFormat(undefined, { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 }),
+      axis: new Intl.NumberFormat(undefined, { style: "currency", currency, notation: "compact", maximumSignificantDigits: 3 }),
       value: new Intl.NumberFormat(undefined, { style: "currency", currency }),
     };
   } catch {

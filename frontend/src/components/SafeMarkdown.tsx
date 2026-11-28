@@ -22,26 +22,26 @@ function EvidenceChip({ id, suffix }: { id: string; suffix?: string }) {
   const open = useContext(EvidenceContext);
   const number = useContext(CitationNumbers).get(id) ?? 0;
   const label = number ? String(number) : "•";
+  // Fixed 12px text rather than a <sup> scaled by em: a superscript of a scaled font came out near 7.5px. The
+  // chip is 18px tall so it doesn't stretch the line, and the ::after layer widens the tap area to 24px.
   if (!open) {
     return (
-      <sup className="ml-0.5 text-[0.72em] font-medium text-secondary">
+      <span className="ml-0.5 align-[0.15em] text-xs font-medium text-secondary">
         {label}
         {suffix}
-      </sup>
+      </span>
     );
   }
   return (
-    <sup className="ml-0.5">
-      <button
-        type="button"
-        onClick={() => open(id)}
-        aria-label={`Source ${label}: show the query and rows behind this figure`}
-        title="Show the query and rows behind this figure"
-        className="inline-flex min-w-[1.5em] items-center justify-center rounded-sm bg-accent-soft px-1.5 text-[0.72em] font-semibold leading-[1.5] text-accent transition-colors hover:bg-accent hover:text-on-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-      >
-        {label}
-      </button>
-    </sup>
+    <button
+      type="button"
+      onClick={() => open(id)}
+      aria-label={`Source ${label}: show the query and rows behind this figure`}
+      title="Show the query and rows behind this figure"
+      className="relative ml-1 inline-flex h-[18px] min-w-[20px] items-center justify-center rounded-sm bg-accent-soft px-1 align-[0.15em] text-xs font-semibold leading-none text-accent transition-colors after:absolute after:-inset-[3px] after:content-[''] hover:bg-accent hover:text-on-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+    >
+      {label}
+    </button>
   );
 }
 
@@ -265,8 +265,10 @@ type Block =
   | { kind: "list"; ordered: boolean; items: { text: string; children: string[] }[] }
   | { kind: "quote"; text: string }
   | { kind: "code"; lang: string; text: string }
-  | { kind: "table"; head: string[]; rows: string[][] }
+  | { kind: "table"; head: string[]; rows: string[][]; align: Align[] }
   | { kind: "rule" };
+
+type Align = "left" | "right" | "center" | null;
 
 const splitRow = (line: string) =>
   line
@@ -275,6 +277,29 @@ const splitRow = (line: string) =>
     .replace(/\|$/, "")
     .split("|")
     .map((c) => c.trim());
+
+/** `:---` left, `---:` right, `:---:` centre, `---` unset. */
+function alignOf(cell: string): Align {
+  const left = cell.startsWith(":");
+  const right = cell.endsWith(":");
+  return left && right ? "center" : right ? "right" : left ? "left" : null;
+}
+
+/** Figures such as "2,900.00", "₹1,220", "-4.5%", "INR 12K" or "(300)": text with citations and emphasis removed. */
+const NUMERIC_CELL = /^[-+−]?\(?(?:[\p{Sc}]|[A-Z]{3})?\s?[-+−]?\d[\d,.\s]*\)?\s?(?:%|[kKmMbB]|[\p{Sc}])?$/u;
+const EMPTY_CELL = /^(?:|—|–|-|n\/a|N\/A)$/;
+const plainCell = (cell: string) => cell.replace(/\[ev_[^\]]*\]/g, "").replace(/[*_`]/g, "").trim();
+
+/** Columns without an explicit alignment are right-aligned when every filled cell is a figure, so digits line up. */
+function columnAlign(explicit: Align[], rows: string[][], columns: number): Align[] {
+  return Array.from({ length: columns }, (_, c) => {
+    if (explicit[c]) return explicit[c];
+    const filled = rows.map((row) => plainCell(row[c] ?? "")).filter((cell) => !EMPTY_CELL.test(cell));
+    return filled.length > 0 && filled.every((cell) => NUMERIC_CELL.test(cell)) ? "right" : null;
+  });
+}
+
+const ALIGN_CLS: Record<Exclude<Align, null>, string> = { left: "text-left", right: "text-right", center: "text-center" };
 
 function parse(src: string): Block[] {
   const lines = src.replace(/\r\n?/g, "\n").split("\n");
@@ -314,10 +339,11 @@ function parse(src: string): Block[] {
 
     if (trimmed.startsWith("|") && i + 1 < lines.length && /^\|?\s*:?-{2,}/.test(lines[i + 1].trim())) {
       const head = splitRow(trimmed);
+      const explicit = splitRow(lines[i + 1]).map(alignOf);
       const rows: string[][] = [];
       i += 2;
       while (i < lines.length && lines[i].trim().startsWith("|")) rows.push(splitRow(lines[i++]));
-      blocks.push({ kind: "table", head, rows });
+      blocks.push({ kind: "table", head, rows, align: columnAlign(explicit, rows, head.length) });
       continue;
     }
 
@@ -426,11 +452,14 @@ export const SafeMarkdown = memo(function SafeMarkdown({ content }: { content: s
                   className="rounded-lg border border-border"
                   label={`Table: ${b.head.slice(0, 3).join(", ")}`}
                 >
-                  <table className="w-full border-collapse text-left text-sm">
+                  <table className="w-full border-collapse text-left text-sm tabular-nums">
                     <thead>
                       <tr className="bg-panel">
                         {b.head.map((h, c) => (
-                          <th key={c} className="whitespace-nowrap px-3.5 py-2.5 text-xs font-medium text-secondary">
+                          <th
+                            key={c}
+                            className={`whitespace-nowrap px-3.5 py-2.5 text-xs font-medium text-secondary ${b.align[c] ? ALIGN_CLS[b.align[c]] : ""}`}
+                          >
                             {renderInline(h, `${key}h${c}`)}
                           </th>
                         ))}
@@ -440,7 +469,7 @@ export const SafeMarkdown = memo(function SafeMarkdown({ content }: { content: s
                       {b.rows.map((row, r) => (
                         <tr key={r} className="border-t border-border">
                           {b.head.map((_, c) => (
-                            <td key={c} className="px-3.5 py-2.5 align-top text-body">
+                            <td key={c} className={`px-3.5 py-2.5 align-top text-body ${b.align[c] ? ALIGN_CLS[b.align[c]] : ""}`}>
                               {renderInline(row[c] ?? "", `${key}r${r}c${c}`)}
                             </td>
                           ))}

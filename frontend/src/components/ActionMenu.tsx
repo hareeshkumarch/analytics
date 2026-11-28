@@ -6,8 +6,10 @@ import { btn } from "@/components/ui";
 
 /** Widest the menu can grow (it sizes to its longest item); used to decide which edge it opens from. */
 const MENU_WIDTH_PX = 300;
+// Keyboard focus shows the app's standard 2px focus outline (from globals.css), drawn inside the item; the tint
+// alone was about 1.1:1 against the menu and invisible to most people.
 const ITEM_CLS =
-  "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-base text-ink hover:bg-ink/[0.05] focus:bg-ink/[0.05] focus:outline-none dark:hover:bg-ink/[0.08] dark:focus:bg-ink/[0.08]";
+  "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-base text-ink hover:bg-ink/[0.05] focus:bg-ink/[0.05] focus-visible:[outline-offset:-2px] dark:hover:bg-ink/[0.08] dark:focus:bg-ink/[0.08]";
 /** Both plain items and on/off items take part in focus and arrow-key movement. */
 const ITEM_SELECTOR = "[role=menuitem],[role=menuitemcheckbox]";
 
@@ -71,6 +73,11 @@ export function ActionMenu({
   }, [open]);
 
   function onMenuKey(e: React.KeyboardEvent<HTMLDivElement>) {
+    // Tabbing away closes the menu instead of leaving it open behind the focus.
+    if (e.key === "Tab") {
+      setOpen(false);
+      return;
+    }
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
     const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>(ITEM_SELECTOR));
@@ -91,6 +98,12 @@ export function ActionMenu({
           onClick={() => {
             setOpen(false);
             action.onSelect();
+            // The chosen item unmounts with the menu, which drops focus to <body>. Put it back on the trigger
+            // unless the action moved it somewhere on purpose (a dialog, a rename field) or removed the trigger.
+            requestAnimationFrame(() => {
+              const now = document.activeElement;
+              if ((!now || now === document.body) && trigger.current?.isConnected) trigger.current.focus();
+            });
           }}
           className={action.danger ? `${ITEM_CLS} text-err hover:text-err focus:text-err` : ITEM_CLS}
         >
