@@ -1,8 +1,11 @@
 import hashlib
+import socket
 import ssl
 from typing import Any, Callable, Iterable
 
 import pyarrow as pa
+import pymysql
+from pymysql.constants import CR
 
 from app.domain.limits import DEFAULT_DATA_LIMITS, VERSION_STRING_CHARS
 from app.adapters.connectors.destination_policy import DestinationPolicy, validate_and_resolve_host
@@ -47,6 +50,32 @@ def _tls_context(mode: str, ca_pem: str | None = None) -> ssl.SSLContext | None:
     return ctx
 
 
+class _PinnedConnection(pymysql.connections.Connection):
+    def __init__(self, addresses: tuple[str, ...], **kwargs: Any) -> None:
+        self._pinned_addresses = addresses
+        super().__init__(**kwargs)
+
+    def connect(self, sock: socket.socket | None = None) -> None:
+        super().connect(self._open_pinned_socket() if sock is None else sock)
+
+    def _open_pinned_socket(self) -> socket.socket:
+        error: OSError | None = None
+        for address in self._pinned_addresses:
+            try:
+                sock = socket.create_connection((address, self.port), self.connect_timeout)
+            except OSError as exc:
+                error = exc
+                continue
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+            sock.settimeout(None)
+            self.host_info = f"socket {address}:{self.port}"
+            return sock
+        raise pymysql.err.OperationalError(
+            CR.CR_CONN_HOST_ERROR, f"Can't connect to MySQL server on {self.host!r} ({error})"
+        ) from error
+
+
 class MySqlConnector:
     family = ConnectorFamily.MYSQL
 
@@ -66,14 +95,12 @@ class MySqlConnector:
         )
 
     def _connect(self, config: dict[str, Any], credentials: dict[str, str]) -> Any:
-        import pymysql
-
         host = str(config.get("host", ""))
         port = int(config.get("port", 3306))
         database = str(config.get("database", ""))
-        host_ip = validate_and_resolve_host(host, port, self._policy)
+        resolved = validate_and_resolve_host(host, port, self._policy)
         tls_mode = tls_mode_for(
-            host_ip, str(config.get("tls_mode", "") or ""), plaintext_modes=("disable",), local_default="disable"
+            resolved.effective_ip, str(config.get("tls_mode", "") or ""), plaintext_modes=("disable",), local_default="disable"
         )
 
         user = credentials.get("username", "")
@@ -85,7 +112,8 @@ class MySqlConnector:
             tls = _tls_context(tls_mode, ca_pem_from(credentials))
         except ssl.SSLError as exc:
             raise ValidationError("The CA certificate could not be read.", remediation="Paste the full PEM certificate.") from exc
-        return pymysql.connect(
+        return _PinnedConnection(
+            resolved.addresses,
             host=host,
             port=port,
             user=user,

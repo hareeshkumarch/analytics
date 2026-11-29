@@ -55,9 +55,9 @@ class PostgresConnector:
         host = str(config.get("host", ""))
         port = int(config.get("port", 5432))
         dbname = str(config.get("database", ""))
-        host_ip = validate_and_resolve_host(host, port, self._policy)
+        resolved = validate_and_resolve_host(host, port, self._policy)
         sslmode = tls_mode_for(
-            host_ip, str(config.get("sslmode", "") or ""), plaintext_modes=("disable", "allow", "prefer"), local_default="prefer"
+            resolved.effective_ip, str(config.get("sslmode", "") or ""), plaintext_modes=("disable", "allow", "prefer"), local_default="prefer"
         )
 
         user = credentials.get("username", "")
@@ -66,7 +66,8 @@ class PostgresConnector:
             raise ValidationError("PostgreSQL connector requires host, database, and read-only credentials")
 
         settings: dict[str, Any] = {
-            "host": host,
+            "host": ",".join(host for _ in resolved.addresses),
+            "hostaddr": ",".join(resolved.addresses),
             "port": port,
             "dbname": dbname,
             "user": user,
