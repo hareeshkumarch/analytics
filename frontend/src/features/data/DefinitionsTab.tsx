@@ -2,11 +2,12 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { Badge, EmptyState, Notice, SearchInput, Skeleton, Spinner, btn, btnSm, cx, inputSmCls } from "@/components/ui";
+import { Badge, EmptyState, Notice, SearchInput, Skeleton, Spinner, btn, btnSm, cx, inputSmCls, textBtnCls } from "@/components/ui";
 import { errorHint, errorMessage } from "@/lib/api/client";
 import { isVersionConflict, useApproveSemantics, useSemantics, useUpdateSemantics, type NewMetric } from "@/lib/api/semantics";
 import { AddMetricForm, previewExpression, type TableDetail } from "@/features/data/AddMetricForm";
 import { DataTable, cellCls, rowCls } from "@/features/data/DataTable";
+import { describeMetric } from "@/features/data/describeMetric";
 import { toast } from "@/lib/toast";
 
 interface DraftMetric {
@@ -27,6 +28,8 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
   const [removedIds, setRemovedIds] = useState<Set<string>>(() => new Set());
   // Metrics the user defined in this edit session; saved with the draft (the server checks them then).
   const [pendingAdds, setPendingAdds] = useState<NewMetric[]>([]);
+  // The formulas are for people who want to check the maths; everyone else reads the sentence.
+  const [showFormulas, setShowFormulas] = useState(false);
 
   const metrics = data?.metrics;
   const visibleMetrics = useMemo(() => {
@@ -114,7 +117,9 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
     <form onSubmit={(e) => void saveEdits(e)} className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-body">
-          {count} {data.approved ? "approved" : "proposed"} metric{count === 1 ? "" : "s"} · definitions version {data.version}
+          {data.approved
+            ? `Ask can count ${count === 1 ? "this 1 thing" : `these ${count} things`} in this data.`
+            : `Ledgerline suggests ${count === 1 ? "this 1 thing" : `these ${count} things`} Ask can count. Check the list, then approve it.`}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           {editing ? (
@@ -200,26 +205,37 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
       </div>
 
       {count > 0 && (
-        <div className="max-w-xs">
-          <SearchInput dense label="Filter metrics" placeholder="Filter metrics" value={query} onChange={setQuery} />
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="w-full max-w-xs">
+            <SearchInput dense label="Filter metrics" placeholder="Filter the list" value={query} onChange={setQuery} />
+          </div>
+          <button type="button" aria-pressed={showFormulas} className={cx(textBtnCls, "text-sm")} onClick={() => setShowFormulas((v) => !v)}>
+            {showFormulas ? "Hide formulas" : "Show formulas"}
+          </button>
         </div>
       )}
 
       {count === 0 && pendingAdds.length === 0 ? (
         <EmptyState
-          title="No metrics were proposed"
+          title="Nothing suggested yet"
           body={
             editing
               ? "Add the metrics your business uses below."
-              : "Approving still lets Ask query the imported tables directly. Edit definitions to add your own metrics."
+              : "You can still approve: Ask then answers from the tables directly. Use Edit definitions to add your own."
           }
         />
       ) : visibleMetrics.length === 0 && pendingAdds.length === 0 ? (
         <EmptyState title="No matching metrics" body="Clear the filter to see every proposed metric." />
       ) : (
         <DataTable
-          label="Proposed metric definitions"
-          head={editing ? ["Metric", "Calculation", "Table", "Unit / Currency", ""] : ["Metric", "Calculation", "Table", "Unit"]}
+          label="What Ask can count"
+          head={[
+            "Name",
+            "What it counts",
+            ...(showFormulas ? ["Formula"] : []),
+            editing ? "Unit / Currency" : "Unit",
+            ...(editing ? [""] : []),
+          ]}
         >
           {visibleMetrics.map((m) => {
             const removed = removedIds.has(m.metric_id);
@@ -248,8 +264,8 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
                     <span className={removed ? "line-through" : undefined}>{m.display_name}</span>
                   )}
                 </td>
-                <td className={cx(cellCls, "font-mono text-xs text-body")}>{m.expression}</td>
-                <td className={cx(cellCls, "font-mono text-xs text-secondary")}>{m.grain}</td>
+                <td className={cx(cellCls, "text-body")}>{describeMetric(m.expression, m.grain)}</td>
+                {showFormulas && <td className={cx(cellCls, "font-mono text-xs text-body")}>{m.expression}</td>}
                 <td className={cx(cellCls, "text-secondary")}>
                   {editing && !removed ? (
                     <div className="flex items-center gap-1.5">
@@ -313,8 +329,8 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
                   <Badge tone="neutral">New</Badge>
                 </span>
               </td>
-              <td className={cx(cellCls, "font-mono text-xs text-body")}>{previewExpression(m)}</td>
-              <td className={cx(cellCls, "font-mono text-xs text-secondary")}>{m.table}</td>
+              <td className={cx(cellCls, "text-body")}>{describeMetric(previewExpression(m), m.table)}</td>
+              {showFormulas && <td className={cx(cellCls, "font-mono text-xs text-body")}>{previewExpression(m)}</td>}
               <td className={cx(cellCls, "text-secondary")}>{m.currency?.toUpperCase() ?? (m.func.startsWith("count") ? "count" : "")}</td>
               <td className={cx(cellCls, "text-right")}>
                 <button

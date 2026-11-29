@@ -293,14 +293,14 @@ export function DashboardView() {
   const loadError = pinsQuery.error;
 
   if (serverDown) {
-    return <PageHeader title="Dashboard" description="Answers you pinned, the dataset each one used, and whether newer data has arrived since." />;
+    return <PageHeader title="Dashboard" description="Answers you've pinned to come back to. Each one tells you when newer data has arrived." />;
   }
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Dashboard"
-        description="Answers you pinned, the dataset each one used, and whether newer data has arrived since."
+        description="Answers you've pinned to come back to. Each one tells you when newer data has arrived."
         action={
           pins.length > 0 ? (
             // Phones reach Ask from the tab bar, so the button would only push the pins further down.
@@ -397,7 +397,7 @@ export function DashboardView() {
       {!pinsQuery.isLoading && !pinsQuery.error && pins.length === 0 && (
         <EmptyState
           title="Nothing pinned yet"
-          body="Ask a question, then use Pin to Dashboard on an answer worth keeping. Each pin remembers the dataset version it used."
+          body="Ask a question, then choose Pin to Dashboard on an answer worth keeping."
           action={
             <Link href="/ask" className={btn.primary}>
               Ask a question

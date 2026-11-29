@@ -483,8 +483,8 @@ export function AskView() {
   if (anyProvider === false) {
     blockers.push({
       key: "provider",
-      title: "Add an AI provider key",
-      body: "Answers are written by a model provider such as OpenAI, Anthropic or Gemini.",
+      title: "Connect an AI provider",
+      body: "Ledgerline uses an AI service such as OpenAI, Anthropic or Gemini to write answers.",
       href: "/settings",
       cta: "Open Settings",
     });
@@ -494,10 +494,10 @@ export function AskView() {
       key: "data",
       title: snapshots.length ? "Approve a dataset" : "Connect your data",
       body: snapshots.length
-        ? "Your imported data needs its definitions approved before questions can use it."
-        : "Import a file, a database or an app on the Data page, or start with sample shop data.",
+        ? "Check what Ask can count in your data, then approve it."
+        : "Upload a file or connect a Google Sheet on the Data page, or start with sample shop data.",
       href: "/data",
-      cta: snapshots.length ? "Review datasets" : "Add data",
+      cta: snapshots.length ? "Open Data" : "Add data",
       sample: !snapshots.length,
     });
   }
@@ -771,6 +771,7 @@ export function AskView() {
       budget={budget}
       healthError={health.isError}
       serverDown={serverDown}
+      setupPending={blockers.length > 0 && !serverDown}
     />
   );
 
@@ -931,9 +932,7 @@ export function AskView() {
             <div aria-hidden="true" className="bg-dot-grid pointer-events-none absolute -inset-x-6 -bottom-4 top-0 -z-10" />
             <h1 className="font-display text-[28px] font-[360] leading-[1.2] sm:text-[32px]">What would you like to know?</h1>
             <p className="max-w-[560px] text-base leading-relaxed text-secondary">
-              <strong className="font-medium text-ink">Quick</strong> answers one focused question.{" "}
-              <strong className="font-medium text-ink">Deep</strong> plans several steps and checks the evidence. Every figure links to the
-              query behind it.
+              Ask in your own words. Every number in the answer shows where it came from.
             </p>
           </header>
         )}

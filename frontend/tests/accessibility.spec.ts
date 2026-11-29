@@ -70,7 +70,10 @@ test("dark Ask active view has no contrast violations and phone Data has no hori
 
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/data");
-  await expect(page.getByRole("table", { name: "Proposed metric definitions" })).toBeVisible();
+  // An approved dataset opens on its data; the list of what Ask can count is one tab over.
+  await expect(page.getByRole("tab", { name: "Your data" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "What Ask can count" }).click();
+  await expect(page.getByRole("table", { name: "What Ask can count" })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });

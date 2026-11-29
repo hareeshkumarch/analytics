@@ -184,7 +184,7 @@ test("data definitions can be filtered and edited, preview cells open modal, and
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Net Revenue")).toBeVisible();
 
-  await page.getByRole("tab", { name: "Preview" }).click();
+  await page.getByRole("tab", { name: "Your data" }).click();
   await page.getByRole("button", { name: /stripe/ }).click();
   const previewDialog = page.getByRole("dialog");
   await expect(previewDialog).toBeVisible();

@@ -10,14 +10,15 @@ import { isSampleDataset } from "@/lib/sample";
 import { SnapshotSummary, datasetLabel, useServerDown, useSnapshots } from "@/lib/workspace";
 import { ConnectSource, ReimportTarget } from "@/features/data/ConnectSource";
 import { DatasetList } from "@/features/data/DatasetList";
-import { DatasetPanel, DatasetTab, isDatasetTab } from "@/features/data/DatasetPanel";
+import { DatasetPanel, DatasetTab, datasetTabFromParam } from "@/features/data/DatasetPanel";
 
 export function DataView() {
   const snapshotsQuery = useSnapshots();
   const serverDown = useServerDown();
   const snapshots = useMemo(() => snapshotsQuery.data?.snapshots ?? [], [snapshotsQuery.data]);
   const [chosenId, setChosenId] = useState<string | null>(null);
-  const [tab, setTab] = useState<DatasetTab>("definitions");
+  // null: each dataset opens on its own default tab (its data once approved, else the list to approve).
+  const [tab, setTab] = useState<DatasetTab | null>(null);
   const [revealId, setRevealId] = useState<string | null>(null);
   const clearReveal = useCallback(() => setRevealId(null), []);
   const [reimport, setReimport] = useState<ReimportTarget | null>(null);
@@ -26,12 +27,12 @@ export function DataView() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const dataset = params.get("dataset");
-    const linkedTab = params.get("tab");
+    const linkedTab = datasetTabFromParam(params.get("tab"));
     if (dataset) {
       setChosenId(dataset);
       setRevealId(dataset);
     }
-    if (isDatasetTab(linkedTab)) setTab(linkedTab);
+    if (linkedTab) setTab(linkedTab);
   }, []);
 
   const selected = snapshots.find((s) => s.snapshot_id === chosenId) ?? snapshots[0] ?? null;
@@ -76,7 +77,7 @@ export function DataView() {
     <div className="space-y-6">
       <PageHeader
         title="Data"
-        description="Connect a source, import a read-only snapshot, then approve its metric definitions so Ask can answer from it."
+        description="Bring in your data, check what Ask can count in it, and approve it. Then ask questions about it."
       />
 
       {!serverDown && showSources && (
@@ -89,7 +90,7 @@ export function DataView() {
           onImported={(id) => {
             closeSources();
             select(id, "definitions", true);
-            toast("Dataset imported. Review and approve definitions below.");
+            toast("Imported. Check what Ask can count, then approve it.");
           }}
           offerSample={!snapshots.some(isSampleDataset)}
           onClose={hasData ? closeSources : undefined}
@@ -127,7 +128,12 @@ export function DataView() {
               error={snapshotsQuery.error}
               onRetry={() => void snapshotsQuery.refetch()}
               selectedId={selected?.snapshot_id ?? null}
-              onSelect={(id) => select(id)}
+              onSelect={(id) => {
+                // Another dataset opens on its own default tab.
+                setTab(null);
+                setUrlParam("tab", null);
+                select(id);
+              }}
             />
             {selected && (
               <DatasetPanel

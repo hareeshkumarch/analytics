@@ -21,25 +21,32 @@ import { PreviewTab } from "@/features/data/PreviewTab";
 import { ProfileTab } from "@/features/data/ProfileTab";
 import { VersionsTab } from "@/features/data/VersionsTab";
 
+// In the words of someone who wants to see their data and what Ask can count, not how the import works.
 const TABS = [
-  { id: "definitions", label: "Definitions" },
-  { id: "profile", label: "Profile" },
-  { id: "preview", label: "Preview" },
+  { id: "preview", label: "Your data" },
+  { id: "definitions", label: "What Ask can count" },
+  { id: "profile", label: "Columns" },
   { id: "notes", label: "Notes" },
-  { id: "versions", label: "Versions" },
-  { id: "diagnostics", label: "Diagnostics" },
+  { id: "details", label: "Details" },
 ] as const;
 
 export type DatasetTab = (typeof TABS)[number]["id"];
 
-export function isDatasetTab(value: string | null): value is DatasetTab {
-  return TABS.some((t) => t.id === value);
+/** Reads a tab from a link, including the older "versions" and "diagnostics" tabs that now live under Details. */
+export function datasetTabFromParam(value: string | null): DatasetTab | null {
+  if (value === "versions" || value === "diagnostics") return "details";
+  return TABS.some((t) => t.id === value) ? (value as DatasetTab) : null;
+}
+
+/** An approved dataset opens on its data; one still waiting for approval opens where it gets approved. */
+export function defaultDatasetTab(approved: boolean): DatasetTab {
+  return approved ? "preview" : "definitions";
 }
 
 export function DatasetPanel({
   snapshot,
   snapshots,
-  tab,
+  tab: chosenTab,
   onTabChange,
   onOpenVersion,
   reveal,
@@ -49,7 +56,8 @@ export function DatasetPanel({
 }: {
   snapshot: SnapshotSummary;
   snapshots: SnapshotSummary[];
-  tab: DatasetTab;
+  /** null: the dataset's default tab (see defaultDatasetTab). */
+  tab: DatasetTab | null;
   onTabChange: (tab: DatasetTab) => void;
   onOpenVersion: (snapshotId: string) => void;
   reveal: boolean;
@@ -87,6 +95,7 @@ export function DatasetPanel({
   }
   const semantics = useSemantics(snapshot.snapshot_id);
   const approved = semantics.data?.approved ?? Boolean(snapshot.approved);
+  const tab = chosenTab ?? defaultDatasetTab(Boolean(snapshot.approved));
   const [table, setTable] = useState(snapshot.tables[0] ?? "");
   const headingRef = useRef<HTMLHeadingElement>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -122,7 +131,7 @@ export function DatasetPanel({
 
   const meta = [
     familyLabel(snapshot.source_family),
-    `v${snapshot.version}`,
+    snapshot.version > 1 ? `version ${snapshot.version}` : null,
     `${snapshot.total_rows.toLocaleString()} rows`,
     snapshot.total_normalized_bytes != null ? formatBytes(snapshot.total_normalized_bytes) : null,
     `imported ${relativeTime(snapshot.created_at)}`,
@@ -138,10 +147,23 @@ export function DatasetPanel({
         return <PreviewTab snapshot={snapshot} table={table} />;
       case "notes":
         return <NotesTab snapshot={snapshot} />;
-      case "versions":
-        return <VersionsTab snapshot={snapshot} versions={versions} onOpen={onOpenVersion} />;
-      case "diagnostics":
-        return <DiagnosticsTab snapshot={snapshot} />;
+      case "details":
+        return (
+          <div className="space-y-6">
+            <section aria-labelledby={`${base}-versions`} className="space-y-2">
+              <h4 id={`${base}-versions`} className="text-sm font-semibold text-ink">
+                Versions
+              </h4>
+              <VersionsTab snapshot={snapshot} versions={versions} onOpen={onOpenVersion} />
+            </section>
+            <section aria-labelledby={`${base}-import`} className="space-y-2">
+              <h4 id={`${base}-import`} className="text-sm font-semibold text-ink">
+                About the import
+              </h4>
+              <DiagnosticsTab snapshot={snapshot} />
+            </section>
+          </div>
+        );
     }
   }
 
@@ -244,16 +266,16 @@ export function DatasetPanel({
       {!approved && (
         <Notice
           tone="warn"
-          title="Approve the definitions before asking questions"
+          title="Check what Ask can count, then approve it"
           action={
             tab !== "definitions" ? (
               <button type="button" className={btn.secondary} onClick={() => onTabChange("definitions")}>
-                Review definitions
+                Check the list
               </button>
             ) : undefined
           }
         >
-          Ask only uses approved datasets. Check the proposed metrics, then approve them.
+          Ask answers only from data you&apos;ve approved.
         </Notice>
       )}
 
@@ -281,7 +303,7 @@ export function DatasetPanel({
                 )}
               >
                 {t.label}
-                {t.id === "versions" && versions.length > 1 && <span className="tabular-nums text-2xs text-secondary">{versions.length}</span>}
+                {t.id === "details" && versions.length > 1 && <span className="tabular-nums text-2xs text-secondary">{versions.length} versions</span>}
               </button>
             );
           })}

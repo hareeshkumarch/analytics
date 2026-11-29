@@ -75,7 +75,7 @@ export const ROUTE_LABELS: Record<string, string> = {
 export function budgetCopy(limits: RunLimits | undefined): string {
   if (!limits) return "";
   const minutes = Math.round(limits.active_seconds / 60);
-  return `Up to ${limits.total_model_attempts} model calls · ${minutes} min`;
+  return `up to ${minutes} min`;
 }
 
 export function fromStored(run: StoredRun): Session {

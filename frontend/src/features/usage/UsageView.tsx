@@ -446,7 +446,7 @@ export function UsageView() {
   }
 
   if (serverDown) {
-    return <PageHeader title="Usage" description="Model calls, tokens and cost for each question, from the budget ledger. Costs we couldn't price are marked." />;
+    return <PageHeader title="Usage" description="How many questions were asked and what the AI provider charged for them. A cost that couldn't be worked out is marked." />;
   }
 
   const failed = Boolean(error) && !data;
@@ -472,7 +472,7 @@ export function UsageView() {
     <div className="space-y-6">
       <PageHeader
         title="Usage"
-        description="Model calls, tokens and cost for each question, from the budget ledger. Costs we couldn't price are marked."
+        description="How many questions were asked and what the AI provider charged for them. A cost that couldn't be worked out is marked."
         action={
           <span className="inline-flex items-center gap-2 text-xs text-secondary" aria-live={error ? "polite" : undefined}>
             <span aria-hidden="true" className={cx("h-1.5 w-1.5 rounded-full", error ? "bg-err-dot" : "animate-pulse bg-ok-dot")} />
@@ -528,7 +528,7 @@ export function UsageView() {
         <div className={cx(cardCls, "overflow-hidden")}>
           <EmptyState
             title="No usage recorded yet"
-            body="Ask your first question to start tracking token spend, model calls, and tool latency here."
+            body="Ask your first question and what it cost shows up here."
             action={
               <Link href="/ask" className={btn.primary}>
                 Go to Ask

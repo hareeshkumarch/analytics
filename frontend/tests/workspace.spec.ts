@@ -19,6 +19,15 @@ test("navigates the main views in journey order", async ({ page }) => {
 test("connector catalog search, category filter and selection", async ({ page }) => {
   await page.route("**/api/v1/workspaces/*/snapshots", (route) => route.fulfill({ json: { snapshots: [] } }));
   await page.goto("/data");
+  // The main ways in come first; every other source waits under "More sources".
+  const main = page.getByRole("list", { name: "Main ways to add data" });
+  await expect(main.getByRole("button", { name: /Upload a file/ })).toBeVisible();
+  await expect(main.getByRole("button", { name: /Google Sheets/ })).toBeVisible();
+  // With no data yet, the sample is the third main way in.
+  await expect(main.getByRole("button", { name: /Try sample data/ })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Connectors" })).toHaveCount(0);
+  const more = page.getByRole("button", { name: /More sources/ });
+  await more.click();
   const catalog = page.getByRole("list", { name: "Connectors" });
 
   await page.getByRole("searchbox", { name: "Search connectors" }).fill("stripe");
@@ -27,10 +36,17 @@ test("connector catalog search, category filter and selection", async ({ page })
   await expect(page.getByRole("heading", { name: "Stripe" })).toBeVisible();
   await page.getByRole("button", { name: "Change source" }).click();
 
-  await page.getByRole("searchbox", { name: "Search connectors" }).fill("");
+  await more.click();
   await page.getByRole("group", { name: "Connector category" }).getByRole("button", { name: /Databases/ }).click();
   await expect(catalog.getByRole("button", { name: /PostgreSQL/ }).first()).toBeVisible();
   await expect(catalog.getByRole("button", { name: /Upload a file/ })).toHaveCount(0);
+
+  // One Google Sheets choice; a private sheet is a link away from it.
+  await main.getByRole("button", { name: /Google Sheets/ }).click();
+  await page.getByRole("button", { name: /Sheet is private/ }).click();
+  await expect(page.getByRole("heading", { name: "Google Sheets (private)" })).toBeVisible();
+  await page.getByRole("button", { name: /Use the link instead/ }).click();
+  await expect(page.getByRole("heading", { name: "Google Sheets", exact: true })).toBeVisible();
 });
 
 test("unknown pages show a way back", async ({ page }) => {

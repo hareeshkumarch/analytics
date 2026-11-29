@@ -10,9 +10,12 @@ import { Spinner, btn } from "@/components/ui";
 export function SampleDataButton({
   onImported,
   className = btn.secondary,
+  children,
 }: {
   onImported: (snapshot: SnapshotSummary) => void;
   className?: string;
+  /** Custom button content, for example a whole card; gets whether the import is running. */
+  children?: (busy: boolean) => React.ReactNode;
 }) {
   const ws = useWorkspace();
   const queryClient = useQueryClient();
@@ -34,10 +37,16 @@ export function SampleDataButton({
   }
 
   return (
-    <span className="inline-flex flex-col items-start gap-1">
+    <span className={children ? "flex h-full flex-col gap-1" : "inline-flex flex-col items-start gap-1"}>
       <button type="button" className={className} onClick={() => void importSample()} disabled={busy}>
-        {busy && <Spinner />}
-        {busy ? "Importing sample…" : "Try with sample data"}
+        {children ? (
+          children(busy)
+        ) : (
+          <>
+            {busy && <Spinner />}
+            {busy ? "Importing sample…" : "Try with sample data"}
+          </>
+        )}
       </button>
       {error && (
         <span role="alert" className="text-xs text-err">

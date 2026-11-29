@@ -34,6 +34,8 @@ interface AskComposerProps {
   budget?: string;
   healthError?: boolean;
   serverDown?: boolean;
+  /** Setup isn't finished (no AI provider or no approved data): show only the box, not controls that can't be used yet. */
+  setupPending?: boolean;
 }
 
 export function AskComposer({
@@ -59,6 +61,7 @@ export function AskComposer({
   budget,
   healthError = false,
   serverDown = false,
+  setupPending = false,
 }: AskComposerProps) {
   const localRef = useRef<HTMLTextAreaElement>(null);
   const resolvedRef = textareaRef ?? localRef;
@@ -88,8 +91,8 @@ export function AskComposer({
           ? "Pick a dataset below to ask a follow-up…"
           : "Ask a follow-up…"
     : canAsk
-      ? "Ask about your approved data…"
-      : "Finish setup to start asking questions";
+      ? "Ask a question about your data…"
+      : "Finish the steps above to start asking";
 
   const submitLabel = isFollowUp
     ? submitting
@@ -134,7 +137,7 @@ export function AskComposer({
         />
 
         <div className="flex items-end justify-between gap-2.5">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <div className={cx("flex min-w-0 flex-1 flex-wrap items-center gap-2", setupPending && "hidden")}>
             <div
               ref={modeSlide.ref}
               role="group"
@@ -197,19 +200,21 @@ export function AskComposer({
             ) : null}
 
             <Link
-              href="/settings#routing"
+              href="/settings#answers"
               className={cx(btn.ghost, "whitespace-nowrap !px-2 text-sm")}
-              title="Which models answer: applies to every question in this workspace. Change it in Settings."
+              title="How Ledgerline picks the AI model for every question in this workspace. Change it in Settings."
             >
-              <span className="text-secondary">Models</span>
+              <span className="text-secondary">Prefer</span>
               {presetSummary ?? (routingLoading ? "…" : PRESET_SUMMARY.balanced)}
             </Link>
           </div>
 
           <div className="ml-auto flex shrink-0 items-center gap-2.5">
-            <span className="hidden text-xs text-secondary sm:inline" title="Shift + Enter starts a new line">
-              Enter to send
-            </span>
+            {!setupPending && (
+              <span className="hidden text-xs text-secondary sm:inline" title="Shift + Enter starts a new line">
+                Enter to send
+              </span>
+            )}
             <button
               type="submit"
               aria-label={submitLabel}
@@ -221,7 +226,12 @@ export function AskComposer({
           </div>
         </div>
       </form>
-      {budget && <p className="px-0.5 text-xs text-secondary">{budget}</p>}
+      {/* Quick and Deep explained where they're chosen, with the time limit of the one picked. */}
+      {budget && !setupPending && (
+        <p className="px-0.5 text-xs text-secondary">
+          {runMode === "quick" ? "Quick: one focused answer" : "Deep: several steps, with the evidence checked"} · {budget}
+        </p>
+      )}
       {healthError && !serverDown && (
         <p className="px-0.5 text-xs text-secondary">Run limits are unavailable right now; the API health check failed.</p>
       )}

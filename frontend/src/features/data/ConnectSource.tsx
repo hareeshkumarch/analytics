@@ -2,7 +2,7 @@
 
 import React, { useEffect, useId, useRef, useState } from "react";
 import { ConnectorLogo } from "@/components/ConnectorLogo";
-import { Badge, Details, Notice, Spinner, btn, cardCls, cx, inputCls, sectionTitleCls } from "@/components/ui";
+import { Badge, Details, Notice, Spinner, btn, cardCls, cx, inputCls, sectionTitleCls, textBtnCls } from "@/components/ui";
 import {
   CONNECTOR_BY_ID,
   ConnectorDef,
@@ -20,7 +20,6 @@ import {
 } from "@/lib/connectors";
 import { datasetLabel, useHealth } from "@/lib/workspace";
 import { ConnectorCatalog } from "@/features/data/ConnectorCatalog";
-import { SampleDataButton } from "@/components/SampleDataButton";
 import { FileSource, useFileSource } from "@/features/data/FileSource";
 import { SourceForm } from "@/features/data/SourceForm";
 import { StepProgress } from "@/features/data/StepProgress";
@@ -57,9 +56,9 @@ function statusText(phase: FlowPhase, error: FlowError | null, probe: boolean, t
     case "tables":
       return `Found ${tableCount} table${tableCount === 1 ? "" : "s"}. Choose what to import.`;
     case "importing":
-      return "Importing a read-only snapshot. Large sources can take a minute.";
+      return "Importing a copy. Large sources can take a minute.";
     case "done":
-      return "Imported. Approve the definitions so Ask can use this data.";
+      return "Imported. Check what Ask can count, then approve it.";
   }
 }
 
@@ -116,11 +115,13 @@ function SourceSetup({
   def,
   reimport,
   onBack,
+  onSwitch,
   onImported,
 }: {
   def: ConnectorDef;
   reimport?: ReimportTarget;
   onBack: () => void;
+  onSwitch: (id: ConnectorId) => void;
   onImported: (snapshotId: string) => void;
 }) {
   const isFile = def.family === "uploaded_file";
@@ -162,7 +163,7 @@ function SourceSetup({
     ...(probe ? [{ key: "probe", label: "Test connection" }] : []),
     { key: "tables", label: "Choose tables" },
     { key: "import", label: "Import" },
-    { key: "approve", label: "Approve definitions" },
+    { key: "approve", label: "Approve" },
   ];
   const current = steps.findIndex((s) => s.key === STEP_BY_PHASE[flow.phase]);
 
@@ -212,9 +213,13 @@ function SourceSetup({
       <div className="space-y-2">
         <div className="flex flex-wrap gap-1.5">
           <Badge>{def.authSummary}</Badge>
-          {def.basedOn && <Badge>via {def.basedOn}</Badge>}
         </div>
         {def.note && <p className="text-sm leading-relaxed text-body">{def.note}</p>}
+        {def.alternative && !reimport && flow.phase === "details" && (
+          <button type="button" className={cx(textBtnCls, "text-sm")} onClick={() => onSwitch(def.alternative!.id)}>
+            {def.alternative.prompt}
+          </button>
+        )}
       </div>
 
       {reimport && flow.phase !== "done" && (
@@ -312,7 +317,7 @@ function SourceSetup({
         >
           {flow.result.snapshot.total_rows.toLocaleString()} rows in {flow.result.snapshot.tables.length} table
           {flow.result.snapshot.tables.length === 1 ? "" : "s"}. {def.fields.some((f) => f.secret) ? "Credentials were cleared from this form. " : ""}
-          Approve the proposed definitions under Datasets so Ask can use this data.
+          Check what Ask can count under Datasets, then approve it.
         </Notice>
       )}
     </div>
@@ -354,6 +359,7 @@ export function ConnectSource({
             setSelectedId(null);
             onCancelReimport();
           }}
+          onSwitch={setSelectedId}
           onImported={onImported}
         />
       ) : (
@@ -362,7 +368,7 @@ export function ConnectSource({
             <div className="min-w-0">
               <h2 className={sectionTitleCls}>Add data</h2>
               <p className="mt-1 text-xs text-secondary">
-                Pick a source. Each import becomes a read-only snapshot, and credentials are only used for that import.
+                Ledgerline keeps its own copy and only reads it. A password or key you enter is used once and not stored.
               </p>
             </div>
             {onClose && (
@@ -371,13 +377,7 @@ export function ConnectSource({
               </button>
             )}
           </div>
-          {offerSample && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-panel px-3.5 py-3">
-              <span className="min-w-0 flex-1 basis-[220px] text-sm text-body">No data handy? Import a small shop dataset with orders, refunds, fees and payouts.</span>
-              <SampleDataButton onImported={(snap) => onImported(snap.snapshot_id)} />
-            </div>
-          )}
-          <ConnectorCatalog onSelect={setSelectedId} />
+          <ConnectorCatalog onSelect={setSelectedId} onSampleImported={offerSample ? (snap) => onImported(snap.snapshot_id) : undefined} />
         </div>
       )}
     </section>
