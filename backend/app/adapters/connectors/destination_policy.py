@@ -27,8 +27,8 @@ def validate_ip_address(ip_str: str, *, allow_private_local: bool) -> ipaddress.
         raise SecurityPolicyError(f"Destination IP {ip} is forbidden (metadata/link-local/multicast)")
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         return validate_ip_address(str(ip.ipv4_mapped), allow_private_local=allow_private_local)
-    if (ip.is_private or ip.is_loopback or ip.is_reserved) and not allow_private_local:
-        raise SecurityPolicyError(f"Private or loopback destination IP {ip} is not allowlisted")
+    if (not ip.is_global or ip.is_reserved) and not allow_private_local:
+        raise SecurityPolicyError(f"Non-public destination IP {ip} is not allowlisted")
     return ip
 
 

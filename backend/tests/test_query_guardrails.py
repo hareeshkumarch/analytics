@@ -169,5 +169,27 @@ class TestComparePeriodBounds(unittest.TestCase):
         self.assertEqual(result.rows[0][0], 300)
 
 
+class TestSemicolonsInNames(unittest.TestCase):
+    def _sum(self, table_id: str, column: str):
+        schemas = {
+            table_id: TableSchema(
+                table_name=table_id, columns=(ColumnSchema(column, "int64"),), row_count=3, normalized_bytes=64
+            )
+        }
+        ir = AggregateQueryIR(table_id=table_id, metrics=(AggregateMetricSpec("total", AggregateFunction.SUM, column),))
+        compiled = SqlGlotQueryCompiler().compile(ir, schemas)
+        table = pa.table({column: [100, 200, 300]})
+        return DuckDbQueryExecutor().execute_tables(compiled, {table_id: table}, "snap", "sem").rows
+
+    def test_semicolon_in_column_name(self) -> None:
+        self.assertEqual(self._sum("orders", "Revenue; USD"), ((600,),))
+
+    def test_semicolon_in_table_name(self) -> None:
+        self.assertEqual(self._sum("Sales; 2026", "amount"), ((600,),))
+
+    def test_name_that_closes_its_quotes_stays_one_column(self) -> None:
+        self.assertEqual(self._sum("orders", 'x"; DROP TABLE orders; --'), ((600,),))
+
+
 if __name__ == "__main__":
     unittest.main()

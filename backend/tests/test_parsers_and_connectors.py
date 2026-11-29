@@ -99,6 +99,21 @@ class TestParsersAndConnectors(unittest.TestCase):
         with self.assertRaises(SecurityPolicyError):
             validate_http_url("http://127.0.0.1:8080/api", policy)
 
+    def test_ssrf_blocks_non_public_addresses_without_local_flag(self) -> None:
+        for ip in ("100.64.0.1", "100.101.102.103", "::ffff:100.64.0.1", "::127.0.0.1", "64:ff9b::a9fe:a9fe"):
+            with self.subTest(ip=ip), self.assertRaises(SecurityPolicyError):
+                validate_ip_address(ip, allow_private_local=False)
+        with self.assertRaisesRegex(SecurityPolicyError, "Non-public"):
+            validate_http_url("https://100.101.102.103/orders.csv", DestinationPolicy())
+        self.assertEqual(str(validate_ip_address("8.8.8.8", allow_private_local=False)), "8.8.8.8")
+
+    def test_ssrf_local_flag_allows_private_addresses_but_never_metadata(self) -> None:
+        for ip in ("10.0.0.1", "100.101.102.103"):
+            self.assertEqual(str(validate_ip_address(ip, allow_private_local=True)), ip)
+        for ip in ("169.254.169.254", "100.100.100.200"):
+            with self.subTest(ip=ip), self.assertRaises(SecurityPolicyError):
+                validate_ip_address(ip, allow_private_local=True)
+
     def test_artifact_store_staging_publication_and_workspace_limits(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             store = LocalArtifactStore(td)
