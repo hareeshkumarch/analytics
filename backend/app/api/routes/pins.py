@@ -20,6 +20,7 @@ from app.domain.models import RunMode, RunStatus
 from app.api.context import ApiContext
 from app.api.responses import PinListOut, PinOut, PinRefreshBatchOut
 from app.api.support import RUN_LIST_ANSWER_KEYS
+from app.application.services.orchestration_service import PRIOR_TURNS
 from app.application.services.verification import headline_value
 
 logger = logging.getLogger(__name__)
@@ -119,7 +120,8 @@ def register(ctx: ApiContext) -> APIRouter:
                 pin_id=pin_id,
                 workspace_id=workspace_id,
                 title=payload.title,
-                question_text=payload.question_text,
+                # The question the pinned run actually answered; the client's copy is only a fallback.
+                question_text=str(run_rec.get("question") or "").strip() or payload.question_text,
                 run_id=payload.run_id,
             )
         except SQLAlchemyError as exc:
@@ -180,6 +182,21 @@ def register(ctx: ApiContext) -> APIRouter:
             mode = RunMode(str((original_run or {}).get("mode", RunMode.QUICK.value)))
         except ValueError:
             mode = RunMode.QUICK
+        # A pinned follow-up ("and by region?") means nothing on its own: re-run it with the turns that came before it
+        # in its conversation, the same context it was first answered in. Ask the run's own question, not the pin's
+        # stored copy.
+        context_turns = (
+            await asyncio.to_thread(
+                app.state.repo_runs.conversation_turns,
+                workspace_id,
+                str(original_run.get("conversation_id") or ""),
+                str(original_run["run_id"]),
+                PRIOR_TURNS,
+            )
+            if original_run
+            else []
+        )
+        question = str((original_run or {}).get("question") or "").strip() or pin["question_text"]
         pinned_snapshot = await asyncio.to_thread(_snapshot_record, (original_run or {}).get("snapshot_id"))
         newest = (
             await asyncio.to_thread(_newest_approved_in_source, workspace_id, pinned_snapshot["source_id"])
@@ -189,13 +206,13 @@ def register(ctx: ApiContext) -> APIRouter:
         refreshed = await ctx.create_run(
             workspace_id,
             CreateRunRequest(
-                question=pin["question_text"],
+                question=question,
                 mode=mode,
                 background_async=True,
                 snapshot_id=newest["snapshot_id"] if newest else None,
             ),
-            # Called directly, so the Header() default object would otherwise act as a shared idempotency key.
             idempotency_key=None,
+            context_turns=context_turns,
         )
         run_data = json.loads(refreshed.body)
         await asyncio.to_thread(

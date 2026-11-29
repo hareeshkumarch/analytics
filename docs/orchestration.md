@@ -46,7 +46,12 @@ Postgres checkpointer with stable run/task thread IDs. Checkpoint tables are ini
 use. Evidence and tool events are stored in PostgreSQL, and the PostgreSQL budget ledger preserves
 model-attempt limits across restarts. In Compose, the API queues background runs through Redis and
 the Celery worker reloads their inputs, snapshot, semantics, routing policy, and saved credentials
-from PostgreSQL. The worker persists status, events, evidence, and answers; SSE replays and polls the
+from PostgreSQL. Each worker process builds its container once and keeps it across runs, so circuit
+breakers and the latency figures the speed preset sorts by carry over from run to run; the workspace's
+saved keys are replaced on every run, so a key removed in Settings stops being used. When every eligible
+model's provider is at its concurrency limit, the router waits briefly before trying the next model
+(longer for the last one) and then fails with `provider_busy` rather than `circuit_open`.
+The worker persists status, events, evidence, and answers; SSE replays and polls the
 shared PostgreSQL event log. Celery acknowledges tasks after completion and rejects tasks whose
 worker process is lost, allowing an interrupted run to restart from saved specialist checkpoints.
 The outer workflow replays from its initial node and rebuilds supervisor state from deterministic
@@ -55,6 +60,10 @@ worker support; Celery mode requires PostgreSQL.
 
 Set `RUN_EXECUTION_MODE=inline` to run in the API process instead. In that mode, API startup replays
 queued or running runs from their saved inputs. Both paths use the same orchestration graph.
+
+A pinned answer's re-run (manual, on new data or on a schedule) asks the pinned run's own question and
+carries the up-to-three turns that came before it in its conversation, saved with the new run as
+`context_turns`. Without them a pinned follow-up such as "and by region?" would be asked on its own.
 
 The local backend suite exercises the Deep Agents planning, specialist, review, composition, and
 clarification paths with deterministic provider gateways. PostgreSQL/Redis/Celery execution and live

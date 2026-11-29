@@ -7,7 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.application.runtime_settings import uses_celery
 from app.application.services.artifact_lifecycle import SWEEP_INTERVAL_SECONDS, sweep_artifacts
-from app.application.services.orchestration_service import PRIOR_TURNS, InvestigationOrchestrator
+from app.application.services.orchestration_service import PRIOR_TURNS, InvestigationOrchestrator, context_turns_for
 from app.bootstrap.logging_setup import run_id_var
 from app.domain.errors import (
     ClarificationRequired,
@@ -87,7 +87,7 @@ def register(ctx: ApiContext) -> None:
 
                 prior_tool_invocations, prior_analytical_calls = _prior_tool_usage(run_id)
                 orchestration_state = app.state.repo_runs.get_orchestration_state(run_id)
-                prior_turns = app.state.repo_runs.conversation_turns(
+                prior_turns = context_turns_for(orchestration_state) or app.state.repo_runs.conversation_turns(
                     workspace_id, str(run_rec.get("conversation_id") or ""), run_id, PRIOR_TURNS
                 )
                 answer = await asyncio.to_thread(
@@ -161,6 +161,10 @@ def register(ctx: ApiContext) -> None:
             run_id_var.reset(run_token)
             if app.state.bg_tasks.get(run_id) is current_task:
                 app.state.bg_tasks.pop(run_id, None)
+            # Every streamed piece of the answer was also written to the database, which is what reconnecting streams
+            # read. Holding them here as well would make the process grow with each question.
+            with app.state.event_lock:
+                app.state.events.pop(run_id, None)
 
     async def _dispatch_outbox_forever() -> None:
         while True:

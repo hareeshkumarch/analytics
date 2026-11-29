@@ -120,6 +120,19 @@ _compact_older_results = compact_older_tool_results
 _TASK_ID_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9_]{0,47}")
 
 
+def context_turns_for(orchestration_state: dict[str, Any]) -> list[dict[str, str]]:
+    """Earlier turns saved with a run that has no conversation of its own to read them from (a pin's re-run)."""
+    saved = orchestration_state.get("context_turns")
+    if not isinstance(saved, list):
+        return []
+    turns = [
+        {"question": str(turn.get("question", "")), "answer": str(turn.get("answer", ""))}
+        for turn in saved
+        if isinstance(turn, dict) and str(turn.get("question", "")).strip()
+    ]
+    return turns[-PRIOR_TURNS:]
+
+
 def _call_timeout(deadline: float | None, final_round: bool = False) -> int:
     if deadline is None:
         return MODEL_CALL_TIMEOUT_SECONDS

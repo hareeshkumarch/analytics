@@ -29,9 +29,9 @@ from app.adapters.persistence.pg_repositories import (
 from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.application.services.ops_controls import OpsSwitches
-from app.application.services.orchestration_service import PRIOR_TURNS, InvestigationOrchestrator
+from app.application.services.orchestration_service import PRIOR_TURNS, InvestigationOrchestrator, context_turns_for
 from app.application.services.routing_service import routing_policy_from_saved
-from app.bootstrap.container import build_container
+from app.bootstrap.container import AppContainer, build_container
 from app.domain.events import EventType, RunEvent
 from app.domain.errors import ClarificationRequired, public_message
 from app.domain.models import RunMode, RunStatus
@@ -40,6 +40,11 @@ from app.domain.providers import ProviderId, RoutingPolicy
 logger = logging.getLogger(__name__)
 _worker_session_factory: sessionmaker[Session] | None = None
 _worker_session_factory_lock = threading.Lock()
+# One container per worker process, kept across runs. Circuit breakers and the latency figures the "speed" routing
+# preset sorts by live in it, so rebuilding it for every run would reset both before they could ever take effect.
+_worker_container: AppContainer | None = None
+_worker_container_factory: sessionmaker[Session] | None = None
+_worker_container_lock = threading.Lock()
 
 
 def get_worker_session_factory() -> sessionmaker[Session]:
@@ -50,8 +55,32 @@ def get_worker_session_factory() -> sessionmaker[Session]:
         return _worker_session_factory
 
 
+def get_worker_container(session_factory: sessionmaker[Session]) -> AppContainer:
+    global _worker_container, _worker_container_factory
+    with _worker_container_lock:
+        # Its ledgers are bound to one session factory; a different one means a different database.
+        if _worker_container is None or _worker_container_factory is not session_factory:
+            container = build_container()
+            container.budget_ledger = PgBudgetLedger(session_factory)
+            container.routing_service.set_budget_ledger(container.budget_ledger)
+            container.tool_executions = PgToolExecutionLedger(session_factory)
+            container.task_store = PgTaskRepository(session_factory)
+            container.routing_service.set_paused_providers(OpsSwitches(PgOpsSwitches(session_factory)).paused_providers)
+            _worker_container, _worker_container_factory = container, session_factory
+        return _worker_container
+
+
+def reset_worker_container() -> None:
+    """Forget the process's container, as a fresh worker process would start without one."""
+    global _worker_container, _worker_container_factory
+    with _worker_container_lock:
+        _worker_container = _worker_container_factory = None
+
+
 def dispose_worker_session_factory() -> None:
     global _worker_session_factory
+    # The container's ledgers are bound to the session factory being disposed.
+    reset_worker_container()
     with _worker_session_factory_lock:
         if _worker_session_factory is not None:
             engine = _worker_session_factory.kw.get("bind")
@@ -71,16 +100,17 @@ def _load_saved_credentials(container: Any, repo: PgCredentialRepository, worksp
     except Exception:
         logger.exception("Could not load saved provider credentials in worker")
         return
+    keys: dict[ProviderId, str] = {}
     for credential in credentials:
         provider = credential.get("provider")
         if provider not in ProviderId._value2member_map_:
             continue
         try:
-            container.routing_service.set_workspace_key(
-                workspace_id, ProviderId(provider), cipher.decrypt(credential["encrypted_payload"])
-            )
+            keys[ProviderId(provider)] = cipher.decrypt(credential["encrypted_payload"])
         except Exception:
             logger.exception("Could not decrypt a saved provider credential in worker")
+    # The container outlives this run, so a key removed in Settings since the last run must go, not linger.
+    container.routing_service.replace_workspace_keys(workspace_id, keys)
 
 
 def execute_persisted_run(run_id: str) -> dict[str, str]:
@@ -89,13 +119,8 @@ def execute_persisted_run(run_id: str) -> dict[str, str]:
 
 
 def _execute_persisted_run(run_id: str) -> dict[str, str]:
-    container = build_container()
     session_factory = get_worker_session_factory()
-    container.budget_ledger = PgBudgetLedger(session_factory)
-    container.routing_service.set_budget_ledger(container.budget_ledger)
-    container.tool_executions = PgToolExecutionLedger(session_factory)
-    container.task_store = PgTaskRepository(session_factory)
-    container.routing_service.set_paused_providers(OpsSwitches(PgOpsSwitches(session_factory)).paused_providers)
+    container = get_worker_container(session_factory)
 
     runs = PgRunRepository(session_factory)
     events = PgEventLog(session_factory)
@@ -221,7 +246,8 @@ def _execute_persisted_run(run_id: str) -> dict[str, str]:
             evidence_lookup=lambda evidence_id: evidence.get(run_id, evidence_id),
             task_history_loader=load_task_history,
             clarification_answer=orchestration_state.get("clarification_answer"),
-            prior_turns=runs.conversation_turns(workspace_id, str(run.get("conversation_id") or ""), run_id, PRIOR_TURNS),
+            prior_turns=context_turns_for(orchestration_state)
+            or runs.conversation_turns(workspace_id, str(run.get("conversation_id") or ""), run_id, PRIOR_TURNS),
             initial_plan=orchestration_state.get("plan"),
             on_plan=save_plan,
             business_timezone=PgWorkspaceSettings(session_factory).get_business_timezone(workspace_id),

@@ -136,6 +136,14 @@ class CircuitOpenError(ProviderError):
     http_status = 503
 
 
+class ProviderBusyError(ProviderError):
+    """Every eligible model's provider was already at its concurrency limit, so no call was made."""
+
+    code = "provider_busy"
+    retryable = True
+    http_status = 503
+
+
 class VersionConflictError(DomainError):
     code = "version_conflict"
     http_status = 409

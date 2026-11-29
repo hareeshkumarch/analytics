@@ -179,7 +179,11 @@ class ApiContext:
             return True
 
         def _publish_api_event(run_id: str, event_type: str, payload: dict[str, Any]) -> None:
-            rec = app.state.runs[run_id]
+            # The run cache is capped, so a finished run's record may have been dropped; the database still has it.
+            rec = app.state.runs.get(run_id) or app.state.repo_runs.get_run(run_id)
+            if rec is None:
+                logger.warning("Not publishing %s for unknown run %s", event_type, run_id)
+                return
             _publish_event(
                 run_id,
                 {

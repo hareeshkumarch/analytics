@@ -53,6 +53,17 @@ def register(ctx: ApiContext) -> APIRouter:
         payload: CreateRunRequest,
         idempotency_key: str | None = Header(default=None),
     ) -> JSONResponse:
+        return await start_run(workspace_id, payload, idempotency_key)
+
+    async def start_run(
+        workspace_id: str,
+        payload: CreateRunRequest,
+        idempotency_key: str | None = None,
+        *,
+        context_turns: list[dict[str, str]] | None = None,
+    ) -> JSONResponse:
+        """Start a run. `context_turns` is for callers inside the API only (a pin's re-run carries the turns that came
+        before the pinned answer); it is not part of the request body, so a client cannot inject prior turns."""
         canonical_dict = payload.model_dump(mode="json")
         payload_hash = hashlib.sha256(json.dumps(canonical_dict, sort_keys=True).encode("utf-8")).hexdigest()
         idem_key = hashlib.sha256(f"{workspace_id}\0{idempotency_key}".encode()).hexdigest() if idempotency_key else None
@@ -134,6 +145,7 @@ def register(ctx: ApiContext) -> APIRouter:
                 snapshot_id=snapshot_id or None,
                 semantic_version_id=semantic_version_id or None,
                 enqueue=execution_mode == ExecutionMode.CELERY and payload.background_async and not payload.execute_inline,
+                context_turns=context_turns,
             )
         except SQLAlchemyError as exc:
             logger.exception("Failed to create run in DB")
@@ -447,5 +459,5 @@ def register(ctx: ApiContext) -> APIRouter:
             store.pop(run_id, None)
         return {"run_id": run_id, "deleted": True}
 
-    ctx.create_run = create_run
+    ctx.create_run = start_run
     return router

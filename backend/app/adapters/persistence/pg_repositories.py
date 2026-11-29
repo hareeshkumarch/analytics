@@ -215,7 +215,14 @@ class PgRunRepository:
         semantic_version_id: str | None = None,
         policy_hash: str = "default",
         enqueue: bool = False,
+        context_turns: list[dict[str, str]] | None = None,
     ) -> dict[str, Any]:
+        orchestration: dict[str, Any] = {"clarification_revision": 0}
+        if context_turns:
+            # Earlier turns a re-run must see although it has a conversation of its own (a pinned follow-up).
+            orchestration["context_turns"] = [
+                {"question": str(t.get("question", "")), "answer": str(t.get("answer", ""))} for t in context_turns
+            ]
         with self._sf() as db:
             with db.begin():
                 ensure_conversation(db, workspace_id, conversation_id, title=question[:PREVIEW_CHARS])
@@ -234,7 +241,7 @@ class PgRunRepository:
                     owner_generation=1,
                     answer_json={"question": question},
                     question=question,
-                    orchestration_json={"clarification_revision": 0},
+                    orchestration_json=orchestration,
                     created_at=now,
                 )
                 db.add(row)

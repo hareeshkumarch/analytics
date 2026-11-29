@@ -36,6 +36,13 @@ logger = logging.getLogger(__name__)
 TERMINAL_RUN_STATUSES = frozenset(
     {RunStatus.COMPLETED.value, RunStatus.FAILED.value, RunStatus.CANCELLED.value}
 )
+# Runs an executor may still be working on. Their in-memory records are never evicted from the run cache.
+EXECUTING_RUN_STATUSES = frozenset({RunStatus.QUEUED.value, RunStatus.RUNNING.value})
+# Caps on the per-run maps the API keeps in memory (see app/api/bounded_store.py). The database holds everything.
+MAX_CACHED_RUNS = 1000
+MAX_CACHED_ANSWERS = 200
+MAX_CACHED_EVENT_LOGS = 200
+MAX_RUN_LOCKS = 1000
 SSE_HEARTBEAT_SECONDS = 15.0
 SSE_WORKER_POLL_SECONDS = 1.0
 SSE_MAX_STREAM_SECONDS = 1800.0

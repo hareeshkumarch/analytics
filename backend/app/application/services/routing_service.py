@@ -15,7 +15,7 @@ from app.adapters.providers.http_utils import STREAM_UNSUPPORTED
 from app.application.ports.providers import BudgetLedger, ModelRequest, ModelResponse
 from app.application.prompts import current_prompt
 from app.application.services.text_utils import clean_single_line
-from app.domain.errors import CircuitOpenError, ProviderError
+from app.domain.errors import CircuitOpenError, ProviderBusyError, ProviderError
 from app.domain.limits import CHARS_PER_TOKEN, DEFAULT_GLOBAL_LIMITS, RETRY_BACKOFF_BASE_SECONDS, RETRY_BACKOFF_MAX_SECONDS
 from app.domain.providers import (
     AgentRole,
@@ -74,6 +74,10 @@ def routing_policy_from_saved(saved: dict[str, Any] | None, default: RoutingPoli
 LATENCY_EWMA_WEIGHT = 0.3
 CIRCUIT_WINDOW_SECONDS = 60.0
 CIRCUIT_OPEN_SECONDS = 30.0
+# How long to wait for a free request slot on a provider that is at its concurrency limit: briefly when another model
+# can take over, longer when this is the only model left (bounded by the call's own timeout).
+BUSY_WAIT_SECONDS = 2.0
+BUSY_WAIT_MAX_SECONDS = 30.0
 
 
 def context_token_sections(request: ModelRequest) -> dict[str, int]:
@@ -231,6 +235,7 @@ class RoutingService:
         self._semaphores = semaphores or CredentialSemaphorePool()
         self._latency_ms: dict[str, float] = {}
         self._workspace_keys: dict[tuple[str, ProviderId], str] = {}
+        self._keys_lock = threading.Lock()
         self._paused_providers: Callable[[], frozenset[ProviderId]] = frozenset
 
     def record_latency(self, model_id: str, latency_ms: int) -> None:
@@ -238,10 +243,19 @@ class RoutingService:
         self._latency_ms[model_id] = latency_ms if previous is None else previous * (1 - LATENCY_EWMA_WEIGHT) + latency_ms * LATENCY_EWMA_WEIGHT
 
     def set_workspace_key(self, workspace_id: str, provider: ProviderId, api_key: str) -> None:
-        self._workspace_keys[(workspace_id, provider)] = api_key
+        with self._keys_lock:
+            self._workspace_keys[(workspace_id, provider)] = api_key
 
     def clear_workspace_key(self, workspace_id: str, provider: ProviderId) -> None:
-        self._workspace_keys.pop((workspace_id, provider), None)
+        with self._keys_lock:
+            self._workspace_keys.pop((workspace_id, provider), None)
+
+    def replace_workspace_keys(self, workspace_id: str, keys: dict[ProviderId, str]) -> None:
+        """Make `keys` the workspace's full set of saved keys in one step: providers missing from it lose theirs."""
+        with self._keys_lock:
+            kept = {slot: key for slot, key in self._workspace_keys.items() if slot[0] != workspace_id}
+            kept.update({(workspace_id, provider): key for provider, key in keys.items() if key})
+            self._workspace_keys = kept
 
     def api_key_for(self, provider: ProviderId, workspace_id: str) -> str:
         return self._workspace_keys.get((workspace_id, provider)) or self._api_keys.get(provider, "")
@@ -355,6 +369,7 @@ class RoutingService:
         attempts_used = 0
         repairs_used = 0
         last_error: Exception | None = None
+        skipped_busy = False
 
         for idx, model in enumerate(candidates):
             if attempts_used >= max_attempts:
@@ -368,13 +383,15 @@ class RoutingService:
 
             prov_profile = self._provider_profiles[model.provider_id]
             sem_key = f"cred:{model.provider_id.value}"
-            if not self._semaphores.acquire(sem_key, prov_profile.max_concurrent_requests):
+            # With another model to fall back to, failing over is faster than waiting. Without one, waiting is all we have.
+            last_resort = idx == len(candidates) - 1 or not policy.fallback_enabled
+            slot_wait = min(float(request.timeout_seconds), BUSY_WAIT_MAX_SECONDS) if last_resort else BUSY_WAIT_SECONDS
+            if not self._semaphores.acquire(sem_key, prov_profile.max_concurrent_requests, timeout=slot_wait):
                 self._circuits.release_probe(cb_key)
+                skipped_busy = True
                 continue
 
             current_request = request
-            # With another model to fall back to, failing over is faster than waiting. Without one, waiting is all we have.
-            last_resort = idx == len(candidates) - 1 or not policy.fallback_enabled
             transient_retries = 0
             while attempts_used < max_attempts:
                 attempts_used += 1
@@ -537,4 +554,9 @@ class RoutingService:
             on_reset()
         if last_error:
             raise last_error
+        if skipped_busy:
+            raise ProviderBusyError(
+                "Every eligible model is busy: its provider is already handling as many requests as it allows.",
+                remediation="Try again in a moment, or raise max_concurrent_requests for that provider in config/providers.yaml.",
+            )
         raise CircuitOpenError("All eligible provider circuits are currently open")

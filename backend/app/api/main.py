@@ -2,6 +2,7 @@ import asyncio
 import ipaddress
 import logging
 import os
+import re
 import threading
 import time
 import uuid
@@ -47,12 +48,24 @@ from app.domain.limits import (
 )
 from app.domain.providers import ProviderId
 
+from app.api.bounded_store import BoundedRunStore
 from app.api.context import ApiContext
 from app.api import run_service
-from app.api.support import workspace_daily_quota
+from app.api.support import (
+    EXECUTING_RUN_STATUSES,
+    MAX_CACHED_ANSWERS,
+    MAX_CACHED_EVENT_LOGS,
+    MAX_CACHED_RUNS,
+    MAX_RUN_LOCKS,
+    workspace_daily_quota,
+)
 from app.api.routes import connectors, exports, pins, runs, settings, snapshots, system, usage
 
 ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "testserver", "api", "edge"})
+DEFAULT_CORS_ORIGINS = "http://127.0.0.1:3000,http://localhost:3000,http://127.0.0.1:8080,http://localhost:8080"
+# Methods that change something. A page on another site can make the browser send these without any CORS approval
+# (a form post, or fetch with mode "no-cors"), so they are checked against the request's Origin.
+STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 logger = logging.getLogger(__name__)
 access_logger = logging.getLogger("ledgerline.access")
 
@@ -73,6 +86,15 @@ def is_public_client(host: str | None) -> bool:
     if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
         address = address.ipv4_mapped
     return address.is_global
+
+
+def is_foreign_origin(origin: str | None, allowed: frozenset[str], pattern: re.Pattern[str] | None) -> bool:
+    """True when a browser says the request comes from a page that is not this app. No Origin (a script, curl, the
+    app's own server-side proxy calls) is not foreign: the loopback and Host checks cover those."""
+    if origin is None:
+        return False
+    clean = origin.strip().rstrip("/")
+    return clean not in allowed and not (pattern is not None and pattern.fullmatch(clean))
 
 
 @asynccontextmanager
@@ -128,13 +150,17 @@ def create_app(
     app.state.ops_switches = OpsSwitches(PgOpsSwitches(sf))
     app.state.container.routing_service.set_paused_providers(app.state.ops_switches.paused_providers)
 
-    app.state.runs = {}
-    app.state.answers = {}
-    app.state.events = {}
+    # Caches of what the database holds, capped so a long-running API does not grow with every question or every page
+    # of history someone opens. A run that is queued or running is never dropped from `runs`.
+    app.state.runs = BoundedRunStore(
+        MAX_CACHED_RUNS, keep=lambda _run_id, rec: isinstance(rec, dict) and rec.get("status") in EXECUTING_RUN_STATUSES
+    )
+    app.state.answers = BoundedRunStore(MAX_CACHED_ANSWERS)
+    app.state.events = BoundedRunStore(MAX_CACHED_EVENT_LOGS)
     app.state.evidence = {}
     app.state.event_queues = {}
     app.state.event_lock = threading.RLock()
-    app.state.run_event_locks = {}
+    app.state.run_event_locks = BoundedRunStore(MAX_RUN_LOCKS)
     app.state.bg_tasks = {}
     app.state.provider_probes = {}
     app.state.active_run_semaphore = asyncio.Semaphore(DEFAULT_GLOBAL_LIMITS.max_active_root_runs)
@@ -170,16 +196,14 @@ def create_app(
     _load_saved_credentials()
 
     allow_origin_regex = os.environ.get("CORS_ALLOW_ORIGIN_REGEX", "").strip() or None
+    allowed_origins = [
+        o.strip().rstrip("/") for o in os.environ.get("CORS_ALLOW_ORIGINS", DEFAULT_CORS_ORIGINS).split(",") if o.strip()
+    ]
+    allowed_origin_set = frozenset(allowed_origins)
+    allowed_origin_pattern = re.compile(allow_origin_regex) if allow_origin_regex else None
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            o.strip()
-            for o in os.environ.get(
-                "CORS_ALLOW_ORIGINS",
-                "http://127.0.0.1:3000,http://localhost:3000,http://127.0.0.1:8080,http://localhost:8080",
-            ).split(",")
-            if o.strip()
-        ],
+        allow_origins=allowed_origins,
         allow_origin_regex=allow_origin_regex,
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
@@ -208,6 +232,24 @@ def create_app(
             return JSONResponse(
                 status_code=403,
                 content={"code": "forbidden_host", "message": "Non-local Host header rejected"},
+            )
+        return await call_next(request)
+
+    @app.middleware("http")
+    async def cross_site_write_guard(request: Request, call_next: Any) -> Any:
+        # CORS only stops another site from reading responses; it does not stop the browser sending a form post or a
+        # no-cors fetch. With no sign-in and a predictable workspace id ("default"), any page the user opens could
+        # otherwise upload files, import samples or call providers here. Browsers send Origin on those requests.
+        if request.method in STATE_CHANGING_METHODS and is_foreign_origin(
+            request.headers.get("origin"), allowed_origin_set, allowed_origin_pattern
+        ):
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "code": "forbidden_origin",
+                    "message": "Changes are only accepted from the Ledgerline app itself",
+                    "remediation": "Open the app at one of the addresses in CORS_ALLOW_ORIGINS, or add this address there.",
+                },
             )
         return await call_next(request)
 

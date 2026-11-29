@@ -81,6 +81,8 @@ class TestStaleWorkerStops(unittest.TestCase):
         self.assertNotEqual(stale["status"], "completed")
         self.assertIsNone(runs.get_run("run_w")["answer"].get("summary_markdown"))
 
+        # The redelivery lands on another worker process, which builds its own container.
+        runner.reset_worker_container()
         with patch.object(runner, "get_worker_session_factory", return_value=sf), patch.object(runner, "build_container", container_with(_Gateway())):
             fresh = runner.execute_persisted_run("run_w")
         self.assertEqual(fresh["status"], "completed")

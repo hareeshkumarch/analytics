@@ -62,6 +62,8 @@ class TestWorkerDiesAfterAStepSucceeded(unittest.TestCase):
             with patch.object(runner, "build_container", build_with(first)), self.assertRaises(WorkerKilled):
                 runner.execute_persisted_run(run_id)
             self.assertEqual(runs.get_run(run_id)["status"], "running")
+            # The worker died; the redelivery runs in a new process with a container of its own.
+            runner.reset_worker_container()
             with patch.object(runner, "build_container", build_with(second)):
                 result = runner.execute_persisted_run(run_id)
 
