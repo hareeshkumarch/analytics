@@ -1,17 +1,19 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { FilterChips, btnSm, cx } from "@/components/ui";
+import { btnSm, chipBtnCls, chipBtnOnCls, cx } from "@/components/ui";
+import { CornerMarks } from "@/features/landing/CornerMarks";
 import { prefersReducedMotion, useInViewOnce } from "@/features/landing/motion";
 
-/** The answers the dots can gather into. Sample figures, labelled as such on the page. */
+/** Example questions and the answers the dots gather into. Sample figures, labelled as such on the page. */
 const FIGURES = [
-  { id: "revenue", label: "Revenue", text: "$1.84M", caption: "Net revenue last quarter" },
-  { id: "churn", label: "Churn", text: "212", caption: "Customers who left the Starter plan this year" },
-  { id: "refunds", label: "Refunds", text: "3.1%", caption: "Refund rate in September" },
+  { id: "revenue", question: "What was net revenue last quarter?", text: "$1.84M", caption: "Net revenue last quarter" },
+  { id: "churn", question: "How many customers left the Starter plan?", text: "212", caption: "Customers who left the Starter plan this year" },
+  { id: "refunds", question: "What was the refund rate in September?", text: "3.1%", caption: "Refund rate in September" },
 ] as const;
 
-type FigureId = (typeof FIGURES)[number]["id"];
+type Figure = (typeof FIGURES)[number];
+type FigureId = Figure["id"];
 type Mode = "rows" | "answer";
 
 interface Dot {
@@ -164,8 +166,10 @@ function createCloud(wrap: HTMLDivElement, canvas: HTMLCanvasElement) {
           dot.vy += (dy / distance) * push;
         }
       }
-      // Dots in the figure are solid; the rest of the cloud is fainter the further away it is.
-      ctx.globalAlpha = gathered ? (dot.placed ? 0.92 : 0.14) : 0.2 + 0.6 * Math.min(1, Math.max(0, (scale - 0.72) / 0.6));
+      // Dots in the figure are solid; the rest of the cloud is fainter the further away it is, and fainter still
+      // around a gathered figure so the rows it left behind stay in view without competing with it.
+      const near = Math.min(1, Math.max(0, (scale - 0.72) / 0.6));
+      ctx.globalAlpha = gathered ? (dot.placed ? 0.92 : 0.1 + 0.2 * near) : 0.2 + 0.6 * near;
       const side = (gathered && dot.placed ? 2.1 : 1.7) * scale;
       ctx.fillRect(sx - side / 2, sy - side / 2, side, side);
     }
@@ -293,10 +297,15 @@ function createCloud(wrap: HTMLDivElement, canvas: HTMLCanvasElement) {
  * drawing cards, charts, the app's screens or a query.
  *
  * It answers the reader's hand. Moving the pointer turns the whole cloud in 3D and brushes dots aside; clicking
- * (or the button under it) scatters the figure back into rows or gathers it again; the chips swap the figure for
- * another, and the dots flow from one to the next. It gathers once by itself when it scrolls into view and then
- * only moves when touched. With reduced motion it is drawn already gathered and changes without animation. The
- * canvas is hidden from screen readers; the caption under it says what it shows.
+ * (or the button in its corner) scatters the figure back into rows or gathers it again; the example questions
+ * under it each bring their own answer, and the dots flow from one figure to the next. It gathers once by itself
+ * when it scrolls into view and then only moves when touched. With reduced motion it is drawn already gathered
+ * and changes without animation.
+ *
+ * It is laid out like a figure on a printed sheet: a crop mark at each corner instead of a box, a small note in
+ * each corner, and a caption underneath. On large screens its height follows the window so the whole drawing
+ * sits on the first screen. The canvas and its notes are hidden from screen readers; the caption says what it
+ * shows, and a change the reader asks for is announced.
  */
 export function LandingCloud() {
   const [wrapRef, seen] = useInViewOnce<HTMLDivElement>(0.35);
@@ -304,6 +313,8 @@ export function LandingCloud() {
   const cloud = useRef<ReturnType<typeof createCloud> | null>(null);
   const [mode, setMode] = useState<Mode>("rows");
   const [figureId, setFigureId] = useState<FigureId>(FIGURES[0].id);
+  // Said to screen readers only after something the reader did, never for the cloud gathering by itself.
+  const [said, setSaid] = useState("");
   const figure = FIGURES.find((f) => f.id === figureId) ?? FIGURES[0];
 
   useEffect(() => {
@@ -337,39 +348,69 @@ export function LandingCloud() {
     return () => window.clearTimeout(id);
   }, [seen]);
 
-  const toggle = () => setMode((m) => (m === "answer" ? "rows" : "answer"));
+  const answerOf = (f: Figure) => `${f.caption}: ${f.text}.`;
+
+  const toggle = () => {
+    const next: Mode = mode === "answer" ? "rows" : "answer";
+    setMode(next);
+    setSaid(next === "answer" ? answerOf(figure) : "The answer is scattered back into rows.");
+  };
+
+  const ask = (next: Figure) => {
+    setFigureId(next.id);
+    setMode("answer");
+    setSaid(answerOf(next));
+  };
+
+  const gathered = mode === "answer";
+  const note = "pointer-events-none absolute text-2xs font-medium uppercase tracking-[0.14em] text-secondary";
 
   return (
-    <figure className="mx-auto w-full">
-      {/* Clicking the drawing is a pointer shortcut; the button below does the same for keyboards and screen readers. */}
-      <div
-        ref={wrapRef}
-        aria-hidden="true"
-        onClick={toggle}
-        // pan-y: a sideways drag turns the cloud, an up-and-down drag still scrolls the page.
-        className="relative h-[260px] w-full cursor-pointer touch-pan-y select-none sm:h-[340px] lg:h-[400px]"
-      >
-        <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
-      </div>
-      <figcaption className="text-center">
-        <p className="text-sm text-body">
+    <div className="mx-auto w-full">
+      <figure>
+        <div className="relative">
+          <CornerMarks />
+          {/* Clicking the drawing is a pointer shortcut; the button in its corner does the same for keyboards and screen readers. */}
+          <div
+            ref={wrapRef}
+            aria-hidden="true"
+            onClick={toggle}
+            // pan-y: a sideways drag turns the cloud, an up-and-down drag still scrolls the page.
+            // From lg up the height follows the window: what is left once the hero's text above it (394px) and the
+            // caption and questions below it (about 100px) have their room, so all of it sits on the first screen.
+            className="relative h-[260px] w-full cursor-pointer touch-pan-y select-none sm:h-[340px] lg:h-[clamp(240px,calc(100svh_-_492px),440px)]"
+          >
+            <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
+            <span className={cx(note, "left-3 top-2.5")}>Fig. 1</span>
+            <span className={cx(note, "right-3 top-2.5")}>Sample data</span>
+            <span className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-11rem)] text-left text-xs leading-snug text-secondary">
+              <span className="[@media(hover:none)]:hidden">Move the pointer to turn the dots. Click to {gathered ? "scatter" : "gather"} them.</span>
+              <span className="hidden [@media(hover:none)]:inline">Drag sideways to turn the dots. Tap to {gathered ? "scatter" : "gather"} them.</span>
+            </span>
+          </div>
+          <button type="button" onClick={toggle} className={cx(btnSm.secondary, "absolute bottom-2.5 right-3")}>
+            {gathered ? "Scatter into rows" : "Gather the answer"}
+          </button>
+        </div>
+        <figcaption className="mt-4 text-center text-sm leading-relaxed text-body">
           <span className="font-medium text-ink">{figure.caption}.</span> Every dot stands for rows in your data, and the answer is made of them.
-        </p>
-        <p className="mt-1 text-xs text-secondary">
-          <span className="[@media(hover:none)]:hidden">Move your pointer through the dots to turn them. Click to pull the answer apart.</span>
-          <span className="hidden [@media(hover:none)]:inline">Drag sideways to turn the dots. Tap to pull the answer apart.</span>
-          <span> Sample data.</span>
-        </p>
-        <span className="sr-only">
-          An interactive drawing: a cloud of dots gathers to form the figure {figure.text}.
+          <span className="sr-only"> An interactive drawing: a cloud of dots gathers to form the figure {figure.text}.</span>
+        </figcaption>
+      </figure>
+
+      <div role="group" aria-label="Example questions" className="mt-3 flex flex-wrap items-center justify-center gap-2">
+        <span aria-hidden="true" className="w-full text-center text-xs text-secondary xl:mr-1 xl:w-auto">
+          Try a question
         </span>
-      </figcaption>
-      <div className="mt-5 flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
-        <FilterChips label="Answer shown" value={figure.id} options={FIGURES.map((f) => ({ value: f.id, label: f.label }))} onChange={setFigureId} />
-        <button type="button" onClick={toggle} className={cx(btnSm.secondary)}>
-          {mode === "answer" ? "Scatter into rows" : "Gather the answer"}
-        </button>
+        {FIGURES.map((f) => (
+          <button key={f.id} type="button" aria-pressed={f.id === figure.id} onClick={() => ask(f)} className={cx(chipBtnCls, f.id === figure.id && chipBtnOnCls)}>
+            {f.question}
+          </button>
+        ))}
       </div>
-    </figure>
+      <p role="status" className="sr-only">
+        {said}
+      </p>
+    </div>
   );
 }

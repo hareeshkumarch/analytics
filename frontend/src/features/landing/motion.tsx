@@ -3,7 +3,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "@/components/ui";
 
-const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+/** A layout effect in the browser and a plain effect on the server, for measuring before the first paint. */
+export const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 /** Read at the moment it matters (inside an effect or a handler). Always false on the server. */
 export function prefersReducedMotion(): boolean {

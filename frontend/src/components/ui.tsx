@@ -41,6 +41,8 @@ const quiet =
 
 /** A suggested question or other tappable chip whose label may wrap: outlined like a secondary button. */
 export const chipBtnCls = `${outlineCls} ${outlineOff} inline-flex min-h-[32px] items-center rounded-md px-2.5 py-1.5 text-left text-base text-ink transition-[color,background-color,box-shadow,transform] duration-100 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:scale-100`;
+/** The pressed chip in a row of `chipBtnCls` chips (the landing page's example questions): inverted, so the one in force is unmistakable. */
+export const chipBtnOnCls = "!bg-ink !text-canvas !ring-ink";
 /** A 28px icon-only button with no edge: dismiss, clear. Always give it an aria-label. */
 export const iconBtnCls =
   "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]";
@@ -75,6 +77,8 @@ export const btn = {
   primary: `${btnBase} ${btnMd} ${solid}`,
   secondary: `${btnBase} ${btnMd} ${outlined}`,
   ghost: `${btnBase} ${btnMd} ${quiet}`,
+  /** The landing page's top-bar action: a firm 1px frame with no fill, which fills with ink on hover. */
+  frame: `${btnBase} ${btnMd} text-ink ring-1 ring-inset ring-ink/70 hover:bg-ink hover:text-canvas`,
   /** Square icon-only button at the default height. */
   icon: `${btnBase} h-8 w-8 ${outlined}`,
   link: "inline-flex min-h-[32px] items-center gap-1.5 px-1 text-sm font-medium text-ink underline decoration-border-strong underline-offset-4 hover:decoration-ink",
