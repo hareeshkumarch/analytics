@@ -13,6 +13,7 @@ _METADATA_IPS = {
 }
 _IPV4_COMPATIBLE = ipaddress.IPv6Network("::/96")
 _NAT64_WELL_KNOWN_PREFIX = ipaddress.IPv6Network("64:ff9b::/96")
+_NAT64_LOCAL_USE_PREFIX = ipaddress.IPv6Network("64:ff9b:1::/48")
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +36,10 @@ def validate_ip_address(ip_str: str, *, allow_private_local: bool) -> ipaddress.
     ip = ipaddress.ip_address(ip_str)
     if ip in _METADATA_IPS or ip.is_link_local or ip.is_multicast or ip.is_unspecified:
         raise SecurityPolicyError(f"Destination IP {ip} is forbidden (metadata/link-local/multicast)")
+    if ip in _NAT64_LOCAL_USE_PREFIX:
+        raise SecurityPolicyError(
+            f"Destination IP {ip} is forbidden (local-use NAT64 prefix {_NAT64_LOCAL_USE_PREFIX})"
+        )
     if isinstance(ip, ipaddress.IPv6Address) and (embedded := _embedded_ipv4(ip)) is not None:
         return validate_ip_address(str(embedded), allow_private_local=allow_private_local)
     if (ip.is_private or ip.is_loopback or ip.is_reserved) and not allow_private_local:
