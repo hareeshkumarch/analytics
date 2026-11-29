@@ -17,7 +17,12 @@ test("navigates the main views in journey order", async ({ page }) => {
 });
 
 test("connector catalog search, category filter and selection", async ({ page }) => {
-  await page.route("**/api/v1/workspaces/*/snapshots", (route) => route.fulfill({ json: { snapshots: [] } }));
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/health") || path.endsWith("/ready")) return route.fulfill({ json: { status: "ok" } });
+    if (path.endsWith("/snapshots")) return route.fulfill({ json: { snapshots: [] } });
+    return route.fulfill({ status: 404, json: { detail: "not mocked" } });
+  });
   await page.goto("/data");
   // The main ways in come first; every other source waits under "More sources".
   const main = page.getByRole("list", { name: "Main ways to add data" });
@@ -57,6 +62,12 @@ test("unknown pages show a way back", async ({ page }) => {
 });
 
 test("usage filters survive a reload through the URL", async ({ page }) => {
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/health") || path.endsWith("/ready")) return route.fulfill({ json: { status: "ok" } });
+    if (path.endsWith("/usage")) return route.fulfill({ json: { workspace_id: "default", run_count: 0, runs: [], models: [] } });
+    return route.fulfill({ status: 404, json: { detail: "not mocked" } });
+  });
   await page.goto("/usage");
   const windows = page.getByRole("group", { name: "Time window" });
   await windows.getByRole("button", { name: "30 days" }).click();
