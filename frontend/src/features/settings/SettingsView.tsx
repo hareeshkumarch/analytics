@@ -9,15 +9,37 @@ import { PageHeader } from "@/components/PageHeader";
 import { Badge, Notice, Spinner, btn, btnSm, cardCls, cx, dangerConfirmBtnCls, iconBtnCls, inputCls, popoverCls, sectionTitleCls } from "@/components/ui";
 import { ProviderLogo } from "@/components/ConnectorLogo";
 import { BusinessTimezone } from "@/features/settings/BusinessTimezone";
-import { IncidentControls, PauseControl, providerSwitchId, useOpsSwitches } from "@/features/settings/IncidentControls";
+import { IncidentControls, providerSwitchId, useOpsSwitches } from "@/features/settings/IncidentControls";
 import { PRESET_OPTIONS, RoutingPreset, useRoutingPolicy } from "@/lib/routing";
 import { humanize, providerLabel, useProviders, useServerDown, useWorkspace } from "@/lib/workspace";
 import type { SaveProviderKeyRequest } from "@/lib/api/types";
 
 const FALLBACK_OPTIONS: RichOption[] = [
-  { value: "on", label: "Fall back on failure", sublabel: "Try the next eligible model when a route fails" },
-  { value: "off", label: "No fallback", sublabel: "Fail the step instead of switching models" },
+  { value: "on", label: "Try another model", sublabel: "Recommended: the answer still comes through" },
+  { value: "off", label: "Stop and show the error", sublabel: "Useful when you need one particular model" },
 ];
+
+/** What each internal agent role does, in the words a non-specialist would use. */
+const ROLE_NAMES: Record<string, string> = {
+  planner: "Planning",
+  data_specialist: "Analysis",
+  reconciliation_specialist: "Cross-checks",
+  evidence_reviewer: "Review",
+  answer_composer: "Writing the answer",
+  semantic_assistant: "Suggestions",
+};
+const roleName = (role: string) => ROLE_NAMES[role] ?? humanize(role);
+
+/** Where each provider hands out API keys, so "Add key" can say where to get one. */
+const KEY_PAGES: Record<string, string> = {
+  openai: "https://platform.openai.com/api-keys",
+  anthropic: "https://console.anthropic.com/settings/keys",
+  gemini: "https://aistudio.google.com/app/apikey",
+  groq: "https://console.groq.com/keys",
+  xai: "https://console.x.ai",
+  kimi: "https://platform.moonshot.ai",
+  nvidia_nim: "https://build.nvidia.com",
+};
 
 type Msg = { text: string; hint?: string | null; ok: boolean };
 
@@ -123,17 +145,19 @@ function AddModelPopover({
 }
 
 const SECTIONS = [
-  { id: "providers", label: "Model providers" },
-  { id: "routing", label: "Routing" },
+  { id: "providers", label: "AI providers" },
+  { id: "answers", label: "Answers" },
   { id: "time-zone", label: "Time zone" },
-  { id: "incident-controls", label: "Incident controls" },
+  { id: "advanced", label: "Advanced" },
 ];
+const PAGE_DESCRIPTION = "Connect an AI provider and choose how answers are made.";
 
 export function SettingsView() {
   const ws = useWorkspace();
   const { data, isLoading, error, refetch } = useProviders();
+  const switches = useOpsSwitches();
+  const pausedSwitches = new Set((switches.data?.switches ?? []).filter((s) => s.paused).map((s) => s.switch_id));
   const routing = useRoutingPolicy(ws.id);
-  const ops = useOpsSwitches();
 
   const [chosenProvider, setChosenProvider] = useState<string | null>(null);
   const [apiKey, setApiKey] = useState("");
@@ -146,6 +170,8 @@ export function SettingsView() {
   const [removingKey, setRemovingKey] = useState(false);
   /** Whether the key editor is open. It sits inside the row of the provider it is for. */
   const [keyOpen, setKeyOpen] = useState(false);
+  /** Providers whose model list is shown. Folded by default: most people only need to add a key. */
+  const [modelsOpen, setModelsOpen] = useState<Set<string>>(() => new Set());
 
   const keyCardRef = useRef<HTMLFormElement>(null);
   const apiKeyInputRef = useRef<HTMLInputElement>(null);
@@ -181,13 +207,17 @@ export function SettingsView() {
     return map;
   }, [data]);
 
+  // The default routes also name models that are switched off in the catalogue. Answers skip those, and the
+  // server refuses to save a route that includes them, so the editor shows and saves only usable models;
+  // otherwise every edit would be blocked until someone removed models they never added.
   const savedRoutes = useMemo(() => {
     const out: Record<string, string[]> = {};
     for (const [role, models] of Object.entries(routing.data?.role_routes ?? {})) {
-      out[role] = [...models];
+      const usable = enabledModelsByRole.get(role) ?? [];
+      out[role] = data ? models.filter((m) => usable.includes(m)) : [...models];
     }
     return out;
-  }, [routing.data]);
+  }, [routing.data, data, enabledModelsByRole]);
   const savedCeiling = routing.data?.hard_cost_ceiling_usd ?? "";
 
   // Load saved values into the form when they actually change on the server. Saving only the preset or
@@ -220,7 +250,7 @@ export function SettingsView() {
     if (!models.length) roleErrors[role] = "Add at least one model.";
     else {
       const unknown = models.filter((m) => !allowed.includes(m));
-      if (unknown.length) roleErrors[role] = `Not enabled for this role: ${unknown.join(", ")}`;
+      if (unknown.length) roleErrors[role] = `Can't be used for this step: ${unknown.join(", ")}. Remove to save.`;
     }
   }
   const hasRoleErrors = Object.keys(roleErrors).length > 0;
@@ -290,16 +320,16 @@ export function SettingsView() {
     if (changedRoles.length) patch.role_routes = Object.fromEntries(changedRoles.map((r) => [r, roleDrafts[r] ?? []]));
     if (ceilingChanged) patch.hard_cost_ceiling_usd = ceilingDraft.trim() || null;
     routing.update(patch, {
-      onSuccess: () => toast("Routing saved."),
-      onError: (err) => setRoutingMsg({ text: errorMessage(err, "Couldn't save routing."), hint: errorHint(err), ok: false }),
+      onSuccess: () => toast("Saved."),
+      onError: (err) => setRoutingMsg({ text: errorMessage(err, "Couldn't save."), hint: errorHint(err), ok: false }),
     });
   }
 
   function updateRoutingChoice(patch: Parameters<typeof routing.update>[0]) {
     setRoutingMsg(null);
     routing.update(patch, {
-      onSuccess: () => toast(patch.preset !== undefined ? "Routing preset updated." : "Fallback setting updated."),
-      onError: (err) => setRoutingMsg({ text: errorMessage(err, "Couldn't save routing."), hint: errorHint(err), ok: false }),
+      onSuccess: () => toast(patch.preset !== undefined ? "Preference saved." : "Saved."),
+      onError: (err) => setRoutingMsg({ text: errorMessage(err, "Couldn't save."), hint: errorHint(err), ok: false }),
     });
   }
 
@@ -394,7 +424,7 @@ export function SettingsView() {
     >
       <div className="max-w-[460px] space-y-1.5">
         <label htmlFor="provider-api-key" className="block text-sm font-medium text-body">
-          {provider.configured ? `Replace the ${providerLabel(provider.provider_id)} API key` : `${providerLabel(provider.provider_id)} API key`}
+          {provider.configured ? `New ${providerLabel(provider.provider_id)} API key` : `${providerLabel(provider.provider_id)} API key`}
         </label>
         <div className="relative">
           <input
@@ -418,7 +448,17 @@ export function SettingsView() {
             <Icon name={showKey ? "eye-off" : "eye"} className="h-4 w-4" />
           </button>
         </div>
-        <p className="text-xs text-secondary">Encrypted at rest. It can&apos;t be read back after saving.</p>
+        <p className="text-xs leading-relaxed text-secondary">
+          {KEY_PAGES[provider.provider_id] && (
+            <>
+              <a href={KEY_PAGES[provider.provider_id]} target="_blank" rel="noreferrer" className="font-medium text-ink underline underline-offset-4">
+                Get a key from {providerLabel(provider.provider_id)}
+              </a>
+              {". "}
+            </>
+          )}
+          It&apos;s stored encrypted on this machine and can&apos;t be shown again after saving.
+        </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <button type="submit" disabled={!apiKey.trim() || saving || removingKey} className={btn.primary}>
@@ -431,10 +471,10 @@ export function SettingsView() {
             onClick={() => void handleTestProvider()}
             disabled={probing || removingKey || Boolean(apiKey.trim())}
             className={btn.secondary}
-            title={apiKey.trim() ? "Save the new key first; the test uses the saved key" : undefined}
+            title={apiKey.trim() ? "Save the new key first; the check uses the saved key" : undefined}
           >
             {probing && <Spinner />}
-            {probing ? "Testing…" : "Test saved key"}
+            {probing ? "Checking…" : "Check saved key"}
           </button>
         )}
         {provider.configured &&
@@ -472,13 +512,13 @@ export function SettingsView() {
   ) : null;
 
   if (serverDown) {
-    return <PageHeader title="Settings" description="Model provider keys and how questions are routed to models." />;
+    return <PageHeader title="Settings" description={PAGE_DESCRIPTION} />;
   }
 
   return (
     // One readable column: forms this short don't gain anything from spreading across a wide screen.
     <div className="max-w-[920px] space-y-6">
-      <PageHeader title="Settings" description="Model provider keys and how questions are routed to models." />
+      <PageHeader title="Settings" description={PAGE_DESCRIPTION} />
 
       {/* Jump links, not actions: quiet text so they don't read as a row of buttons or as tabs with nothing selected. */}
       <nav aria-label="Settings sections" className="-ml-2.5 flex flex-wrap items-center gap-x-0.5 gap-y-1">
@@ -494,23 +534,23 @@ export function SettingsView() {
       </nav>
 
       {data && configuredCount === 0 && (
-        <Notice tone="warn" title="No provider key yet">
-          Add at least one key below. Questions can&apos;t be answered until a provider is ready.
+        <Notice tone="warn" title="Connect an AI provider to start">
+          Add a key from any one provider below. Questions can&apos;t be answered until at least one is connected.
         </Notice>
       )}
 
       <section id="providers" className={cx(cardCls, "scroll-mt-28 space-y-4 p-5 sm:p-6")}>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
-            <h2 className={sectionTitleCls}>Model providers</h2>
-            <p className="mt-1 max-w-[620px] text-xs leading-relaxed text-secondary">
-              Add an API key for each provider you want to use. Under each one are its models and what Ledgerline uses them for; a model can run
-              once its provider has a key.
+            <h2 className={sectionTitleCls}>AI providers</h2>
+            <p className="mt-1 max-w-[620px] text-sm leading-relaxed text-secondary">
+              Ledgerline uses an AI model to understand your question and write the answer. One provider is enough to start; you can add more
+              later.
             </p>
           </div>
           {data && (
             <span className="text-xs text-secondary">
-              {configuredCount} of {data.providers.length} ready
+              {configuredCount} of {data.providers.length} connected
             </span>
           )}
         </div>
@@ -520,9 +560,11 @@ export function SettingsView() {
           <ul aria-label="Providers" className="divide-y divide-border rounded-lg border border-border text-sm">
             {data.providers.map((p) => {
               const models = data.models.filter((m) => m.provider_id === p.provider_id);
+              const showModels = modelsOpen.has(p.provider_id);
+              const listId = `models-${p.provider_id}`;
               return (
-                // One block per provider: who it is and whether it is ready on the first line, then every model it
-                // offers on lines of their own, where there is room to read the names.
+                // One row per provider: who it is, whether it is connected, and the one action most people need. Its
+                // models are folded away under "Show models" for anyone who wants to know which ones it brings.
                 <li key={p.provider_id} className="px-3.5 py-3.5 sm:px-4">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                     <span className="inline-flex min-h-[28px] min-w-0 items-center gap-2.5 text-base font-medium text-ink">
@@ -535,16 +577,36 @@ export function SettingsView() {
                       </Badge>
                     ) : p.configured ? (
                       <Badge tone="ok" dot>
-                        Ready
+                        Connected
                       </Badge>
                     ) : (
+                      <span className="text-sm text-secondary">Not connected</span>
+                    )}
+                    {/* Paused under Advanced: say so here too, or a connected provider would be skipped with no visible reason. */}
+                    {pausedSwitches.has(providerSwitchId(p.provider_id)) && (
                       <Badge tone="warn" dot>
-                        Needs a key
+                        Paused
                       </Badge>
                     )}
-                    <span className="ml-auto flex flex-wrap items-start justify-end gap-2">
-                      {ops.data?.available.includes(providerSwitchId(p.provider_id)) && (
-                        <PauseControl switchId={providerSwitchId(p.provider_id)} data={ops.data} />
+                    <span className="ml-auto flex flex-wrap items-center justify-end gap-1">
+                      {models.length > 0 && (
+                        <button
+                          type="button"
+                          aria-expanded={showModels}
+                          aria-controls={listId}
+                          onClick={() =>
+                            setModelsOpen((open) => {
+                              const next = new Set(open);
+                              if (next.has(p.provider_id)) next.delete(p.provider_id);
+                              else next.add(p.provider_id);
+                              return next;
+                            })
+                          }
+                          className={cx(btnSm.ghost, "text-secondary hover:text-ink")}
+                        >
+                          {showModels ? "Hide models" : `Show models (${models.length})`}
+                          <span className="sr-only"> for {providerLabel(p.provider_id)}</span>
+                        </button>
                       )}
                       <button
                         type="button"
@@ -557,10 +619,17 @@ export function SettingsView() {
                       </button>
                     </span>
                   </div>
-                  {/* Indented to sit under the provider's name, past its logo. */}
-                  <div className="mt-2 sm:pl-[38px]">
-                    <ModelList models={models.map((m) => ({ id: m.model_id, roles: m.roles, enabled: m.enabled }))} hasKey={p.configured} />
-                  </div>
+                  {p.key_status === "needs_key" && (
+                    <p className="mt-2 text-xs text-err sm:pl-[38px]">
+                      The saved key can&apos;t be read with this machine&apos;s encryption key. Add it again.
+                    </p>
+                  )}
+                  {showModels && (
+                    // Indented to sit under the provider's name, past its logo.
+                    <div id={listId} className="mt-3 sm:pl-[38px]">
+                      <ModelList models={models.map((m) => ({ id: m.model_id, roles: m.roles, enabled: m.enabled }))} hasKey={p.configured} />
+                    </div>
+                  )}
                   {keyOpen && providerId === p.provider_id && keyEditor}
                 </li>
               );
@@ -569,22 +638,20 @@ export function SettingsView() {
         )}
       </section>
 
-      <section id="routing" className={cx(cardCls, "scroll-mt-28 space-y-5 p-5 sm:p-6")}>
+      <section id="answers" className={cx(cardCls, "scroll-mt-28 space-y-5 p-5 sm:p-6")}>
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className={sectionTitleCls}>Routing</h2>
-            <p className="mt-1 text-xs text-secondary">How Ledgerline chooses a model for each new question in this workspace.</p>
+            <h2 className={sectionTitleCls}>Answers</h2>
+            <p className="mt-1 text-sm text-secondary">How Ledgerline picks a model for each question in this workspace.</p>
           </div>
-          {routing.data && (
-            <span className="shrink-0 text-xs text-secondary">{routing.updating ? "Saving…" : `Policy version ${routing.data.policy_version}`}</span>
-          )}
+          {routing.updating && <span className="shrink-0 text-xs text-secondary">Saving…</span>}
         </div>
 
         {/* These two apply as soon as they are chosen; the hint under each says so. */}
         <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
           <RichSelect
-            label="Routing preset"
-            hint="Which models are preferred. Applies as soon as you choose."
+            label="Prefer"
+            hint="Applies as soon as you choose."
             value={routing.data?.preset ?? ""}
             placeholder={routing.isLoading ? "Loading…" : "Unavailable"}
             options={PRESET_OPTIONS}
@@ -592,8 +659,8 @@ export function SettingsView() {
             onChange={(v) => updateRoutingChoice({ preset: v as RoutingPreset })}
           />
           <RichSelect
-            label="Fallback"
-            hint="Whether the next model is tried when one fails. Applies as soon as you choose."
+            label="If a model fails"
+            hint="Applies as soon as you choose."
             value={routing.data ? (routing.data.fallback_enabled ? "on" : "off") : ""}
             placeholder={routing.isLoading ? "Loading…" : "Unavailable"}
             options={FALLBACK_OPTIONS}
@@ -611,7 +678,7 @@ export function SettingsView() {
         >
           <div className="max-w-[420px] space-y-1.5">
             <label htmlFor="cost-ceiling" className="block text-sm font-medium text-body">
-              Cost limit per question (USD)
+              Spending limit per question (US$)
             </label>
             <input
               id="cost-ceiling"
@@ -622,12 +689,12 @@ export function SettingsView() {
               value={ceilingDraft}
               disabled={!routing.data}
               onChange={(event) => setCeilingDraft(event.target.value)}
-              placeholder="No extra limit"
+              placeholder="No limit"
               aria-invalid={Boolean(ceilingError)}
               className={cx(inputCls, ceilingError && "border-err")}
             />
             <p className={cx("text-xs", ceilingError ? "text-err" : "text-secondary")}>
-              {ceilingError ?? "A run stops when it would spend more than this (models without declared pricing are skipped while active). Leave empty for no extra limit."}
+              {ceilingError ?? "A question stops before it would cost more than this. Leave empty for no limit."}
             </p>
           </div>
 
@@ -642,7 +709,7 @@ export function SettingsView() {
                 className="flex min-h-[32px] w-full items-center justify-between gap-2 rounded-md text-left text-sm font-medium text-body transition-colors hover:text-ink disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-body"
               >
                 <span className="flex items-center gap-2">
-                  <span>Advanced: Customize per role</span>
+                  <span>Choose models for each step</span>
                   {changedRoles.length > 0 && <Badge tone="warn">Edited</Badge>}
                 </span>
                 <Icon name="chevron-down" className={cx("h-4 w-4 shrink-0 text-secondary transition-transform", rolesExpanded && "rotate-180")} />
@@ -651,12 +718,13 @@ export function SettingsView() {
               {rolesExpanded && (
                 <div id="routing-custom-roles" className="mt-3 space-y-3.5">
                   <p className="text-xs text-secondary">
-                    Under Balanced, models are tried left to right. Lowest cost, Fastest, and Highest quality automatically reorder the models kept below.
+                    Optional. Each step of an answer tries these models in order, left to right. With Lower cost, Faster or Higher quality, Ledgerline
+                    reorders them for you.
                   </p>
                   {routeRoles.map((role) => {
                     const current = roleDrafts[role] ?? [];
                     const suggestions = (enabledModelsByRole.get(role) ?? []).filter((m) => !current.includes(m));
-                    const roleLabel = humanize(role);
+                    const roleLabel = roleName(role);
                     const errId = `route-${role}-err`;
                     return (
                       <div key={role} className="space-y-1.5">
@@ -749,7 +817,7 @@ export function SettingsView() {
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border pt-4">
               <button type="submit" className={btn.primary} disabled={!canSaveRouting}>
                 {routing.updating && <Spinner />}
-                Save routing
+                Save
               </button>
               {dirty && (
                 <button
@@ -765,7 +833,7 @@ export function SettingsView() {
                   Discard changes
                 </button>
               )}
-              <span className="text-xs text-secondary">{dirty ? "Unsaved changes" : "Saves the cost limit and the per-role models."}</span>
+              <span className="text-xs text-secondary">{dirty ? "Unsaved changes" : "Saves the spending limit and the models for each step."}</span>
             </div>
           )}
         </form>
@@ -774,14 +842,14 @@ export function SettingsView() {
             {routingMsg.hint}
           </Notice>
         )}
-        {routing.error && <Notice tone="err" title="Couldn't load routing">{errorMessage(routing.error)}</Notice>}
+        {routing.error && <Notice tone="err" title="Couldn't load these settings">{errorMessage(routing.error)}</Notice>}
       </section>
 
       <div id="time-zone" className="scroll-mt-28">
         <BusinessTimezone workspaceId={ws.id} />
       </div>
 
-      <div id="incident-controls" className="scroll-mt-28">
+      <div id="advanced" className="scroll-mt-28">
         <IncidentControls />
       </div>
     </div>
@@ -792,7 +860,7 @@ export function SettingsView() {
 const CHIP_ICON_BTN =
   "inline-flex h-6 w-6 items-center justify-center rounded text-sm leading-none text-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent dark:hover:bg-ink/[0.1]";
 
-/** Every model a provider offers, always in view: its id, what it is used for, and whether it can run now. */
+/** Every model a provider offers: its name, which steps of an answer it is used for, and whether it can run now. */
 function ModelList({ models, hasKey }: { models: { id: string; roles: string[]; enabled: boolean }[]; hasKey: boolean }) {
   if (models.length === 0) return <span className="text-sm text-secondary">No models listed</span>;
   return (
@@ -801,11 +869,7 @@ function ModelList({ models, hasKey }: { models: { id: string; roles: string[]; 
         <li key={m.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {/* A fixed column for the name from tablet width up, so the tags of every model line up. */}
           <span className={cx("font-mono text-sm sm:min-w-[190px]", m.enabled ? "text-ink" : "text-secondary")}>{m.id}</span>
-          {m.roles.map((r) => (
-            <span key={r} className="rounded-sm bg-panel px-1.5 py-0.5 text-2xs text-secondary">
-              {r.replaceAll("_", " ")}
-            </span>
-          ))}
+          <span className="text-xs text-secondary">{m.roles.map(roleName).join(" · ")}</span>
           {!m.enabled && <span className="text-xs text-secondary">{hasKey ? "Not enabled" : "Needs a key"}</span>}
         </li>
       ))}

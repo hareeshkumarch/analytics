@@ -2,7 +2,7 @@
 
 import React, { useRef } from "react";
 import { Icon } from "@/components/Icon";
-import { segmentTrackCls, selectedCls } from "@/components/ui";
+import { segmentTrackCls, selectedCls, touchAreaCls } from "@/components/ui";
 import { ThemePreference, useTheme } from "@/lib/theme";
 
 const OPTIONS: { value: ThemePreference; label: string }[] = [
@@ -38,7 +38,7 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
         onClick={() => choose(NEXT[preference])}
         aria-label={`Theme: ${current}. Switch to ${NEXT[preference]}`}
         title={`Theme: ${current}`}
-        className="flex h-8 w-8 items-center justify-center rounded-md text-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]"
+        className={`${touchAreaCls} flex h-8 w-8 items-center justify-center rounded-md text-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]`}
       >
         <ThemeIcon name={preference} />
       </button>

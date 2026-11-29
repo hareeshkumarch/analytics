@@ -9,11 +9,12 @@ import type { RoutingPolicyOut, RoutingPreset, UpdateRoutingRequest } from "@/li
 export type { RoutingPreset } from "@/lib/api/types";
 export type RoutingPolicy = RoutingPolicyOut;
 
+// In plain words: the people choosing here shouldn't need to know what a token, a route or a context window is.
 export const PRESET_OPTIONS: RichOption[] = [
-  { value: "balanced", label: "Balanced", sublabel: "Default role-ordered routes", badge: "Default" },
-  { value: "cost", label: "Cost-oriented", sublabel: "Ranks eligible models by $/1M tokens", badge: "Cost" },
-  { value: "latency", label: "Latency-oriented", sublabel: "Prefers the fastest measured response", badge: "Fast" },
-  { value: "quality", label: "Quality-oriented", sublabel: "Prefers reasoning models with the largest context window", badge: "Quality" },
+  { value: "balanced", label: "Balanced", sublabel: "A good mix of cost and speed", badge: "Recommended" },
+  { value: "cost", label: "Lower cost", sublabel: "Uses the cheapest models that can do the job" },
+  { value: "latency", label: "Faster", sublabel: "Uses the models that answer quickest" },
+  { value: "quality", label: "Higher quality", sublabel: "Uses the strongest models; slower and costs more" },
 ];
 
 export const PRESET_SUMMARY: Record<RoutingPreset, string> = {

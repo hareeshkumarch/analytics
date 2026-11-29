@@ -87,18 +87,34 @@ const HistoryItem = React.memo(function HistoryItem({
   );
 });
 
+/** A link can't be trusted to keep a question short; the composer enforces the server's own limit when it is sent. */
+const MAX_QUESTION_CHARS_FROM_URL = 2000;
+
 function AskUrlSync({
   onRunParam,
   onDatasetParam,
+  onQuestionParam,
 }: {
   onRunParam: (runId: string | null) => void;
   onDatasetParam: (snapshotId: string) => void;
+  onQuestionParam: (question: string) => void;
 }) {
   const searchParams = useSearchParams();
   const run = searchParams.get("run");
   const dataset = searchParams.get("dataset");
+  const question = searchParams.get("q");
   const prevRun = useRef<string | null | undefined>(undefined);
   const prevDataset = useRef<string | null>(null);
+
+  // A question typed on the landing page arrives as ?q=. It fills the question box once (it is never sent on its
+  // own) and is then taken out of the address, so reloading the page doesn't put it back over later edits.
+  useEffect(() => {
+    if (!question) return;
+    onQuestionParam(question.slice(0, MAX_QUESTION_CHARS_FROM_URL));
+    const url = new URL(window.location.href);
+    url.searchParams.delete("q");
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  }, [question, onQuestionParam]);
 
   useEffect(() => {
     if (prevRun.current !== run) {
@@ -880,7 +896,7 @@ export function AskView() {
       )}
     >
       <Suspense fallback={null}>
-        <AskUrlSync onRunParam={handleUrlRun} onDatasetParam={handleUrlDataset} />
+        <AskUrlSync onRunParam={handleUrlRun} onDatasetParam={handleUrlDataset} onQuestionParam={setDraftQuestion} />
       </Suspense>
       <p className="sr-only" aria-live="polite">
         {liveMessage}

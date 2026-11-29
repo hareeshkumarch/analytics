@@ -5,7 +5,16 @@ import { errorMessage } from "@/lib/api/client";
 import { Badge, Notice, cardCls, cx, sectionTitleCls } from "@/components/ui";
 import { RichSelect } from "@/components/RichSelect";
 import { toast } from "@/lib/toast";
-import { timeZoneOptions, useWorkspaceSettings } from "@/lib/workspaceSettings";
+import { deviceTimeZone, timeZoneOptions, useWorkspaceSettings } from "@/lib/workspaceSettings";
+
+function zoneOptions(current: string | undefined) {
+  const device = deviceTimeZone();
+  return timeZoneOptions(current).map((zone) => ({
+    value: zone,
+    label: zone.replaceAll("_", " "),
+    badge: zone === device && zone !== "UTC" ? "Your time zone" : undefined,
+  }));
+}
 
 export function BusinessTimezone({ workspaceId }: { workspaceId: string }) {
   const settings = useWorkspaceSettings(workspaceId);
@@ -17,11 +26,10 @@ export function BusinessTimezone({ workspaceId }: { workspaceId: string }) {
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 id={`${id}-title`} className={sectionTitleCls}>
-            Business time zone
+            Time zone
           </h2>
-          <p className="mt-1 text-xs text-secondary">
-            Applies as soon as you choose. Dates in questions, such as &ldquo;October&rdquo;, start and end at midnight in this zone.
-            Timestamps stored with a zone are converted to it; timestamps without one are read as already local.
+          <p className="mt-1 text-sm text-secondary">
+            Used for dates in questions, such as &ldquo;October&rdquo; or &ldquo;last week&rdquo;. Applies as soon as you choose.
           </p>
         </div>
         {settings.saving && <Badge>Saving…</Badge>}
@@ -33,13 +41,13 @@ export function BusinessTimezone({ workspaceId }: { workspaceId: string }) {
         value={current ?? ""}
         placeholder={settings.isLoading ? "Loading…" : "Unavailable"}
         disabled={!settings.data || settings.saving}
-        options={settings.data ? timeZoneOptions(current).map((zone) => ({ value: zone, label: zone.replaceAll("_", " ") })) : []}
+        options={settings.data ? zoneOptions(current) : []}
         onChange={(zone) => {
           setError(null);
           settings.save(
             { business_timezone: zone },
             {
-              onSuccess: () => toast(`Business time zone set to ${zone.replaceAll("_", " ")}.`),
+              onSuccess: () => toast(`Time zone set to ${zone.replaceAll("_", " ")}.`),
               onError: (err) => setError(errorMessage(err, "Couldn't save the time zone.")),
             },
           );

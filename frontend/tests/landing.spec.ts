@@ -18,14 +18,31 @@ test("the landing page explains the product without the app shell and leads into
   await expect(scatter).toBeVisible();
   await scatter.click();
   await expect(page.getByRole("button", { name: "Gather the answer" })).toBeVisible();
-  const refunds = page.getByRole("group", { name: "Example questions" }).getByRole("button", { name: /refund rate/ });
-  await refunds.click();
-  await expect(refunds).toHaveAttribute("aria-pressed", "true");
+  const payouts = page.getByRole("group", { name: "Example questions" }).getByRole("button", { name: "Confirmed payouts" });
+  await payouts.click();
+  await expect(payouts).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "Scatter into rows" })).toBeVisible();
-  await expect(page.getByRole("status")).toHaveText("Refund rate in September: 3.1%.");
+  // The figure is the example data's checked answer (fixtures/inr_acceptance/expected_answers.json).
+  await expect(page.getByRole("status")).toHaveText("Payouts confirmed so far: ₹2,600.");
+  // Picking an example also puts its question in the box, ready to ask.
+  const box = page.getByRole("textbox", { name: "Ask a question about your data" });
+  await expect(box).toHaveValue("What is the total of confirmed payouts?");
 
-  await page.getByRole("link", { name: "Ask a question", exact: true }).click();
+  // The hero's box is the way in: Enter opens Ask with the question filled in, not sent, and the address cleaned.
+  await box.fill("Which customers refunded the most?");
+  await box.press("Enter");
   await expect(page).toHaveURL(/\/ask$/);
+  await expect(page.getByRole("textbox", { name: "Your question" })).toHaveValue("Which customers refunded the most?");
+});
+
+test("the landing path lights each stage and reaches the answer", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const path = page.locator("#how ol");
+  // With reduced motion the path is drawn complete: every stage and the answer are there to read.
+  await expect(path.getByRole("listitem")).toHaveCount(5);
+  await expect(path.getByRole("heading", { level: 3, name: "A checked answer" })).toBeVisible();
+  await expect(path.getByText("₹3,000")).toBeVisible();
 });
 
 test("the landing top bar lists the page's sections and opens the product's pages", async ({ page }) => {

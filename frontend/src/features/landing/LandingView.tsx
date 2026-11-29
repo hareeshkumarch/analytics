@@ -6,9 +6,9 @@ import { ConnectorLogo, ProviderLogo } from "@/components/ConnectorLogo";
 import { Icon, type IconName } from "@/components/Icon";
 import { LogoMark } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { btn, btnLg, cx, navActiveCls, popoverCls } from "@/components/ui";
-import { CornerMarks } from "@/features/landing/CornerMarks";
-import { LandingCloud } from "@/features/landing/LandingCloud";
+import { btn, btnLg, coarseTallCls, cx, navActiveCls, popoverCls, touchAreaCls } from "@/components/ui";
+import { LandingAsk } from "@/features/landing/LandingAsk";
+import { LandingPath } from "@/features/landing/LandingPath";
 import { Reveal, prefersReducedMotion, useInViewOnce, useIsoLayoutEffect } from "@/features/landing/motion";
 import { CONNECTORS, type ConnectorId } from "@/lib/connectors";
 import { providerLabel } from "@/lib/workspace";
@@ -29,21 +29,6 @@ const APP_LINKS: { href: string; label: string; hint: string; icon: IconName }[]
   { href: "/dashboard", label: "Dashboard", hint: "Pinned answers that stay current", icon: "grid" },
   { href: "/usage", label: "Usage", hint: "Tokens and cost for every question", icon: "gauge" },
   { href: "/settings", label: "Settings", hint: "Model keys and routing", icon: "sliders" },
-];
-
-const STEPS = [
-  {
-    title: "Connect a source",
-    body: "Upload a CSV, Excel or Parquet file, or connect PostgreSQL, MySQL, BigQuery, Stripe and more. Ledgerline imports a read-only snapshot and never writes to your source.",
-  },
-  {
-    title: "Approve what the numbers mean",
-    body: "Ledgerline proposes a definition for each metric, such as revenue or order count. Rename, remove or add metrics, then approve them. Answers use your approved definitions first and show which one produced each figure.",
-  },
-  {
-    title: "Ask in plain language",
-    body: "Quick answers one focused question. Deep plans several steps and checks the evidence before it answers. Follow up in the same conversation.",
-  },
 ];
 
 /** A dozen familiar sources; the full catalog is on the Data page. Short labels, since the catalog's are form titles. */
@@ -68,7 +53,7 @@ const PROVIDERS = ["openai", "anthropic", "gemini", "groq", "xai", "kimi", "nvid
 const FACTS = [
   { value: CONNECTORS.length, label: "sources you can connect" },
   { value: PROVIDERS.length, label: "model providers to choose from" },
-  { value: 1, label: "machine it runs on: yours" },
+  { value: 1, label: "machine it runs on, your own" },
   { value: 0, label: "writes to your data, ever" },
 ];
 
@@ -109,18 +94,22 @@ const QUESTIONS = [
   },
 ];
 
-const container = "mx-auto w-full max-w-[1120px] px-5 sm:px-8";
+// One width for everything, the top bar included, so every edge on the page lines up. 1280px leaves a laptop
+// screen a modest margin instead of a wide empty band down each side.
+const container = "mx-auto w-full max-w-[1280px] px-5 sm:px-8 lg:px-10";
 const eyebrow = "text-xs font-medium uppercase tracking-[0.16em] text-secondary";
 const sectionTitle = "font-display text-[30px] font-[360] leading-[1.15] tracking-[-0.02em] text-ink sm:text-[40px]";
 // scroll-mt clears the top bar, which stays in the window, when a section is jumped to.
-const sectionCls = "scroll-mt-20 border-t border-border py-16 focus:outline-none sm:py-24";
+const sectionCls = "scroll-mt-20 border-t border-border py-16 focus:outline-none sm:py-20";
 /** A link in the top bar. Its colour comes from `navIdleCls` or, for the section being read, `navActiveCls`. */
 const navLinkCls =
   "inline-flex min-h-[32px] shrink-0 select-none items-center gap-1.5 rounded-md px-3 text-base font-medium transition-colors duration-100";
 const navIdleCls = "text-body hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]";
 /** A row of the menu that replaces the bar's links on narrow screens: thumb height. */
 const menuRowCls = "flex min-h-[44px] items-center gap-3 rounded-md px-3 text-md text-ink transition-colors hover:bg-ink/[0.07] dark:hover:bg-ink/[0.1]";
-const footLinkCls = "rounded-sm text-body underline-offset-4 transition-colors hover:text-ink hover:underline";
+/** A footer link. On touch screens it becomes a 44px row, and its list drops the gap that rows that tall don't need. */
+const footLinkCls = `rounded-sm text-body underline-offset-4 transition-colors hover:text-ink hover:underline [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:items-center ${coarseTallCls}`;
+const footListCls = "mt-3 space-y-2 text-sm [@media(pointer:coarse)]:mt-1 [@media(pointer:coarse)]:space-y-0";
 
 function scrollBehavior(): ScrollBehavior {
   return prefersReducedMotion() ? "auto" : "smooth";
@@ -282,9 +271,9 @@ function ProductMenu() {
 
 /**
  * The top bar: the logo in the middle, this page's sections on its left, the product's pages and the way into the
- * app on its right, between two hairlines with a crop mark at each corner. The link for the section being read is
- * tinted. Below 1024px the links fold into a menu that opens under the bar, over the page. The bar stays at the
- * top of the window and gains a backing once the page has moved under it.
+ * app on its right, inside a hairline frame. The link for the section being read is tinted. Below 1024px the links
+ * fold into a menu that opens under the bar, over the page. The bar stays at the top of the window and gains a
+ * backing once the page has moved under it.
  */
 function LandingNav() {
   const current = useCurrentSection();
@@ -315,16 +304,17 @@ function LandingNav() {
 
   return (
     // A fixed height: the open menu hangs below the bar over the page instead of pushing the page down.
-    <header className="sticky top-0 z-40 h-[70px] px-3 pt-3 sm:px-5">
+    <header className="sticky top-0 z-40 h-[70px] pt-3">
       <div
         ref={barRef}
         className={cx(
-          "relative mx-auto max-w-[1180px] border-y transition-[background-color,border-color,box-shadow] duration-200",
+          // The same edges as the page's content (`container`): its side padding as margins, then its 1200px
+          // content width, so the bar's edges line up exactly with where the text below begins and ends.
+          "relative mx-5 max-w-[1200px] border transition-[background-color,border-color,box-shadow] duration-200 sm:mx-8 lg:mx-10 min-[1280px]:mx-auto",
           scrolled || menuOpen ? "border-ink/25 bg-canvas/95 shadow-[0_12px_30px_-20px_rgb(0_0_0/0.4)] backdrop-blur-md" : "border-ink/15 bg-canvas/60 backdrop-blur-sm",
         )}
       >
-        <CornerMarks />
-        <div className="flex h-14 items-center gap-2 px-3 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:px-4">
+        <div className="flex h-14 items-center gap-2 px-2 sm:px-3 lg:grid lg:grid-cols-[1fr_auto_1fr]">
           <nav aria-label="On this page" className="hidden items-center justify-end gap-0.5 lg:flex">
             {SECTIONS.slice(0, 3).map(sectionLink)}
           </nav>
@@ -337,7 +327,7 @@ function LandingNav() {
               window.scrollTo({ top: 0, behavior: scrollBehavior() });
               window.history.replaceState(null, "", window.location.pathname);
             }}
-            className="flex items-center gap-2 rounded-md lg:justify-self-center lg:px-6"
+            className={cx("flex items-center gap-2 rounded-md lg:justify-self-center lg:px-6", coarseTallCls)}
           >
             <LogoMark className="h-7 w-7" />
             <span className="font-display text-[21px] font-medium leading-none tracking-[-0.01em] max-[359px]:hidden">Ledgerline</span>
@@ -347,9 +337,11 @@ function LandingNav() {
               <ProductMenu />
               {sectionLink(SECTIONS[3])}
             </nav>
-            <div className="flex items-center gap-1.5 lg:ml-auto">
+            {/* On touch screens each control's touch area reaches 44px through an invisible edge (touchAreaCls), so
+                the row keeps one visible height; the wider gap keeps those areas from overlapping. */}
+            <div className="flex items-center gap-1.5 lg:ml-auto [@media(pointer:coarse)]:gap-3">
               <ThemeToggle compact />
-              <Link href="/ask" className={btn.frame}>
+              <Link href="/ask" className={cx(btn.frame, touchAreaCls)}>
                 Open app
               </Link>
               <button
@@ -359,8 +351,7 @@ function LandingNav() {
                 aria-expanded={menuOpen}
                 aria-controls="landing-menu"
                 onClick={() => setMenuOpen((open) => !open)}
-                // The pseudo-element widens the touch target to 44px without changing how the button looks.
-                className={cx(btn.icon, "relative before:absolute before:-inset-1.5 before:content-[''] lg:hidden")}
+                className={cx(btn.icon, touchAreaCls, "lg:hidden")}
               >
                 <Icon name={menuOpen ? "x" : "menu"} className="h-4 w-4" />
               </button>
@@ -418,9 +409,9 @@ function LandingNav() {
  *
  * It is built around one interactive piece, the dot cloud (LandingCloud), rather than rows of cards: the top bar,
  * a headline, the cloud that answers example questions, a row of facts, three numbered steps, a ruled list of
- * reasons to trust the answers, the sources and models it works with, questions and answers, and a way in. Crop
- * marks (CornerMarks) frame the top bar and the drawing instead of boxes. The page deliberately does not replay
- * the app's own screens, show queries, or use card-like panels.
+ * reasons to trust the answers, the sources and models it works with, questions and answers, and a way in. The page
+ * deliberately does not replay the app's own screens, show queries, use card-like panels, or add framing devices
+ * such as crop marks.
  *
  * On a laptop the first screen holds the bar, the headline, the whole drawing and the questions under it: from
  * 1024px the headline runs on one line, and the drawing's height follows the window.
@@ -438,38 +429,50 @@ export function LandingView() {
         <section className="relative isolate overflow-hidden">
           <div
             aria-hidden="true"
-            className="bg-ledger-lines pointer-events-none absolute inset-x-0 top-0 -z-10 h-[600px] animate-[wipe-right_1400ms_cubic-bezier(0.16,1,0.3,1)_backwards]"
+            // Behind the eyebrow and headline only: lower down the ruling would run through the question box.
+            className="bg-ledger-lines pointer-events-none absolute inset-x-0 top-0 -z-10 h-[260px] animate-[wipe-right_1400ms_cubic-bezier(0.16,1,0.3,1)_backwards]"
           />
           <div className={cx(container, "pt-10 text-center sm:pt-12 lg:pt-8")}>
-            <p className={cx(eyebrow, "animate-rise")}>Evidence-backed analytics</p>
+            {/* The entrance is quick on purpose: the headline and the question box are in place within about half a
+                second. Only the drawing below takes its time. */}
+            <p className={cx(eyebrow, "animate-rise [animation-duration:450ms]")}>Evidence-backed analytics</p>
             {/* Each line slides up from behind its own baseline; the padding keeps descenders from being clipped.
                 The size follows the window so that "Check every number." always fits on one line, down to a
                 320px phone. From 1024px the two lines sit side by side as one. */}
             <h1 className="mt-4 font-display text-[clamp(2rem,9.6vw,4.5rem)] font-[360] leading-[1.04] tracking-[-0.025em] text-ink lg:text-[60px] xl:text-[64px]">
               <span className="block overflow-hidden pb-[0.14em] lg:inline-block lg:align-bottom">
-                <span className="block animate-line-up [animation-delay:80ms]">Ask your data.</span>
+                <span className="block animate-line-up [animation-duration:600ms]">Ask your data.</span>
               </span>{" "}
               <span className="-mt-[0.14em] block overflow-hidden pb-[0.14em] lg:mt-0 lg:inline-block lg:align-bottom">
-                <span className="block animate-line-up [animation-delay:200ms]">Check every number.</span>
+                {/* The promise in the display face's italic (loaded for this page only, in app/page.tsx). */}
+                <span className="block animate-line-up italic [animation-delay:70ms] [animation-duration:600ms] [font-family:var(--font-display-italic),var(--font-display)]">
+                  Check every number.
+                </span>
               </span>
             </h1>
-            <p className="mx-auto mt-4 max-w-[620px] animate-rise text-md leading-relaxed text-body [animation-delay:420ms] [text-wrap:balance] sm:text-lg">
+            <p className="mx-auto mt-4 max-w-[620px] animate-rise text-md leading-relaxed text-body [animation-delay:140ms] [animation-duration:500ms] [text-wrap:balance] sm:text-lg">
               Ledgerline answers questions about your business data in plain language, and shows the working behind every figure.
             </p>
-            <div className="mt-7 flex animate-rise flex-wrap items-center justify-center gap-3 [animation-delay:520ms]">
-              {/* On a phone the two buttons stack at the same width instead of two ragged ones. */}
-              <Link href="/ask" className={cx(btnLg.primary, "group w-full max-w-[320px] sm:w-auto")}>
-                Ask a question
-                <Arrow />
-              </Link>
-              <a href="#how" onClick={(e) => jumpTo(e, "how")} className={cx(btnLg.secondary, "w-full max-w-[320px] sm:w-auto")}>
-                See how it works
-              </a>
+            {/* The question box, its examples and the dot cloud they drive (LandingAsk). */}
+            <div className="animate-rise [animation-delay:180ms] [animation-duration:500ms]">
+              <LandingAsk />
             </div>
           </div>
 
-          <div className={cx(container, "animate-rise pb-14 pt-8 [animation-delay:720ms] sm:pb-20 lg:pt-7")}>
-            <LandingCloud />
+          {/* Real sources, named plainly, where other sites put customer logos. */}
+          <div className={cx(container, "pb-14 pt-8 sm:pb-20")}>
+            <p className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2.5 text-sm text-secondary">
+              <span>Works with</span>
+              {CONNECTOR_PICKS.slice(0, 6).map((c) => (
+                <span key={c.id} className="inline-flex items-center gap-1.5 text-body">
+                  <ConnectorLogo id={c.id} />
+                  {c.label}
+                </span>
+              ))}
+              <a href="#connectors" onClick={(e) => jumpTo(e, "connectors")} className={cx(btn.link, "text-sm")}>
+                and {CONNECTORS.length - 6} more
+              </a>
+            </p>
           </div>
         </section>
 
@@ -495,19 +498,8 @@ export function LandingView() {
                 From raw tables to an answer you can check
               </h2>
             </Reveal>
-            {/* Three numbered steps under a rule that draws itself; no boxes. */}
-            <ol className="mt-12 grid gap-10 md:grid-cols-3 md:gap-8">
-              {STEPS.map((step, i) => (
-                <Reveal as="li" key={step.title} delay={i * 120}>
-                  <span aria-hidden="true" className="reveal-rule block h-px w-full bg-ink/40" />
-                  <span aria-hidden="true" className="mt-5 block font-display text-[40px] font-[340] leading-none text-secondary tabular-nums">
-                    0{i + 1}
-                  </span>
-                  <h3 className="mt-4 text-[17px] font-semibold leading-snug text-ink">{step.title}</h3>
-                  <p className="mt-2 text-md leading-relaxed text-body">{step.body}</p>
-                </Reveal>
-              ))}
-            </ol>
+            {/* One path from your data to a checked answer, with the hero's dots streaming along it as you scroll. */}
+            <LandingPath />
           </div>
         </section>
 
@@ -537,7 +529,8 @@ export function LandingView() {
         </section>
 
         <section id="connectors" tabIndex={-1} aria-labelledby="connectors-title" className={sectionCls}>
-          <div className={container}>
+          {/* Heading on the left, names on the right: the same two columns as "Why trust it" and the questions. */}
+          <div className={cx(container, "grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]")}>
             <Reveal>
               <p className={eyebrow}>Connectors</p>
               <h2 id="connectors-title" className={cx(sectionTitle, "mt-3 max-w-[16ch]")}>
@@ -548,33 +541,35 @@ export function LandingView() {
                 can&apos;t change underneath it.
               </p>
             </Reveal>
-            {/* Names in a flowing line rather than a wall of tiles. */}
-            <Reveal delay={80}>
-              <ul className="mt-9 flex flex-wrap gap-x-7 gap-y-4">
-                {CONNECTOR_PICKS.map((c) => (
-                  <li key={c.id} className="flex items-center gap-2.5 text-base text-ink">
-                    <ConnectorLogo id={c.id} />
-                    {c.label}
-                  </li>
-                ))}
-              </ul>
-              <Link href="/data" className={cx(btnLg.secondary, "group mt-9")}>
-                See all {CONNECTORS.length} connectors
-                <Arrow />
-              </Link>
-            </Reveal>
+            <div>
+              {/* Names in a flowing line rather than a wall of tiles. */}
+              <Reveal delay={80}>
+                <ul className="flex flex-wrap gap-x-7 gap-y-4 lg:pt-1">
+                  {CONNECTOR_PICKS.map((c) => (
+                    <li key={c.id} className="flex items-center gap-2.5 text-base text-ink">
+                      <ConnectorLogo id={c.id} />
+                      {c.label}
+                    </li>
+                  ))}
+                </ul>
+                <Link href="/data" className={cx(btnLg.secondary, "group mt-9")}>
+                  See all {CONNECTORS.length} connectors
+                  <Arrow />
+                </Link>
+              </Reveal>
 
-            <Reveal className="mt-14 border-t border-border pt-8">
-              <p className="text-sm text-secondary">Answers come from the model provider you choose, with routing for cost, speed or quality. Add a key in Settings.</p>
-              <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-3">
-                {PROVIDERS.map((id) => (
-                  <li key={id} className="flex items-center gap-2 text-base text-ink">
-                    <ProviderLogo providerId={id} />
-                    {providerLabel(id)}
-                  </li>
-                ))}
-              </ul>
-            </Reveal>
+              <Reveal className="mt-10 border-t border-border pt-8">
+                <p className="text-sm text-secondary">Answers come from the model provider you choose, with routing for cost, speed or quality. Add a key in Settings.</p>
+                <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-3">
+                  {PROVIDERS.map((id) => (
+                    <li key={id} className="flex items-center gap-2 text-base text-ink">
+                      <ProviderLogo providerId={id} />
+                      {providerLabel(id)}
+                    </li>
+                  ))}
+                </ul>
+              </Reveal>
+            </div>
           </div>
         </section>
 
@@ -603,18 +598,21 @@ export function LandingView() {
 
         <section aria-labelledby="start-title" className="border-t border-border py-16 sm:py-24">
           <div className={container}>
-            <Reveal className="flex flex-col items-start gap-8 rounded-xl bg-ink px-6 py-12 text-canvas sm:px-12 sm:py-16 lg:flex-row lg:items-center lg:justify-between">
+            {/* Inverted (ink) in light mode. In dark mode an inverted band is a near-white slab that outshines the
+                hero, so there it is a raised surface with a hairline edge instead. */}
+            <Reveal className="flex flex-col items-start gap-8 rounded-xl bg-ink px-6 py-12 text-canvas sm:px-12 sm:py-16 lg:flex-row lg:items-center lg:justify-between dark:bg-surface dark:text-ink dark:ring-1 dark:ring-inset dark:ring-border">
               <div>
                 <h2 id="start-title" className="font-display text-[30px] font-[360] leading-[1.15] tracking-[-0.02em] sm:text-[40px]">
                   Ask your first question.
                 </h2>
-                <p className="mt-3 max-w-[520px] text-md leading-relaxed text-canvas/75">
-                  Ledgerline runs on your own machine. Start with the built-in sample data, or bring a file of your own.
+                <p className="mt-3 max-w-[520px] text-md leading-relaxed text-canvas/75 dark:text-body">
+                  Ledgerline runs on your own machine. Upload a file or connect a database, and ask in plain language.
                 </p>
               </div>
               <div className="flex flex-wrap gap-3 lg:shrink-0">
+                {/* Same words as the hero's main button: one action, one name. */}
                 <Link href="/ask" className={cx(btnLg.onInk, "group")}>
-                  Open Ledgerline
+                  Ask a question
                   <Arrow />
                 </Link>
                 <Link href="/data" className={btnLg.onInkOutline}>
@@ -639,7 +637,7 @@ export function LandingView() {
           </div>
           <nav aria-label="App pages">
             <p className={eyebrow}>Product</p>
-            <ul className="mt-3 space-y-2 text-sm">
+            <ul className={footListCls}>
               {APP_LINKS.map((link) => (
                 <li key={link.href}>
                   <Link href={link.href} className={footLinkCls}>
@@ -651,7 +649,7 @@ export function LandingView() {
           </nav>
           <nav aria-label="Sections of this page">
             <p className={eyebrow}>On this page</p>
-            <ul className="mt-3 space-y-2 text-sm">
+            <ul className={footListCls}>
               {SECTIONS.map((s) => (
                 <li key={s.id}>
                   <a href={`#${s.id}`} onClick={(e) => jumpTo(e, s.id)} className={footLinkCls}>
@@ -663,12 +661,7 @@ export function LandingView() {
           </nav>
         </div>
         <div className="border-t border-border">
-          <p className={cx(container, "py-5 text-xs text-secondary")}>Runs on your machine. No account needed. Examples on this page use sample data.</p>
-        </div>
-        {/* The name once more, very large and very faint, cut off by the end of the page. Decoration only, so it
-            is drawn by CSS rather than written into the page's text. */}
-        <div aria-hidden="true" className="pointer-events-none select-none overflow-hidden">
-          <div className="-mb-[0.2em] text-center font-display text-[clamp(4.5rem,19vw,17rem)] font-[360] leading-none tracking-[-0.04em] text-ink/[0.07] before:content-['Ledgerline']" />
+          <p className={cx(container, "py-6 text-xs text-secondary")}>Runs on your machine. No account needed.</p>
         </div>
       </footer>
     </div>

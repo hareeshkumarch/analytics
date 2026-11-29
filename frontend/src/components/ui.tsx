@@ -43,6 +43,13 @@ const quiet =
 export const chipBtnCls = `${outlineCls} ${outlineOff} inline-flex min-h-[32px] items-center rounded-md px-2.5 py-1.5 text-left text-base text-ink transition-[color,background-color,box-shadow,transform] duration-100 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:scale-100`;
 /** The pressed chip in a row of `chipBtnCls` chips (the landing page's example questions): inverted, so the one in force is unmistakable. */
 export const chipBtnOnCls = "!bg-ink !text-canvas !ring-ink";
+/**
+ * Widens a small control's touch area to 44px with an invisible edge, without changing how it looks. The control
+ * needs about 6px of free space around it, or the widened areas of neighbours overlap.
+ */
+export const touchAreaCls = "relative before:absolute before:-inset-1.5 before:content-['']";
+/** On touch screens (a coarse pointer), makes a control at least 44px tall; mouse and trackpad sizes are unchanged. */
+export const coarseTallCls = "[@media(pointer:coarse)]:min-h-11";
 /** A 28px icon-only button with no edge: dismiss, clear. Always give it an aria-label. */
 export const iconBtnCls =
   "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]";
@@ -95,9 +102,12 @@ const btnLgSize = "min-h-[44px] gap-2 px-5 text-md sm:min-h-[40px]";
 export const btnLg = {
   primary: `${btnBase} ${btnLgSize} ${solid}`,
   secondary: `${btnBase} ${btnLgSize} ${outlined}`,
-  /** On the landing page's one inverted (ink) band the fills swap: solid paper, and a paper outline. */
-  onInk: `${btnBase} ${btnLgSize} bg-canvas text-ink hover:bg-canvas/85`,
-  onInkOutline: `${btnBase} ${btnLgSize} text-canvas ring-1 ring-inset ring-canvas/45 hover:bg-canvas/10 hover:ring-canvas/70`,
+  /**
+   * On the landing page's one inverted (ink) band the fills swap: solid paper, and a paper outline. In dark mode that
+   * band is a raised surface rather than a near-white slab, so these fall back to the usual primary and secondary.
+   */
+  onInk: `${btnBase} ${btnLgSize} bg-canvas text-ink hover:bg-canvas/85 dark:bg-accent dark:text-on-accent dark:hover:bg-accent-hover`,
+  onInkOutline: `${btnBase} ${btnLgSize} text-canvas ring-1 ring-inset ring-canvas/45 hover:bg-canvas/10 hover:ring-canvas/70 dark:text-ink dark:ring-ink/25 dark:hover:bg-ink/[0.08] dark:hover:ring-ink/50`,
 };
 
 /** Confirms a destructive action: solid red, so it never reads as the safe choice next to Cancel. */
