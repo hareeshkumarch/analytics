@@ -20,7 +20,7 @@ def create_db_engine(database_url: str | None = None) -> Any:
     url = database_url
     if url is None:
         if os.environ.get("TESTING") == "1":
-            url = f"sqlite:///{Path(tempfile.mkdtemp(prefix='ledgerline-test-')) / 'test.db'}"
+            url = f"sqlite:///{Path(tempfile.mkdtemp(prefix='stitch-test-')) / 'test.db'}"
         else:
             url = os.environ.get("DATABASE_URL")
 

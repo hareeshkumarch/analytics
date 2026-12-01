@@ -26,7 +26,7 @@ def render_prometheus(snapshot: dict[str, Any], paused: dict[str, str], window_s
         out.extend(f"{name}{_labels(**labels)} {value:g}" for labels, value in samples)
 
     metric(
-        "ledgerline_runs",
+        "stitch_runs",
         "gauge",
         "Runs by current status, mode and outcome.",
         [({"status": r["status"], "mode": r["mode"], "outcome": r["outcome"]}, r["count"]) for r in snapshot["runs"]],
@@ -34,20 +34,20 @@ def render_prometheus(snapshot: dict[str, Any], paused: dict[str, str], window_s
     recent = snapshot["recent_finished"]
     by_outcome = Counter(r["outcome"] for r in recent)
     metric(
-        "ledgerline_runs_finished_window",
+        "stitch_runs_finished_window",
         "gauge",
         f"Runs finished in the last {window_seconds} seconds by outcome.",
         [({"outcome": o}, n) for o, n in sorted(by_outcome.items())],
     )
     verified = sum(n for o, n in by_outcome.items() if o in VERIFIED_OUTCOMES)
     metric(
-        "ledgerline_verified_completion_ratio",
+        "stitch_verified_completion_ratio",
         "gauge",
         f"Share of runs finished in the last {window_seconds} seconds whose answer was fully verified.",
         [({}, verified / len(recent) if recent else 1.0)],
     )
     metric(
-        "ledgerline_run_duration_seconds",
+        "stitch_run_duration_seconds",
         "gauge",
         f"Run duration from creation to finish over the last {window_seconds} seconds.",
         [
@@ -57,18 +57,18 @@ def render_prometheus(snapshot: dict[str, Any], paused: dict[str, str], window_s
         ],
     )
     queued = sum(r["count"] for r in snapshot["runs"] if r["status"] == "queued")
-    metric("ledgerline_queue_depth", "gauge", "Runs waiting to start.", [({}, queued)])
-    metric("ledgerline_queue_oldest_age_seconds", "gauge", "Age of the oldest queued run.", [({}, snapshot["queue_oldest_age_seconds"])])
-    metric("ledgerline_outbox_pending", "gauge", "Run jobs not yet handed to the worker queue.", [({}, snapshot["outbox_pending"])])
-    metric("ledgerline_stuck_runs", "gauge", "Running runs with no event for longer than the stuck threshold.", [({}, snapshot["stuck_runs"])])
+    metric("stitch_queue_depth", "gauge", "Runs waiting to start.", [({}, queued)])
+    metric("stitch_queue_oldest_age_seconds", "gauge", "Age of the oldest queued run.", [({}, snapshot["queue_oldest_age_seconds"])])
+    metric("stitch_outbox_pending", "gauge", "Run jobs not yet handed to the worker queue.", [({}, snapshot["outbox_pending"])])
+    metric("stitch_stuck_runs", "gauge", "Running runs with no event for longer than the stuck threshold.", [({}, snapshot["stuck_runs"])])
     metric(
-        "ledgerline_model_calls_total",
+        "stitch_model_calls_total",
         "counter",
         "Model calls by provider and result.",
         [({"provider": c["provider"], "result": c["result"]}, c["count"]) for c in snapshot["model_calls"]],
     )
     metric(
-        "ledgerline_switch_paused",
+        "stitch_switch_paused",
         "gauge",
         "Operator switches that are paused (1).",
         [({"switch": s}, 1) for s in sorted(paused)],

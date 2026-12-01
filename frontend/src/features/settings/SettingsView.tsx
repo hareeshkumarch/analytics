@@ -544,7 +544,7 @@ export function SettingsView() {
           <div>
             <h2 className={sectionTitleCls}>AI providers</h2>
             <p className="mt-1 max-w-[620px] text-sm leading-relaxed text-secondary">
-              Ledgerline uses an AI model to understand your question and write the answer. One provider is enough to start; you can add more
+              Stitch uses an AI model to understand your question and write the answer. One provider is enough to start; you can add more
               later.
             </p>
           </div>
@@ -642,7 +642,7 @@ export function SettingsView() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className={sectionTitleCls}>Answers</h2>
-            <p className="mt-1 text-sm text-secondary">How Ledgerline picks a model for each question in this workspace.</p>
+            <p className="mt-1 text-sm text-secondary">How Stitch picks a model for each question in this workspace.</p>
           </div>
           {routing.updating && <span className="shrink-0 text-xs text-secondary">Saving…</span>}
         </div>
@@ -718,7 +718,7 @@ export function SettingsView() {
               {rolesExpanded && (
                 <div id="routing-custom-roles" className="mt-3 space-y-3.5">
                   <p className="text-xs text-secondary">
-                    Optional. Each step of an answer tries these models in order, left to right. With Lower cost, Faster or Higher quality, Ledgerline
+                    Optional. Each step of an answer tries these models in order, left to right. With Lower cost, Faster or Higher quality, Stitch
                     reorders them for you.
                   </p>
                   {routeRoles.map((role) => {

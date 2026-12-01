@@ -4,7 +4,7 @@ import { test, expect } from "@playwright/test";
 for (const theme of ["light", "dark"] as const) {
   for (const path of ["/ask", "/data", "/dashboard", "/usage", "/settings"]) {
     test(`${path} (${theme}) has no serious accessibility violations`, async ({ page }) => {
-      await page.addInitScript((t) => localStorage.setItem("ledgerline.theme", t), theme);
+      await page.addInitScript((t) => localStorage.setItem("stitch.theme", t), theme);
       await page.goto(path);
       await expect(page.getByRole("main")).toBeVisible();
       const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
@@ -17,7 +17,7 @@ for (const theme of ["light", "dark"] as const) {
 }
 
 test("dark Ask active view has no contrast violations and phone Data has no horizontal overflow", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("ledgerline.theme", "dark"));
+  await page.addInitScript(() => localStorage.setItem("stitch.theme", "dark"));
   const snap = {
     snapshot_id: "snap_1",
     source_id: "src_1",

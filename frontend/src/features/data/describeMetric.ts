@@ -1,5 +1,5 @@
 /**
- * What a metric counts, in a sentence for someone who doesn't read formulas. Covers the shapes Ledgerline proposes
+ * What a metric counts, in a sentence for someone who doesn't read formulas. Covers the shapes Stitch proposes
  * and the Add metric form builds (SUM, AVG, MIN, MAX, COUNT, COUNT(DISTINCT), with an optional WHERE). Anything
  * else is called a custom calculation; the formula itself stays one click away.
  */

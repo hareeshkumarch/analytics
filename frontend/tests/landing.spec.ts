@@ -50,7 +50,7 @@ test("the landing top bar lists the page's sections and opens the product's page
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   const bar = page.getByRole("banner");
-  await expect(bar.getByRole("link", { name: "Ledgerline home" })).toBeVisible();
+  await expect(bar.getByRole("link", { name: "Stitch home" })).toBeVisible();
 
   // A section link scrolls to its section and is then marked as the place being read.
   const faq = bar.getByRole("link", { name: "FAQ" });
@@ -93,7 +93,7 @@ test("on a phone the landing top bar folds its links into a menu", async ({ page
 
 for (const theme of ["light", "dark"] as const) {
   test(`the landing page (${theme}) has no serious accessibility violations`, async ({ page }) => {
-    await page.addInitScript((t) => localStorage.setItem("ledgerline.theme", t), theme);
+    await page.addInitScript((t) => localStorage.setItem("stitch.theme", t), theme);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
     await expect(page.getByRole("main")).toBeVisible();

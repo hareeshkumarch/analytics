@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { RunMode } from "@/lib/types";
 
-export const WORKSPACE_STORAGE_KEY = "ledgerline.workspace";
+export const WORKSPACE_STORAGE_KEY = "stitch.workspace";
 
 interface TransientUiState {
   activeWorkspaceId: string;

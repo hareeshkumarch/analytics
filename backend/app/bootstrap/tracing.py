@@ -29,5 +29,5 @@ def configure_tracing(service_name: str, exporter: SpanExporter | None = None) -
 
 
 def instrument_app(app: FastAPI) -> None:
-    if configure_tracing("ledgerline-api"):
+    if configure_tracing("stitch-api"):
         FastAPIInstrumentor.instrument_app(app, excluded_urls="api/v1/health")

@@ -13,7 +13,7 @@ This runbook covers the Docker Compose stack in `docker-compose.yml`. Commands r
 | Usage page, `/runs/{id}/model-calls`, `/runs/{id}/tool-executions` | Per-run cost, tokens, prompt versions and tool calls. |
 | JSON logs (`LOG_FORMAT=json`) and OTLP traces | Every line carries `request_id` and `run_id`. |
 
-Start Prometheus (`127.0.0.1:9090`, alert rules in `infra/monitoring/alerts.yml`) and Grafana (`127.0.0.1:3001`, dashboard "Ledgerline SLOs"):
+Start Prometheus (`127.0.0.1:9090`, alert rules in `infra/monitoring/alerts.yml`) and Grafana (`127.0.0.1:3001`, dashboard "Stitch SLOs"):
 
 ```bash
 docker compose --profile monitoring up -d
@@ -23,15 +23,15 @@ docker compose --profile monitoring up -d
 
 | Metric | Meaning |
 |---|---|
-| `ledgerline_runs{status,mode,outcome}` | Runs by current state. |
-| `ledgerline_runs_finished_window{outcome}` | Runs finished in the last hour. |
-| `ledgerline_verified_completion_ratio` | Share of last-hour runs whose outcome is `success`. 1 when nothing finished. |
-| `ledgerline_run_duration_seconds{mode,quantile}` | p50 and p95 from creation to finish, last hour. |
-| `ledgerline_model_calls_total{provider,result}` | Model calls, `ok` or `error` (a call that failed or was abandoned). |
-| `ledgerline_queue_depth`, `ledgerline_queue_oldest_age_seconds` | Runs waiting to start and the age of the oldest one. |
-| `ledgerline_outbox_pending` | Run jobs not yet handed to Redis. |
-| `ledgerline_stuck_runs` | Runs in `running` with no event for 20 minutes (twice the longest time budget). |
-| `ledgerline_switch_paused{switch}` | Paused operator switches. |
+| `stitch_runs{status,mode,outcome}` | Runs by current state. |
+| `stitch_runs_finished_window{outcome}` | Runs finished in the last hour. |
+| `stitch_verified_completion_ratio` | Share of last-hour runs whose outcome is `success`. 1 when nothing finished. |
+| `stitch_run_duration_seconds{mode,quantile}` | p50 and p95 from creation to finish, last hour. |
+| `stitch_model_calls_total{provider,result}` | Model calls, `ok` or `error` (a call that failed or was abandoned). |
+| `stitch_queue_depth`, `stitch_queue_oldest_age_seconds` | Runs waiting to start and the age of the oldest one. |
+| `stitch_outbox_pending` | Run jobs not yet handed to Redis. |
+| `stitch_stuck_runs` | Runs in `running` with no event for 20 minutes (twice the longest time budget). |
+| `stitch_switch_paused{switch}` | Paused operator switches. |
 
 ## Pause and resume
 
@@ -46,11 +46,11 @@ Every change needs a reason and is stored in `ops_switch_changes`. From the comm
 curl -X PUT http://127.0.0.1:8000/api/v1/ops/switches/provider:openai -H 'Content-Type: application/json' -d '{"paused": true, "reason": "OpenAI outage, incident 42"}'
 ```
 
-Resume with `"paused": false` and a reason. `LedgerlineSwitchPaused` reminds you after 4 hours.
+Resume with `"paused": false` and a reason. `StitchSwitchPaused` reminds you after 4 hours.
 
 ## A provider is failing
 
-Alert `LedgerlineModelErrorsHigh`. Also look for runs failing with `provider_error`.
+Alert `StitchModelErrorsHigh`. Also look for runs failing with `provider_error`.
 
 1. Check the provider's status page and the API logs for `provider_error` with the provider id.
 2. If the errors are 401 or 403, the key was revoked or rotated: save a new key under Settings → Providers.
@@ -59,16 +59,16 @@ Alert `LedgerlineModelErrorsHigh`. Also look for runs failing with `provider_err
 
 ## Runs are stuck in the queue
 
-Alert `LedgerlineQueueBacklog`, or `ledgerline_queue_depth` keeps rising.
+Alert `StitchQueueBacklog`, or `stitch_queue_depth` keeps rising.
 
 1. Check `docker compose ps`. The worker must be running, and `redis` and `api` must be healthy.
-2. If `ledgerline_outbox_pending` is rising, the API cannot reach Redis. Look at `/api/v1/ready` and restart `redis`. The outbox re-dispatches when it is back.
+2. If `stitch_outbox_pending` is rising, the API cannot reach Redis. Look at `/api/v1/ready` and restart `redis`. The outbox re-dispatches when it is back.
 3. If the worker is up but idle, restart it with `docker compose restart worker`. Queued runs are kept in PostgreSQL and redelivered.
 4. To shed load while you recover, pause `runs`.
 
 ## A run is stuck
 
-Alert `LedgerlineStuckRuns`.
+Alert `StitchStuckRuns`.
 
 1. Find the run: `docker compose exec postgres psql -U postgres analytics_poc -c "select run_id, created_at from runs where status='running'"`.
 2. Read its events (`GET /api/v1/workspaces/{ws}/runs/{run_id}/events`) and the worker logs filtered by `run_id`.
@@ -76,7 +76,7 @@ Alert `LedgerlineStuckRuns`.
 
 ## Runs are slow
 
-Alert `LedgerlineRunLatencyHigh`.
+Alert `StitchRunLatencyHigh`.
 
 1. On the Usage page, compare model latency and look for one slow model or provider.
 2. Under Settings → Routing, switch the preset to Latency, or move the slow model down a role's list.
@@ -84,7 +84,7 @@ Alert `LedgerlineRunLatencyHigh`.
 
 ## Answer quality dropped
 
-Alert `LedgerlineVerifiedCompletionLow`.
+Alert `StitchVerifiedCompletionLow`.
 
 1. Look at recent runs with outcome `needs_review` or `partial_success`, and at their criteria.
 2. Check whether a prompt version changed (`GET /api/v1/prompts`, `/runs/{id}/model-calls`) or a model was re-routed.
@@ -93,7 +93,7 @@ Alert `LedgerlineVerifiedCompletionLow`.
 
 ## API down or not ready
 
-Alert `LedgerlineApiDown`, or `/api/v1/ready` returns 503.
+Alert `StitchApiDown`, or `/api/v1/ready` returns 503.
 
 1. `docker compose ps` and `docker compose logs api --tail 200`.
 2. If the database is unavailable, check `postgres` health and disk space. Restore from `make backup-dev` output only if the data is damaged (`make restore-dev BACKUP_DIR=...`). The restore then runs `python -m app.jobs.reconcile`, which prints what it repaired:

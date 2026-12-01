@@ -20,7 +20,7 @@ EXPORTER = InMemorySpanExporter()
 
 def attach_exporter(exporter: InMemorySpanExporter) -> bool:
     if tracing._provider is None:
-        return tracing.configure_tracing("ledgerline-test", exporter=exporter)
+        return tracing.configure_tracing("stitch-test", exporter=exporter)
     tracing._provider.add_span_processor(SimpleSpanProcessor(exporter))
     return True
 
@@ -65,7 +65,7 @@ class TestTracing(unittest.TestCase):
     def test_log_lines_carry_the_trace_id(self) -> None:
         tracer = trace.get_tracer("test")
         with tracer.start_as_current_span("work") as span:
-            record = logging.LogRecord("ledgerline", logging.INFO, __file__, 1, "inside", (), None)
+            record = logging.LogRecord("stitch", logging.INFO, __file__, 1, "inside", (), None)
             ContextFilter().filter(record)
             expected = format(span.get_span_context().trace_id, "032x")
         self.assertEqual(json.loads(JsonFormatter().format(record))["trace_id"], expected)

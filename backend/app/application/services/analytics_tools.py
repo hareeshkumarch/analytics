@@ -43,7 +43,7 @@ from app.domain.query_ir import (
     parse_query_ir,
 )
 
-_tracer = trace.get_tracer("ledgerline.query")
+_tracer = trace.get_tracer("stitch.query")
 _COUNTING = frozenset({AggregateFunction.COUNT, AggregateFunction.COUNT_DISTINCT})
 
 

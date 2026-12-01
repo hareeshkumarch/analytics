@@ -20,7 +20,7 @@ class TestRequestIds(unittest.TestCase):
         self._td.cleanup()
 
     def test_request_id_is_echoed_and_used_in_errors_and_logs(self) -> None:
-        with self.assertLogs("ledgerline.access", level="INFO") as logs:
+        with self.assertLogs("stitch.access", level="INFO") as logs:
             res = self.client.get("/api/v1/workspaces/ws1/snapshots/snap_missing/profile?table=x", headers={"X-Request-ID": "abc-123"})
         self.assertEqual(res.headers["x-request-id"], "abc-123")
         self.assertIn("/snapshots/snap_missing/profile 404", logs.output[0])
@@ -37,7 +37,7 @@ class TestRequestIds(unittest.TestCase):
 
 class TestJsonLogs(unittest.TestCase):
     def test_json_lines_carry_run_id_and_exceptions(self) -> None:
-        record = logging.LogRecord("ledgerline", logging.ERROR, __file__, 1, "step %s failed", ("plan",), None)
+        record = logging.LogRecord("stitch", logging.ERROR, __file__, 1, "step %s failed", ("plan",), None)
         with run_context("run_42"):
             ContextFilter().filter(record)
         try:

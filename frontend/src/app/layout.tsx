@@ -19,7 +19,7 @@ const newsreader = localFont({
 });
 
 export const metadata: Metadata = {
-  title: { default: "Ledgerline", template: "%s · Ledgerline" },
+  title: { default: "Stitch", template: "%s · Stitch" },
   description: "Local, evidence-backed analytics workspace",
 };
 

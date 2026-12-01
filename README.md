@@ -1,6 +1,6 @@
 # Agentic Analytics Workspace (Local POC)
 
-Ledgerline is a local, evidence-backed analytics workspace. You connect a data source, import a read-only snapshot, approve its metric definitions, and ask questions in plain language. Models answer through a bounded tool loop: they propose typed queries that are validated and run in DuckDB, and every figure in an answer links to the query and rows behind it.
+Stitch is a local, evidence-backed analytics workspace. You connect a data source, import a read-only snapshot, approve its metric definitions, and ask questions in plain language. Models answer through a bounded tool loop: they propose typed queries that are validated and run in DuckDB, and every figure in an answer links to the query and rows behind it.
 
 Built with FastAPI, PostgreSQL, DuckDB/SQLGlot, a LangGraph orchestration supervisor, Deep Agents planning, specialists, and answer composition with bounded analytics delegates, 7 LLM provider adapters, and a Next.js App Router frontend. Docker Compose sends background investigations through Redis and a Celery worker; set `RUN_EXECUTION_MODE=inline` to keep execution in the API process.
 

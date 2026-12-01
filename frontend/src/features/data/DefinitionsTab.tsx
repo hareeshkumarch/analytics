@@ -119,7 +119,7 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
         <p className="text-sm text-body">
           {data.approved
             ? `Ask can count ${count === 1 ? "this 1 thing" : `these ${count} things`} in this data.`
-            : `Ledgerline suggests ${count === 1 ? "this 1 thing" : `these ${count} things`} Ask can count. Check the list, then approve it.`}
+            : `Stitch suggests ${count === 1 ? "this 1 thing" : `these ${count} things`} Ask can count. Check the list, then approve it.`}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           {editing ? (

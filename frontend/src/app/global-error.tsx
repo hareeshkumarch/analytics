@@ -13,7 +13,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
         <meta name="color-scheme" content="light dark" />
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){var t=null;try{t=localStorage.getItem("ledgerline.theme");}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);})();`,
+            __html: `(function(){var t=null;try{t=localStorage.getItem("stitch.theme");}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);})();`,
           }}
         />
         <style>{`
@@ -29,7 +29,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
       </head>
       <body>
         <main role="alert">
-          <h1 style={{ fontSize: "1.5rem", margin: 0 }}>Ledgerline couldn&apos;t load</h1>
+          <h1 style={{ fontSize: "1.5rem", margin: 0 }}>Stitch couldn&apos;t load</h1>
           <p style={{ color: "var(--muted)", lineHeight: 1.6 }}>Something went wrong before the page could start. Your data and runs are safe.</p>
           <div className="actions">
             <button type="button" onClick={reset} className="btn btn-primary">

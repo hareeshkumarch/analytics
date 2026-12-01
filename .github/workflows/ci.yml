@@ -28,7 +28,7 @@ jobs:
         image: postgres:16
         env:
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: ledgerline_test
+          POSTGRES_DB: stitch_test
         ports:
           - 5432:5432
         options: >-
@@ -37,7 +37,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      TEST_POSTGRES_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ledgerline_test
+      TEST_POSTGRES_URL: postgresql+psycopg://postgres:postgres@localhost:5432/stitch_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

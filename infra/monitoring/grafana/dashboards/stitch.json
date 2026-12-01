@@ -1,6 +1,6 @@
 {
-  "uid": "ledgerline-slo",
-  "title": "Ledgerline SLOs",
+  "uid": "stitch-slo",
+  "title": "Stitch SLOs",
   "schemaVersion": 39,
   "time": {
     "from": "now-6h",
@@ -25,7 +25,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ledgerline_verified_completion_ratio",
+          "expr": "stitch_verified_completion_ratio",
           "legendFormat": ""
         }
       ],
@@ -66,7 +66,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ledgerline_queue_depth",
+          "expr": "stitch_queue_depth",
           "legendFormat": ""
         }
       ],
@@ -107,7 +107,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ledgerline_stuck_runs",
+          "expr": "stitch_stuck_runs",
           "legendFormat": ""
         }
       ],
@@ -148,7 +148,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ledgerline_run_duration_seconds",
+          "expr": "stitch_run_duration_seconds",
           "legendFormat": "{{mode}} p{{quantile}}"
         }
       ],
@@ -176,7 +176,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ledgerline_runs_finished_window",
+          "expr": "stitch_runs_finished_window",
           "legendFormat": "{{outcome}}"
         }
       ],
@@ -204,7 +204,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (provider) (rate(ledgerline_model_calls_total{result=\"error\"}[10m])) / sum by (provider) (rate(ledgerline_model_calls_total[10m]))",
+          "expr": "sum by (provider) (rate(stitch_model_calls_total{result=\"error\"}[10m])) / sum by (provider) (rate(stitch_model_calls_total[10m]))",
           "legendFormat": "{{provider}}"
         }
       ],
@@ -232,7 +232,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ledgerline_queue_oldest_age_seconds",
+          "expr": "stitch_queue_oldest_age_seconds",
           "legendFormat": ""
         }
       ],
@@ -260,7 +260,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ledgerline_switch_paused",
+          "expr": "stitch_switch_paused",
           "legendFormat": "{{switch}}"
         }
       ],

@@ -67,7 +67,7 @@ DEFAULT_CORS_ORIGINS = "http://127.0.0.1:3000,http://localhost:3000,http://127.0
 # (a form post, or fetch with mode "no-cors"), so they are checked against the request's Origin.
 STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 logger = logging.getLogger(__name__)
-access_logger = logging.getLogger("ledgerline.access")
+access_logger = logging.getLogger("stitch.access")
 
 
 def validate_loopback_bind(host: str) -> None:
@@ -247,7 +247,7 @@ def create_app(
                 status_code=403,
                 content={
                     "code": "forbidden_origin",
-                    "message": "Changes are only accepted from the Ledgerline app itself",
+                    "message": "Changes are only accepted from the Stitch app itself",
                     "remediation": "Open the app at one of the addresses in CORS_ALLOW_ORIGINS, or add this address there.",
                 },
             )

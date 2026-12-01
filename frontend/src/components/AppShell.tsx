@@ -24,7 +24,7 @@ const NAV = [
   { href: "/settings", label: "Settings", icon: "sliders" },
 ] as const;
 
-const COLLAPSE_KEY = "ledgerline.sidebarCollapsed";
+const COLLAPSE_KEY = "stitch.sidebarCollapsed";
 
 const NAV_ICONS: Record<string, IconName> = { chat: "chat", db: "database", grid: "grid", gauge: "gauge", sliders: "sliders" };
 
@@ -86,7 +86,7 @@ function ServerDownNotice() {
   return (
     <Notice
       tone="err"
-      title="Can't reach the Ledgerline server"
+      title="Can't reach the Stitch server"
       className="mb-6"
       action={
         <button type="button" className={btn.secondary} disabled={checking}
@@ -188,7 +188,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-30 border-b border-border bg-canvas/95 px-4 pb-2.5 pt-3 backdrop-blur-md md:hidden">
           <div className="flex items-center gap-2">
             <LogoMark className="h-7 w-7 shrink-0" />
-            <span className="min-w-0 truncate font-display text-[20px] font-semibold tracking-[-0.01em]">Ledgerline</span>
+            <span className="min-w-0 truncate font-display text-[20px] font-semibold tracking-[-0.01em]">Stitch</span>
             <div className="ml-auto flex items-center gap-2">
               <div className="max-w-[164px]">
                 <WorkspaceSwitcher collapsed={false} />
@@ -229,13 +229,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         >
           <Link
             href="/ask"
-            aria-label="Ledgerline home"
+            aria-label="Stitch home"
             className={`group relative mb-3 flex h-10 items-center gap-2 ${collapsed ? "justify-center" : "px-2"}`}
           >
             <LogoMark className="h-6 w-6" />
             {!collapsed && (
               <span className={cx("min-w-0", labelFade)}>
-                <span className="block font-display text-[19px] font-medium leading-none tracking-[-0.01em]">Ledgerline</span>
+                <span className="block font-display text-[19px] font-medium leading-none tracking-[-0.01em]">Stitch</span>
               </span>
             )}
           </Link>

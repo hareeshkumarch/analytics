@@ -79,7 +79,7 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
-    throw new ApiError("Can't reach the Ledgerline API. Check that it is running, then try again.", { status: 0 });
+    throw new ApiError("Can't reach the Stitch API. Check that it is running, then try again.", { status: 0 });
   }
   if (!res.ok) {
     const body = await res.json().catch(() => null);

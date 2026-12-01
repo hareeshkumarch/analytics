@@ -12,7 +12,7 @@ const STAGES = [
   },
   {
     title: "A read-only copy",
-    body: "Ledgerline imports a snapshot and works on that copy. Your source is never written to.",
+    body: "Stitch imports a snapshot and works on that copy. Your source is never written to.",
   },
   {
     title: "What the numbers mean",

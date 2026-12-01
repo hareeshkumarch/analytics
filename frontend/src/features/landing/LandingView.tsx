@@ -74,7 +74,7 @@ const FEATURES: { icon: IconName; title: string; body: string }[] = [
 ];
 
 const QUESTIONS = [
-  { q: "Where does Ledgerline run?", a: "On your own machine. The app listens on localhost only, and there is no account to create." },
+  { q: "Where does Stitch run?", a: "On your own machine. The app listens on localhost only, and there is no account to create." },
   { q: "Does it change my data?", a: "No. It imports a read-only snapshot and works on that copy. Your source is never written to." },
   {
     q: "How do I know a number is right?",
@@ -320,7 +320,7 @@ function LandingNav() {
           </nav>
           <Link
             href="/"
-            aria-label="Ledgerline home"
+            aria-label="Stitch home"
             onClick={(e) => {
               // Already on this page: go back to the top instead of loading it again.
               e.preventDefault();
@@ -330,7 +330,7 @@ function LandingNav() {
             className={cx("flex items-center gap-2 rounded-md lg:justify-self-center lg:px-6", coarseTallCls)}
           >
             <LogoMark className="h-7 w-7" />
-            <span className="font-display text-[21px] font-medium leading-none tracking-[-0.01em] max-[359px]:hidden">Ledgerline</span>
+            <span className="font-display text-[21px] font-medium leading-none tracking-[-0.01em] max-[359px]:hidden">Stitch</span>
           </Link>
           <div className="ml-auto flex items-center gap-1 lg:ml-0">
             <nav aria-label="Product and questions" className="hidden items-center gap-0.5 lg:flex">
@@ -451,7 +451,7 @@ export function LandingView() {
               </span>
             </h1>
             <p className="mx-auto mt-4 max-w-[620px] animate-rise text-md leading-relaxed text-body [animation-delay:140ms] [animation-duration:500ms] [text-wrap:balance] sm:text-lg">
-              Ledgerline answers questions about your business data in plain language, and shows the working behind every figure.
+              Stitch answers questions about your business data in plain language, and shows the working behind every figure.
             </p>
             {/* The question box, its examples and the dot cloud they drive (LandingAsk). */}
             <div className="animate-rise [animation-delay:180ms] [animation-duration:500ms]">
@@ -477,7 +477,7 @@ export function LandingView() {
         </section>
 
         {/* Facts about the product, one per ruled column: a count, then what it counts. */}
-        <section aria-label="Ledgerline in numbers" className="border-t border-border py-12 sm:py-16">
+        <section aria-label="Stitch in numbers" className="border-t border-border py-12 sm:py-16">
           <dl className={cx(container, "grid grid-cols-2 gap-x-8 gap-y-10 lg:grid-cols-4")}>
             {FACTS.map((fact, i) => (
               <Reveal key={fact.label} delay={i * 90} className="flex flex-col-reverse">
@@ -606,7 +606,7 @@ export function LandingView() {
                   Ask your first question.
                 </h2>
                 <p className="mt-3 max-w-[520px] text-md leading-relaxed text-canvas/75 dark:text-body">
-                  Ledgerline runs on your own machine. Upload a file or connect a database, and ask in plain language.
+                  Stitch runs on your own machine. Upload a file or connect a database, and ask in plain language.
                 </p>
               </div>
               <div className="flex flex-wrap gap-3 lg:shrink-0">
@@ -629,7 +629,7 @@ export function LandingView() {
           <div>
             <span className="flex items-center gap-2">
               <LogoMark className="h-6 w-6" />
-              <span className="font-display text-[19px] font-medium leading-none tracking-[-0.01em]">Ledgerline</span>
+              <span className="font-display text-[19px] font-medium leading-none tracking-[-0.01em]">Stitch</span>
             </span>
             <p className="mt-3 max-w-[320px] text-sm leading-relaxed text-secondary">
               Local, evidence-backed analytics. Ask in plain language, and check every number it gives you.

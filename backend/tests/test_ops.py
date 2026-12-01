@@ -64,10 +64,10 @@ class TestMetricsSnapshot(unittest.TestCase):
         self.assertEqual({(c["provider"], c["result"]): c["count"] for c in snap["model_calls"]}, {("openai", "ok"): 2, ("openai", "error"): 1})
         self.assertEqual(snap["outbox_pending"], 0)
         text = render_prometheus(snap, {"runs": "Maintenance"}, 3600)
-        self.assertIn('ledgerline_model_calls_total{provider="openai",result="error"} 1', text)
-        self.assertIn("ledgerline_queue_depth 1", text)
-        self.assertIn("ledgerline_stuck_runs 1", text)
-        self.assertIn('ledgerline_switch_paused{switch="runs"} 1', text)
+        self.assertIn('stitch_model_calls_total{provider="openai",result="error"} 1', text)
+        self.assertIn("stitch_queue_depth 1", text)
+        self.assertIn("stitch_stuck_runs 1", text)
+        self.assertIn('stitch_switch_paused{switch="runs"} 1', text)
 
     def test_render_quantiles_ratio_and_label_escaping(self) -> None:
         snap = {
@@ -81,9 +81,9 @@ class TestMetricsSnapshot(unittest.TestCase):
         }
         text = render_prometheus(snap, {}, 3600)
         self.assertIn('outcome="odd\\"one"', text)
-        self.assertIn("ledgerline_verified_completion_ratio 0.75", text)
-        self.assertIn('ledgerline_run_duration_seconds{mode="quick",quantile="0.5"} 2', text)
-        self.assertIn('ledgerline_run_duration_seconds{mode="quick",quantile="0.95"} 40', text)
+        self.assertIn("stitch_verified_completion_ratio 0.75", text)
+        self.assertIn('stitch_run_duration_seconds{mode="quick",quantile="0.5"} 2', text)
+        self.assertIn('stitch_run_duration_seconds{mode="quick",quantile="0.95"} 40', text)
 
 
 class TestOpsApi(unittest.TestCase):
@@ -127,10 +127,10 @@ class TestOpsApi(unittest.TestCase):
 
         metrics = self.client.get("/api/v1/metrics")
         self.assertEqual(metrics.status_code, 200)
-        self.assertIn('ledgerline_runs{status="completed",mode="quick"', metrics.text)
-        self.assertIn('ledgerline_runs{status="failed"', metrics.text)
-        self.assertIn('ledgerline_switch_paused{switch="provider:openai"} 1', metrics.text)
-        self.assertIn('ledgerline_run_duration_seconds{mode="quick",quantile="0.95"}', metrics.text)
+        self.assertIn('stitch_runs{status="completed",mode="quick"', metrics.text)
+        self.assertIn('stitch_runs{status="failed"', metrics.text)
+        self.assertIn('stitch_switch_paused{switch="provider:openai"} 1', metrics.text)
+        self.assertIn('stitch_run_duration_seconds{mode="quick",quantile="0.95"}', metrics.text)
 
 
 if __name__ == "__main__":

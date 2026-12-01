@@ -484,7 +484,7 @@ export function AskView() {
     blockers.push({
       key: "provider",
       title: "Connect an AI provider",
-      body: "Ledgerline uses an AI service such as OpenAI, Anthropic or Gemini to write answers.",
+      body: "Stitch uses an AI service such as OpenAI, Anthropic or Gemini to write answers.",
       href: "/settings",
       cta: "Open Settings",
     });
@@ -902,7 +902,7 @@ export function AskView() {
       <p className="sr-only" aria-live="polite">
         {liveMessage}
       </p>
-      {active && <h1 className="sr-only">Ask Ledgerline</h1>}
+      {active && <h1 className="sr-only">Ask Stitch</h1>}
       {showHistory && (
         // History is drawn first but comes after the whole conversation in the tab order; this lets keyboard users
         // get there in one step. Out of flow (sr-only, then absolute while focused) so it never shifts the layout.

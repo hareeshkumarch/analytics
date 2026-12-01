@@ -368,7 +368,7 @@ export function ConnectSource({
             <div className="min-w-0">
               <h2 className={sectionTitleCls}>Add data</h2>
               <p className="mt-1 text-xs text-secondary">
-                Ledgerline keeps its own copy and only reads it. A password or key you enter is used once and not stored.
+                Stitch keeps its own copy and only reads it. A password or key you enter is used once and not stored.
               </p>
             </div>
             {onClose && (

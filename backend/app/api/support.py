@@ -86,7 +86,7 @@ def _materialized_connector_config(
         label, filename = database_files[family]
         if len(raw) > DEFAULT_DATA_LIMITS.max_uploaded_file_bytes:
             raise LimitExceededError(f"Uploaded {label} file exceeds the {DEFAULT_DATA_LIMITS.max_uploaded_file_bytes:,} bytes limit")
-        tmp_dir = tempfile.mkdtemp(prefix="ledgerline_db_upload_")
+        tmp_dir = tempfile.mkdtemp(prefix="stitch_db_upload_")
         db_path = os.path.join(tmp_dir, filename)
         with open(db_path, "wb") as fh:
             fh.write(bytes(raw))

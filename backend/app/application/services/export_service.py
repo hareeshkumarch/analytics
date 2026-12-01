@@ -246,7 +246,7 @@ class ExportService:
         doc = (
             "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
             "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-            "<title>Ledgerline Export</title>"
+            "<title>Stitch Export</title>"
             "<style>"
             ":root{color-scheme:light}"
             "body{font-family:'Inter',system-ui,-apple-system,sans-serif;background:#F7F6F2;color:#111111;"
@@ -272,7 +272,7 @@ class ExportService:
             "th:last-child,td:last-child{border-right:none}"
             "tr:last-child td{border-bottom:none}"
             "</style></head><body><main class='card'>"
-            "<p class='eyebrow'>Ledgerline · Investigation Export</p>"
+            "<p class='eyebrow'>Stitch · Investigation Export</p>"
             "<h1>Investigation Answer</h1>"
             f"<div class='meta-bar'><span><strong>Scope:</strong> {html.escape(scope_label)}</span>"
             f"<span><strong>Snapshot:</strong> <code>{html.escape(answer.snapshot_id)}</code></span>"

@@ -40,7 +40,7 @@ def _configure_worker_logging(**_: object) -> None:
 def _configure_worker_tracing(**_: object) -> None:
     from app.bootstrap.tracing import configure_tracing
 
-    configure_tracing("ledgerline-worker")
+    configure_tracing("stitch-worker")
 
 
 @worker_process_shutdown.connect

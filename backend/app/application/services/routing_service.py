@@ -28,7 +28,7 @@ from app.domain.providers import (
     RoutingPreset,
 )
 
-_tracer = trace.get_tracer("ledgerline.routing")
+_tracer = trace.get_tracer("stitch.routing")
 
 
 def _drain(stream: Generator[str, None, ModelResponse], on_piece: Callable[[str], None]) -> ModelResponse:

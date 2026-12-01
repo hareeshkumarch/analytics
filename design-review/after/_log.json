@@ -10,42 +10,17 @@
     "errors": []
   },
   {
-    "name": "data-sample-desktop",
+    "name": "ask-ready-desktop",
     "ok": true,
     "errors": []
   },
   {
-    "name": "dashboard-desktop",
+    "name": "landing-firstscreen-desktop-dark",
     "ok": true,
     "errors": []
   },
   {
-    "name": "settings-desktop",
-    "ok": true,
-    "errors": []
-  },
-  {
-    "name": "dashboard-desktop-dark",
-    "ok": true,
-    "errors": []
-  },
-  {
-    "name": "landing-firstscreen-laptop",
-    "ok": true,
-    "errors": []
-  },
-  {
-    "name": "ask-answer-menu-desktop",
-    "ok": true,
-    "errors": []
-  },
-  {
-    "name": "data-tab-what-ask-can-count-desktop",
-    "ok": true,
-    "errors": []
-  },
-  {
-    "name": "settings-managekey-desktop",
+    "name": "ask-ready-desktop-dark",
     "ok": true,
     "errors": []
   },
@@ -55,17 +30,17 @@
     "errors": []
   },
   {
+    "name": "sidebar-collapsed-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "landing-full-phone",
+    "ok": true,
+    "errors": []
+  },
+  {
     "name": "ask-ready-phone",
-    "ok": true,
-    "errors": []
-  },
-  {
-    "name": "ask-setup-phone",
-    "ok": true,
-    "errors": []
-  },
-  {
-    "name": "data-phone",
     "ok": true,
     "errors": []
   }

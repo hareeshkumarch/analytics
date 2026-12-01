@@ -1,5 +1,7 @@
 # Ledgerline frontend — design review summary
 
+> The product has since been renamed from Ledgerline to **Stitch**. These reports keep the old name because they describe the app as it was reviewed.
+
 Reviewed at commit `7ad264e` (Plain Data page and Ask box for non-technical users), 1 Dec 2026.
 
 **How it was done:** a production build ran against a mocked API. The mock used realistic payments data from `fixtures/inr_acceptance`. 64 screenshots cover every page in light and dark, at 1440 / 1280 / 834 / 390 px, in empty, setup, loaded, failed and partial states. Six reviewers worked in parallel, each with one focus, and each checked every finding against both a screenshot and the source code:

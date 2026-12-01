@@ -1,6 +1,6 @@
-# Design System — Ledgerline
+# Design System — Stitch
 
-Ledgerline's interface is a warm minimalist neutral, close to editorial monochrome: a warm off-white canvas (`#F7F6F2`), crisp white cards (`#FFFFFF`) separated by hairline borders (`#E6E4DF`) rather than shadows, stone-grey secondary text, and near-black (`#111111`) for primary text and every call to action. There is no bright brand colour; hierarchy comes from contrast between `#111111` and the stone greys.
+Stitch's interface is a warm minimalist neutral, close to editorial monochrome: a warm off-white canvas (`#F7F6F2`), crisp white cards (`#FFFFFF`) separated by hairline borders (`#E6E4DF`) rather than shadows, stone-grey secondary text, and near-black (`#111111`) for primary text and every call to action. There is no bright brand colour; hierarchy comes from contrast between `#111111` and the stone greys.
 
 ---
 
