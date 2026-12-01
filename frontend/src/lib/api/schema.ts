@@ -106,24 +106,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspaces": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Workspaces */
-        get: operations["list_workspaces_api_v1_workspaces_get"];
-        put?: never;
-        /** Create Workspace */
-        post: operations["create_workspace_api_v1_workspaces_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/workspaces/{workspace_id}/connectors/discover": {
         parameters: {
             query?: never;
@@ -939,13 +921,6 @@ export interface components {
             /** Snapshot Id */
             snapshot_id?: string | null;
         };
-        /** CreateWorkspaceRequest */
-        CreateWorkspaceRequest: {
-            /** Name */
-            name: string;
-            /** Workspace Id */
-            workspace_id?: string | null;
-        };
         /** CriterionOut */
         CriterionOut: {
             /** Criterion */
@@ -1755,29 +1730,6 @@ export interface components {
             /** Error Type */
             type: string;
         };
-        /** WorkspaceListOut */
-        WorkspaceListOut: {
-            /** Workspaces */
-            workspaces: components["schemas"]["WorkspaceOut"][];
-        } & {
-            [key: string]: unknown;
-        };
-        /** WorkspaceOut */
-        WorkspaceOut: {
-            /**
-             * Business Timezone
-             * @default UTC
-             */
-            business_timezone?: string;
-            /** Created At */
-            created_at?: string | null;
-            /** Name */
-            name: string;
-            /** Workspace Id */
-            workspace_id: string;
-        } & {
-            [key: string]: unknown;
-        };
         /** WorkspaceSettingsOut */
         WorkspaceSettingsOut: {
             /** Business Timezone */
@@ -1929,59 +1881,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-        };
-    };
-    list_workspaces_api_v1_workspaces_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkspaceListOut"];
-                };
-            };
-        };
-    };
-    create_workspace_api_v1_workspaces_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateWorkspaceRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkspaceOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

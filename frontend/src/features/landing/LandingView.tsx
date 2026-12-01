@@ -126,7 +126,7 @@ function jumpTo(event: React.MouseEvent<HTMLAnchorElement>, id: string) {
 }
 
 function Arrow() {
-  return <Icon name="arrow-up" className="h-4 w-4 rotate-90 transition-transform duration-150 ease-out group-hover:translate-x-0.5" />;
+  return <Icon name="arrow-up" className="h-4 w-4 rotate-90" />;
 }
 
 /**
@@ -552,7 +552,7 @@ export function LandingView() {
                     </li>
                   ))}
                 </ul>
-                <Link href="/data" className={cx(btnLg.secondary, "group mt-9")}>
+                <Link href="/data" className={cx(btnLg.secondary, "mt-9")}>
                   See all {CONNECTORS.length} connectors
                   <Arrow />
                 </Link>
@@ -611,7 +611,7 @@ export function LandingView() {
               </div>
               <div className="flex flex-wrap gap-3 lg:shrink-0">
                 {/* Same words as the hero's main button: one action, one name. */}
-                <Link href="/ask" className={cx(btnLg.onInk, "group")}>
+                <Link href="/ask" className={btnLg.onInk}>
                   Ask a question
                   <Arrow />
                 </Link>

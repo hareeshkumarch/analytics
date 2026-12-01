@@ -46,17 +46,6 @@ class WorkspaceSettingsOut(ApiResponse):
     business_timezone: str
 
 
-class WorkspaceOut(ApiResponse):
-    workspace_id: str
-    name: str
-    business_timezone: str = "UTC"
-    created_at: str | None = None
-
-
-class WorkspaceListOut(ApiResponse):
-    workspaces: list[WorkspaceOut]
-
-
 class TaskBudgetOut(ApiResponse):
     tokens: int
     tool_calls: int

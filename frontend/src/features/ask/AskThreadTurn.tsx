@@ -224,7 +224,7 @@ export function AskThreadTurn({
       ref={registerRef}
       aria-label={isFocusedTurn ? "Current question" : `Follow-up ${turnIndex}: ${s.question}`}
       // Scroll margins keep a scrolled-to turn clear of the sticky header and the pinned follow-up box.
-      className="group/turn scroll-mb-40 scroll-mt-6 animate-fade-up space-y-4"
+      className="scroll-mb-40 scroll-mt-6 animate-fade-up space-y-4"
     >
       <div className="flex justify-end">
         <p className="max-w-[560px] whitespace-pre-wrap break-words rounded-xl bg-bubble px-4 py-2.5 text-base leading-relaxed">
@@ -429,16 +429,7 @@ export function AskThreadTurn({
         {/* One row ends every answer: its actions on the left, the technical-details toggle on the right. */}
         {(canPin || canCopy || canDelete || hasTechDetails) && (
           <div className="flex flex-wrap items-center gap-2">
-            <div
-              ref={actionsRef}
-              className={cx(
-                "flex flex-wrap items-center gap-2",
-                // Older turns keep their actions out of the way until hovered or focused; touch screens always show them.
-                !isLatestTurn &&
-                  !confirmOpen &&
-                  "transition-opacity duration-150 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:focus-within:opacity-100 [@media(hover:hover)]:group-hover/turn:opacity-100",
-              )}
-            >
+            <div ref={actionsRef} className="flex flex-wrap items-center gap-2">
               {canPin &&
                 (pinnedRunIds.has(s.runId!) ? (
                   <Link href="/dashboard" className={btn.secondary}>

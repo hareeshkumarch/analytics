@@ -69,9 +69,9 @@ export function LandingAsk() {
             // 16px from phones up so iOS doesn't zoom into the field on focus.
             className="min-w-0 flex-1 bg-transparent py-2 text-[16px] text-ink placeholder:text-secondary focus:outline-none"
           />
-          <button type="submit" className={cx(btnLg.primary, "group shrink-0")}>
+          <button type="submit" className={cx(btnLg.primary, "shrink-0")}>
             Ask
-            <Icon name="arrow-up" className="h-4 w-4 rotate-90 transition-transform duration-150 ease-out group-hover:translate-x-0.5" />
+            <Icon name="arrow-up" className="h-4 w-4 rotate-90" />
           </button>
         </div>
       </form>

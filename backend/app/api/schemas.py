@@ -277,11 +277,6 @@ class UpdateSemanticsRequest(StrictApiModel):
     add_metrics: list[NewMetricDefinition] = Field(default_factory=list, max_length=50)
 
 
-class CreateWorkspaceRequest(StrictApiModel):
-    name: str = Field(..., min_length=1, max_length=DISPLAY_NAME_CHARS)
-    workspace_id: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]*$")
-
-
 class UpdateWorkspaceSettingsRequest(StrictApiModel):
     business_timezone: str = Field(..., min_length=1, max_length=64)
 

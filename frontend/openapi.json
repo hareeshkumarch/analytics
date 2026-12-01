@@ -477,36 +477,6 @@
         "title": "CreateRunRequest",
         "type": "object"
       },
-      "CreateWorkspaceRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          },
-          "workspace_id": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "minLength": 1,
-                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Workspace Id"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "title": "CreateWorkspaceRequest",
-        "type": "object"
-      },
       "CriterionOut": {
         "additionalProperties": true,
         "properties": {
@@ -2986,58 +2956,6 @@
         "title": "ValidationError",
         "type": "object"
       },
-      "WorkspaceListOut": {
-        "additionalProperties": true,
-        "properties": {
-          "workspaces": {
-            "items": {
-              "$ref": "#/components/schemas/WorkspaceOut"
-            },
-            "title": "Workspaces",
-            "type": "array"
-          }
-        },
-        "required": [
-          "workspaces"
-        ],
-        "title": "WorkspaceListOut",
-        "type": "object"
-      },
-      "WorkspaceOut": {
-        "additionalProperties": true,
-        "properties": {
-          "business_timezone": {
-            "default": "UTC",
-            "title": "Business Timezone",
-            "type": "string"
-          },
-          "created_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "workspace_id": {
-            "title": "Workspace Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "workspace_id",
-          "name"
-        ],
-        "title": "WorkspaceOut",
-        "type": "object"
-      },
       "WorkspaceSettingsOut": {
         "additionalProperties": true,
         "properties": {
@@ -3202,60 +3120,6 @@
           }
         },
         "summary": "Ready"
-      }
-    },
-    "/api/v1/workspaces": {
-      "get": {
-        "operationId": "list_workspaces_api_v1_workspaces_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkspaceListOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "List Workspaces"
-      },
-      "post": {
-        "operationId": "create_workspace_api_v1_workspaces_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateWorkspaceRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkspaceOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Create Workspace"
       }
     },
     "/api/v1/workspaces/{workspace_id}/connectors/discover": {

@@ -377,7 +377,7 @@ export function SettingsView() {
       const stillActive = updated.data?.providers.find((p) => p.provider_id === removedId)?.configured;
       if (stillActive) {
         setSaveMsg({
-          text: `Saved workspace key removed for ${providerLabel(removedId)}.`,
+          text: `Saved key removed for ${providerLabel(removedId)}.`,
           hint: "A server environment API key is still active for this provider.",
           ok: true,
         });
@@ -642,7 +642,7 @@ export function SettingsView() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className={sectionTitleCls}>Answers</h2>
-            <p className="mt-1 text-sm text-secondary">How Stitch picks a model for each question in this workspace.</p>
+            <p className="mt-1 text-sm text-secondary">How Stitch picks a model for each question.</p>
           </div>
           {routing.updating && <span className="shrink-0 text-xs text-secondary">Saving…</span>}
         </div>

@@ -117,8 +117,8 @@ export function DataView() {
             )}
           </div>
           {missing && (
-            <Notice tone="warn" title="That dataset isn't in this workspace">
-              It may have been imported into another workspace. Showing the newest dataset instead.
+            <Notice tone="warn" title="That dataset wasn't found">
+              It may have been deleted. Showing the newest dataset instead.
             </Notice>
           )}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)] lg:items-start">

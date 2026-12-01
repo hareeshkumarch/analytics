@@ -81,20 +81,11 @@ test("ask shows full multi-turn thread inline with limitations, removed dataset 
   await expect(page.getByRole("region", { name: "Answer", exact: true })).toHaveCount(1);
 });
 
-test("workspace switcher, left rail stability on 1024px, and mobile input font sizing", async ({ page }) => {
+test("left rail stability on 1024px, and mobile input font sizing", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
-  const workspaces = [{ workspace_id: "default", name: "Default Workspace", business_timezone: "UTC" }];
 
   await page.route("**/api/v1/**", async (route) => {
-    const req = route.request();
-    const path = new URL(req.url()).pathname;
-    if (path === "/api/v1/workspaces" && req.method() === "GET") return route.fulfill({ json: { workspaces } });
-    if (path === "/api/v1/workspaces" && req.method() === "POST") {
-      const body = JSON.parse(req.postData() ?? "{}");
-      const created = { workspace_id: "finance_ops", name: body.name, business_timezone: "UTC" };
-      workspaces.push(created);
-      return route.fulfill({ status: 201, json: created });
-    }
+    const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/health")) return route.fulfill({ json: { status: "ok" } });
     if (path.endsWith("/providers")) return route.fulfill({ json: { providers: [{ provider_id: "openai", configured: true }], models: [] } });
     if (path.endsWith("/routing")) return route.fulfill({ json: { preset: "balanced", fallback_enabled: true, policy_version: 1, role_routes: {} } });
@@ -105,24 +96,9 @@ test("workspace switcher, left rail stability on 1024px, and mobile input font s
   });
 
   await page.goto("/ask");
-  const railBox = await page.locator("aside[aria-label='Workspace Navigation']").boundingBox();
+  const railBox = await page.locator("aside[aria-label='Sidebar']").boundingBox();
   expect(railBox?.width).toBeGreaterThanOrEqual(200);
   expect(railBox?.width).toBeLessThanOrEqual(230);
-
-  const switchBtn = page.getByRole("button", { name: /Switch workspace/ });
-  const labelTruncated = await switchBtn.locator("span.truncate").evaluate((el) => el.scrollWidth > el.clientWidth + 1);
-  expect(labelTruncated).toBe(false);
-
-  await page.getByRole("radio", { name: "Dark" }).click();
-  await switchBtn.click();
-  await page.getByRole("menuitem", { name: "New workspace" }).click();
-  const wsDialog = page.getByRole("dialog", { name: "Create workspace" });
-  await expect(wsDialog).toBeVisible();
-  const wsBg = await wsDialog.evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(wsBg).toBe("rgb(48, 46, 43)");
-  await page.getByLabel("Workspace name").fill("Finance Ops");
-  await page.getByRole("button", { name: "Create workspace" }).click();
-  await expect(page.getByRole("button", { name: /Workspace: Finance Ops/ })).toBeVisible();
 
   await page.setViewportSize({ width: 375, height: 812 });
   const fontSize = await page.getByLabel("Your question").evaluate((el) => parseFloat(getComputedStyle(el).fontSize));

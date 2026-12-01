@@ -1693,42 +1693,6 @@ class PgWorkspaceSettings:
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._sf = session_factory
 
-    def list_workspaces(self) -> list[dict[str, Any]]:
-        with self._sf() as db:
-            with db.begin():
-                ensure_workspace(db, "default")
-                rows = db.scalars(
-                    select(WorkspaceRow).order_by(WorkspaceRow.created_at.asc(), WorkspaceRow.workspace_id.asc())
-                ).all()
-                return [
-                    {
-                        "workspace_id": r.workspace_id,
-                        "name": r.name,
-                        "business_timezone": r.business_timezone or DEFAULT_BUSINESS_TIMEZONE,
-                        "created_at": r.created_at.isoformat(),
-                    }
-                    for r in rows
-                ]
-
-    def create_workspace(self, workspace_id: str | None, name: str) -> dict[str, Any]:
-        clean_name = " ".join(name.split())
-        if not clean_name:
-            raise ValidationError("Workspace name cannot be blank")
-        wid = (workspace_id or "").strip() or f"ws_{uuid.uuid4().hex[:8]}"
-        with self._sf() as db:
-            with db.begin():
-                if db.get(WorkspaceRow, wid) is not None:
-                    raise VersionConflictError(f"Workspace {wid!r} already exists")
-                row = WorkspaceRow(workspace_id=wid, name=clean_name)
-                db.add(row)
-                db.flush()
-                return {
-                    "workspace_id": row.workspace_id,
-                    "name": row.name,
-                    "business_timezone": row.business_timezone or DEFAULT_BUSINESS_TIMEZONE,
-                    "created_at": row.created_at.isoformat(),
-                }
-
     def get_business_timezone(self, workspace_id: str) -> str:
         with self._sf() as db:
             value = db.scalar(select(WorkspaceRow.business_timezone).where(WorkspaceRow.workspace_id == workspace_id))

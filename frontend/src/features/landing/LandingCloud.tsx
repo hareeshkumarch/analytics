@@ -28,9 +28,9 @@ interface Dot {
 
 /**
  * The drawing itself, kept outside React: a few thousand dots in 3D, drawn on a canvas. Each dot is pulled by a
- * soft spring toward where it belongs (its place in the cloud, or its place in the figure), pushed aside by the
- * pointer, and projected with perspective after the whole scene is turned toward the pointer. The loop stops as
- * soon as everything has settled, so an untouched page costs nothing.
+ * soft spring toward where it belongs (its place in the cloud, or its place in the figure), and projected with
+ * perspective. A finger dragging across it turns the scene and brushes dots aside; a mouse only clicks it, so a pointer
+ * passing over the page leaves it still. The loop stops as soon as everything has settled, so an untouched page costs nothing.
  */
 function createCloud(wrap: HTMLDivElement, canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext("2d");
@@ -226,7 +226,7 @@ function createCloud(wrap: HTMLDivElement, canvas: HTMLCanvasElement) {
   };
 
   const onMove = (event: PointerEvent) => {
-    if (still) return;
+    if (still || event.pointerType === "mouse") return;
     const box = wrap.getBoundingClientRect();
     pointer.x = event.clientX - box.left;
     pointer.y = event.clientY - box.top;
@@ -388,7 +388,7 @@ export function LandingCloud({
           <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
           {/* No frame around the drawing, so the hint and the button sit on the content's own edges. */}
           <span className="pointer-events-none absolute bottom-1.5 left-0 max-w-[calc(100%-11rem)] text-left text-xs leading-snug text-secondary">
-            <span className="[@media(hover:none)]:hidden">Move the pointer to turn the dots. Click to {gathered ? "scatter" : "gather"} them.</span>
+            <span className="[@media(hover:none)]:hidden">Click to {gathered ? "scatter" : "gather"} the dots.</span>
             <span className="hidden [@media(hover:none)]:inline">Drag sideways to turn the dots. Tap to {gathered ? "scatter" : "gather"} them.</span>
           </span>
         </div>

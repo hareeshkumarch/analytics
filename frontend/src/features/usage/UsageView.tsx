@@ -437,7 +437,7 @@ export function UsageView() {
     return fillBucketGaps(points, windowFilter);
   }, [data, runs, windowFilter]);
   const metricLabel = metric === "tokens" ? "Tokens" : metric === "cost" ? "Cost (USD)" : "Questions";
-  const hasAnyWorkspaceRuns = (data?.run_count ?? 0) > 0;
+  const hasAnyRuns = (data?.run_count ?? 0) > 0;
 
   function clearFilters() {
     setStatusFilter("all");
@@ -524,7 +524,7 @@ export function UsageView() {
       </dl>
       )}
 
-      {failed ? null : !isLoading && !error && data && !hasAnyWorkspaceRuns ? (
+      {failed ? null : !isLoading && !error && data && !hasAnyRuns ? (
         <div className={cx(cardCls, "overflow-hidden")}>
           <EmptyState
             title="No usage recorded yet"

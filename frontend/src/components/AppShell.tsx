@@ -10,7 +10,6 @@ import { useUiStore } from "@/lib/store";
 import { HScroll } from "@/components/HScroll";
 import { LogoMark } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { WorkspaceSwitcher } from "@/components/WorkspaceSwitcher";
 import { Toaster } from "@/components/Toaster";
 import { Notice, Spinner, btn, cx, navActiveCls, navIdleCls } from "@/components/ui";
 import { useHealth, useReady, useServerDown } from "@/lib/workspace";
@@ -170,8 +169,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     </a>
   );
 
-  // The landing page is the product's front door: it brings its own header and footer, and needs no sidebar,
-  // workspace switcher or server check around it.
+  // The landing page is the product's front door: it brings its own header and footer, and needs no sidebar or
+  // server check around it.
   if (pathname === "/") {
     return (
       <QueryClientProvider client={queryClient}>
@@ -190,9 +189,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <LogoMark className="h-7 w-7 shrink-0" />
             <span className="min-w-0 truncate font-display text-[20px] font-semibold tracking-[-0.01em]">Stitch</span>
             <div className="ml-auto flex items-center gap-2">
-              <div className="max-w-[164px]">
-                <WorkspaceSwitcher collapsed={false} />
-              </div>
               <ThemeToggle compact />
             </div>
           </div>
@@ -218,7 +214,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         <aside
-          aria-label="Workspace Navigation"
+          aria-label="Sidebar"
           className={`${
             collapsed ? "md:w-[52px]" : "md:w-[216px]"
           } sticky top-0 z-20 hidden h-screen shrink-0 flex-col border-r border-border bg-sidebar py-4 md:flex ${
@@ -239,10 +235,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </span>
             )}
           </Link>
-
-          <div className="mb-3">
-            <WorkspaceSwitcher collapsed={collapsed} />
-          </div>
 
           <nav aria-label="Primary Navigation" className="flex flex-col gap-0.5">
             {NAV.map((item) => {

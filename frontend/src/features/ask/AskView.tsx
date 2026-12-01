@@ -20,6 +20,7 @@ import {
   useServerDown,
   useProviders,
   useSnapshots,
+  useWorkspace,
   workspacePath,
 } from "@/lib/workspace";
 import { setUrlParam } from "@/lib/url";
@@ -136,20 +137,20 @@ function AskUrlSync({
 
 export function AskView() {
   const queryClient = useQueryClient();
-  const activeWorkspaceId = useUiStore((s) => s.activeWorkspaceId);
+  const { id: workspaceId } = useWorkspace();
   const draftQuestion = useUiStore((s) => s.draftQuestion);
   const setDraftQuestion = useUiStore((s) => s.setDraftQuestion);
   const runMode = useUiStore((s) => s.runMode);
   const setRunMode = useUiStore((s) => s.setRunMode);
 
-  const routing = useRoutingPolicy(activeWorkspaceId);
+  const routing = useRoutingPolicy(workspaceId);
   const health = useHealth();
   const serverDown = useServerDown();
   const providers = useProviders();
   const snapshotsQuery = useSnapshots();
   const runsQuery = useQuery({
-    queryKey: ["runs", activeWorkspaceId],
-    queryFn: () => apiFetch<RunPage>(workspacePath(activeWorkspaceId, "/runs")),
+    queryKey: ["runs", workspaceId],
+    queryFn: () => apiFetch<RunPage>(workspacePath(workspaceId, "/runs")),
     // Poll only while a recent run is unfinished; an old "running" record is stale and must not poll forever.
     refetchInterval: (q) => {
       const now = Date.now();
@@ -162,8 +163,8 @@ export function AskView() {
     },
   });
   const pinsQuery = useQuery({
-    queryKey: ["pins", activeWorkspaceId],
-    queryFn: () => apiFetch<{ pins: { run_id: string }[] }>(workspacePath(activeWorkspaceId, "/pins")),
+    queryKey: ["pins", workspaceId],
+    queryFn: () => apiFetch<{ pins: { run_id: string }[] }>(workspacePath(workspaceId, "/pins")),
   });
 
   const snapshots = useMemo(() => snapshotsQuery.data?.snapshots ?? [], [snapshotsQuery.data]);
@@ -215,21 +216,6 @@ export function AskView() {
   }, []);
 
   useEffect(() => {
-    closers.current.forEach((close) => close());
-    closers.current.clear();
-    pending.current.forEach((p) => window.clearTimeout(p.timer));
-    pending.current.clear();
-    fetchedDetailsRef.current.clear();
-    setSessions([]);
-    setActiveId(null);
-    setPendingRunParam(null);
-    setOpenEvidence(null);
-    setConfirmDeleteId(null);
-    setPinError(null);
-    setOlderRuns({ runs: [], next: undefined });
-  }, [activeWorkspaceId]);
-
-  useEffect(() => {
     unmounted.current = false;
     const map = closers.current;
     return () => {
@@ -252,7 +238,7 @@ export function AskView() {
     setOlderError(null);
     try {
       const page = await apiFetch<RunPage>(
-        workspacePath(activeWorkspaceId, `/runs?before=${encodeURIComponent(olderCursor)}`)
+        workspacePath(workspaceId, `/runs?before=${encodeURIComponent(olderCursor)}`)
       );
       setOlderRuns((prev) => ({ runs: [...prev.runs, ...page.runs], next: page.next_before }));
     } catch (err) {
@@ -374,7 +360,7 @@ export function AskView() {
     (sessionId: string, runId: string, afterSeq: number) => {
       closeStream(sessionId);
       // Absolute URL: a path starting with "/" would resolve against the origin and drop the /api/v1 prefix.
-      const url = `${API_BASE}${workspacePath(activeWorkspaceId, `/runs/${encodeURIComponent(runId)}/events`)}`;
+      const url = `${API_BASE}${workspacePath(workspaceId, `/runs/${encodeURIComponent(runId)}/events`)}`;
       patch(sessionId, (s) => ({
         streaming: true,
         connectionLost: false,
@@ -386,11 +372,11 @@ export function AskView() {
           enqueue(sessionId, evt);
           if (evt.type === "run.finished") {
             closeStream(sessionId);
-            void queryClient.invalidateQueries({ queryKey: ["runs", activeWorkspaceId] });
-            void queryClient.invalidateQueries({ queryKey: ["usage", activeWorkspaceId] });
+            void queryClient.invalidateQueries({ queryKey: ["runs", workspaceId] });
+            void queryClient.invalidateQueries({ queryKey: ["usage", workspaceId] });
             if (!fetchedDetailsRef.current.has(runId)) {
               fetchedDetailsRef.current.add(runId);
-              void apiFetch<StoredRun>(workspacePath(activeWorkspaceId, `/runs/${encodeURIComponent(runId)}`))
+              void apiFetch<StoredRun>(workspacePath(workspaceId, `/runs/${encodeURIComponent(runId)}`))
                 .then((detail) => {
                   if (unmounted.current) return;
                   const lims = detail.answer?.limitations;
@@ -420,7 +406,7 @@ export function AskView() {
         );
       }
     },
-    [activeWorkspaceId, closeStream, enqueue, flush, patch, queryClient]
+    [workspaceId, closeStream, enqueue, flush, patch, queryClient]
   );
 
   const active = sessions.find((s) => s.id === activeId) ?? null;
@@ -460,7 +446,7 @@ export function AskView() {
         const rid = s.runId;
         const sid = s.id;
         fetchedDetailsRef.current.add(rid);
-        void apiFetch<StoredRun>(workspacePath(activeWorkspaceId, `/runs/${encodeURIComponent(rid)}`))
+        void apiFetch<StoredRun>(workspacePath(workspaceId, `/runs/${encodeURIComponent(rid)}`))
           .then((detail) => {
             if (unmounted.current) return;
             const lims = detail.answer?.limitations;
@@ -474,7 +460,7 @@ export function AskView() {
         attach(s.id, s.runId, 0);
       }
     }
-  }, [activeThread, activeWorkspaceId, attach, patch]);
+  }, [activeThread, workspaceId, attach, patch]);
 
   // Readiness: a provider key and an approved dataset are both required before asking.
   const anyProvider = providers.data ? providers.data.providers.some((p) => p.configured) : null;
@@ -559,7 +545,7 @@ export function AskView() {
 
     try {
       const res = await createRun(
-        activeWorkspaceId,
+        workspaceId,
         {
           question,
           mode,
@@ -612,9 +598,9 @@ export function AskView() {
     if (!target.runId) return;
     const id = target.id;
     try {
-      const r = await cancelRun(activeWorkspaceId, target.runId);
+      const r = await cancelRun(workspaceId, target.runId);
       patch(id, () => ({ status: r.status }));
-      void queryClient.invalidateQueries({ queryKey: ["runs", activeWorkspaceId] });
+      void queryClient.invalidateQueries({ queryKey: ["runs", workspaceId] });
       if (isTerminal(r.status)) closeStream(id);
     } catch (err) {
       patch(id, () => ({ error: errorMessage(err, "Couldn't stop the run.") }));
@@ -626,10 +612,10 @@ export function AskView() {
     const { id, runId } = target;
     setConfirmDeleteId(null);
     try {
-      await deleteRun(activeWorkspaceId, runId);
+      await deleteRun(workspaceId, runId);
       closeStream(id);
       setOlderRuns((prev) => ({ ...prev, runs: prev.runs.filter((r) => r.run_id !== runId) }));
-      queryClient.setQueryData<RunPage>(["runs", activeWorkspaceId], (page) =>
+      queryClient.setQueryData<RunPage>(["runs", workspaceId], (page) =>
         page ? { ...page, runs: page.runs.filter((r) => r.run_id !== runId) } : page
       );
       setSessions((prev) => prev.filter((s) => s.id !== id));
@@ -639,7 +625,7 @@ export function AskView() {
         setUrlParam("run", nextTurn?.runId ?? null);
       }
       if (openEvidence?.runId === runId) setOpenEvidence(null);
-      void queryClient.invalidateQueries({ queryKey: ["pins", activeWorkspaceId] });
+      void queryClient.invalidateQueries({ queryKey: ["pins", workspaceId] });
     } catch (err) {
       patch(id, () => ({ error: errorMessage(err, "Couldn't delete this question.") }));
     }
@@ -655,7 +641,7 @@ export function AskView() {
     patch(id, () => ({ error: null }));
     try {
       const result = await clarifyRun(
-        activeWorkspaceId,
+        workspaceId,
         target.runId,
         target.clarificationRevision,
         answer
@@ -666,11 +652,11 @@ export function AskView() {
         clarificationPrompt: null,
         clarificationDraft: "",
       }));
-      void queryClient.invalidateQueries({ queryKey: ["runs", activeWorkspaceId] });
+      void queryClient.invalidateQueries({ queryKey: ["runs", workspaceId] });
       if (!closers.current.has(id)) attach(id, target.runId, target.lastSeq);
     } catch (err) {
       patch(id, () => ({ error: errorMessage(err, "Couldn't send your clarification.") }));
-      void queryClient.invalidateQueries({ queryKey: ["runs", activeWorkspaceId] });
+      void queryClient.invalidateQueries({ queryKey: ["runs", workspaceId] });
     } finally {
       setClarificationSubmitting(false);
     }
@@ -682,7 +668,7 @@ export function AskView() {
     setPinningRunId(runId);
     setPinError(null);
     try {
-      await apiFetch(workspacePath(activeWorkspaceId, "/pins"), {
+      await apiFetch(workspacePath(workspaceId, "/pins"), {
         method: "POST",
         body: JSON.stringify({
           title: target.question.trim().slice(0, inputLimits?.max_pin_title_chars) || "Pinned answer",
@@ -692,7 +678,7 @@ export function AskView() {
       });
       setPinnedRunIds((previous) => new Set(previous).add(runId));
       toast("Pinned to Dashboard.");
-      await queryClient.invalidateQueries({ queryKey: ["pins", activeWorkspaceId] });
+      await queryClient.invalidateQueries({ queryKey: ["pins", workspaceId] });
     } catch (err) {
       setPinError(errorMessage(err, "Couldn't pin this answer."));
     } finally {
@@ -1025,7 +1011,7 @@ export function AskView() {
                   snapshotsLoading={snapshotsQuery.isLoading}
                   snapshotById={snapshotById}
                   fallbackSnapshot={snapshot ?? undefined}
-                  workspaceId={activeWorkspaceId}
+                  workspaceId={workspaceId}
                   canAsk={canAsk}
                   submitting={submitting}
                   pinningRunId={pinningRunId}
@@ -1141,7 +1127,7 @@ export function AskView() {
       {openEvidence && (
         <ErrorBoundary key={`${openEvidence.runId}:${openEvidence.evidenceId}`} title="This evidence couldn't be shown">
           <EvidencePanel
-            workspaceId={activeWorkspaceId}
+            workspaceId={workspaceId}
             runId={openEvidence.runId}
             evidenceId={openEvidence.evidenceId}
             onClose={closeEvidence}

@@ -202,7 +202,7 @@ export function AskComposer({
             <Link
               href="/settings#answers"
               className={cx(btn.ghost, "whitespace-nowrap !px-2 text-sm")}
-              title="How Stitch picks the AI model for every question in this workspace. Change it in Settings."
+              title="How Stitch picks the AI model for every question. Change it in Settings."
             >
               <span className="text-secondary">Prefer</span>
               {presetSummary ?? (routingLoading ? "…" : PRESET_SUMMARY.balanced)}

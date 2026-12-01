@@ -55,7 +55,7 @@ export function BusinessTimezone({ workspaceId }: { workspaceId: string }) {
       />
       </div>
       {error && <Notice tone="err" title={error} />}
-      {settings.error && <Notice tone="err" title="Couldn't load workspace settings">{errorMessage(settings.error)}</Notice>}
+      {settings.error && <Notice tone="err" title="Couldn't load the time zone">{errorMessage(settings.error)}</Notice>}
     </section>
   );
 }

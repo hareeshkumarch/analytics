@@ -2,16 +2,17 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "@/lib/api/client";
-import { useUiStore } from "@/lib/store";
 import type { ColumnDetailOut, ModelStatusOut, ProviderStatusOut, ProvidersOut, SnapshotOut } from "@/lib/api/types";
 
 export function workspacePath(workspaceId: string, path: string): string {
   return `/workspaces/${encodeURIComponent(workspaceId)}${path}`;
 }
 
+/** Stitch keeps everything in one workspace; the API still scopes every path by it. */
+const WORKSPACE_ID = "default";
+
 export function useWorkspace() {
-  const id = useUiStore((s) => s.activeWorkspaceId);
-  return { id, path: (p: string) => workspacePath(id, p) };
+  return { id: WORKSPACE_ID, path: (p: string) => workspacePath(WORKSPACE_ID, p) };
 }
 
 export interface RunLimits {

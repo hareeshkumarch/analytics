@@ -90,8 +90,8 @@ export const btn = {
   ghost: `${btnBase} ${btnMd} ${quiet}`,
   /** The first, reversible step of a destructive action ("Remove key"): a ghost button in red. */
   ghostDanger: `${btnBase} ${btnMd} text-err ${quietFill}`,
-  /** The landing page's top-bar action: a firm 1px frame with no fill, which fills with ink on hover. */
-  frame: `${btnBase} ${btnMd} text-ink ring-1 ring-inset ring-ink/70 hover:bg-ink hover:text-canvas`,
+  /** The landing page's top-bar action: a firm 1px frame with no fill; on hover the frame turns solid ink over a faint tint. */
+  frame: `${btnBase} ${btnMd} text-ink ring-1 ring-inset ring-ink/70 hover:bg-ink/[0.06] hover:ring-ink`,
   /** Square icon-only button at the default height. */
   icon: `${btnBase} h-8 w-8 ${outlined}`,
   link: "inline-flex min-h-[32px] items-center gap-1.5 px-1 text-sm font-medium text-ink underline decoration-border-strong underline-offset-4 hover:decoration-ink",

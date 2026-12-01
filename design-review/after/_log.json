@@ -1,11 +1,6 @@
 [
   {
-    "name": "landing-firstscreen-desktop",
-    "ok": true,
-    "errors": []
-  },
-  {
-    "name": "landing-full-desktop",
+    "name": "ask-answer-desktop",
     "ok": true,
     "errors": []
   },
@@ -15,27 +10,7 @@
     "errors": []
   },
   {
-    "name": "landing-firstscreen-desktop-dark",
-    "ok": true,
-    "errors": []
-  },
-  {
-    "name": "ask-ready-desktop-dark",
-    "ok": true,
-    "errors": []
-  },
-  {
-    "name": "notfound-desktop",
-    "ok": true,
-    "errors": []
-  },
-  {
     "name": "sidebar-collapsed-desktop",
-    "ok": true,
-    "errors": []
-  },
-  {
-    "name": "landing-full-phone",
     "ok": true,
     "errors": []
   },

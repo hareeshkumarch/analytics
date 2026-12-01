@@ -161,19 +161,6 @@ class TestProviderKeysStayInTheirWorkspace(unittest.TestCase):
             self.assertFalse(openai_status("ws_a"))
             self.assertTrue(openai_status("ws_b"))
 
-    def test_workspaces_can_be_listed_and_created(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            client = TestClient(create_app(build_container(artifact_root=td)))
-            initial = client.get("/api/v1/workspaces")
-            self.assertEqual(initial.status_code, 200, initial.text)
-            self.assertTrue(any(w["workspace_id"] == "default" for w in initial.json()["workspaces"]))
-
-            created = client.post("/api/v1/workspaces", json={"name": "Finance Ops", "workspace_id": "finance_ops"})
-            self.assertEqual(created.status_code, 201, created.text)
-            self.assertEqual(created.json()["workspace_id"], "finance_ops")
-            self.assertEqual(created.json()["name"], "Finance Ops")
-            self.assertEqual(client.post("/api/v1/workspaces", json={"name": "Dup", "workspace_id": "finance_ops"}).status_code, 409)
-
 
 if __name__ == "__main__":
     unittest.main()
