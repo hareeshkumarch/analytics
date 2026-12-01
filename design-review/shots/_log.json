@@ -1,0 +1,27 @@
+[
+  {
+    "name": "settings-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "settings-desktop-dark",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "settings-managekey-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "settings-none-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "settings-phone",
+    "ok": true,
+    "errors": []
+  }
+]
