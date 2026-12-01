@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { Badge, EmptyState, Notice, SearchInput, Skeleton, Spinner, btn, btnSm, cx, inputSmCls, textBtnCls } from "@/components/ui";
+import { Badge, EmptyState, Notice, SearchInput, Skeleton, Spinner, btn, btnSm, cx, inputSmCls, textBtnLgCls } from "@/components/ui";
 import { errorHint, errorMessage } from "@/lib/api/client";
 import { isVersionConflict, useApproveSemantics, useSemantics, useUpdateSemantics, type NewMetric } from "@/lib/api/semantics";
 import { AddMetricForm, previewExpression, type TableDetail } from "@/features/data/AddMetricForm";
@@ -209,7 +209,7 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
           <div className="w-full max-w-xs">
             <SearchInput dense label="Filter metrics" placeholder="Filter the list" value={query} onChange={setQuery} />
           </div>
-          <button type="button" aria-pressed={showFormulas} className={cx(textBtnCls, "text-sm")} onClick={() => setShowFormulas((v) => !v)}>
+          <button type="button" aria-pressed={showFormulas} className={textBtnLgCls} onClick={() => setShowFormulas((v) => !v)}>
             {showFormulas ? "Hide formulas" : "Show formulas"}
           </button>
         </div>

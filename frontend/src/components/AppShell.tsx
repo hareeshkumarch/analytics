@@ -184,7 +184,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       {skipLink}
-      <div className="flex min-h-screen flex-col bg-canvas text-ink md:flex-row">
+      <div className="flex min-h-screen flex-col overflow-x-clip bg-canvas text-ink md:flex-row">
         <header className="sticky top-0 z-30 border-b border-border bg-canvas/95 px-4 pb-2.5 pt-3 backdrop-blur-md md:hidden">
           <div className="flex items-center gap-2">
             <LogoMark className="h-7 w-7 shrink-0" />

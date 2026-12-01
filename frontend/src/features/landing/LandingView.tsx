@@ -304,7 +304,7 @@ function LandingNav() {
 
   return (
     // A fixed height: the open menu hangs below the bar over the page instead of pushing the page down.
-    <header className="sticky top-0 z-40 h-[70px] pt-3">
+    <header className="sticky top-0 z-40 h-[70px] bg-canvas pt-3">
       <div
         ref={barRef}
         className={cx(

@@ -164,7 +164,8 @@ td {
   outline-offset: 1px;
 }
 
-/* A page heading focused after navigation (AppShell) is a reading position, not a control: no ring. */
+/* A heading focused to mark a reading position (a page after navigation in AppShell, a dataset opened on the Data
+   page) is not a control: no ring. */
 [data-route-focus]:focus-visible {
   outline: none;
 }

@@ -429,7 +429,7 @@ export function DashboardView() {
       )}
 
       {visible.length > 0 && (
-        <ul className="grid gap-3 xl:grid-cols-2">
+        <ul className="grid items-start gap-3 xl:grid-cols-2">
           {visible.map((pin, index) => {
             const run = pin.shown_run ?? undefined;
             const updating = isUpdating(pin);
@@ -571,7 +571,7 @@ export function DashboardView() {
                   </div>
                 )}
                 {/* One footer row: where the figures came from on the left, the two actions on the right. */}
-                <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border pt-3">
                   {/* On phones the source line always takes its own row, so every card wraps the same way. */}
                   <p className="min-w-0 text-xs text-secondary max-sm:basis-full">
                     {snap ? `${datasetLabel(snap)} v${snap.version} · ` : run ? "Removed dataset · " : ""}

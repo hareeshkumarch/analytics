@@ -2,7 +2,7 @@
 
 import React, { useEffect, useId, useRef, useState } from "react";
 import { ConnectorLogo } from "@/components/ConnectorLogo";
-import { Badge, Details, Notice, Spinner, btn, cardCls, cx, inputCls, sectionTitleCls, textBtnCls } from "@/components/ui";
+import { Badge, Details, Notice, Spinner, btn, cardCls, cx, inputCls, sectionTitleCls, textBtnLgCls } from "@/components/ui";
 import {
   CONNECTOR_BY_ID,
   ConnectorDef,
@@ -216,7 +216,7 @@ function SourceSetup({
         </div>
         {def.note && <p className="text-sm leading-relaxed text-body">{def.note}</p>}
         {def.alternative && !reimport && flow.phase === "details" && (
-          <button type="button" className={cx(textBtnCls, "text-sm")} onClick={() => onSwitch(def.alternative!.id)}>
+          <button type="button" className={textBtnLgCls} onClick={() => onSwitch(def.alternative!.id)}>
             {def.alternative.prompt}
           </button>
         )}

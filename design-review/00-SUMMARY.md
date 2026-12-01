@@ -29,6 +29,8 @@ The foundations are good. Tokens, dark mode, plain-language copy, an accessibili
 
 ## Looks broken — fix first
 
+**Status:** all nine items below are fixed on this branch, in the commit after this review. Each fix was verified in the running build with computed styles and positions, and `after/` holds the new screenshots to compare with `shots/`.
+
 The "Found by" column shows how many reviewers found each problem independently.
 
 | # | Problem | Where you see it | Cause | Found by |

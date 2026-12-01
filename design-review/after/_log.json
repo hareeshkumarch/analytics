@@ -1,0 +1,72 @@
+[
+  {
+    "name": "landing-firstscreen-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "landing-full-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-sample-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "dashboard-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "settings-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "dashboard-desktop-dark",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "landing-firstscreen-laptop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "ask-answer-menu-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-tab-what-ask-can-count-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "settings-managekey-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "notfound-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "ask-ready-phone",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "ask-setup-phone",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-phone",
+    "ok": true,
+    "errors": []
+  }
+]

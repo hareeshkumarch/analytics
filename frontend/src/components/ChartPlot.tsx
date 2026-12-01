@@ -42,6 +42,7 @@ export function ChartPlot({
       tickLine={false}
       axisLine={false}
       width={56}
+      interval={0}
       tickFormatter={(v) => formats.axis.format(Number(v))}
     />,
     <Tooltip

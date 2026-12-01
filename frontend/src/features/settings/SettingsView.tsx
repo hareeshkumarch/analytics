@@ -489,7 +489,7 @@ export function SettingsView() {
               </button>
             </span>
           ) : (
-            <button type="button" disabled={saving || probing || removingKey} onClick={() => setConfirmRemoveKey(true)} className={cx(btn.ghost, "text-err")}>
+            <button type="button" disabled={saving || probing || removingKey} onClick={() => setConfirmRemoveKey(true)} className={btn.ghostDanger}>
               <Icon name="trash" className="h-3.5 w-3.5" />
               Remove key
             </button>
@@ -526,7 +526,7 @@ export function SettingsView() {
           <a
             key={s.id}
             href={`#${s.id}`}
-            className={cx(btnSm.ghost, "text-body hover:text-ink")}
+            className={btnSm.ghostMuted}
           >
             {s.label}
           </a>

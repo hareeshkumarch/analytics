@@ -40,6 +40,7 @@ function createCloud(wrap: HTMLDivElement, canvas: HTMLCanvasElement) {
   let dots: Dot[] = [];
   let mode: Mode = "rows";
   let text = "";
+  let spacing = 3;
   let frame = 0;
   let changedAt = 0;
   let ink = "rgb(17,17,17)";
@@ -89,14 +90,21 @@ function createCloud(wrap: HTMLDivElement, canvas: HTMLCanvasElement) {
     pen.fillStyle = "#000";
     pen.fillText(text, sheet.width / 2, sheet.height / 2);
     const pixels = pen.getImageData(0, 0, sheet.width, sheet.height).data;
+    const target = Math.round(dots.length * 0.82);
+    let inked = 0;
+    for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 128) inked++;
+    // Sample the figure on a grid that grows with it, so the dots always fill its strokes instead of speckling them.
+    spacing = Math.max(3, Math.sqrt(inked / target));
     const spots: number[] = [];
-    for (let y = 0; y < sheet.height; y += 3) {
-      for (let x = 0; x < sheet.width; x += 3) {
-        if (pixels[(y * sheet.width + x) * 4 + 3] > 128) spots.push(x - sheet.width / 2, y - sheet.height / 2);
+    for (let y = 0; y < sheet.height; y += spacing) {
+      for (let x = 0; x < sheet.width; x += spacing) {
+        const px = Math.floor(x);
+        const py = Math.floor(y);
+        if (pixels[(py * sheet.width + px) * 4 + 3] > 128) spots.push(px - sheet.width / 2, py - sheet.height / 2);
       }
     }
     const available = spots.length / 2;
-    const wanted = Math.min(available, Math.round(dots.length * 0.82));
+    const wanted = Math.min(available, target);
     const order = Array.from({ length: available }, (_, i) => i);
     for (let i = order.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -161,7 +169,7 @@ function createCloud(wrap: HTMLDivElement, canvas: HTMLCanvasElement) {
       // around a gathered figure so the rows it left behind stay in view without competing with it.
       const near = Math.min(1, Math.max(0, (scale - 0.72) / 0.6));
       ctx.globalAlpha = gathered ? (dot.placed ? 0.92 : 0.1 + 0.2 * near) : 0.2 + 0.6 * near;
-      const side = (gathered && dot.placed ? 2.1 : 1.7) * scale;
+      const side = (gathered && dot.placed ? spacing * 0.7 : 1.7) * scale;
       ctx.fillRect(sx - side / 2, sy - side / 2, side, side);
     }
     ctx.globalAlpha = 1;
@@ -374,8 +382,8 @@ export function LandingCloud({
           onClick={onToggle}
           // pan-y: a sideways drag turns the cloud, an up-and-down drag still scrolls the page.
           // From lg up the height follows the window: what is left once the hero above it (headline, question box and
-          // examples, about 480px) and the caption below it have their room.
-          className="relative h-[240px] w-full cursor-pointer touch-pan-y select-none sm:h-[320px] lg:h-[clamp(220px,calc(100svh_-_540px),420px)]"
+          // examples, about 450px), the caption and the "Works with" row below it have their room, with a margin.
+          className="relative h-[240px] w-full cursor-pointer touch-pan-y select-none sm:h-[320px] lg:h-[clamp(210px,calc(100svh_-_600px),420px)]"
         >
           <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
           {/* No frame around the drawing, so the hint and the button sit on the content's own edges. */}

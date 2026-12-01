@@ -36,8 +36,9 @@ export const outlineCls =
 const outlineOff =
   "disabled:opacity-50 disabled:hover:bg-surface disabled:hover:ring-ink/25 dark:disabled:hover:bg-ink/[0.06]";
 const outlined = `${outlineCls} ${outlineOff} text-ink`;
-const quiet =
-  "text-ink hover:bg-ink/[0.07] disabled:opacity-50 disabled:hover:bg-transparent dark:hover:bg-ink/[0.1] dark:disabled:hover:bg-transparent";
+const quietFill =
+  "hover:bg-ink/[0.07] disabled:opacity-50 disabled:hover:bg-transparent dark:hover:bg-ink/[0.1] dark:disabled:hover:bg-transparent";
+const quiet = `text-ink ${quietFill}`;
 
 /** A suggested question or other tappable chip whose label may wrap: outlined like a secondary button. */
 export const chipBtnCls = `${outlineCls} ${outlineOff} inline-flex min-h-[32px] items-center rounded-md px-2.5 py-1.5 text-left text-base text-ink transition-[color,background-color,box-shadow,transform] duration-100 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:scale-100`;
@@ -53,9 +54,12 @@ export const coarseTallCls = "[@media(pointer:coarse)]:min-h-11";
 /** A 28px icon-only button with no edge: dismiss, clear. Always give it an aria-label. */
 export const iconBtnCls =
   "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]";
+const textBtnBase =
+  "inline-flex min-h-[28px] cursor-pointer items-center rounded-sm text-secondary underline decoration-border-strong underline-offset-4 transition-colors hover:text-ink hover:decoration-ink";
 /** A small underlined text action under a chart or table ("Show data", "View source query"). */
-export const textBtnCls =
-  "inline-flex min-h-[28px] cursor-pointer items-center rounded-sm text-xs text-secondary underline decoration-border-strong underline-offset-4 transition-colors hover:text-ink hover:decoration-ink";
+export const textBtnCls = `${textBtnBase} text-xs`;
+/** The same text action at 13px, beside a toolbar or inside a form ("Show formulas"). */
+export const textBtnLgCls = `${textBtnBase} text-sm`;
 
 /** The selected option of a chip row or a segmented control: a raised tile with a firm edge. */
 export const selectedCls = "bg-surface ring-1 ring-inset ring-ink/40 dark:bg-ink/[0.14]";
@@ -84,6 +88,8 @@ export const btn = {
   primary: `${btnBase} ${btnMd} ${solid}`,
   secondary: `${btnBase} ${btnMd} ${outlined}`,
   ghost: `${btnBase} ${btnMd} ${quiet}`,
+  /** The first, reversible step of a destructive action ("Remove key"): a ghost button in red. */
+  ghostDanger: `${btnBase} ${btnMd} text-err ${quietFill}`,
   /** The landing page's top-bar action: a firm 1px frame with no fill, which fills with ink on hover. */
   frame: `${btnBase} ${btnMd} text-ink ring-1 ring-inset ring-ink/70 hover:bg-ink hover:text-canvas`,
   /** Square icon-only button at the default height. */
@@ -95,6 +101,8 @@ export const btnSm = {
   primary: `${btnBase} ${btnSmSize} ${solid}`,
   secondary: `${btnBase} ${btnSmSize} ${outlined}`,
   ghost: `${btnBase} ${btnSmSize} ${quiet}`,
+  /** A ghost button in body text, for in-page links that shouldn't read as a row of buttons. */
+  ghostMuted: `${btnBase} ${btnSmSize} text-body hover:text-ink ${quietFill}`,
 };
 
 /** Large buttons for the landing page's calls to action: 40px, and 44px on phones for thumbs. */

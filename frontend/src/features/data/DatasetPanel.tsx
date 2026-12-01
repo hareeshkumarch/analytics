@@ -173,7 +173,7 @@ export function DatasetPanel({
         <div className="flex min-w-0 items-start gap-3">
           <ConnectorLogo id={logoIdForFamily(snapshot.source_family) ?? "file"} size="md" />
           <div className="min-w-0">
-            <h3 ref={headingRef} tabIndex={-1} className="break-words text-[17px] font-semibold leading-snug text-ink outline-none">
+            <h3 ref={headingRef} tabIndex={-1} data-route-focus="" className="break-words text-[17px] font-semibold leading-snug text-ink">
               {datasetLabel(snapshot)}
             </h3>
             <p className="mt-0.5 text-xs text-secondary">{meta.join(" · ")}</p>
