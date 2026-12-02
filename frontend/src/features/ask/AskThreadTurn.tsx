@@ -4,11 +4,11 @@ import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { AnswerCharts } from "@/components/AnswerCharts";
-import { AnswerVerification } from "@/components/AnswerVerification";
+import { AnswerVerification, OutcomeBadge } from "@/components/AnswerVerification";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Icon } from "@/components/Icon";
 import { EvidenceContext, SafeMarkdown } from "@/components/SafeMarkdown";
-import { Badge, Details, Notice, Spinner, btn, btnSm, chipBtnCls, cx, dangerConfirmBtnCls, inputBaseCls } from "@/components/ui";
+import { Badge, Details, Notice, Spinner, btn, btnSm, chipBtnCls, cx, dangerConfirmBtnCls } from "@/components/ui";
 import { AnswerMenu } from "@/features/ask/AnswerMenu";
 import {
   BUDGET_RESOURCES,
@@ -25,7 +25,7 @@ import {
 import type { SnapshotOut, TaskRecordListOut } from "@/lib/api/types";
 import { apiFetch } from "@/lib/api/client";
 import { progressSteps } from "@/lib/progress";
-import { citationNumbers, headlineFigure, stripEvidenceIds } from "@/lib/text";
+import { citationNumbers, stripEvidenceIds } from "@/lib/text";
 import { toast } from "@/lib/toast";
 import type { RunMode } from "@/lib/types";
 import { datasetLabel, relativeTime, workspacePath } from "@/lib/workspace";
@@ -116,8 +116,6 @@ interface AskThreadTurnProps {
   pinningRunId: string | null;
   pinnedRunIds: Set<string>;
   confirmDeleteId: string | null;
-  clarificationSubmitting: boolean;
-  maxClarificationChars?: number;
   registerRef?: (el: HTMLElement | null) => void;
   onPin: (session: Session) => void;
   /** Stops the run. The button shows "Stopping…" until the returned promise settles. */
@@ -126,8 +124,6 @@ interface AskThreadTurnProps {
   onConfirmDelete: (session: Session) => void;
   onCancelDelete: () => void;
   onRetry: (session: Session) => void;
-  onClarificationChange: (sessionId: string, draft: string) => void;
-  onClarificationSubmit: (session: Session, e: React.FormEvent) => void;
   onReconnect: (session: Session) => void;
   onOpenEvidence: (runId: string, evidenceId: string) => void;
   onAskSuggestion: (suggestion: string, session: Session) => void;
@@ -147,8 +143,6 @@ export function AskThreadTurn({
   pinningRunId,
   pinnedRunIds,
   confirmDeleteId,
-  clarificationSubmitting,
-  maxClarificationChars,
   registerRef,
   onPin,
   onCancel,
@@ -156,8 +150,6 @@ export function AskThreadTurn({
   onConfirmDelete,
   onCancelDelete,
   onRetry,
-  onClarificationChange,
-  onClarificationSubmit,
   onReconnect,
   onOpenEvidence,
   onAskSuggestion,
@@ -185,7 +177,6 @@ export function AskThreadTurn({
   const canPin = s.status === "completed" && Boolean(s.runId);
   const hasTechDetails = Boolean(s.runId) || s.events.length > 0;
 
-  const headline = useMemo(() => (s.status === "completed" && s.answer ? headlineFigure(s.answer) : null), [s.status, s.answer]);
   const sourceNumbers = useMemo(() => citationNumbers(s.answer), [s.answer]);
 
   const toolEvents = s.events.filter((e) => e.type === "tool.result");
@@ -249,8 +240,9 @@ export function AskThreadTurn({
             )}
             {s.createdAt && <span>· {relativeTime(s.createdAt)}</span>}
           </span>
-          {/* A finished answer needs no status pill: the verification line under it says how far to trust it. */}
-          {s.status !== "completed" && (
+          {s.status === "completed" ? (
+            <OutcomeBadge outcome={s.outcome} />
+          ) : (
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone={statusTone(s.status)} dot pulse={isWorking}>
                 {statusLabel(s.status)}
@@ -289,10 +281,18 @@ export function AskThreadTurn({
 
         {errorInfo && (
           <Notice
-            tone={s.status === "failed" ? "err" : "warn"}
+            tone={s.status === "failed" && errorInfo.next !== "settings" && errorInfo.next !== "data" ? "err" : "warn"}
             title={errorInfo.title}
             action={
-              s.status === "failed" && canAsk && (dataset?.approved || fallbackSnapshot) ? (
+              s.status !== "failed" ? undefined : errorInfo.next === "settings" ? (
+                <Link href="/settings" className={btn.secondary}>
+                  Open Settings
+                </Link>
+              ) : errorInfo.next === "data" ? (
+                <Link href="/data" className={btn.secondary}>
+                  Open Data
+                </Link>
+              ) : errorInfo.next === "retry" && canAsk && (dataset?.approved || fallbackSnapshot) ? (
                 <button type="button" className={btn.secondary} disabled={submitting} onClick={() => onRetry(s)}>
                   Retry question
                 </button>
@@ -300,9 +300,9 @@ export function AskThreadTurn({
             }
           >
             {errorInfo.hint}
-            {errorInfo.title !== s.error && (
-              <Details summary="Details" className="mt-1">
-                <p className="break-words font-mono text-xs opacity-80">{s.error}</p>
+            {errorInfo.showRaw && (
+              <Details summary="What the server said" className="mt-1">
+                <p className="break-words text-xs">{s.error}</p>
               </Details>
             )}
           </Notice>
@@ -324,30 +324,9 @@ export function AskThreadTurn({
         {copyError && <Notice tone="err" title={copyError} />}
 
         {isAwaitingInput && s.clarificationPrompt && (
-          <form onSubmit={(e) => onClarificationSubmit(s, e)} className="space-y-3 rounded-lg border border-border-strong bg-canvas p-4">
-            <Notice tone="warn" title="A detail is needed to continue">
-              {s.clarificationPrompt}
-            </Notice>
-            <textarea
-              aria-label="Clarification answer"
-              value={s.clarificationDraft}
-              onChange={(event) => onClarificationChange(s.id, event.target.value)}
-              onKeyDown={(event) => {
-                // Same rule as the question boxes: Enter sends, Shift+Enter starts a new line.
-                if (event.nativeEvent.isComposing || event.key !== "Enter" || event.shiftKey || event.altKey) return;
-                event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
-              }}
-              maxLength={maxClarificationChars}
-              className={cx(inputBaseCls, "min-h-[84px] resize-y py-2.5")}
-              placeholder="Add the missing detail"
-            />
-            <div className="flex justify-end">
-              <button type="submit" disabled={!s.clarificationDraft.trim() || clarificationSubmitting} className={btn.primary}>
-                {clarificationSubmitting ? "Sending…" : "Continue"}
-              </button>
-            </div>
-          </form>
+          <Notice tone="warn" title="A detail is needed to continue">
+            {s.clarificationPrompt} Answer in the box below.
+          </Notice>
         )}
 
         {isWorking && (
@@ -363,10 +342,9 @@ export function AskThreadTurn({
 
         {s.answer ? (
           <ErrorBoundary title="This answer couldn't be formatted">
-            {headline && <p className="mb-2 text-[32px] font-semibold leading-tight tracking-tight text-ink tabular-nums">{headline}</p>}
             <EvidenceContext.Provider value={s.runId ? (evId) => onOpenEvidence(s.runId!, evId) : null}>
               {/* While the answer streams in, a caret blinks after its last line (see .streaming-caret in globals.css). */}
-              <div className={isWorking ? "streaming-caret" : undefined}>
+              <div className={cx("answer-lead", isWorking && "streaming-caret")}>
                 <SafeMarkdown content={s.answer} />
               </div>
               {s.status === "completed" && <AnswerCharts charts={s.charts} />}

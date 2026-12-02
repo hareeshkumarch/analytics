@@ -11,6 +11,12 @@ import { PRESET_SUMMARY } from "@/lib/routing";
 import type { RunMode } from "@/lib/types";
 import { datasetLabel, datasetTables } from "@/lib/workspace";
 
+/** The question box's raised card, with a blue inset ring while it has focus. */
+const composerCardCls =
+  "bg-popover shadow-composer focus-within:shadow-[0_4px_20px_rgb(0_0_0/0.075),inset_0_0_0_2px_rgb(var(--focus))]";
+const sendBtnCls =
+  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand text-on-accent transition-[background-color,color,transform] duration-100 ease-out hover:bg-brand-hover enabled:active:scale-95 disabled:cursor-not-allowed disabled:bg-ink/[0.12] disabled:text-ink/45";
+
 interface AskComposerProps {
   variant: "new" | "followup";
   value: string;
@@ -111,7 +117,7 @@ export function AskComposer({
         className={cx(
           "flex flex-col gap-2 rounded-xl p-2 transition-shadow",
           canAsk
-            ? "bg-popover shadow-composer focus-within:shadow-[0_4px_20px_rgb(0_0_0/0.075),inset_0_0_0_2px_rgb(var(--focus))]"
+            ? composerCardCls
             : "bg-ink/[0.03] shadow-[inset_0_0_0_1px_rgb(var(--ink)/0.08)] focus-within:ring-2 focus-within:ring-focus",
         )}
       >
@@ -219,7 +225,7 @@ export function AskComposer({
               type="submit"
               aria-label={submitLabel}
               disabled={!canSend}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand text-on-accent transition-[background-color,color,transform] duration-100 ease-out hover:bg-brand-hover enabled:active:scale-95 disabled:cursor-not-allowed disabled:bg-ink/[0.12] disabled:text-ink/45"
+              className={sendBtnCls}
             >
               {submitting ? <Spinner className="h-4 w-4" /> : <Icon name="arrow-up" className="h-[17px] w-[17px]" />}
             </button>
@@ -236,5 +242,50 @@ export function AskComposer({
         <p className="px-0.5 text-xs text-secondary">Run limits are unavailable right now; the API health check failed.</p>
       )}
     </div>
+  );
+}
+
+/**
+ * The box docked under a thread whose latest answer is waiting for a detail. It replaces the question box there, so
+ * whatever is typed at the bottom answers the question shown above instead of starting a new conversation.
+ */
+export function ClarificationReply({
+  value,
+  onChange,
+  onSubmit,
+  submitting,
+  maxLength,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  onSubmit: (e: React.FormEvent) => void;
+  submitting: boolean;
+  maxLength?: number;
+}) {
+  return (
+    <form onSubmit={onSubmit} className={cx("flex items-end gap-2 rounded-xl p-2 transition-shadow", composerCardCls)}>
+      <textarea
+        aria-label="Clarification answer"
+        rows={1}
+        maxLength={maxLength}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.key !== "Enter" || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          e.currentTarget.form?.requestSubmit();
+        }}
+        placeholder="Answer the question above…"
+        className="min-h-[36px] w-full resize-none bg-transparent px-2 pt-1.5 text-[16px] leading-[21px] text-ink placeholder:text-secondary focus:outline-none sm:text-md"
+      />
+      <div className="flex shrink-0 items-center gap-2.5">
+        <span className="hidden text-xs text-secondary sm:inline" title="Shift + Enter starts a new line">
+          Enter to send
+        </span>
+        <button type="submit" aria-label={submitting ? "Sending" : "Continue"} disabled={!value.trim() || submitting} className={sendBtnCls}>
+          {submitting ? <Spinner className="h-4 w-4" /> : <Icon name="arrow-up" className="h-[17px] w-[17px]" />}
+        </button>
+      </div>
+    </form>
   );
 }

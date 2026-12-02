@@ -539,11 +539,14 @@ export function DashboardView() {
                   ) : null}
                 </div>
                 {pin.question_text.trim() !== pin.title.trim() && <p className="text-sm leading-relaxed text-secondary">{pin.question_text}</p>}
-                {headline && <p className="text-[26px] font-semibold leading-tight tracking-tight text-ink tabular-nums">{headline}</p>}
+                {/* The figure is never shown on its own: the answer's first sentence sits directly under it as its label. */}
+                <div className="space-y-1">
+                  {headline && <p className="text-[26px] font-semibold leading-tight tracking-tight text-ink tabular-nums">{headline}</p>}
+                  <p className={cx("text-base leading-relaxed", text ? "text-body" : "text-secondary")}>
+                    {text || "The saved answer isn't available."}
+                  </p>
+                </div>
                 <AnswerCharts charts={run?.answer?.charts} small contextTitle={pin.title} />
-                <p className={cx("text-base leading-relaxed", text ? "text-body" : "text-secondary")}>
-                  {text || "The saved answer isn't available."}
-                </p>
                 {latestFailed && <p className="text-xs text-err">The latest re-run failed; showing the earlier answer.</p>}
                 {(schedule || pin.auto_refresh || pin.alert) && (
                   <div

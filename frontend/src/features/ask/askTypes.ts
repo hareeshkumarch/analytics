@@ -156,19 +156,37 @@ export function applyEvent(s: Session, evt: SseEnvelope): Partial<Session> {
   return next;
 }
 
-/** Turn raw backend/provider errors into plain words; the raw text stays available under "Details". */
-export function friendlyError(raw: string): { title: string; hint: string | null } {
+type ErrorNextStep = "retry" | "settings" | "data" | null;
+
+/**
+ * Turns a run's error into plain words and the one next step that can help. Retry is offered only where a second try
+ * can succeed; setup problems lead to the page that fixes them. Server messages are written for people, so one that
+ * isn't recognised is shown as it is rather than hidden behind a generic title.
+ */
+export function friendlyError(raw: string): { title: string; hint: string | null; next: ErrorNextStep; showRaw: boolean } {
   const r = raw.toLowerCase();
-  if (r.includes("may be partial")) return { title: raw, hint: null };
+  if (r.includes("may be partial")) return { title: raw, hint: null, next: null, showRaw: false };
   if (r.includes("setup_required") || r.includes("api key") || r.includes("not configured") || r.includes("no eligible"))
-    return { title: "No AI provider is ready", hint: "Add an API key in Settings, then ask again." };
+    return { title: "No AI provider is ready", hint: "Add an API key in Settings, then ask again.", next: "settings", showRaw: true };
+  if (r.includes("paused"))
+    return { title: "New questions are paused", hint: "They can be resumed in Settings, under Advanced.", next: "settings", showRaw: true };
   if (r.includes("budget") || r.includes("ceiling"))
-    return { title: "The run hit its budget limit", hint: "Try Quick mode or a narrower question, or raise the cost ceiling in Settings." };
+    return {
+      title: "The run hit its spending limit",
+      hint: "Try Quick mode or a narrower question, or raise the spending limit in Settings.",
+      next: "settings",
+      showRaw: true,
+    };
+  if (r.includes("not approved"))
+    return { title: "This dataset isn't approved yet", hint: "Approve what Ask can count on the Data page.", next: "data", showRaw: true };
   if (r.includes("timeout") || r.includes("timed out"))
-    return { title: "The model took too long to respond", hint: "Try again, or pick a faster routing preset in Settings." };
-  if (r.includes("not approved")) return { title: "This dataset isn't approved yet", hint: "Approve its definitions on the Data page." };
-  if (r.includes("reach") && r.includes("api")) return { title: raw, hint: null };
-  return { title: "The run didn't finish", hint: "Try again. The technical reason is under Details." };
+    return { title: "The model took too long to respond", hint: "Try again, or choose Faster under Prefer in Settings.", next: "retry", showRaw: true };
+  if (r.includes("circuit") || r.includes("busy") || r.includes("rate limit"))
+    return { title: "The AI provider is busy", hint: "Wait a moment, then try again.", next: "retry", showRaw: true };
+  if (r.includes("reach") && r.includes("api")) return { title: raw, hint: null, next: "retry", showRaw: false };
+  if (r.includes("unexpected"))
+    return { title: "Something went wrong while answering", hint: "Try again. If it happens again, the server log has the details.", next: "retry", showRaw: false };
+  return { title: "This question couldn't be answered", hint: raw, next: "retry", showRaw: false };
 }
 
 export function statusTone(status: string): "ok" | "err" | "neutral" | "warn" {

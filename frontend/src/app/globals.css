@@ -170,6 +170,17 @@ td {
   outline: none;
 }
 
+/* An answer leads with its first sentence, which carries the key figure in bold with its citation (AskThreadTurn):
+   a size up and in ink, so the figure is read in its own sentence instead of standing alone without a label. */
+.answer-lead > div > p:first-child {
+  font-size: 17px;
+  line-height: 1.6;
+  color: rgb(var(--ink));
+}
+.answer-lead > div > p:first-child strong {
+  font-variant-numeric: tabular-nums;
+}
+
 /* Blinking caret after the last line of an answer that is still streaming in (AskThreadTurn). The markdown root
    is the wrapper's only child; the caret goes after its last paragraph or heading, or its last list item. */
 .streaming-caret > div > :is(p, h1, h2, h3, h4):last-child::after,

@@ -1,21 +1,11 @@
 [
   {
-    "name": "ask-answer-desktop",
+    "name": "ask-answer-desktop-dark",
     "ok": true,
     "errors": []
   },
   {
-    "name": "ask-ready-desktop",
-    "ok": true,
-    "errors": []
-  },
-  {
-    "name": "sidebar-collapsed-desktop",
-    "ok": true,
-    "errors": []
-  },
-  {
-    "name": "ask-ready-phone",
+    "name": "data-tab-what-ask-can-count-desktop",
     "ok": true,
     "errors": []
   }

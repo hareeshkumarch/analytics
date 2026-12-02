@@ -27,7 +27,7 @@ import { setUrlParam } from "@/lib/url";
 import { SampleDataButton } from "@/components/SampleDataButton";
 import { SAMPLE_QUESTIONS, isSampleDataset } from "@/lib/sample";
 import type { CreatePinRequest } from "@/lib/api/types";
-import { AskComposer } from "@/features/ask/AskComposer";
+import { AskComposer, ClarificationReply } from "@/features/ask/AskComposer";
 import { AskThreadTurn } from "@/features/ask/AskThreadTurn";
 import {
   FINISHED_MESSAGES,
@@ -1017,8 +1017,6 @@ export function AskView() {
                   pinningRunId={pinningRunId}
                   pinnedRunIds={pinnedRunIds}
                   confirmDeleteId={confirmDeleteId}
-                  clarificationSubmitting={clarificationSubmitting}
-                  maxClarificationChars={inputLimits?.max_clarification_chars}
                   registerRef={(el) => {
                     if (el) turnRefs.current.set(turn.id, el);
                     else turnRefs.current.delete(turn.id);
@@ -1029,8 +1027,6 @@ export function AskView() {
                   onConfirmDelete={(s) => void handleConfirmDelete(s)}
                   onCancelDelete={() => setConfirmDeleteId(null)}
                   onRetry={handleRetry}
-                  onClarificationChange={(sid, draft) => patch(sid, () => ({ clarificationDraft: draft }))}
-                  onClarificationSubmit={(s, e) => void handleClarificationSubmit(s, e)}
                   onReconnect={(s) => s.runId && attach(s.id, s.runId, s.lastSeq)}
                   onOpenEvidence={handleOpenEvidence}
                   onAskSuggestion={(suggestion, s) => {
@@ -1079,6 +1075,14 @@ export function AskView() {
                     routingLoading={routing.isLoading}
                     maxLength={inputLimits?.max_question_chars}
                     serverDown={serverDown}
+                  />
+                ) : latestTurn.status === "awaiting_input" && latestTurn.clarificationPrompt ? (
+                  <ClarificationReply
+                    value={latestTurn.clarificationDraft}
+                    onChange={(draft) => patch(latestTurn.id, () => ({ clarificationDraft: draft }))}
+                    onSubmit={(e) => void handleClarificationSubmit(latestTurn, e)}
+                    submitting={clarificationSubmitting}
+                    maxLength={inputLimits?.max_clarification_chars}
                   />
                 ) : (
                   composer
