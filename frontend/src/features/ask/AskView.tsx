@@ -195,6 +195,7 @@ export function AskView() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const historyAsideRef = useRef<HTMLElement>(null);
   const historyButtonRef = useRef<HTMLButtonElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
   const turnRefs = useRef(new Map<string, HTMLElement | null>());
   const fetchedDetailsRef = useRef(new Set<string>());
   const unmounted = useRef(false);
@@ -418,6 +419,27 @@ export function AskView() {
       .sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? "") || a.id.localeCompare(b.id));
   }, [active, sessions]);
   const latestTurn = activeThread.length ? activeThread[activeThread.length - 1] : active;
+  const hasDock = Boolean(latestTurn);
+
+  // While the question box is docked at the bottom, the page keeps its height as scroll padding, so a control
+  // reached with Tab (or a turn scrolled to) stops above the box instead of underneath it.
+  useEffect(() => {
+    const dock = dockRef.current;
+    if (!hasDock || !dock) return;
+    const root = document.documentElement;
+    const update = () => {
+      root.style.scrollPaddingBottom = `${dock.offsetHeight + (parseFloat(getComputedStyle(dock).bottom) || 0)}px`;
+    };
+    update();
+    const watch = new ResizeObserver(update);
+    watch.observe(dock);
+    window.addEventListener("resize", update);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", update);
+      root.style.scrollPaddingBottom = "";
+    };
+  }, [hasDock]);
 
   const watched = useRef<{ id: string | null; status: string | null }>({ id: null, status: null });
   const activeKey = active?.id ?? null;
@@ -1042,7 +1064,9 @@ export function AskView() {
             {latestTurn && (
               // Pinned to the bottom of the viewport (above the phone tab bar) so the next question is always in
               // reach; the canvas-coloured fade lets the thread scroll underneath it.
-              <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-2 bg-gradient-to-t from-canvas from-80% to-canvas/0 px-2 pb-3 pt-5 sm:bottom-0 sm:pb-5">
+              <div
+                ref={dockRef}
+                className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-2 bg-gradient-to-t from-canvas from-80% to-canvas/0 px-2 pb-3 pt-5 sm:bottom-0 sm:pb-5">
                 {submitError && (
                   <Notice tone="err" title={submitError.message} className="mb-2">
                     {submitError.hint}

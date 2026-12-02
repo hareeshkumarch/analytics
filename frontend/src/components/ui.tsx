@@ -25,8 +25,12 @@ export function cx(...parts: (string | false | null | undefined)[]): string {
 // out in full because Tailwind only generates classes it can read as literal text.
 const btnBase =
   "inline-flex shrink-0 select-none items-center justify-center rounded-md font-medium transition-[color,background-color,box-shadow,transform] duration-100 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:scale-100 [&:disabled:has([data-spinner])]:cursor-progress [&:disabled:has([data-spinner])]:opacity-100";
-const btnMd = "min-h-[32px] gap-1.5 px-3 text-base";
-const btnSmSize = "min-h-[28px] gap-1.5 px-2.5 text-sm";
+/** On touch screens (a coarse pointer), makes a control at least 44px tall; mouse and trackpad sizes are unchanged. */
+export const coarseTallCls = "[@media(pointer:coarse)]:min-h-11";
+/** The same for a square icon-only control: 44 by 44 on touch screens. */
+export const coarseSquareCls = "[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11";
+const btnMd = `min-h-[32px] ${coarseTallCls} gap-1.5 px-3 text-base`;
+const btnSmSize = `min-h-[28px] ${coarseTallCls} gap-1.5 px-2.5 text-sm`;
 const solid =
   "bg-accent text-on-accent hover:bg-accent-hover active:bg-accent disabled:bg-ink/[0.12] disabled:text-ink/45 disabled:hover:bg-ink/[0.12] [&:disabled:has([data-spinner])]:bg-accent [&:disabled:has([data-spinner])]:text-on-accent";
 /** Fill, edge and hover shared by every outlined control: secondary buttons, suggestion chips, icon buttons. */
@@ -41,7 +45,7 @@ const quietFill =
 const quiet = `text-ink ${quietFill}`;
 
 /** A suggested question or other tappable chip whose label may wrap: outlined like a secondary button. */
-export const chipBtnCls = `${outlineCls} ${outlineOff} inline-flex min-h-[32px] items-center rounded-md px-2.5 py-1.5 text-left text-base text-ink transition-[color,background-color,box-shadow,transform] duration-100 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:scale-100`;
+export const chipBtnCls = `${outlineCls} ${outlineOff} inline-flex min-h-[32px] ${coarseTallCls} items-center rounded-md px-2.5 py-1.5 text-left text-base text-ink transition-[color,background-color,box-shadow,transform] duration-100 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:scale-100`;
 /** The pressed chip in a row of `chipBtnCls` chips (the landing page's example questions): inverted, so the one in force is unmistakable. */
 export const chipBtnOnCls = "!bg-ink !text-canvas !ring-ink";
 /**
@@ -49,13 +53,9 @@ export const chipBtnOnCls = "!bg-ink !text-canvas !ring-ink";
  * needs about 6px of free space around it, or the widened areas of neighbours overlap.
  */
 export const touchAreaCls = "relative before:absolute before:-inset-1.5 before:content-['']";
-/** On touch screens (a coarse pointer), makes a control at least 44px tall; mouse and trackpad sizes are unchanged. */
-export const coarseTallCls = "[@media(pointer:coarse)]:min-h-11";
 /** A 28px icon-only button with no edge: dismiss, clear. Always give it an aria-label. */
-export const iconBtnCls =
-  "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]";
-const textBtnBase =
-  "inline-flex min-h-[28px] cursor-pointer items-center rounded-sm text-secondary underline decoration-border-strong underline-offset-4 transition-colors hover:text-ink hover:decoration-ink";
+export const iconBtnCls = `inline-flex h-7 w-7 ${coarseSquareCls} shrink-0 items-center justify-center rounded-md text-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]`;
+const textBtnBase = `inline-flex min-h-[28px] ${coarseTallCls} cursor-pointer items-center rounded-sm text-secondary underline decoration-border-strong underline-offset-4 transition-colors hover:text-ink hover:decoration-ink`;
 /** A small underlined text action under a chart or table ("Show data", "View source query"). */
 export const textBtnCls = `${textBtnBase} text-xs`;
 /** The same text action at 13px, beside a toolbar or inside a form ("Show formulas"). */
@@ -93,8 +93,8 @@ export const btn = {
   /** The landing page's top-bar action: a firm 1px frame with no fill; on hover the frame turns solid ink over a faint tint. */
   frame: `${btnBase} ${btnMd} text-ink ring-1 ring-inset ring-ink/70 hover:bg-ink/[0.06] hover:ring-ink`,
   /** Square icon-only button at the default height. */
-  icon: `${btnBase} h-8 w-8 ${outlined}`,
-  link: "inline-flex min-h-[32px] items-center gap-1.5 px-1 text-sm font-medium text-ink underline decoration-border-strong underline-offset-4 hover:decoration-ink",
+  icon: `${btnBase} h-8 w-8 ${coarseSquareCls} ${outlined}`,
+  link: `inline-flex min-h-[32px] ${coarseTallCls} items-center gap-1.5 px-1 text-sm font-medium text-ink underline decoration-border-strong underline-offset-4 hover:decoration-ink`,
 };
 
 export const btnSm = {
@@ -125,9 +125,9 @@ export const inputBaseCls =
   "w-full rounded-md border border-border-strong bg-surface px-2.5 text-[16px] sm:text-base text-ink placeholder:text-secondary transition-shadow focus:border-focus focus:outline-none focus:ring-[3px] focus:ring-focus/15 disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-err dark:bg-ink/[0.05]";
 
 /** Default 32px field. */
-export const inputCls = `min-h-[32px] ${inputBaseCls}`;
+export const inputCls = `min-h-[32px] ${coarseTallCls} ${inputBaseCls}`;
 /** 28px field for filter bars, next to small buttons and chips. */
-export const inputSmCls = `min-h-[32px] sm:h-7 sm:min-h-[28px] ${inputBaseCls}`;
+export const inputSmCls = `min-h-[32px] sm:h-7 sm:min-h-[28px] ${coarseTallCls} ${inputBaseCls}`;
 
 export const cardCls = "rounded-xl border border-border bg-surface";
 
@@ -307,7 +307,7 @@ export function SearchInput({
         placeholder={placeholder}
         className={cx(
           dense ? inputSmCls : inputCls,
-          "pl-8 pr-8",
+          "pl-8 pr-8 [@media(pointer:coarse)]:pr-12",
           "[&::-webkit-search-cancel-button]:hidden"
         )}
       />
@@ -362,6 +362,7 @@ export function FilterChips<T extends string>({
             onClick={() => onChange(o.value)}
             className={cx(
               "relative inline-flex min-h-[28px] items-center gap-1.5 whitespace-nowrap rounded-md transition-colors",
+              coarseTallCls,
               fill ? "flex-auto justify-center px-1.5 text-xs" : "px-2.5 text-sm",
               active
                 ? cx("font-medium text-ink", !slide.ready && selectedCls)
@@ -409,7 +410,7 @@ export function Details({ summary, children, className = "" }: { summary: string
     <details className={cx("group", className)}>
       <summary
         id={id}
-        className="inline-flex min-h-[32px] cursor-pointer list-none items-center gap-1.5 px-1 text-sm text-secondary transition-colors hover:text-ink [&::-webkit-details-marker]:hidden"
+        className={cx("inline-flex min-h-[32px] cursor-pointer list-none items-center gap-1.5 px-1 text-sm text-secondary transition-colors hover:text-ink [&::-webkit-details-marker]:hidden", coarseTallCls)}
       >
         <Icon name="chevron-right" className="h-3 w-3 transition-transform group-open:rotate-90" />
         {summary}

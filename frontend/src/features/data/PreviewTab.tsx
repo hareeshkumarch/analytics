@@ -2,13 +2,16 @@
 
 import React, { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { EmptyState, Notice, Skeleton, btn, cx, dialogCls, overlayCls } from "@/components/ui";
+import { EmptyState, Notice, Skeleton, btn, coarseTallCls, cx, dialogCls, overlayCls } from "@/components/ui";
 import { errorHint, errorMessage } from "@/lib/api/client";
 import { useReturnFocus } from "@/lib/focus";
 import { useSnapshotPreview } from "@/lib/api/snapshots";
 import { toast } from "@/lib/toast";
 import type { SnapshotSummary } from "@/lib/workspace";
 import { DataTable, cellCls, rowCls } from "@/features/data/DataTable";
+
+/** Rows that Page Up and Page Down move by in the preview grid. */
+const PAGE_ROWS = 10;
 
 interface InspectedCell {
   column: string;
@@ -31,27 +34,50 @@ function formatCellValue(value: unknown): { text: string; formatted: string } {
   return { text: str, formatted: str };
 }
 
+/**
+ * One cell of the preview. Only one cell in the table is in the Tab order at a time (`tabbable`); the arrow keys move
+ * between cells (see `PreviewTab`), so a 100-row preview is one Tab stop instead of a thousand. The button fills the
+ * whole cell, so a tap anywhere in it opens the value.
+ */
 function Cell({
   value,
   column,
-  rowIndex,
+  row,
+  col,
+  tabbable,
+  onFocusCell,
+  onMove,
   onInspect,
 }: {
   value: unknown;
   column: string;
-  rowIndex: number;
+  row: number;
+  col: number;
+  tabbable: boolean;
+  onFocusCell: (row: number, col: number) => void;
+  onMove: (e: React.KeyboardEvent<HTMLButtonElement>, row: number, col: number) => void;
   onInspect: (cell: InspectedCell) => void;
 }) {
-  if (value === null || value === undefined) return <td className={cx(cellCls, "italic text-secondary")}>null</td>;
-  const { text, formatted } = formatCellValue(value);
+  const empty = value === null || value === undefined;
+  const { text, formatted } = empty ? { text: "null", formatted: "null" } : formatCellValue(value);
   const truncated = text.length > 32 || text.includes("\n");
   return (
-    <td className={cx(cellCls, "max-w-[280px]")}>
+    <td className="max-w-[280px] p-0">
       <button
         type="button"
-        onClick={() => onInspect({ column, rowIndex, text, formatted })}
-        title={truncated ? "Click to inspect full value" : undefined}
-        className="block w-full truncate whitespace-nowrap text-left hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        data-cell={`${row}:${col}`}
+        tabIndex={tabbable ? 0 : -1}
+        aria-disabled={empty || undefined}
+        onFocus={() => onFocusCell(row, col)}
+        onKeyDown={(e) => onMove(e, row, col)}
+        onClick={empty ? undefined : () => onInspect({ column, rowIndex: row, text, formatted })}
+        title={truncated ? "Select to see the full value" : undefined}
+        className={cx(
+          cellCls,
+          coarseTallCls,
+          "block w-full truncate whitespace-nowrap text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus",
+          empty ? "cursor-default italic text-secondary" : "hover:underline",
+        )}
       >
         {text}
       </button>
@@ -64,6 +90,7 @@ export function PreviewTab({ snapshot, table }: { snapshot: SnapshotSummary; tab
   const total = snapshot.table_details?.find((t) => t.name === table)?.row_count;
   const [inspected, setInspected] = useState<InspectedCell | null>(null);
   const returnFocus = useReturnFocus(Boolean(inspected));
+  const [current, setCurrent] = useState({ table, row: 0, col: 0 });
 
   if (preview.isLoading) return <Skeleton className="h-56" />;
   if (preview.error || !preview.data) {
@@ -84,16 +111,53 @@ export function PreviewTab({ snapshot, table }: { snapshot: SnapshotSummary; tab
 
   const { columns, rows, row_count } = preview.data;
   if (!rows.length) return <EmptyState title="This table has no rows" body="The import succeeded, but the source table was empty." />;
+  // The cell in the Tab order: the last one focused, back to the first when another table is shown or rows shrink.
+  const at = current.table === table ? current : { table, row: 0, col: 0 };
+  const activeRow = Math.min(at.row, rows.length - 1);
+  const activeCol = Math.min(at.col, columns.length - 1);
+
+  function moveFocus(e: React.KeyboardEvent<HTMLButtonElement>, row: number, col: number) {
+    const lastRow = rows.length - 1;
+    const lastCol = columns.length - 1;
+    const next: Record<string, [number, number]> = {
+      ArrowUp: [row - 1, col],
+      ArrowDown: [row + 1, col],
+      ArrowLeft: [row, col - 1],
+      ArrowRight: [row, col + 1],
+      PageUp: [row - PAGE_ROWS, col],
+      PageDown: [row + PAGE_ROWS, col],
+      Home: e.ctrlKey ? [0, 0] : [row, 0],
+      End: e.ctrlKey ? [lastRow, lastCol] : [row, lastCol],
+    };
+    const target = next[e.key];
+    if (!target) return;
+    e.preventDefault();
+    const r = Math.max(0, Math.min(lastRow, target[0]));
+    const c = Math.max(0, Math.min(lastCol, target[1]));
+    e.currentTarget.closest("table")?.querySelector<HTMLElement>(`[data-cell="${r}:${c}"]`)?.focus();
+  }
+
   return (
     <div className="space-y-3">
       <p className="text-sm text-body">
-        First {row_count.toLocaleString()} {total != null ? `of ${total.toLocaleString()} ` : ""}rows · click any cell to inspect
+        First {row_count.toLocaleString()} {total != null ? `of ${total.toLocaleString()} ` : ""}rows · select any cell to see its full value; the
+        arrow keys move between cells
       </p>
       <DataTable label={`Preview of ${table}`} head={columns} rawHead scrollY minWidth="min-w-max">
         {rows.map((row, i) => (
           <tr key={i} className={rowCls}>
-            {columns.map((c) => (
-              <Cell key={c} column={c} rowIndex={i} value={row[c]} onInspect={setInspected} />
+            {columns.map((c, j) => (
+              <Cell
+                key={c}
+                column={c}
+                row={i}
+                col={j}
+                value={row[c]}
+                tabbable={i === activeRow && j === activeCol}
+                onFocusCell={(r, col) => setCurrent({ table, row: r, col })}
+                onMove={moveFocus}
+                onInspect={setInspected}
+              />
             ))}
           </tr>
         ))}

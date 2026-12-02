@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useId, useMemo, useState } from "react";
-import { btn, btnSm, cx, inputCls, segmentTrackCls, selectedCls } from "@/components/ui";
+import { btn, btnSm, coarseTallCls, cx, inputCls, segmentTrackCls, selectedCls } from "@/components/ui";
 import {
   ConnectorDef,
   DetectedFormat,
@@ -152,6 +152,7 @@ export function FileSource({
               onClick={() => source.setMode(tab.key)}
               className={cx(
                 "min-h-[28px] rounded px-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+                coarseTallCls,
                 active ? cx(selectedCls, "text-ink") : "text-secondary hover:text-ink",
               )}
             >

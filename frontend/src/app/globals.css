@@ -170,6 +170,50 @@ td {
   outline: none;
 }
 
+/* A DataTable with `stack` reads as a list of small blocks on phones: the row's lead cell on its own line, then each
+   other value under its column name (the cell's data-label), so no figure sits off-screen to the right. */
+@media (max-width: 639.98px) {
+  .table-stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .table-stack tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem 1rem;
+    padding: 0.75rem 0.875rem;
+  }
+  .table-stack tbody td {
+    display: block;
+    max-width: none;
+    padding: 0;
+    text-align: left;
+  }
+  .table-stack tbody td[data-stack-lead] {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+  .table-stack tbody td[data-stack-wide] {
+    grid-column: 1 / -1;
+  }
+  .table-stack tbody td[data-stack-hide] {
+    display: none;
+  }
+  .table-stack tbody td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+    font-size: 12px;
+    font-style: normal;
+    line-height: 1.5;
+    color: rgb(var(--muted));
+  }
+}
+
 /* An answer leads with its first sentence, which carries the key figure in bold with its citation (AskThreadTurn):
    a size up and in ink, so the figure is read in its own sentence instead of standing alone without a label. */
 .answer-lead > div > p:first-child {

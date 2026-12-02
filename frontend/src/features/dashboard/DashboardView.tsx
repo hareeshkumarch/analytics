@@ -514,7 +514,7 @@ export function DashboardView() {
                     <h2 className="min-w-0 flex-1 text-md font-semibold leading-snug text-ink">
                       <Link
                         href={`/ask?run=${encodeURIComponent(run?.run_id ?? pin.run_id)}`}
-                        className="rounded-sm decoration-border-strong underline-offset-4 hover:underline"
+                        className="rounded-sm decoration-border-strong underline-offset-4 hover:underline [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center"
                       >
                         {pin.title}
                       </Link>

@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Icon } from "@/components/Icon";
+import { coarseSquareCls, cx } from "@/components/ui";
 import { useToastStore } from "@/lib/toast";
 
 /**
@@ -33,7 +34,7 @@ export function Toaster() {
             type="button"
             onClick={() => dismiss(t.id)}
             aria-label="Dismiss"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]"
+            className={cx("flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]", coarseSquareCls)}
           >
             <Icon name="x" className="h-3.5 w-3.5" />
           </button>

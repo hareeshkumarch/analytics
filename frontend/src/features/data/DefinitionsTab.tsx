@@ -229,6 +229,8 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
       ) : (
         <DataTable
           label="What Ask can count"
+          minWidth="sm:min-w-[560px]"
+          stack
           head={[
             "Name",
             "What it counts",
@@ -246,7 +248,7 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
             };
             return (
               <tr key={m.metric_id} className={cx(rowCls, removed && "opacity-50")}>
-                <td className={cx(cellCls, "font-medium text-ink")}>
+                <td data-stack-lead="" className={cx(cellCls, "font-medium text-ink")}>
                   {editing && !removed ? (
                     <input
                       aria-label={`Metric name for ${m.display_name}`}
@@ -264,9 +266,9 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
                     <span className={removed ? "line-through" : undefined}>{m.display_name}</span>
                   )}
                 </td>
-                <td className={cx(cellCls, "text-body")}>{describeMetric(m.expression, m.grain)}</td>
-                {showFormulas && <td className={cx(cellCls, "font-mono text-xs text-body")}>{m.expression}</td>}
-                <td className={cx(cellCls, "text-secondary")}>
+                <td data-label="What it counts" data-stack-wide="" className={cx(cellCls, "text-body")}>{describeMetric(m.expression, m.grain)}</td>
+                {showFormulas && <td data-label="Formula" data-stack-wide="" className={cx(cellCls, "font-mono text-xs text-body")}>{m.expression}</td>}
+                <td data-label={editing ? "Unit / Currency" : "Unit"} className={cx(cellCls, "text-secondary")}>
                   {editing && !removed ? (
                     <div className="flex items-center gap-1.5">
                       <input

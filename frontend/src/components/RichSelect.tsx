@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
-import { inputSmCls, outlineCls, popoverCls } from "@/components/ui";
+import { coarseTallCls, inputSmCls, outlineCls, popoverCls } from "@/components/ui";
 import type { RichOption } from "@/lib/types";
 
 export type { RichOption };
@@ -208,7 +208,7 @@ export function RichSelect({
         disabled={disabled}
         onClick={() => (open ? setOpen(false) : openList())}
         onKeyDown={handleKeyDown}
-        className={`flex w-full items-center justify-between gap-1.5 rounded-md text-left text-base text-ink transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+        className={`flex w-full items-center justify-between gap-1.5 rounded-md text-left text-base text-ink transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${coarseTallCls} ${
           dense
             ? // Filter-bar selectors are 28px and outlined like the small buttons beside them, so they read as controls.
               `h-7 px-2.5 font-medium ${outlineCls} ${open ? "!bg-panel !ring-ink/50 dark:!bg-ink/[0.12]" : ""}`

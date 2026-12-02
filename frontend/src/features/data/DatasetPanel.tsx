@@ -8,7 +8,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { HScroll } from "@/components/HScroll";
 import { RichSelect } from "@/components/RichSelect";
 import { Icon } from "@/components/Icon";
-import { Notice, Spinner, btn, cardCls, cx, dangerConfirmBtnCls } from "@/components/ui";
+import { Notice, Spinner, btn, cardCls, coarseTallCls, cx, dangerConfirmBtnCls } from "@/components/ui";
 import { ApiError, errorMessage } from "@/lib/api/client";
 import { useSemantics } from "@/lib/api/semantics";
 import { deleteSnapshot } from "@/lib/api/snapshots";
@@ -291,6 +291,7 @@ export function DatasetPanel({
                 onKeyDown={(e) => handleTabKey(e, i)}
                 className={cx(
                   "-mb-px inline-flex min-h-[40px] items-center gap-1.5 border-b-2 px-3.5 text-sm transition-colors",
+                  coarseTallCls,
                   active ? "border-accent font-medium text-ink" : "border-transparent text-secondary hover:text-ink"
                 )}
               >

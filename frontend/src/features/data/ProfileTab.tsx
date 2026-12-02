@@ -12,10 +12,10 @@ function typeText(c: ColumnDetail | undefined): string {
   return [c.type, c.currency, c.leading_zero_id && "leading zeros kept", c.note].filter(Boolean).join(" · ");
 }
 
-function Bound({ value }: { value: string | null }) {
-  if (value === null) return <td className={cx(cellCls, "text-secondary")}>—</td>;
+function Bound({ label, value }: { label: string; value: string | null }) {
+  if (value === null) return <td data-label={label} className={cx(cellCls, "text-secondary")}>—</td>;
   return (
-    <td className={cx(cellCls, "max-w-[200px] truncate font-mono text-xs")} title={value}>
+    <td data-label={label} className={cx(cellCls, "max-w-[200px] truncate font-mono text-xs")} title={value}>
       {value}
     </td>
   );
@@ -66,17 +66,18 @@ export function ProfileTab({ snapshot, table }: { snapshot: SnapshotSummary; tab
           "Min",
           "Max",
         ]}
-        minWidth="min-w-[760px]"
+        minWidth="sm:min-w-[760px]"
+        stack
       >
         {columns.map((c) => (
           <tr key={c.column_name} className={rowCls}>
-            <td className={cx(cellCls, "font-mono text-sm text-ink")}>{c.column_name}</td>
-            <td className={cx(cellCls, "font-mono text-xs text-secondary")}>{typeText(types.get(c.column_name))}</td>
-            <td className={cx(cellCls, "text-right tabular-nums")}>{c.null_count.toLocaleString()}</td>
-            <td className={cx(cellCls, "text-right tabular-nums")}>{c.distinct_count.toLocaleString()}</td>
-            <td className={cx(cellCls, "text-right tabular-nums")}>{c.duplicate_count.toLocaleString()}</td>
-            <Bound value={c.min_value} />
-            <Bound value={c.max_value} />
+            <td data-stack-lead="" className={cx(cellCls, "font-mono text-sm text-ink")}>{c.column_name}</td>
+            <td data-label="Type" className={cx(cellCls, "font-mono text-xs text-secondary")}>{typeText(types.get(c.column_name))}</td>
+            <td data-label="Nulls" className={cx(cellCls, "text-right tabular-nums")}>{c.null_count.toLocaleString()}</td>
+            <td data-label="Distinct" className={cx(cellCls, "text-right tabular-nums")}>{c.distinct_count.toLocaleString()}</td>
+            <td data-label="Duplicates" className={cx(cellCls, "text-right tabular-nums")}>{c.duplicate_count.toLocaleString()}</td>
+            <Bound label="Min" value={c.min_value} />
+            <Bound label="Max" value={c.max_value} />
           </tr>
         ))}
       </DataTable>

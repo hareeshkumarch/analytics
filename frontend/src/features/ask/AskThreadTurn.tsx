@@ -8,7 +8,7 @@ import { AnswerVerification, OutcomeBadge } from "@/components/AnswerVerificatio
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Icon } from "@/components/Icon";
 import { EvidenceContext, SafeMarkdown } from "@/components/SafeMarkdown";
-import { Badge, Details, Notice, Spinner, btn, btnSm, chipBtnCls, cx, dangerConfirmBtnCls } from "@/components/ui";
+import { Badge, Details, Notice, Spinner, btn, btnSm, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls } from "@/components/ui";
 import { AnswerMenu } from "@/features/ask/AnswerMenu";
 import {
   BUDGET_RESOURCES,
@@ -456,7 +456,7 @@ export function AskThreadTurn({
                 aria-expanded={techOpen}
                 aria-controls={techOpen ? techId : undefined}
                 onClick={() => setTechOpen((open) => !open)}
-                className="ml-auto inline-flex min-h-[32px] items-center gap-1.5 px-1 text-sm text-secondary transition-colors hover:text-ink"
+                className={cx("ml-auto inline-flex min-h-[32px] items-center gap-1.5 px-1 text-sm text-secondary transition-colors hover:text-ink", coarseTallCls)}
               >
                 <Icon name="chevron-right" className={cx("h-3 w-3 transition-transform", techOpen && "rotate-90")} />
                 Technical details

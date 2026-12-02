@@ -11,7 +11,7 @@ import { HScroll } from "@/components/HScroll";
 import { LogoMark } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Toaster } from "@/components/Toaster";
-import { Notice, Spinner, btn, cx, navActiveCls, navIdleCls } from "@/components/ui";
+import { Notice, Spinner, btn, coarseTallCls, cx, navActiveCls, navIdleCls } from "@/components/ui";
 import { useHealth, useReady, useServerDown } from "@/lib/workspace";
 
 // Order follows the user journey: ask, bring in data, keep answers, watch spend, configure.
@@ -201,7 +201,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   key={item.href}
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`inline-flex min-h-[32px] shrink-0 items-center rounded-md px-3 text-base transition-colors ${
+                  className={`inline-flex min-h-[32px] ${coarseTallCls} shrink-0 items-center rounded-md px-3 text-base transition-colors ${
                     active ? `${navActiveCls} font-medium` : `text-ink ${navIdleCls}`
                   }`}
                 >

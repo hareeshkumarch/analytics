@@ -6,7 +6,7 @@ import { Icon } from "@/components/Icon";
 import { apiFetch, errorHint, errorMessage } from "@/lib/api/client";
 import { RichSelect, RichOption } from "@/components/RichSelect";
 import { PageHeader } from "@/components/PageHeader";
-import { Badge, Notice, Spinner, btn, btnSm, cardCls, cx, dangerConfirmBtnCls, iconBtnCls, inputCls, popoverCls, sectionTitleCls } from "@/components/ui";
+import { Badge, Notice, Spinner, btn, btnSm, cardCls, coarseTallCls, cx, dangerConfirmBtnCls, iconBtnCls, inputCls, popoverCls, sectionTitleCls } from "@/components/ui";
 import { ProviderLogo } from "@/components/ConnectorLogo";
 import { BusinessTimezone } from "@/features/settings/BusinessTimezone";
 import { IncidentControls, providerSwitchId, useOpsSwitches } from "@/features/settings/IncidentControls";
@@ -442,7 +442,7 @@ export function SettingsView() {
             placeholder="Paste API key"
             autoComplete="new-password"
             spellCheck={false}
-            className={cx(inputCls, "pr-10")}
+            className={cx(inputCls, "pr-10 [@media(pointer:coarse)]:pr-12")}
           />
           <button
             type="button"
@@ -715,7 +715,7 @@ export function SettingsView() {
                 aria-expanded={rolesExpanded}
                 aria-controls="routing-custom-roles"
                 onClick={() => setCustomRolesOpen((o) => !o)}
-                className="flex min-h-[32px] w-full items-center justify-between gap-2 rounded-md text-left text-sm font-medium text-body transition-colors hover:text-ink disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-body"
+                className={cx("flex min-h-[32px] w-full items-center justify-between gap-2 rounded-md text-left text-sm font-medium text-body transition-colors hover:text-ink disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-body", coarseTallCls)}
               >
                 <span className="flex items-center gap-2">
                   <span>Choose models for each step</span>

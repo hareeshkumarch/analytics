@@ -6,7 +6,7 @@ import { ConnectorLogo, ProviderLogo } from "@/components/ConnectorLogo";
 import { Icon, type IconName } from "@/components/Icon";
 import { LogoMark } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { btn, btnLg, coarseTallCls, cx, navActiveCls, popoverCls, touchAreaCls } from "@/components/ui";
+import { btn, btnLg, coarseTallCls, cx, navActiveCls, popoverCls } from "@/components/ui";
 import { LandingAsk } from "@/features/landing/LandingAsk";
 import { LandingPath } from "@/features/landing/LandingPath";
 import { Reveal, prefersReducedMotion, useInViewOnce, useIsoLayoutEffect } from "@/features/landing/motion";
@@ -337,11 +337,11 @@ function LandingNav() {
               <ProductMenu />
               {sectionLink(SECTIONS[3])}
             </nav>
-            {/* On touch screens each control's touch area reaches 44px through an invisible edge (touchAreaCls), so
-                the row keeps one visible height; the wider gap keeps those areas from overlapping. */}
+            {/* On touch screens the buttons grow to 44px, and the theme icon reaches 44px through an invisible edge
+                (touchAreaCls); the wider gap keeps that edge from overlapping its neighbour. */}
             <div className="flex items-center gap-1.5 lg:ml-auto [@media(pointer:coarse)]:gap-3">
               <ThemeToggle compact />
-              <Link href="/ask" className={cx(btn.frame, touchAreaCls)}>
+              <Link href="/ask" className={btn.frame}>
                 Open app
               </Link>
               <button
@@ -351,7 +351,7 @@ function LandingNav() {
                 aria-expanded={menuOpen}
                 aria-controls="landing-menu"
                 onClick={() => setMenuOpen((open) => !open)}
-                className={cx(btn.icon, touchAreaCls, "lg:hidden")}
+                className={cx(btn.icon, "lg:hidden")}
               >
                 <Icon name={menuOpen ? "x" : "menu"} className="h-4 w-4" />
               </button>

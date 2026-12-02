@@ -2,7 +2,7 @@
 
 import React from "react";
 import { Icon } from "@/components/Icon";
-import { Badge } from "@/components/ui";
+import { Badge, coarseTallCls, cx } from "@/components/ui";
 import type { CriterionOut } from "@/lib/api/types";
 
 export type Criterion = Pick<CriterionOut, "criterion" | "status"> & Partial<Pick<CriterionOut, "detail">>;
@@ -42,7 +42,7 @@ export function AnswerVerification({ outcome, criteria }: { outcome: string | nu
   return (
     <section aria-label="Answer checks" className="mt-4">
       <details open={passed < checked || undefined} className="group text-sm">
-        <summary className="flex min-h-[32px] cursor-pointer list-none items-center gap-2 text-secondary hover:text-ink [&::-webkit-details-marker]:hidden">
+        <summary className={cx("flex min-h-[32px] cursor-pointer list-none items-center gap-2 text-secondary hover:text-ink [&::-webkit-details-marker]:hidden", coarseTallCls)}>
           <Icon name="check" className="h-3.5 w-3.5" strokeWidth={2.25} />
           <span>
             {passed} of {checked} checks passed

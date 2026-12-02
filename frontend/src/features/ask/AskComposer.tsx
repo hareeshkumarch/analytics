@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ConnectorLogo, logoIdForFamily } from "@/components/ConnectorLogo";
 import { Icon } from "@/components/Icon";
 import { RichSelect } from "@/components/RichSelect";
-import { Badge, Spinner, btn, cx, segmentTrackCls, selectedCls, useSlidingIndicator } from "@/components/ui";
+import { Badge, Spinner, btn, coarseSquareCls, coarseTallCls, cx, segmentTrackCls, selectedCls, useSlidingIndicator } from "@/components/ui";
 import type { SnapshotOut } from "@/lib/api/types";
 import { PRESET_SUMMARY } from "@/lib/routing";
 import type { RunMode } from "@/lib/types";
@@ -14,8 +14,7 @@ import { datasetLabel, datasetTables } from "@/lib/workspace";
 /** The question box's raised card, with a blue inset ring while it has focus. */
 const composerCardCls =
   "bg-popover shadow-composer focus-within:shadow-[0_4px_20px_rgb(0_0_0/0.075),inset_0_0_0_2px_rgb(var(--focus))]";
-const sendBtnCls =
-  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand text-on-accent transition-[background-color,color,transform] duration-100 ease-out hover:bg-brand-hover enabled:active:scale-95 disabled:cursor-not-allowed disabled:bg-ink/[0.12] disabled:text-ink/45";
+const sendBtnCls = `inline-flex h-8 w-8 ${coarseSquareCls} shrink-0 items-center justify-center rounded-md bg-brand text-on-accent transition-[background-color,color,transform] duration-100 ease-out hover:bg-brand-hover enabled:active:scale-95 disabled:cursor-not-allowed disabled:bg-ink/[0.12] disabled:text-ink/45`;
 
 interface AskComposerProps {
   variant: "new" | "followup";
@@ -138,6 +137,7 @@ export function AskComposer({
           className={cx(
             "w-full resize-none bg-transparent px-2 pt-1.5 text-[16px] sm:text-md leading-[21px] placeholder:text-secondary focus:outline-none",
             isFollowUp ? "min-h-[36px]" : "min-h-[50px]",
+            coarseTallCls,
             canAsk ? "text-ink" : "text-secondary",
           )}
         />
@@ -160,6 +160,7 @@ export function AskComposer({
                   title={mode === "quick" ? "One focused analysis step" : "Plans several steps and reviews the evidence"}
                   className={cx(
                     "relative min-h-[28px] rounded px-2.5 text-sm font-medium capitalize transition-colors",
+                    coarseTallCls,
                     runMode === mode
                       ? cx("text-ink", !modeSlide.ready && selectedCls)
                       : "text-secondary hover:text-ink",
@@ -195,7 +196,9 @@ export function AskComposer({
                 />
               </div>
             ) : selectedSnapshot ? (
-              <span className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md border border-border bg-panel/60 px-2.5 text-sm text-secondary">
+              // Shown only, not chosen here; on phones the thread's own heading line names the dataset, so the box keeps
+              // to one row of controls.
+              <span className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md border border-border bg-panel/60 px-2.5 text-sm text-secondary max-sm:hidden">
                 <ConnectorLogo id={logoIdForFamily(selectedSnapshot.source_family) ?? "file"} size="sm" />
                 <span className="max-w-[180px] truncate text-body">
                   {datasetLabel(selectedSnapshot)} · v{selectedSnapshot.version}
@@ -276,7 +279,7 @@ export function ClarificationReply({
           e.currentTarget.form?.requestSubmit();
         }}
         placeholder="Answer the question above…"
-        className="min-h-[36px] w-full resize-none bg-transparent px-2 pt-1.5 text-[16px] leading-[21px] text-ink placeholder:text-secondary focus:outline-none sm:text-md"
+        className={cx("min-h-[36px] w-full resize-none bg-transparent px-2 pt-1.5 text-[16px] leading-[21px] text-ink placeholder:text-secondary focus:outline-none sm:text-md", coarseTallCls)}
       />
       <div className="flex shrink-0 items-center gap-2.5">
         <span className="hidden text-xs text-secondary sm:inline" title="Shift + Enter starts a new line">

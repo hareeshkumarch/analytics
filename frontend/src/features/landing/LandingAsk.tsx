@@ -3,7 +3,7 @@
 import React, { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/Icon";
-import { btnLg, chipBtnCls, chipBtnOnCls, coarseTallCls, cx } from "@/components/ui";
+import { btnLg, chipBtnCls, chipBtnOnCls, cx } from "@/components/ui";
 import { FIGURES, type FigureId } from "@/features/landing/figures";
 import { LandingCloud } from "@/features/landing/LandingCloud";
 
@@ -87,7 +87,7 @@ export function LandingAsk() {
             type="button"
             aria-pressed={f.id === figure.id && question === f.question}
             onClick={() => pick(f.id)}
-            className={cx(chipBtnCls, coarseTallCls, f.id === figure.id && question === f.question && chipBtnOnCls)}
+            className={cx(chipBtnCls, f.id === figure.id && question === f.question && chipBtnOnCls)}
           >
             {f.label}
           </button>

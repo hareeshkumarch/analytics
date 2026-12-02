@@ -9,7 +9,7 @@ import { apiFetch, errorMessage } from "@/lib/api/client";
 import { RichSelect, RichOption } from "@/components/RichSelect";
 import { PageHeader } from "@/components/PageHeader";
 import { DataTable, SortDir } from "@/features/data/DataTable";
-import { Details, EmptyState, Skeleton, SkeletonRows, FilterChips, Notice, SearchInput, btn, btnSm, cardCls, cx, sectionTitleCls } from "@/components/ui";
+import { Details, EmptyState, Skeleton, SkeletonRows, FilterChips, Notice, SearchInput, btn, btnSm, cardCls, coarseTallCls, cx, sectionTitleCls } from "@/components/ui";
 import { providerLabel, relativeTime, useServerDown, useWorkspace } from "@/lib/workspace";
 import type { ModelUsageOut, RunUsageOut, ToolUsageOut, UsageOut } from "@/lib/api/types";
 
@@ -163,7 +163,7 @@ function ModelUsage({
       ) : shown.length === 0 ? (
         <EmptyState title="No model calls in this window" />
       ) : (
-        <DataTable label="Usage by model" minWidth="min-w-[720px]" head={[
+        <DataTable label="Usage by model" minWidth="sm:min-w-[720px]" stack head={[
             "Model",
             { label: `Share of ${barLabel}`, srOnly: true, className: "w-[28%]" },
             { label: "Calls", align: "right" },
@@ -173,16 +173,16 @@ function ModelUsage({
           ]}>
               {shown.map((m) => (
                 <tr key={`${m.provider_id}:${m.model_id}`} className="border-t border-border">
-                  <td className="px-3.5 py-3">
+                  <td data-stack-lead="" className="px-3.5 py-3">
                     <span className="block font-mono text-sm font-medium text-ink">{m.model_id}</span>
                     <span className="block text-xs text-secondary">{providerLabel(m.provider_id)}</span>
                   </td>
-                  <td className="px-3.5 py-3">
+                  <td data-stack-hide="" className="px-3.5 py-3">
                     <div className="h-2 overflow-hidden rounded-full bg-panel" aria-hidden="true">
                       <div className="h-full rounded-full bg-data-1" style={{ width: `${(value(m) / max) * 100}%` }} />
                     </div>
                   </td>
-                  <td className="px-3.5 py-3 text-right tabular-nums">
+                  <td data-label="Calls" className="px-3.5 py-3 text-right tabular-nums">
                     {m.calls.toLocaleString()}
                     {m.unsettled_calls > 0 && (
                       <span className="block text-xs text-secondary" title="Calls that failed or are still running">
@@ -190,8 +190,8 @@ function ModelUsage({
                       </span>
                     )}
                   </td>
-                  <td className="px-3.5 py-3 text-right tabular-nums">{m.total_tokens.toLocaleString()}</td>
-                  <td className="px-3.5 py-3 text-right tabular-nums">
+                  <td data-label="Tokens" className="px-3.5 py-3 text-right tabular-nums">{m.total_tokens.toLocaleString()}</td>
+                  <td data-label="Cost" className="px-3.5 py-3 text-right tabular-nums">
                     {m.cost_unknown ? (
                       <span className="text-secondary" title="This model has no declared price">
                         Unknown
@@ -200,7 +200,7 @@ function ModelUsage({
                       formatCost(Number(m.total_cost_usd) || 0)
                     )}
                   </td>
-                  <td className="px-3.5 py-3 text-right tabular-nums text-body">
+                  <td data-label="Avg latency" className="px-3.5 py-3 text-right tabular-nums text-body">
                     {m.avg_latency_ms === null ? "—" : `${(m.avg_latency_ms / 1000).toFixed(1)} s`}
                   </td>
                 </tr>
@@ -608,7 +608,7 @@ export function UsageView() {
                 }
               />
             ) : (
-              <DataTable label="Questions asked" minWidth="min-w-[720px]" head={[
+              <DataTable label="Questions asked" minWidth="sm:min-w-[720px]" stack head={[
                   sortable("When", "when"),
                   "Question",
                   "Mode",
@@ -622,25 +622,25 @@ export function UsageView() {
                       const cost = formatCost(Number(r.total_cost_usd) || 0);
                       return (
                         <tr key={r.run_id} className="border-t border-border align-top">
-                          <td className="whitespace-nowrap px-3.5 py-3 text-secondary" title={r.created_at ? new Date(r.created_at).toLocaleString() : undefined}>
+                          <td data-label="When" className="whitespace-nowrap px-3.5 py-3 text-secondary" title={r.created_at ? new Date(r.created_at).toLocaleString() : undefined}>
                             {relativeTime(r.created_at)}
                           </td>
-                          <td className="max-w-[320px] px-3.5 py-3">
-                            <Link href={`/ask?run=${encodeURIComponent(r.run_id)}`} className="line-clamp-2 text-ink underline decoration-border underline-offset-4 hover:decoration-ink" title={r.question ?? undefined}>
+                          <td data-stack-lead="" className="max-w-[320px] px-3.5 py-3">
+                            <Link href={`/ask?run=${encodeURIComponent(r.run_id)}`} className={cx("line-clamp-2 text-ink underline decoration-border underline-offset-4 hover:decoration-ink", coarseTallCls)} title={r.question ?? undefined}>
                               {r.question || "Untitled question"}
                             </Link>
                             {r.error && <span className="mt-0.5 line-clamp-1 block text-xs text-err">Failed: see the run for details</span>}
                           </td>
-                          <td className="px-3.5 py-3 capitalize text-body">{r.mode ?? "quick"}</td>
-                          <td className="whitespace-nowrap px-3.5 py-3">
+                          <td data-label="Mode" className="px-3.5 py-3 capitalize text-body">{r.mode ?? "quick"}</td>
+                          <td data-label="Status" className="whitespace-nowrap px-3.5 py-3">
                             <span className="inline-flex items-center gap-1.5 capitalize text-body">
                               <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT[status] ?? "bg-secondary"}`} />
                               {status === "awaiting_input" ? "Needs input" : status.replaceAll("_", " ")}
                             </span>
                           </td>
-                          <td className="px-3.5 py-3 text-right tabular-nums">{r.used_attempts}</td>
-                          <td className="px-3.5 py-3 text-right tabular-nums">{r.total_tokens.toLocaleString()}</td>
-                          <td className="px-3.5 py-3 text-right tabular-nums">
+                          <td data-label="Model calls" className="px-3.5 py-3 text-right tabular-nums">{r.used_attempts}</td>
+                          <td data-label="Tokens" className="px-3.5 py-3 text-right tabular-nums">{r.total_tokens.toLocaleString()}</td>
+                          <td data-label="Cost" className="px-3.5 py-3 text-right tabular-nums">
                             {r.incomplete ? (
                               <span className="whitespace-nowrap text-secondary" title="Some model calls had no declared price">
                                 {Number(r.total_cost_usd) < 0.01 ? "Partly priced" : `≥ ${cost}`}

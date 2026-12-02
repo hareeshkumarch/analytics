@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { btnSm, coarseTallCls, cx } from "@/components/ui";
+import { btnSm, cx } from "@/components/ui";
 import type { Figure } from "@/features/landing/figures";
 import { prefersReducedMotion, useInViewOnce } from "@/features/landing/motion";
 
@@ -392,7 +392,7 @@ export function LandingCloud({
             <span className="hidden [@media(hover:none)]:inline">Drag sideways to turn the dots. Tap to {gathered ? "scatter" : "gather"} them.</span>
           </span>
         </div>
-        <button type="button" onClick={onToggle} className={cx(btnSm.secondary, coarseTallCls, "absolute bottom-0 right-0")}>
+        <button type="button" onClick={onToggle} className={cx(btnSm.secondary, "absolute bottom-0 right-0")}>
           {gathered ? "Scatter into rows" : "Gather the answer"}
         </button>
       </div>
