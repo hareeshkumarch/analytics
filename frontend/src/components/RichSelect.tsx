@@ -13,7 +13,6 @@ interface RichSelectProps {
   options: RichOption[];
   onChange: (value: string) => void;
   placeholder?: string;
-  compact?: boolean;
   dense?: boolean;
   triggerClassName?: string;
   disabled?: boolean;
@@ -28,7 +27,6 @@ export function RichSelect({
   options,
   onChange,
   placeholder = "Select…",
-  compact = false,
   dense = false,
   triggerClassName = "",
   disabled = false,
@@ -218,11 +216,6 @@ export function RichSelect({
         <span id={`${id}-value`} className={`flex min-w-0 items-center gap-2 ${selected ? "" : "text-secondary"}`}>
           {selected?.icon}
           <span className="truncate">{selected ? selected.label : placeholder}</span>
-          {selected?.badge && !compact && (
-            <span className="hidden shrink-0 rounded-sm bg-canvas px-1.5 py-0.5 text-2xs font-medium uppercase tracking-wide text-secondary sm:inline">
-              {selected.badge}
-            </span>
-          )}
         </span>
         <Icon name="chevron-down" className={`h-3.5 w-3.5 shrink-0 text-secondary transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
@@ -284,9 +277,7 @@ export function RichSelect({
                     <div className="flex items-center gap-2">
                       <span className={`truncate ${isSelected ? "font-medium" : ""}`}>{opt.label}</span>
                       {opt.badge && (
-                        <span className="shrink-0 rounded-sm bg-surface px-1.5 py-0.5 text-2xs font-medium uppercase tracking-wide text-secondary ring-1 ring-border">
-                          {opt.badge}
-                        </span>
+                        <span className="shrink-0 text-xs text-secondary">{opt.badge}</span>
                       )}
                     </div>
                     {opt.sublabel && <div className="mt-0.5 line-clamp-2 text-xs leading-snug text-secondary">{opt.sublabel}</div>}

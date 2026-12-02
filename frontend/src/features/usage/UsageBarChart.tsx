@@ -2,7 +2,7 @@
 
 import React from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { useThemeColor } from "@/lib/theme";
+import { useChartTheme, useThemeColor } from "@/lib/theme";
 
 export function UsageBarChart({
   data,
@@ -17,11 +17,8 @@ export function UsageBarChart({
   formatAxis: (value: number) => string;
   formatValue: (value: number) => string;
 }) {
-  const gridColor = useThemeColor("border", "#E6E4DF");
-  const axisColor = useThemeColor("muted", "#787671");
+  const { grid: gridColor, axis: axisColor, tooltip } = useChartTheme();
   const barColor = useThemeColor("data-1", "#257DE0");
-  const popoverColor = useThemeColor("popover", "#FFFFFF");
-  const inkColor = useThemeColor("ink", "#111111");
   return (
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={data} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
@@ -31,7 +28,7 @@ export function UsageBarChart({
         <Tooltip
           cursor={{ fill: gridColor, fillOpacity: 0.45 }}
           formatter={(value) => [formatValue(Number(value)), seriesLabel]}
-          contentStyle={{ borderRadius: 4, border: `1px solid ${gridColor}`, background: popoverColor, color: inkColor, fontSize: 12, boxShadow: "0 8px 24px rgb(0 0 0 / 0.12)" }}
+          contentStyle={tooltip}
         />
         <Bar dataKey={dataKey} fill={barColor} maxBarSize={36} radius={[2, 2, 0, 0]} isAnimationActive={false} />
       </BarChart>

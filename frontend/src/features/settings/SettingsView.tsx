@@ -6,7 +6,7 @@ import { Icon } from "@/components/Icon";
 import { apiFetch, errorHint, errorMessage } from "@/lib/api/client";
 import { RichSelect, RichOption } from "@/components/RichSelect";
 import { PageHeader } from "@/components/PageHeader";
-import { Badge, Notice, Spinner, btn, btnSm, cardCls, coarseTallCls, cx, dangerConfirmBtnCls, iconBtnCls, inputCls, popoverCls, sectionTitleCls } from "@/components/ui";
+import { Badge, Notice, Skeleton, Spinner, btn, btnSm, cardCls, coarseTallCls, cx, dangerConfirmBtnCls, iconBtnCls, inputCls, popoverCls, sectionTitleCls } from "@/components/ui";
 import { ProviderLogo } from "@/components/ConnectorLogo";
 import { BusinessTimezone } from "@/features/settings/BusinessTimezone";
 import { IncidentControls, providerSwitchId, useOpsSwitches } from "@/features/settings/IncidentControls";
@@ -560,7 +560,7 @@ export function SettingsView() {
             </span>
           )}
         </div>
-        {isLoading && <div className="h-80 animate-pulse rounded bg-panel" aria-hidden="true" />}
+        {isLoading && <Skeleton className="h-80" />}
         {error && <Notice tone="err" title="Couldn't load providers">{errorMessage(error)}</Notice>}
         {data && data.providers.length > 0 && (
           <ul aria-label="Providers" className="divide-y divide-border rounded-lg border border-border text-sm">
@@ -795,7 +795,7 @@ export function SettingsView() {
                                 disabled={!routing.data}
                                 onClick={() => removeRoleModel(role, idx)}
                                 aria-label={`Remove ${modelId} from ${roleLabel}`}
-                                className={cx(CHIP_ICON_BTN, "ml-0.5 hover:!bg-err-soft hover:!text-err")}
+                                className={cx(CHIP_REMOVE_BTN, "ml-0.5")}
                               >
                                 ×
                               </button>
@@ -868,9 +868,11 @@ export function SettingsView() {
   );
 }
 
-/** 24px move/remove buttons inside a model chip. */
-const CHIP_ICON_BTN =
-  "inline-flex h-6 w-6 items-center justify-center rounded text-sm leading-none text-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent dark:hover:bg-ink/[0.1]";
+/** 24px move/remove buttons inside a model chip; remove turns red on hover. */
+const CHIP_ICON_BASE =
+  "inline-flex h-6 w-6 items-center justify-center rounded text-sm leading-none text-secondary transition-colors disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent";
+const CHIP_ICON_BTN = `${CHIP_ICON_BASE} hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]`;
+const CHIP_REMOVE_BTN = `${CHIP_ICON_BASE} hover:bg-err-soft hover:text-err`;
 
 /** Every model a provider offers: its name, which steps of an answer it is used for, and whether it can run now. */
 function ModelList({ models, hasKey }: { models: { id: string; roles: string[]; enabled: boolean }[]; hasKey: boolean }) {

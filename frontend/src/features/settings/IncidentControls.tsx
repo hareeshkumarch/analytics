@@ -4,7 +4,7 @@ import React, { useEffect, useId, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, errorMessage } from "@/lib/api/client";
-import { Badge, Notice, Spinner, btnSm, cardCls, cx, inputCls, sectionTitleCls, textBtnCls } from "@/components/ui";
+import { Badge, Notice, Skeleton, Spinner, btnSm, cardCls, cx, inputCls, sectionTitleCls, textBtnCls } from "@/components/ui";
 import { providerLabel } from "@/lib/workspace";
 import type { OpsSwitchListOut, OpsSwitchOut, SetOpsSwitchRequest } from "@/lib/api/types";
 
@@ -163,7 +163,7 @@ export function IncidentControls() {
           </span>
         </summary>
         <div className="mt-4 space-y-4">
-          {query.isLoading && <div className="h-16 animate-pulse rounded bg-panel" aria-hidden="true" />}
+          {query.isLoading && <Skeleton className="h-16" />}
           {query.data?.available.includes(RUNS_SWITCH) && (
             <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-border px-3.5 py-3 text-sm">
               <div className="min-w-0">

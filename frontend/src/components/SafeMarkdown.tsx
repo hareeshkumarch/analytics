@@ -396,9 +396,9 @@ function parse(src: string): Block[] {
 }
 
 const HEADING_CLS: Record<number, string> = {
-  1: "text-[22px] font-semibold tracking-[-0.015em]",
-  2: "text-[19px] font-semibold tracking-[-0.01em]",
-  3: "text-[17px] font-semibold",
+  1: "text-2xl font-semibold tracking-[-0.015em]",
+  2: "text-xl font-semibold tracking-[-0.01em]",
+  3: "text-lg font-semibold",
   4: "text-md font-semibold",
   5: "text-base font-semibold",
   6: "text-sm font-semibold text-secondary",

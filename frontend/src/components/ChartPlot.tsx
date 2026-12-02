@@ -3,7 +3,7 @@
 import React from "react";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { AnswerChart, NumberFormats } from "@/components/AnswerCharts";
-import { useThemeColor } from "@/lib/theme";
+import { useChartTheme } from "@/lib/theme";
 
 const AXIS_LABEL_CHARS = 24;
 
@@ -27,10 +27,7 @@ export function ChartPlot({
   colors: string[];
   formats: NumberFormats;
 }) {
-  const gridColor = useThemeColor("border", "#E6E4DF");
-  const axisColor = useThemeColor("muted", "#787671");
-  const popoverColor = useThemeColor("popover", "#FFFFFF");
-  const inkColor = useThemeColor("ink", "#111111");
+  const { grid: gridColor, axis: axisColor, tooltip } = useChartTheme();
   const colorFor = (idx: number) => colors[Math.min(idx, colors.length - 1)];
   const axes = [
     <CartesianGrid key="grid" stroke={gridColor} vertical={false} />,
@@ -49,7 +46,7 @@ export function ChartPlot({
       key="tip"
       cursor={chart.chart_type === "line" ? { stroke: gridColor } : { fill: gridColor, fillOpacity: 0.45 }}
       formatter={(value, key) => [value === null ? "—" : formats.value.format(Number(value)), names[String(key)] ?? String(key)]}
-      contentStyle={{ borderRadius: 4, border: `1px solid ${gridColor}`, background: popoverColor, color: inkColor, fontSize: 12, boxShadow: "0 8px 24px rgb(0 0 0 / 0.12)" }}
+      contentStyle={tooltip}
     />
   ];
 

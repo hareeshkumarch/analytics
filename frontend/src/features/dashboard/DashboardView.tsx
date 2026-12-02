@@ -13,7 +13,7 @@ import { ConnectorLogo, logoIdForFamily } from "@/components/ConnectorLogo";
 import { Icon } from "@/components/Icon";
 import { PageHeader } from "@/components/PageHeader";
 import { RichSelect, RichOption } from "@/components/RichSelect";
-import { Badge, EmptyState, FilterChips, Notice, SearchInput, Skeleton, Spinner, btn, cardCls, cx, dangerConfirmBtnCls, inputCls } from "@/components/ui";
+import { Badge, EmptyState, FilterChips, Notice, SearchInput, Skeleton, Spinner, btn, cardCls, cx, dangerConfirmBtnCls, figureCls, inputCls } from "@/components/ui";
 import { datasetLabel, relativeTime, useHealth, useServerDown, useWorkspace } from "@/lib/workspace";
 import type { PinOut, UpdatePinRequest } from "@/lib/api/types";
 import { excerptMarkdown, headlineFigure } from "@/lib/text";
@@ -541,7 +541,7 @@ export function DashboardView() {
                 {pin.question_text.trim() !== pin.title.trim() && <p className="text-sm leading-relaxed text-secondary">{pin.question_text}</p>}
                 {/* The figure is never shown on its own: the answer's first sentence sits directly under it as its label. */}
                 <div className="space-y-1">
-                  {headline && <p className="text-[26px] font-semibold leading-tight tracking-tight text-ink tabular-nums">{headline}</p>}
+                  {headline && <p className={figureCls}>{headline}</p>}
                   <p className={cx("text-base leading-relaxed", text ? "text-body" : "text-secondary")}>
                     {text || "The saved answer isn't available."}
                   </p>

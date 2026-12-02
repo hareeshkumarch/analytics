@@ -5,7 +5,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api/client";
 import { HScroll } from "@/components/HScroll";
-import { Details, Notice, Skeleton, btn, btnSm, overlayCls } from "@/components/ui";
+import { Details, Notice, Skeleton, btn, btnSm, eyebrowCls, overlayCls } from "@/components/ui";
 import { OPERATION_LABELS } from "@/features/ask/askTypes";
 import { useReturnFocus } from "@/lib/focus";
 
@@ -84,8 +84,8 @@ export function EvidencePanel({
         >
           <header className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
             <div className="min-w-0">
-              <p className="text-xs font-medium uppercase tracking-wide text-secondary">Evidence</p>
-              <Dialog.Title className="mt-1 text-[17px] font-semibold text-ink">{ev?.purpose || "Query behind this figure"}</Dialog.Title>
+              <p className={eyebrowCls}>Evidence</p>
+              <Dialog.Title className="mt-1 text-lg font-semibold text-ink">{ev?.purpose || "Query behind this figure"}</Dialog.Title>
               {ev && (
                 <p className="mt-1 text-sm text-secondary">
                   {OPERATION_LABELS[ev.operation ?? ""] ?? (ev.operation ?? "Query").replaceAll("_", " ")} · {(ev.row_count ?? 0).toLocaleString()} row{ev.row_count === 1 ? "" : "s"}
@@ -114,7 +114,7 @@ export function EvidencePanel({
             {ev && (
               <>
                 <section aria-label="Result rows" className="space-y-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-secondary">
+                  <h3 className={eyebrowCls}>
                     Result{shown < ev.row_count ? ` · first ${shown} of ${ev.row_count.toLocaleString()}` : ""}
                     {ev.truncated ? " · limited by the row cap" : ""}
                   </h3>
@@ -150,7 +150,7 @@ export function EvidencePanel({
 
                 <section aria-label="SQL" className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-semibold uppercase tracking-wide text-secondary">Query (read-only SQL)</h3>
+                    <h3 className={eyebrowCls}>Query (read-only SQL)</h3>
                     <button type="button" onClick={() => void copySql()} className={btnSm.secondary}>
                       {copiedSql ? "Copied SQL" : "Copy SQL"}
                     </button>

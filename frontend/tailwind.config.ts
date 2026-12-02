@@ -6,8 +6,9 @@ const config: Config = {
   content: ["./src/**/*.{ts,tsx}"],
   darkMode: ["class", '[data-theme="dark"]'],
   theme: {
-    // Sharp corners. Controls (buttons, fields, chips) use `md`; cards and dialogs use `xl`; only status
-    // badges, dots and avatars use `full`. Change the look of the whole app here, not at the call site.
+    // Sharp corners. Controls (buttons, fields, chips) use `md`; the options inside a control's track (segments,
+    // menu rows, tags) use `sm`; menus use `lg`; cards and dialogs use `xl`; only status badges, dots and avatars use
+    // `full`. Change the look of the whole app here, not at the call site.
     borderRadius: {
       none: "0px",
       sm: "2px",
@@ -15,7 +16,6 @@ const config: Config = {
       md: "3px",
       lg: "4px",
       xl: "6px",
-      "2xl": "8px",
       full: "9999px",
     },
     extend: {
@@ -28,7 +28,6 @@ const config: Config = {
         body: token("body"),
         secondary: token("muted"),
         border: token("border"),
-        "pattern-dot": token("pattern-dot"),
         "border-strong": token("border-strong"),
         bubble: token("bubble"),
         accent: {
@@ -45,13 +44,21 @@ const config: Config = {
         err: { DEFAULT: token("err"), soft: token("err-soft"), dot: token("err-dot") },
         "data-1": token("data-1"),
       },
-      // Six text steps. Headings use the default xl/2xl sizes or explicit display sizes.
+      // The app's whole type scale: text from 11 to 15px, headings at 17, 19 and 22px, the large figure on
+      // Dashboard and Usage at 26px, and page titles at 28px (32px from `sm`). The landing page keeps its own
+      // display sizes. Text fields use 16px on phones so iOS doesn't zoom in on focus.
       fontSize: {
         "2xs": "11px",
         xs: "12px",
         sm: "13px",
         base: "14px",
         md: "15px",
+        lg: "17px",
+        xl: "19px",
+        "2xl": "22px",
+        figure: "26px",
+        title: "28px",
+        "title-lg": "32px",
       },
       // Claude's interface weights sit between the usual steps (435 for controls, 520 for labels).
       fontWeight: {
@@ -64,7 +71,6 @@ const config: Config = {
         mono: ["ui-monospace", "SFMono-Regular", '"Cascadia Mono"', "Menlo", "Consolas", "monospace"],
       },
       boxShadow: {
-        card: "none",
         composer: "0 4px 20px rgb(0 0 0 / 0.075), inset 0 0 0 1px rgb(var(--ink) / 0.1)",
         pop: "0 8px 24px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.08)",
       },

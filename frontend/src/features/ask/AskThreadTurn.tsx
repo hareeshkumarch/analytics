@@ -8,7 +8,7 @@ import { AnswerVerification, OutcomeBadge } from "@/components/AnswerVerificatio
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Icon } from "@/components/Icon";
 import { EvidenceContext, SafeMarkdown } from "@/components/SafeMarkdown";
-import { Badge, Details, Notice, Spinner, btn, btnSm, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls } from "@/components/ui";
+import { Badge, Details, Notice, Skeleton, Spinner, btn, btnSm, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls, eyebrowCls } from "@/components/ui";
 import { AnswerMenu } from "@/features/ask/AnswerMenu";
 import {
   BUDGET_RESOURCES,
@@ -354,16 +354,16 @@ export function AskThreadTurn({
         ) : (
           isWorking && (
             <div className="space-y-2.5" aria-hidden="true">
-              <div className="h-3 w-[86%] animate-pulse rounded bg-bubble" />
-              <div className="h-3 w-[64%] animate-pulse rounded bg-bubble" />
-              <div className="h-3 w-[72%] animate-pulse rounded bg-bubble" />
+              <Skeleton className="h-3 w-[86%]" />
+              <Skeleton className="h-3 w-[64%]" />
+              <Skeleton className="h-3 w-[72%]" />
             </div>
           )
         )}
 
         {s.status === "completed" && s.limitations.length > 0 && (
           <section aria-label="Limitations" className="rounded-lg border border-border bg-panel/60 px-3.5 py-2.5">
-            <p className="text-xs font-medium uppercase tracking-wide text-secondary">Limitations</p>
+            <p className={eyebrowCls}>Limitations</p>
             <ul className="mt-1 list-disc space-y-1 pl-4 text-xs leading-relaxed text-body">
               {s.limitations.map((lim, idx) => (
                 <li key={idx}>{lim}</li>

@@ -1,11 +1,31 @@
 [
   {
+    "name": "dashboard-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
     "name": "usage-desktop",
     "ok": true,
     "errors": []
   },
   {
-    "name": "settings-managekey-desktop",
+    "name": "settings-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-sample-desktop-dark",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "settings-desktop-dark",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "notfound-desktop",
     "ok": true,
     "errors": []
   }

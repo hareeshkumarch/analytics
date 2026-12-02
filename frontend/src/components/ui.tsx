@@ -10,7 +10,8 @@ export function cx(...parts: (string | false | null | undefined)[]): string {
 /*
  * Control rules (keep every control on these, never restyle one at the call site):
  *   Height  32px default, 28px small. Controls that share a row share a height.
- *   Shape   3px corners (`rounded-md`) on buttons, fields and chips; only status badges are pills.
+ *   Shape   3px corners (`rounded-md`) on buttons, fields and chips, 2px (`rounded-sm`) on the options inside a
+ *           control's track; only status badges are pills.
  *   Fill    primary is solid near-black (near-white in dark); secondary is the card surface with a crisp 1px
  *           edge that darkens on hover; ghost has no fill until hovered. No translucent washes: a control's
  *           edge must be visible on the page background and on a card.
@@ -34,8 +35,8 @@ const btnSmSize = `min-h-[28px] ${coarseTallCls} gap-1.5 px-2.5 text-sm`;
 const solid =
   "bg-accent text-on-accent hover:bg-accent-hover active:bg-accent disabled:bg-ink/[0.12] disabled:text-ink/45 disabled:hover:bg-ink/[0.12] [&:disabled:has([data-spinner])]:bg-accent [&:disabled:has([data-spinner])]:text-on-accent";
 /** Fill, edge and hover shared by every outlined control: secondary buttons, suggestion chips, icon buttons. */
-export const outlineCls =
-  "bg-surface ring-1 ring-inset ring-ink/25 hover:bg-panel hover:ring-ink/50 dark:bg-ink/[0.06] dark:hover:bg-ink/[0.12]";
+const outlineFill = "bg-surface ring-1 ring-inset ring-ink/25 hover:bg-panel dark:bg-ink/[0.06] dark:hover:bg-ink/[0.12]";
+export const outlineCls = `${outlineFill} hover:ring-ink/50`;
 /** Cancels the hover of `outlineCls` on a disabled control. */
 const outlineOff =
   "disabled:opacity-50 disabled:hover:bg-surface disabled:hover:ring-ink/25 dark:disabled:hover:bg-ink/[0.06]";
@@ -54,7 +55,10 @@ export const chipBtnOnCls = "!bg-ink !text-canvas !ring-ink";
  */
 export const touchAreaCls = "relative before:absolute before:-inset-1.5 before:content-['']";
 /** A 28px icon-only button with no edge: dismiss, clear. Always give it an aria-label. */
-export const iconBtnCls = `inline-flex h-7 w-7 ${coarseSquareCls} shrink-0 items-center justify-center rounded-md text-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]`;
+const iconBtnBase = `inline-flex h-7 w-7 ${coarseSquareCls} shrink-0 items-center justify-center rounded-md text-secondary transition-colors hover:bg-ink/[0.07] dark:hover:bg-ink/[0.1]`;
+export const iconBtnCls = `${iconBtnBase} hover:text-ink`;
+/** The same icon button for an action that deletes something: it turns red on hover. */
+export const iconBtnDangerCls = `${iconBtnBase} hover:text-err`;
 const textBtnBase = `inline-flex min-h-[28px] ${coarseTallCls} cursor-pointer items-center rounded-sm text-secondary underline decoration-border-strong underline-offset-4 transition-colors hover:text-ink hover:decoration-ink`;
 /** A small underlined text action under a chart or table ("Show data", "View source query"). */
 export const textBtnCls = `${textBtnBase} text-xs`;
@@ -94,6 +98,8 @@ export const btn = {
   frame: `${btnBase} ${btnMd} text-ink ring-1 ring-inset ring-ink/70 hover:bg-ink/[0.06] hover:ring-ink`,
   /** Square icon-only button at the default height. */
   icon: `${btnBase} h-8 w-8 ${coarseSquareCls} ${outlined}`,
+  /** The square icon button for an action that deletes something (the trash icon): its edge and icon turn red on hover. */
+  iconDanger: `${btnBase} h-8 w-8 ${coarseSquareCls} ${outlineFill} hover:text-err hover:ring-err/60 ${outlineOff} text-ink`,
   link: `inline-flex min-h-[32px] ${coarseTallCls} items-center gap-1.5 px-1 text-sm font-medium text-ink underline decoration-border-strong underline-offset-4 hover:decoration-ink`,
 };
 
@@ -133,6 +139,12 @@ export const cardCls = "rounded-xl border border-border bg-surface";
 
 /** Heading for a card or page section. */
 export const sectionTitleCls = "text-md font-semibold leading-snug text-ink";
+/** A page's title (PageHeader, the Ask start screen, the 404 and error pages): the display face at 28px, 32px from `sm`. */
+export const pageTitleCls = "font-display text-title font-[360] leading-[1.2] text-ink sm:text-title-lg";
+/** A large figure read at a glance: a Dashboard card's headline number, a Usage total. */
+export const figureCls = "text-figure font-semibold leading-tight tracking-tight text-ink tabular-nums";
+/** A small uppercase label over a block ("Limitations", "Evidence", "Query"). */
+export const eyebrowCls = "text-xs font-medium uppercase tracking-wide text-secondary";
 
 /** Header row shared by every data table. */
 export const tableHeadCls = "bg-panel text-xs text-secondary";
@@ -325,7 +337,7 @@ export function SearchInput({
   );
 }
 
-export interface ChipOption<T extends string> {
+interface ChipOption<T extends string> {
   value: T;
   label: string;
   count?: number;

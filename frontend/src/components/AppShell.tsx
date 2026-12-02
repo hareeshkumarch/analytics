@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/reac
 import { shouldRetry } from "@/lib/api/client";
 import { useUiStore } from "@/lib/store";
 import { HScroll } from "@/components/HScroll";
-import { LogoMark } from "@/components/Logo";
+import { LogoMark, Wordmark } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Toaster } from "@/components/Toaster";
 import { Notice, Spinner, btn, coarseTallCls, cx, navActiveCls, navIdleCls } from "@/components/ui";
@@ -187,7 +187,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-30 border-b border-border bg-canvas/95 px-4 pb-2.5 pt-3 backdrop-blur-md md:hidden">
           <div className="flex items-center gap-2">
             <LogoMark className="h-7 w-7 shrink-0" />
-            <span className="min-w-0 truncate font-display text-[20px] font-semibold tracking-[-0.01em]">Stitch</span>
+            <Wordmark className="min-w-0 truncate text-2xl" />
             <div className="ml-auto flex items-center gap-2">
               <ThemeToggle compact />
             </div>
@@ -220,7 +220,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           } sticky top-0 z-20 hidden h-screen shrink-0 flex-col border-r border-border bg-sidebar py-4 md:flex ${
             animate ? "transition-[width] duration-200 ease-out" : ""
           } ${
-            collapsed ? "px-2" : "px-2"
+            "px-2"
           }`}
         >
           <Link
@@ -231,7 +231,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <LogoMark className="h-6 w-6" />
             {!collapsed && (
               <span className={cx("min-w-0", labelFade)}>
-                <span className="block font-display text-[19px] font-medium leading-none tracking-[-0.01em]">Stitch</span>
+                <Wordmark className="block text-xl" />
               </span>
             )}
           </Link>

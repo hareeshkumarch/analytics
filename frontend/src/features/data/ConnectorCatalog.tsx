@@ -4,7 +4,7 @@ import React, { useId, useState } from "react";
 import { ConnectorLogo } from "@/components/ConnectorLogo";
 import { Icon } from "@/components/Icon";
 import { SampleDataButton } from "@/components/SampleDataButton";
-import { EmptyState, FilterChips, SearchInput, Spinner, btn, cx } from "@/components/ui";
+import { EmptyState, FilterChips, SearchInput, Spinner, btn, cx, outlineCls } from "@/components/ui";
 import { CATEGORY_LABELS, CONNECTORS, CONNECTOR_BY_ID, ConnectorCategory, ConnectorDef, ConnectorId } from "@/lib/connectors";
 import type { SnapshotSummary } from "@/lib/workspace";
 
@@ -21,8 +21,7 @@ const SEARCH_TEXT = new Map(
   CONNECTORS.map((c) => [c.id, [c.label, c.sublabel, c.basedOn, CATEGORY_LABELS[c.category], ...(c.keywords ?? [])].join(" ").toLowerCase()])
 );
 
-const cardBtnCls =
-  "flex h-full w-full items-start gap-3 rounded-md border border-ink/20 bg-surface p-3.5 text-left transition-colors hover:border-ink/45 hover:bg-panel disabled:cursor-wait dark:bg-transparent dark:hover:bg-ink/[0.06]";
+const cardBtnCls = `flex h-full w-full items-start gap-3 rounded-md p-3.5 text-left transition-colors disabled:cursor-wait ${outlineCls}`;
 
 function CardText({ title, body }: { title: string; body: React.ReactNode }) {
   return (

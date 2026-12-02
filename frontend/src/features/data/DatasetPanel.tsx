@@ -173,7 +173,7 @@ export function DatasetPanel({
         <div className="flex min-w-0 items-start gap-3">
           <ConnectorLogo id={logoIdForFamily(snapshot.source_family) ?? "file"} size="md" />
           <div className="min-w-0">
-            <h3 ref={headingRef} tabIndex={-1} data-route-focus="" className="break-words text-[17px] font-semibold leading-snug text-ink">
+            <h3 ref={headingRef} tabIndex={-1} data-route-focus="" className="break-words text-lg font-semibold leading-snug text-ink">
               {datasetLabel(snapshot)}
             </h3>
             <p className="mt-0.5 text-xs text-secondary">{meta.join(" · ")}</p>
@@ -200,7 +200,7 @@ export function DatasetPanel({
             title="Delete dataset"
             disabled={deleting || confirmDelete !== "idle"}
             onClick={() => setConfirmDelete("confirm")}
-            className={cx(btn.icon, "hover:!text-err hover:!ring-err/60")}
+            className={btn.iconDanger}
           >
             <Icon name="trash" className="h-4 w-4" />
           </button>
@@ -318,7 +318,6 @@ export function DatasetPanel({
               {(tab === "profile" || tab === "preview") && snapshot.tables.length > 1 && (
                 <div className="max-w-sm">
                   <RichSelect
-                    compact
                     ariaLabel="Table"
                     value={table}
                     onChange={setTable}

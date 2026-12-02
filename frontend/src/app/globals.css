@@ -32,7 +32,6 @@
   --err: 164 37 40;
   --err-soft: 251 212 212;
   --err-dot: 220 60 61;
-  --shadow: 0 0 0;
   /* Menus and the composer sit on their own surface (white in light, lifted in dark). */
   --popover: 255 255 255;
   /* The send button and the logo tile follow the CTA colour. */
@@ -74,7 +73,6 @@
   --err: 247 167 167;
   --err-soft: 96 19 20;
   --err-dot: 236 70 71;
-  --shadow: 0 0 0;
   --popover: 48 46 43;
   --brand: 239 238 234;
   --brand-hover: 215 213 208;
@@ -217,7 +215,7 @@ td {
 /* An answer leads with its first sentence, which carries the key figure in bold with its citation (AskThreadTurn):
    a size up and in ink, so the figure is read in its own sentence instead of standing alone without a label. */
 .answer-lead > div > p:first-child {
-  font-size: 17px;
+  font-size: theme("fontSize.lg");
   line-height: 1.6;
   color: rgb(var(--ink));
 }
@@ -293,15 +291,6 @@ td {
   transition:
     opacity 700ms cubic-bezier(0.16, 1, 0.3, 1),
     translate 700ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-/* A hairline inside a revealed block that draws itself from the left as the block arrives. */
-.reveal .reveal-rule {
-  transform-origin: left center;
-  transition: scale 900ms cubic-bezier(0.16, 1, 0.3, 1);
-  transition-delay: inherit;
-}
-.reveal[data-reveal="hidden"] .reveal-rule {
-  scale: 0 1;
 }
 
 .overflow-x-auto:focus-visible,

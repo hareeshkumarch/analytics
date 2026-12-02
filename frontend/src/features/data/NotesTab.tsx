@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, errorMessage } from "@/lib/api/client";
 import { Icon } from "@/components/Icon";
-import { EmptyState, Notice, Skeleton, Spinner, btn, cx, dangerConfirmBtnCls, iconBtnCls, inputCls } from "@/components/ui";
+import { EmptyState, Notice, Skeleton, Spinner, btn, cx, dangerConfirmBtnCls, iconBtnDangerCls, inputCls } from "@/components/ui";
 import { toast } from "@/lib/toast";
 import { SnapshotSummary, relativeTime, useWorkspace } from "@/lib/workspace";
 
@@ -130,7 +130,7 @@ export function NotesTab({ snapshot }: { snapshot: SnapshotSummary }) {
               ) : (
                 <button
                   type="button"
-                  className={cx(iconBtnCls, "hover:!text-err")}
+                  className={iconBtnDangerCls}
                   disabled={remove.isPending}
                   aria-label={`Delete note: ${note.text}`}
                   title="Delete note"

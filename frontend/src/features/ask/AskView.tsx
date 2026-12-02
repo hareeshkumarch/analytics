@@ -12,7 +12,7 @@ import { PRESET_SUMMARY, useRoutingPolicy } from "@/lib/routing";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { EvidencePanel } from "@/features/ask/EvidencePanel";
 import { Icon } from "@/components/Icon";
-import { Badge, FilterChips, Notice, SearchInput, SkeletonRows, btn, btnSm, chipBtnCls, cx, navActiveCls, navIdleCls, popoverCls } from "@/components/ui";
+import { Badge, FilterChips, Notice, SearchInput, SkeletonRows, btn, btnSm, chipBtnCls, cx, navActiveCls, navIdleCls, pageTitleCls, popoverCls } from "@/components/ui";
 import {
   datasetLabel,
   relativeTime,
@@ -938,7 +938,7 @@ export function AskView() {
         {!active && (
           <header className="relative isolate flex flex-1 flex-col items-center justify-center gap-3 py-4 text-center sm:flex-none sm:pb-2 sm:pt-0">
             <div aria-hidden="true" className="bg-dot-grid pointer-events-none absolute -inset-x-4 -bottom-4 top-0 -z-10 sm:-inset-x-5 md:-inset-x-6" />
-            <h1 className="font-display text-[28px] font-[360] leading-[1.2] sm:text-[32px]">What would you like to know?</h1>
+            <h1 className={pageTitleCls}>What would you like to know?</h1>
             <p className="max-w-[560px] text-base leading-relaxed text-secondary">
               Ask in your own words. Every number in the answer shows where it came from.
             </p>

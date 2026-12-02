@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useState } from "react";
 
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
@@ -82,4 +82,21 @@ export function useThemeColor(token: string, fallback: string): string {
   }, [token]);
 
   return color;
+}
+
+/** The colours and tooltip every chart shares, read from the theme tokens so they follow light and dark. */
+export function useChartTheme() {
+  const grid = useThemeColor("border", "#E6E4DF");
+  const axis = useThemeColor("muted", "#676662");
+  const popover = useThemeColor("popover", "#FFFFFF");
+  const ink = useThemeColor("ink", "#111111");
+  const tooltip: CSSProperties = {
+    borderRadius: 4,
+    border: `1px solid ${grid}`,
+    background: popover,
+    color: ink,
+    fontSize: 12,
+    boxShadow: "0 8px 24px rgb(0 0 0 / 0.12)",
+  };
+  return { grid, axis, tooltip };
 }

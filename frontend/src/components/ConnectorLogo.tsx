@@ -5,8 +5,8 @@ import { BRAND_PATHS, BrandSlug } from "@/components/brandPaths";
 /*
  * Connector logos. Where Simple Icons has the brand, this draws the official mark (see brandPaths.ts);
  * otherwise a simple drawn glyph or monogram. Each logo is a self-contained tile with its own
- * background and foreground, so it reads the same in light and dark themes (the one place fixed brand
- * colours are allowed, see docs/design.md). AWS and Microsoft marks are not available in Simple Icons,
+ * background and foreground (the one place fixed brand colours are allowed, see docs/design.md). A white or cream
+ * tile is the exception: in dark mode it takes the panel colour (see LogoTile). AWS and Microsoft marks are not available in Simple Icons,
  * so S3, RDS and the Azure connectors keep drawn marks.
  */
 
@@ -22,6 +22,12 @@ type Mark =
   | { kind: "neutral"; glyph: Glyph };
 
 const WHITE = "#FFFFFF";
+
+/** Relative brightness of a #RRGGBB colour, 0 (black) to 1 (white). */
+const brightness = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+};
 
 const MARKS: Record<LogoId, Mark> = {
   file: { kind: "neutral", glyph: "upload" },
@@ -173,6 +179,19 @@ function LogoTile({ mark, size }: { mark: Mark; size: keyof typeof SIZES }) {
       <span className={s.text}>{mark.text}</span>
     );
 
+  // A white or cream tile would be the brightest thing on a dark page: in dark mode it takes the panel colour (its
+  // hairline still frames it), and a near-black mark on it turns light so it stays visible.
+  if (brightness(mark.bg) > 0.85) {
+    return (
+      <span
+        aria-hidden="true"
+        className={`${base} bg-[color:var(--logo-bg)] text-[color:var(--logo-fg)] dark:bg-panel ${brightness(mark.fg) < 0.25 ? "dark:text-ink" : ""}`}
+        style={{ "--logo-bg": mark.bg, "--logo-fg": mark.fg } as React.CSSProperties}
+      >
+        {content}
+      </span>
+    );
+  }
   return (
     <span aria-hidden="true" className={base} style={{ backgroundColor: mark.bg, color: mark.fg }}>
       {content}

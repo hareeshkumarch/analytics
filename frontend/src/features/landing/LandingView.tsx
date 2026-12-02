@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ConnectorLogo, ProviderLogo } from "@/components/ConnectorLogo";
 import { Icon, type IconName } from "@/components/Icon";
-import { LogoMark } from "@/components/Logo";
+import { LogoMark, Wordmark } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { btn, btnLg, coarseTallCls, cx, navActiveCls, popoverCls } from "@/components/ui";
 import { LandingAsk } from "@/features/landing/LandingAsk";
@@ -101,10 +101,10 @@ const eyebrow = "text-xs font-medium uppercase tracking-[0.16em] text-secondary"
 const sectionTitle = "font-display text-[30px] font-[360] leading-[1.15] tracking-[-0.02em] text-ink sm:text-[40px]";
 // scroll-mt clears the top bar, which stays in the window, when a section is jumped to.
 const sectionCls = "scroll-mt-20 border-t border-border py-16 focus:outline-none sm:py-20";
-/** A link in the top bar. Its colour comes from `navIdleCls` or, for the section being read, `navActiveCls`. */
+/** A link in the top bar. Its colour comes from `barLinkIdleCls` or, for the section being read, `navActiveCls`. */
 const navLinkCls =
   "inline-flex min-h-[32px] shrink-0 select-none items-center gap-1.5 rounded-md px-3 text-base font-medium transition-colors duration-100";
-const navIdleCls = "text-body hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]";
+const barLinkIdleCls = "text-body hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]";
 /** A row of the menu that replaces the bar's links on narrow screens: thumb height. */
 const menuRowCls = "flex min-h-[44px] items-center gap-3 rounded-md px-3 text-md text-ink transition-colors hover:bg-ink/[0.07] dark:hover:bg-ink/[0.1]";
 /** A footer link. On touch screens it becomes a 44px row, and its list drops the gap that rows that tall don't need. */
@@ -242,7 +242,7 @@ function ProductMenu() {
         aria-expanded={open}
         aria-controls="landing-product"
         onClick={() => setOpen((v) => !v)}
-        className={cx(navLinkCls, open ? navActiveCls : navIdleCls)}
+        className={cx(navLinkCls, open ? navActiveCls : barLinkIdleCls)}
       >
         Product
         <Icon name="chevron-down" className={cx("h-3.5 w-3.5 transition-transform duration-150 ease-out", open && "rotate-180")} />
@@ -296,7 +296,7 @@ function LandingNav() {
       href={`#${s.id}`}
       onClick={(e) => jumpTo(e, s.id)}
       aria-current={current === s.id ? "location" : undefined}
-      className={cx(navLinkCls, current === s.id ? navActiveCls : navIdleCls)}
+      className={cx(navLinkCls, current === s.id ? navActiveCls : barLinkIdleCls)}
     >
       {s.label}
     </a>
@@ -330,7 +330,7 @@ function LandingNav() {
             className={cx("flex items-center gap-2 rounded-md lg:justify-self-center lg:px-6", coarseTallCls)}
           >
             <LogoMark className="h-7 w-7" />
-            <span className="font-display text-[21px] font-medium leading-none tracking-[-0.01em] max-[359px]:hidden">Stitch</span>
+            <Wordmark className="text-2xl max-[359px]:hidden" />
           </Link>
           <div className="ml-auto flex items-center gap-1 lg:ml-0">
             <nav aria-label="Product and questions" className="hidden items-center gap-0.5 lg:flex">
@@ -629,7 +629,7 @@ export function LandingView() {
           <div>
             <span className="flex items-center gap-2">
               <LogoMark className="h-6 w-6" />
-              <span className="font-display text-[19px] font-medium leading-none tracking-[-0.01em]">Stitch</span>
+              <Wordmark />
             </span>
             <p className="mt-3 max-w-[320px] text-sm leading-relaxed text-secondary">
               Local, evidence-backed analytics. Ask in plain language, and check every number it gives you.
