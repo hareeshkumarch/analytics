@@ -1,0 +1,294 @@
+[
+  {
+    "name": "landing-firstscreen-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "landing-full-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "ask-answer-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-sample-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "dashboard-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "usage-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "settings-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "ask-ready-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "landing-firstscreen-desktop-dark",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "landing-full-desktop-dark",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "ask-answer-desktop-dark",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-sample-desktop-dark",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "dashboard-desktop-dark",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "usage-desktop-dark",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "settings-desktop-dark",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "ask-ready-desktop-dark",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "landing-firstscreen-laptop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "ask-setup-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "ask-answer-laptop-viewport",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "ask-answer-menu-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "ask-evidence-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "ask-failed-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "ask-partial-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "ask-typing-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-empty-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-moresources-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-upload-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-gsheets-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-landing-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-tab-what-ask-can-count-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-tab-columns-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-tab-notes-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-tab-details-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-pending-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-cell-modal-desktop",
+    "ok": false,
+    "error": "TimeoutError: locator.click: Timeout 30000ms exceeded.",
+    "errors": []
+  },
+  {
+    "name": "dashboard-empty-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "usage-empty-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "settings-managekey-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "settings-none-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "notfound-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "workspace-menu-desktop",
+    "ok": false,
+    "error": "TimeoutError: locator.click: Timeout 30000ms exceeded.",
+    "errors": []
+  },
+  {
+    "name": "sidebar-collapsed-desktop",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "landing-full-phone",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "ask-answer-phone",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "landing-full-phone-dark",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "ask-answer-phone-dark",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "landing-menu-phone",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "ask-ready-phone",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "ask-setup-phone",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-phone",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-empty-phone",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "dashboard-phone",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "usage-phone",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "settings-phone",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "ask-answer-tablet",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "dashboard-tablet",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "data-tablet",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "name": "landing-tablet",
+    "ok": true,
+    "errors": []
+  }
+]
