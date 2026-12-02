@@ -1,31 +1,21 @@
 [
   {
-    "name": "dashboard-desktop",
+    "name": "landing-firstscreen-desktop",
     "ok": true,
     "errors": []
   },
   {
-    "name": "usage-desktop",
+    "name": "landing-full-desktop",
     "ok": true,
     "errors": []
   },
   {
-    "name": "settings-desktop",
+    "name": "landing-full-desktop-dark",
     "ok": true,
     "errors": []
   },
   {
-    "name": "data-sample-desktop-dark",
-    "ok": true,
-    "errors": []
-  },
-  {
-    "name": "settings-desktop-dark",
-    "ok": true,
-    "errors": []
-  },
-  {
-    "name": "notfound-desktop",
+    "name": "landing-full-phone",
     "ok": true,
     "errors": []
   }

@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useRef, useState } from "react";
+import { Icon } from "@/components/Icon";
 import { cx } from "@/components/ui";
-import { FIGURES } from "@/features/landing/figures";
+import { FIGURES, NET_SALES_WORKING } from "@/features/landing/figures";
 import { prefersReducedMotion, useIsoLayoutEffect } from "@/features/landing/motion";
 
 const STAGES = [
@@ -26,6 +27,9 @@ const STAGES = [
 
 const ANSWER = FIGURES[0];
 
+/** How long the stream may sit still before its dots stop too; scrolling moves it on again. */
+const SETTLE_MS = 2000;
+
 interface Point {
   x: number;
   y: number;
@@ -43,8 +47,9 @@ interface Mote {
 
 /**
  * The stream itself, outside React: dots travelling along one line through the stage markers to the answer. Scroll
- * decides how far the stream has got (`setReach`); the dots keep flowing only while the section is on screen, and
- * not at all with reduced motion, when they are drawn once, spread along the whole line.
+ * decides how far the stream has got (`setReach`). The dots flow while the stream is growing and for a moment after,
+ * then stop until a scroll moves it on, so a page left alone costs nothing; with reduced motion they are drawn once,
+ * spread along the whole line.
  */
 function createStream(
   wrap: HTMLElement,
@@ -64,6 +69,10 @@ function createStream(
   let reachTo = reach;
   let frame = 0;
   let visible = false;
+  // Milliseconds of motion so far. It stands still while the loop is stopped, so the dots resume where they were.
+  let elapsed = 0;
+  let last = 0;
+  let stillFor = 0;
   let ink = "17,17,17";
   let reached = -1;
   const motes: Mote[] = Array.from({ length: 200 }, () => ({
@@ -118,7 +127,7 @@ function createStream(
     return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, nx: -dy, ny: dx };
   };
 
-  const draw = (now: number) => {
+  const draw = () => {
     if (!ctx || path.length < 2) return;
     ctx.clearRect(0, 0, width, height);
     const end = reach * total;
@@ -144,7 +153,7 @@ function createStream(
       ctx.stroke();
     }
     if (end < 4) return;
-    const seconds = now / 1000;
+    const seconds = elapsed / 1000;
     for (const mote of motes) {
       const trip = still ? mote.phase : (mote.phase + seconds * mote.speed) % 1;
       const distance = trip * end;
@@ -160,15 +169,28 @@ function createStream(
   };
 
   const loop = (now: number) => {
+    const dt = last ? Math.min(50, now - last) : 16;
+    last = now;
+    const before = reach;
     reach += (reachTo - reach) * 0.08;
+    // The easing never quite arrives on its own; close enough is there, so the last stage lights on time.
+    if (Math.abs(reachTo - reach) < 0.002) reach = reachTo;
     report();
-    draw(now);
-    frame = visible ? window.requestAnimationFrame(loop) : 0;
+    stillFor = reach === before ? stillFor + dt : 0;
+    elapsed += dt;
+    draw();
+    if (!visible || stillFor > SETTLE_MS) {
+      frame = 0;
+      last = 0;
+      stillFor = 0;
+      return;
+    }
+    frame = window.requestAnimationFrame(loop);
   };
 
   const start = () => {
     if (still) {
-      draw(0);
+      draw();
       return;
     }
     if (!frame && visible) frame = window.requestAnimationFrame(loop);
@@ -176,16 +198,16 @@ function createStream(
 
   readInk();
   measure();
-  draw(0);
+  draw();
 
   const resizeWatch = new ResizeObserver(() => {
     measure();
-    if (still || !frame) draw(performance.now());
+    if (still || !frame) draw();
   });
   resizeWatch.observe(wrap);
   const themeWatch = new MutationObserver(() => {
     readInk();
-    if (still || !frame) draw(performance.now());
+    if (still || !frame) draw();
   });
   themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   const viewWatch = new IntersectionObserver(([entry]) => {
@@ -196,13 +218,17 @@ function createStream(
 
   return {
     setReach(next: number) {
-      reachTo = still ? 1 : next;
-      if (still) draw(0);
+      const target = still ? 1 : next;
+      if (target === reachTo) return;
+      reachTo = target;
+      if (still) draw();
       // Off screen the loop isn't running, so jump straight there: it is out of sight anyway.
       if (!visible) {
         reach = reachTo;
         report();
+        return;
       }
+      start();
     },
     destroy() {
       window.cancelAnimationFrame(frame);
@@ -258,9 +284,9 @@ export function LandingPath() {
       ticking = false;
       const box = wrap.getBoundingClientRect();
       const vh = window.innerHeight;
-      // 0 when the top of the path reaches three quarters of the way down the window, 1 once the whole of it has
-      // scrolled about a tenth of a window past that point.
-      const progress = Math.min(1, Math.max(0, (vh * 0.75 - box.top) / (box.height + vh * 0.1)));
+      // 0 as the top of the path comes up past 90% of the window, 1 by the time it reaches 55%: the stream has
+      // arrived while the stages are being read, not after they have scrolled away.
+      const progress = Math.min(1, Math.max(0, (vh * 0.9 - box.top) / (vh * 0.35)));
       stream.setReach(progress);
     };
     const onScroll = () => {
@@ -297,7 +323,7 @@ export function LandingPath() {
   return (
     <div ref={wrapRef} className="relative mt-12">
       <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />
-      <ol className="relative grid gap-9 pl-9 lg:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,0.85fr)] lg:gap-8 lg:pl-0 lg:pt-14">
+      <ol className="relative grid gap-9 pl-9 lg:grid-cols-[repeat(5,minmax(0,1fr))] lg:gap-8 lg:pl-0 lg:pt-14">
         {STAGES.map((stage, i) => {
           const on = i < lit;
           return (
@@ -306,7 +332,7 @@ export function LandingPath() {
               <p className={cx("text-xs font-medium uppercase tracking-[0.14em] transition-colors duration-300", on ? "text-ink" : "text-secondary")}>
                 0{i + 1}
               </p>
-              <h3 className={cx("mt-2 text-[17px] font-semibold leading-snug transition-colors duration-300", on ? "text-ink" : "text-secondary")}>
+              <h3 className={cx("mt-2 text-lg font-semibold leading-snug transition-colors duration-300", on ? "text-ink" : "text-secondary")}>
                 {stage.title}
               </h3>
               <p className="mt-2 text-md leading-relaxed text-body">{stage.body}</p>
@@ -328,6 +354,21 @@ export function LandingPath() {
             {ANSWER.text}
           </p>
           <p className="mt-2 text-sm leading-snug text-secondary">{ANSWER.caption}</p>
+          {/* The working, so "checked" is something to see: the two figures the answer is made of, from their rows. */}
+          <dl className="mt-4 space-y-1.5 border-t border-border pt-3 text-sm">
+            {NET_SALES_WORKING.lines.map((line) => (
+              <div key={line.label} className="flex items-baseline justify-between gap-3">
+                <dt className="text-body">
+                  {line.label} <span className="text-secondary">· {line.rows} rows</span>
+                </dt>
+                <dd className="whitespace-nowrap tabular-nums text-ink">{line.amount}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-2.5 flex items-start gap-1.5 text-xs leading-snug text-secondary">
+            <Icon name="check" className="mt-px h-3.5 w-3.5 shrink-0 text-ok" strokeWidth={2.25} />
+            {NET_SALES_WORKING.note}
+          </p>
         </li>
       </ol>
     </div>

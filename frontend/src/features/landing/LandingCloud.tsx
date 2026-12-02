@@ -386,14 +386,9 @@ export function LandingCloud({
           className="relative h-[240px] w-full cursor-pointer touch-pan-y select-none sm:h-[320px] lg:h-[clamp(210px,calc(100svh_-_600px),420px)]"
         >
           <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
-          {/* No frame around the drawing, so the hint and the button sit on the content's own edges. */}
-          <span className="pointer-events-none absolute bottom-1.5 left-0 max-w-[calc(100%-11rem)] text-left text-xs leading-snug text-secondary">
-            <span className="[@media(hover:none)]:hidden">Click to {gathered ? "scatter" : "gather"} the dots.</span>
-            <span className="hidden [@media(hover:none)]:inline">Drag sideways to turn the dots. Tap to {gathered ? "scatter" : "gather"} them.</span>
-          </span>
         </div>
         <button type="button" onClick={onToggle} className={cx(btnSm.secondary, "absolute bottom-0 right-0")}>
-          {gathered ? "Scatter into rows" : "Gather the answer"}
+          {gathered ? "Show the rows" : "Show the answer"}
         </button>
       </div>
       <figcaption className="mt-4 text-center text-sm leading-relaxed text-body">

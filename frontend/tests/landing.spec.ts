@@ -14,14 +14,14 @@ test("the landing page explains the product without the app shell and leads into
 
   // The centrepiece is an interactive drawing with real controls: a button that pulls the answer apart, and
   // example questions that each gather it into their own answer.
-  const scatter = page.getByRole("button", { name: "Scatter into rows" });
+  const scatter = page.getByRole("button", { name: "Show the rows" });
   await expect(scatter).toBeVisible();
   await scatter.click();
-  await expect(page.getByRole("button", { name: "Gather the answer" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show the answer" })).toBeVisible();
   const payouts = page.getByRole("group", { name: "Example questions" }).getByRole("button", { name: "Confirmed payouts" });
   await payouts.click();
   await expect(payouts).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: "Scatter into rows" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show the rows" })).toBeVisible();
   // The figure is the example data's checked answer (fixtures/inr_acceptance/expected_answers.json).
   await expect(page.getByRole("status")).toHaveText("Payouts confirmed so far: ₹2,600.");
   // Picking an example also puts its question in the box, ready to ask.

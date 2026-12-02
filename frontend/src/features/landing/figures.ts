@@ -24,3 +24,16 @@ export const FIGURES = [
 
 export type Figure = (typeof FIGURES)[number];
 export type FigureId = Figure["id"];
+
+/**
+ * How the first answer is made, from the same example data (expected_answers.json: gross_paid_orders 6500 over four
+ * paid orders, total_refunds 3500 over two refunds, net_sales 3000). "How it works" shows it under the answer, so a
+ * checked answer is something to see rather than a claim.
+ */
+export const NET_SALES_WORKING = {
+  lines: [
+    { label: "Paid orders", rows: 4, amount: "₹6,500" },
+    { label: "Refunds", rows: 2, amount: "−₹3,500" },
+  ],
+  note: "A repeated row for order 00102 is counted once, and a cancelled order is left out.",
+} as const;

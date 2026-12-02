@@ -28,7 +28,7 @@ const APP_LINKS: { href: string; label: string; hint: string; icon: IconName }[]
   { href: "/data", label: "Data", hint: "Connect a source and approve its definitions", icon: "database" },
   { href: "/dashboard", label: "Dashboard", hint: "Pinned answers that stay current", icon: "grid" },
   { href: "/usage", label: "Usage", hint: "Tokens and cost for every question", icon: "gauge" },
-  { href: "/settings", label: "Settings", hint: "Model keys and routing", icon: "sliders" },
+  { href: "/settings", label: "Settings", hint: "Your AI key and how answers are made", icon: "sliders" },
 ];
 
 /** A dozen familiar sources; the full catalog is on the Data page. Short labels, since the catalog's are form titles. */
@@ -49,27 +49,20 @@ const CONNECTOR_PICKS: { id: ConnectorId; label: string }[] = [
 
 const PROVIDERS = ["openai", "anthropic", "gemini", "groq", "xai", "kimi", "nvidia_nim"];
 
-/** Figures about the product itself. Each is counted from this code or is true by design, never an estimate. */
+/** Figures about the product itself, each counted from this code, never an estimate. */
 const FACTS = [
   { value: CONNECTORS.length, label: "sources you can connect" },
-  { value: PROVIDERS.length, label: "model providers to choose from" },
-  { value: 1, label: "machine it runs on, your own" },
-  { value: 0, label: "writes to your data, ever" },
+  { value: PROVIDERS.length, label: "AI providers to choose from" },
 ];
 
 const FEATURES: { icon: IconName; title: string; body: string }[] = [
   { icon: "search", title: "Every figure has a source", body: "Click a number in an answer to see the rows it came from and how it was worked out." },
   {
     icon: "database",
-    title: "No SQL from the model",
-    body: "The model never writes a query itself. Every calculation it asks for is checked against your data's structure and run on a read-only copy.",
+    title: "The AI can't invent a calculation",
+    body: "It never writes a query of its own. Every calculation it asks for is checked against your data's structure and run on a read-only copy.",
   },
-  { icon: "check", title: "Checked before you read it", body: "Every figure in an answer is matched against the query results it cites. Anything that doesn't match is flagged, and any limitation is listed in plain words." },
-  {
-    icon: "grid",
-    title: "Answers that stay current",
-    body: "Pin an answer to the Dashboard. Re-run it when new data arrives or on a schedule, and set an alert on its headline figure.",
-  },
+  { icon: "check", title: "Checked before you read it", body: "Every figure in an answer is matched against the rows it cites. Anything that doesn't match is flagged, and any limitation is listed in plain words." },
   { icon: "gauge", title: "Costs you can see", body: "Every question has a limit on model calls and time. Usage shows tokens and cost for each question and each model." },
 ];
 
@@ -82,7 +75,7 @@ const QUESTIONS = [
   },
   {
     q: "Which models can I use?",
-    a: "OpenAI, Anthropic, Gemini, Groq, xAI, Kimi and NVIDIA NIM. Add your own key in Settings; routing presets then pick models for cost, speed or quality, and fall back if one fails.",
+    a: "OpenAI, Anthropic, Gemini, Groq, xAI, Kimi and NVIDIA NIM. Add your own key in Settings, and choose whether answers favour cost, speed or quality; if a model fails, another takes over.",
   },
   {
     q: "What does a question cost?",
@@ -100,7 +93,9 @@ const container = "mx-auto w-full max-w-[1280px] px-5 sm:px-8 lg:px-10";
 const eyebrow = "text-xs font-medium uppercase tracking-[0.16em] text-secondary";
 const sectionTitle = "font-display text-[30px] font-[360] leading-[1.15] tracking-[-0.02em] text-ink sm:text-[40px]";
 // scroll-mt clears the top bar, which stays in the window, when a section is jumped to.
-const sectionCls = "scroll-mt-20 border-t border-border py-16 focus:outline-none sm:py-20";
+const sectionCls = "scroll-mt-20 py-16 focus:outline-none sm:py-20";
+/** Beside a section's list, its heading stays in view while the list scrolls past (from 1024px). */
+const stickyHeadCls = "lg:sticky lg:top-28 lg:self-start";
 /** A link in the top bar. Its colour comes from `barLinkIdleCls` or, for the section being read, `navActiveCls`. */
 const navLinkCls =
   "inline-flex min-h-[32px] shrink-0 select-none items-center gap-1.5 rounded-md px-3 text-base font-medium transition-colors duration-100";
@@ -270,8 +265,8 @@ function ProductMenu() {
 }
 
 /**
- * The top bar: the logo in the middle, this page's sections on its left, the product's pages and the way into the
- * app on its right, inside a hairline frame. The link for the section being read is tinted. Below 1024px the links
+ * The top bar: the logo in the middle, this page's sections from its left end, and the product's pages followed by the
+ * way into the app at its right end, inside a hairline frame. The link for the section being read is tinted. Below 1024px the links
  * fold into a menu that opens under the bar, over the page. The bar stays at the top of the window and gains a
  * backing once the page has moved under it.
  */
@@ -315,7 +310,7 @@ function LandingNav() {
         )}
       >
         <div className="flex h-14 items-center gap-2 px-2 sm:px-3 lg:grid lg:grid-cols-[1fr_auto_1fr]">
-          <nav aria-label="On this page" className="hidden items-center justify-end gap-0.5 lg:flex">
+          <nav aria-label="On this page" className="hidden items-center justify-start gap-0.5 lg:flex">
             {SECTIONS.slice(0, 3).map(sectionLink)}
           </nav>
           <Link
@@ -333,13 +328,13 @@ function LandingNav() {
             <Wordmark className="text-2xl max-[359px]:hidden" />
           </Link>
           <div className="ml-auto flex items-center gap-1 lg:ml-0">
-            <nav aria-label="Product and questions" className="hidden items-center gap-0.5 lg:flex">
+            <nav aria-label="Product and questions" className="hidden items-center gap-0.5 lg:ml-auto lg:flex">
               <ProductMenu />
               {sectionLink(SECTIONS[3])}
             </nav>
             {/* On touch screens the buttons grow to 44px, and the theme icon reaches 44px through an invisible edge
                 (touchAreaCls); the wider gap keeps that edge from overlapping its neighbour. */}
-            <div className="flex items-center gap-1.5 lg:ml-auto [@media(pointer:coarse)]:gap-3">
+            <div className="flex items-center gap-1.5 lg:ml-2 [@media(pointer:coarse)]:gap-3">
               <ThemeToggle compact />
               <Link href="/ask" className={btn.frame}>
                 Open app
@@ -408,17 +403,17 @@ function LandingNav() {
  * The product's front door at "/". It renders without the app shell (see AppShell).
  *
  * It is built around one interactive piece, the dot cloud (LandingCloud), rather than rows of cards: the top bar,
- * a headline, the cloud that answers example questions, a row of facts, three numbered steps, a ruled list of
- * reasons to trust the answers, the sources and models it works with, questions and answers, and a way in. The page
+ * a headline, the cloud that answers example questions, two facts and a promise, the path from data to a checked
+ * answer (with its working), a ruled list of reasons to trust the answers, the sources and models it works with, questions and answers, and a way in. The page
  * deliberately does not replay the app's own screens, show queries, use card-like panels, or add framing devices
  * such as crop marks.
  *
  * On a laptop the first screen holds the bar, the headline, the whole drawing and the questions under it: from
  * 1024px the headline runs on one line, and the drawing's height follows the window.
  *
- * Motion: ledger ruling is drawn across the hero and the headline rises in once on load (CSS, so it plays before
- * the script arrives), the cloud gathers once when it is scrolled to and then follows the pointer, facts count up
- * and sections reveal once. All of it is switched off for reduced motion, and none of it moves the layout.
+ * Motion: the headline rises in once on load (CSS, so it plays before the script arrives), the cloud gathers once
+ * when it is scrolled to and then moves only when clicked or dragged, facts count up, the path streams while it is
+ * scrolled and then rests, and sections reveal once. All of it is switched off for reduced motion, and none of it moves the layout.
  */
 export function LandingView() {
   return (
@@ -427,11 +422,6 @@ export function LandingView() {
 
       <main id="main" tabIndex={-1} className="focus:outline-none">
         <section className="relative isolate overflow-hidden">
-          <div
-            aria-hidden="true"
-            // Behind the eyebrow and headline only: lower down the ruling would run through the question box.
-            className="bg-ledger-lines pointer-events-none absolute inset-x-0 top-0 -z-10 h-[260px] animate-[wipe-right_1400ms_cubic-bezier(0.16,1,0.3,1)_backwards]"
-          />
           <div className={cx(container, "pt-10 text-center sm:pt-12 lg:pt-8")}>
             {/* The entrance is quick on purpose: the headline and the question box are in place within about half a
                 second. Only the drawing below takes its time. */}
@@ -476,25 +466,32 @@ export function LandingView() {
           </div>
         </section>
 
-        {/* Facts about the product, one per ruled column: a count, then what it counts. */}
-        <section aria-label="Stitch in numbers" className="border-t border-border py-12 sm:py-16">
-          <dl className={cx(container, "grid grid-cols-2 gap-x-8 gap-y-10 lg:grid-cols-4")}>
-            {FACTS.map((fact, i) => (
-              <Reveal key={fact.label} delay={i * 90} className="flex flex-col-reverse">
-                <dt className="mt-2 text-sm leading-snug text-secondary">{fact.label}</dt>
-                <dd className="border-t border-ink/40 pt-4 font-display text-[44px] font-[360] leading-none tracking-[-0.02em] text-ink tabular-nums sm:text-[56px]">
-                  <Counted to={fact.value} />
-                </dd>
-              </Reveal>
-            ))}
-          </dl>
+        {/* Two counts about the product, then what it promises about your data, in words rather than as "1" and "0".
+            Each cell carries its own rule, so the rules line up however the labels wrap. */}
+        <section aria-label="Stitch in numbers" className="py-12 sm:py-16">
+          <div className={cx(container, "grid gap-x-8 gap-y-10 lg:grid-cols-4")}>
+            <dl className="grid grid-cols-2 gap-x-8 lg:col-span-2">
+              {FACTS.map((fact, i) => (
+                <Reveal key={fact.label} delay={i * 90} className="flex flex-col-reverse justify-end border-t border-ink/40 pt-4">
+                  <dt className="mt-2 text-sm leading-snug text-secondary">{fact.label}</dt>
+                  <dd className="font-display text-[44px] font-[360] leading-none tracking-[-0.02em] text-ink tabular-nums sm:text-[56px]">
+                    <Counted to={fact.value} />
+                  </dd>
+                </Reveal>
+              ))}
+            </dl>
+            <Reveal delay={180} className="border-t border-ink/40 pt-4 lg:col-span-2">
+              <p className="font-display text-title font-[360] leading-[1.2] tracking-[-0.015em] text-ink [text-wrap:balance] sm:text-title-lg">
+                It runs on your own machine, and it never writes to your data.
+              </p>
+            </Reveal>
+          </div>
         </section>
 
-        <section id="how" tabIndex={-1} aria-labelledby="how-title" className={sectionCls}>
+        <section id="how" tabIndex={-1} aria-labelledby="how-title" className={cx(sectionCls, "bg-panel")}>
           <div className={container}>
             <Reveal>
-              <p className={eyebrow}>How it works</p>
-              <h2 id="how-title" className={cx(sectionTitle, "mt-3 max-w-[18ch]")}>
+              <h2 id="how-title" className={cx(sectionTitle, "max-w-[18ch]")}>
                 From raw tables to an answer you can check
               </h2>
             </Reveal>
@@ -505,20 +502,19 @@ export function LandingView() {
 
         <section id="trust" tabIndex={-1} aria-labelledby="trust-title" className={sectionCls}>
           <div className={cx(container, "grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]")}>
-            <Reveal>
-              <p className={eyebrow}>Why trust it</p>
-              <h2 id="trust-title" className={cx(sectionTitle, "mt-3")}>
+            <Reveal className={stickyHeadCls}>
+              <h2 id="trust-title" className={sectionTitle}>
                 Built so you never have to take a number on faith
               </h2>
             </Reveal>
-            {/* A ruled list, like lines in a ledger, instead of a grid of cards. */}
+            {/* A ruled list instead of a grid of cards. */}
             <ul>
               {FEATURES.map((feature, i) => (
                 <li key={feature.title} className="border-t border-border last:border-b">
                   <Reveal delay={i * 70} className="flex gap-4 py-5">
                     <Icon name={feature.icon} className="mt-1 h-4 w-4 text-secondary" />
                     <div className="min-w-0">
-                      <h3 className="text-[17px] font-semibold leading-snug text-ink">{feature.title}</h3>
+                      <h3 className="text-lg font-semibold leading-snug text-ink">{feature.title}</h3>
                       <p className="mt-1 text-md leading-relaxed text-body">{feature.body}</p>
                     </div>
                   </Reveal>
@@ -531,9 +527,8 @@ export function LandingView() {
         <section id="connectors" tabIndex={-1} aria-labelledby="connectors-title" className={sectionCls}>
           {/* Heading on the left, names on the right: the same two columns as "Why trust it" and the questions. */}
           <div className={cx(container, "grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]")}>
-            <Reveal>
-              <p className={eyebrow}>Connectors</p>
-              <h2 id="connectors-title" className={cx(sectionTitle, "mt-3 max-w-[16ch]")}>
+            <Reveal className={stickyHeadCls}>
+              <h2 id="connectors-title" className={cx(sectionTitle, "max-w-[16ch]")}>
                 Bring the data you already have
               </h2>
               <p className="mt-4 max-w-[560px] text-md leading-relaxed text-body">
@@ -559,7 +554,9 @@ export function LandingView() {
               </Reveal>
 
               <Reveal className="mt-10 border-t border-border pt-8">
-                <p className="text-sm text-secondary">Answers come from the model provider you choose, with routing for cost, speed or quality. Add a key in Settings.</p>
+                <p className="text-sm text-secondary">
+                  Answers are written by an AI provider you choose. You add your own key from one of them in Settings, and pay them directly.
+                </p>
                 <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-3">
                   {PROVIDERS.map((id) => (
                     <li key={id} className="flex items-center gap-2 text-base text-ink">
@@ -575,9 +572,8 @@ export function LandingView() {
 
         <section id="faq" tabIndex={-1} aria-labelledby="faq-title" className={sectionCls}>
           <div className={cx(container, "grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]")}>
-            <Reveal>
-              <p className={eyebrow}>Questions</p>
-              <h2 id="faq-title" className={cx(sectionTitle, "mt-3")}>
+            <Reveal className={stickyHeadCls}>
+              <h2 id="faq-title" className={sectionTitle}>
                 Asked before the first question
               </h2>
             </Reveal>
@@ -585,7 +581,7 @@ export function LandingView() {
             <div>
               {QUESTIONS.map((item) => (
                 <details key={item.q} className="group border-t border-border last:border-b">
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-[17px] font-semibold leading-snug text-ink [&::-webkit-details-marker]:hidden">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-lg font-semibold leading-snug text-ink [&::-webkit-details-marker]:hidden">
                     {item.q}
                     <Icon name="plus" className="h-4 w-4 text-secondary transition-transform duration-200 ease-out group-open:rotate-45" />
                   </summary>
@@ -596,17 +592,18 @@ export function LandingView() {
           </div>
         </section>
 
-        <section aria-labelledby="start-title" className="border-t border-border py-16 sm:py-24">
+        <section aria-labelledby="start-title" className="py-16 sm:py-24">
           <div className={container}>
             {/* Inverted (ink) in light mode. In dark mode an inverted band is a near-white slab that outshines the
                 hero, so there it is a raised surface with a hairline edge instead. */}
-            <Reveal className="flex flex-col items-start gap-8 rounded-xl bg-ink px-6 py-12 text-canvas sm:px-12 sm:py-16 lg:flex-row lg:items-center lg:justify-between dark:bg-surface dark:text-ink dark:ring-1 dark:ring-inset dark:ring-border">
+            <Reveal className="flex flex-col items-start gap-8 rounded-xl bg-ink px-6 py-12 text-canvas sm:px-12 sm:py-16 lg:flex-row lg:items-center lg:justify-between dark:bg-popover dark:text-ink dark:ring-1 dark:ring-inset dark:ring-ink/15">
               <div>
                 <h2 id="start-title" className="font-display text-[30px] font-[360] leading-[1.15] tracking-[-0.02em] sm:text-[40px]">
                   Ask your first question.
                 </h2>
                 <p className="mt-3 max-w-[520px] text-md leading-relaxed text-canvas/75 dark:text-body">
-                  Stitch runs on your own machine. Upload a file or connect a database, and ask in plain language.
+                  Stitch runs on your own machine with a key from an AI provider you choose. Upload a file or connect a database, and ask in
+                  plain language.
                 </p>
               </div>
               <div className="flex flex-wrap gap-3 lg:shrink-0">

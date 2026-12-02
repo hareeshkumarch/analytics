@@ -132,14 +132,6 @@ td {
   mask-image: radial-gradient(ellipse at center, #000 30%, transparent 72%);
 }
 
-/* Ledger ruling behind the landing page's hero: horizontal hairlines, faded out towards the edges. */
-.bg-ledger-lines {
-  background-image: linear-gradient(to bottom, transparent 39px, rgb(var(--pattern-dot)) 39px);
-  background-size: 100% 40px;
-  -webkit-mask-image: radial-gradient(ellipse 62% 72% at 50% 34%, #000 22%, transparent 76%);
-  mask-image: radial-gradient(ellipse 62% 72% at 50% 34%, #000 22%, transparent 76%);
-}
-
 /* Horizontal scrollers (HScroll) show edge fades instead of a bar. */
 .scrollbar-none {
   scrollbar-width: none;
