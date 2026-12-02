@@ -409,7 +409,7 @@ export const SafeMarkdown = memo(function SafeMarkdown({ content }: { content: s
   const numbers = useMemo(() => citationNumbers(content), [content]);
   return (
     <CitationNumbers.Provider value={numbers}>
-      <div className="space-y-3.5 break-words text-base leading-[1.7] text-body">
+      <div className="space-y-3.5 break-words text-md leading-[1.7] text-body [&>:is(p,ul,ol,blockquote)]:max-w-[68ch]">
         {blocks.map((b, idx) => {
           const key = `b${idx}`;
           switch (b.kind) {

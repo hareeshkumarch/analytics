@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { toast } from "@/lib/toast";
-import { Notice, btn, cardCls, sectionTitleCls } from "@/components/ui";
+import { Notice, btn, sectionTitleCls } from "@/components/ui";
 import { setUrlParam } from "@/lib/url";
 import { CONNECTOR_BY_ID, ConnectorId } from "@/lib/connectors";
 import { isSampleDataset } from "@/lib/sample";
@@ -78,6 +78,18 @@ export function DataView() {
       <PageHeader
         title="Data"
         description="Bring in your data, check what Ask can count in it, and approve it. Then ask questions about it."
+        action={
+          hasData && !serverDown ? (
+            <button
+              type="button"
+              aria-expanded={showSources}
+              className={btn.secondary}
+              onClick={() => (showSources ? closeSources() : setAdding(true))}
+            >
+              {showSources ? "Close" : "Add data"}
+            </button>
+          ) : undefined
+        }
       />
 
       {!serverDown && showSources && (
@@ -93,27 +105,19 @@ export function DataView() {
             toast("Imported. Check what Ask can count, then approve it.");
           }}
           offerSample={!snapshots.some(isSampleDataset)}
-          onClose={hasData ? closeSources : undefined}
         />
       )}
 
       {!serverDown && (hasData || snapshotsQuery.isLoading || snapshotsQuery.error) && (
-        <section aria-labelledby="datasets-title" className={`${cardCls} min-w-0 space-y-4 p-5 sm:p-6`}>
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <section aria-labelledby="datasets-title" className="min-w-0 space-y-4">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h2 id="datasets-title" className={sectionTitleCls}>
               Datasets
             </h2>
             {hasData && (
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="text-xs text-secondary">
-                  {approvedCount} of {snapshots.length} approved
-                </span>
-                {!showSources && (
-                  <button type="button" className={btn.secondary} onClick={() => setAdding(true)}>
-                    Add data
-                  </button>
-                )}
-              </div>
+              <span className="text-xs text-secondary">
+                {approvedCount} of {snapshots.length} approved
+              </span>
             )}
           </div>
           {missing && (
@@ -121,7 +125,7 @@ export function DataView() {
               It may have been deleted. Showing the newest dataset instead.
             </Notice>
           )}
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)] lg:items-start">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(240px,280px)_minmax(0,1fr)] lg:items-start lg:gap-6">
             <DatasetList
               snapshots={snapshots}
               loading={snapshotsQuery.isLoading}

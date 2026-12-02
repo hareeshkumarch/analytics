@@ -299,7 +299,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           tabIndex={-1}
           className="min-w-0 flex-1 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-6 focus:outline-none sm:px-5 sm:pb-6 md:px-6 md:py-8 lg:px-8"
         >
-          <div className="mx-auto w-full max-w-[1480px]">
+          {/* Ask spans the full width so its history rail stays flush with the sidebar; other pages keep a readable cap. */}
+          <div className={cx("mx-auto w-full", pathname !== "/ask" && "max-w-[1480px]")}>
             <ServerDownNotice />
             {/* Keyed by route so each page fades in on arrival; query-string changes within a page don't replay it. */}
             <div key={pathname} className="animate-fade-in">

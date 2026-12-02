@@ -34,7 +34,7 @@ export function BusinessTimezone({ workspaceId }: { workspaceId: string }) {
         </div>
         {settings.saving && <Badge>Saving…</Badge>}
       </div>
-      <div className="max-w-sm">
+      <div className="sm:w-[calc(50%-0.625rem)]">
       <RichSelect
         label="Time zone"
         searchable

@@ -77,10 +77,11 @@ const STATUS_DOT: Record<string, string> = {
 // Three significant digits so axis ticks such as 2,250 read "2.25K" rather than a rounded "2.3K".
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumSignificantDigits: 3 });
 
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Dollars with grouping and two decimals, so a column of costs lines up; a cost under a cent reads "< $0.01". */
 function formatCost(value: number): string {
-  if (value === 0) return "$0";
-  if (value < 0.01) return `$${value.toFixed(4)}`;
-  return `$${value.toFixed(2)}`;
+  return value > 0 && value < 0.01 ? "< $0.01" : usd.format(value);
 }
 
 function formatAxisCost(value: number): string {
@@ -143,13 +144,17 @@ function ModelUsage({
               { value: "runs", label: "Calls" },
             ]}
           />
+          {/* A dropdown, so the provider filter doesn't run into the metric chips as one long row of toggles. */}
           {providers.length > 1 && (
-            <FilterChips
-              label="Provider"
-              value={active}
-              onChange={onProvider}
-              options={[{ value: "all", label: "All providers" }, ...providers.map((p) => ({ value: p, label: providerLabel(p) }))]}
-            />
+            <div className="w-[170px]">
+              <RichSelect
+                dense
+                ariaLabel="Provider"
+                value={active}
+                onChange={onProvider}
+                options={[{ value: "all", label: "All providers" }, ...providers.map((p) => ({ value: p, label: providerLabel(p) }))]}
+              />
+            </div>
           )}
         </div>
       </div>
@@ -518,7 +523,7 @@ export function UsageView() {
         <Stat
           label="Cost"
           value={totals.runs === 0 ? "—" : totals.incomplete > 0 ? `≥ ${formatCost(totals.cost)}` : formatCost(totals.cost)}
-          hint={totals.incomplete > 0 ? `${totals.incomplete} run${totals.incomplete === 1 ? "" : "s"} not fully priced` : "From the price table"}
+          hint={totals.incomplete > 0 ? `${totals.incomplete} question${totals.incomplete === 1 ? "" : "s"} not fully priced` : "From the price table"}
           loading={isLoading}
         />
       </dl>
@@ -637,8 +642,8 @@ export function UsageView() {
                           <td className="px-3.5 py-3 text-right tabular-nums">{r.total_tokens.toLocaleString()}</td>
                           <td className="px-3.5 py-3 text-right tabular-nums">
                             {r.incomplete ? (
-                              <span className="text-secondary" title="Some model calls had no declared price">
-                                ≥ {cost}
+                              <span className="whitespace-nowrap text-secondary" title="Some model calls had no declared price">
+                                {Number(r.total_cost_usd) < 0.01 ? "Partly priced" : `≥ ${cost}`}
                               </span>
                             ) : (
                               cost

@@ -8,7 +8,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { HScroll } from "@/components/HScroll";
 import { RichSelect } from "@/components/RichSelect";
 import { Icon } from "@/components/Icon";
-import { Badge, Notice, Spinner, btn, cx, dangerConfirmBtnCls } from "@/components/ui";
+import { Notice, Spinner, btn, cardCls, cx, dangerConfirmBtnCls } from "@/components/ui";
 import { ApiError, errorMessage } from "@/lib/api/client";
 import { useSemantics } from "@/lib/api/semantics";
 import { deleteSnapshot } from "@/lib/api/snapshots";
@@ -168,7 +168,7 @@ export function DatasetPanel({
   }
 
   return (
-    <div className="min-w-0 space-y-4 border-t border-border pt-5 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
+    <div className={cx(cardCls, "min-w-0 space-y-4 p-5 sm:p-6")}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <ConnectorLogo id={logoIdForFamily(snapshot.source_family) ?? "file"} size="md" />
@@ -180,19 +180,12 @@ export function DatasetPanel({
           </div>
         </div>
         <div ref={actionsWrapRef} className="flex flex-wrap items-center gap-2">
-          {snapshot.unavailable_tables?.length ? (
-            <Badge tone="err" dot>
-              Files missing
-            </Badge>
-          ) : approved ? (
-            // The point of an approved dataset is asking about it, so this is the panel's one solid button.
+          {/* The point of an approved dataset is asking about it, so this is the panel's one solid button. Other states
+              are named once, in the list and in the notice below, not again here. */}
+          {approved && !snapshot.unavailable_tables?.length && (
             <Link href={`/ask?dataset=${encodeURIComponent(snapshot.snapshot_id)}`} className={btn.primary}>
               Ask about this data
             </Link>
-          ) : (
-            <Badge tone="warn" dot>
-              Needs approval
-            </Badge>
           )}
           {onReimport && (
             <button type="button" onClick={onReimport} className={btn.secondary}>
@@ -263,16 +256,15 @@ export function DatasetPanel({
         </Notice>
       )}
 
-      {!approved && (
+      {/* On the definitions tab the list and its Approve button say this already. */}
+      {!approved && tab !== "definitions" && (
         <Notice
-          tone="warn"
+          tone="info"
           title="Check what Ask can count, then approve it"
           action={
-            tab !== "definitions" ? (
-              <button type="button" className={btn.secondary} onClick={() => onTabChange("definitions")}>
-                Check the list
-              </button>
-            ) : undefined
+            <button type="button" className={btn.secondary} onClick={() => onTabChange("definitions")}>
+              Check the list
+            </button>
           }
         >
           Ask answers only from data you&apos;ve approved.

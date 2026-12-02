@@ -873,7 +873,7 @@ export function AskView() {
   }
 
   return (
-    // History sits in a left column from 1280px (DOM order keeps the question first; the skip button below reaches
+    // History is a full-height second rail from 1280px (DOM order keeps the question first; the skip button below reaches
     // history directly). Below that the conversation gets the full width and history folds behind a button, so
     // the reading column doesn't shrink to ~450px on 1024-1280px laptops.
     <div
@@ -1096,7 +1096,10 @@ export function AskView() {
       {showHistory && (
         // From 1280px history is a column beside the conversation. Below that it is a panel that drops from the
         // History button, sized like a menu, instead of spreading across the page and pushing everything down.
-        <aside ref={historyAsideRef} className="relative order-first space-y-3 xl:sticky xl:top-8">
+        <aside
+          ref={historyAsideRef}
+          className="relative order-first space-y-3 xl:sticky xl:top-0 xl:-my-8 xl:-ml-8 xl:h-[100dvh] xl:overflow-y-auto xl:border-r xl:border-border xl:px-5 xl:py-8"
+        >
           <div className="flex items-center gap-2">
             <button type="button" onClick={startNew} className={cx(btn.secondary, "xl:flex-1", !active && "max-xl:hidden")}>
               <Icon name="plus" className="h-3.5 w-3.5" />

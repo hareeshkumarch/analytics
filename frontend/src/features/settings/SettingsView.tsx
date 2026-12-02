@@ -29,6 +29,8 @@ const ROLE_NAMES: Record<string, string> = {
   semantic_assistant: "Suggestions",
 };
 const roleName = (role: string) => ROLE_NAMES[role] ?? humanize(role);
+const ROLE_ORDER = Object.keys(ROLE_NAMES);
+const roleRank = (role: string) => (ROLE_ORDER.includes(role) ? ROLE_ORDER.indexOf(role) : ROLE_ORDER.length);
 
 /** Where each provider hands out API keys, so "Add key" can say where to get one. */
 const KEY_PAGES: Record<string, string> = {
@@ -197,7 +199,11 @@ export function SettingsView() {
   const providerId =
     chosenProvider ?? data?.providers.find((p) => !p.configured)?.provider_id ?? data?.providers[0]?.provider_id ?? "";
   const provider = data?.providers.find((p) => p.provider_id === providerId);
-  const routeRoles = useMemo(() => Array.from(new Set((data?.models ?? []).flatMap((m) => m.roles))).sort(), [data]);
+  // Steps in the order an answer goes through them, so "Planning" comes first and "Writing the answer" near the end.
+  const routeRoles = useMemo(
+    () => Array.from(new Set((data?.models ?? []).flatMap((m) => m.roles))).sort((a, b) => roleRank(a) - roleRank(b) || a.localeCompare(b)),
+    [data],
+  );
   const enabledModelsByRole = useMemo(() => {
     const map = new Map<string, string[]>();
     for (const m of data?.models ?? []) {
@@ -602,7 +608,7 @@ export function SettingsView() {
                               return next;
                             })
                           }
-                          className={cx(btnSm.ghost, "text-secondary hover:text-ink")}
+                          className={btnSm.ghostMuted}
                         >
                           {showModels ? "Hide models" : `Show models (${models.length})`}
                           <span className="sr-only"> for {providerLabel(p.provider_id)}</span>
@@ -612,7 +618,7 @@ export function SettingsView() {
                         type="button"
                         aria-expanded={keyOpen && providerId === p.provider_id}
                         onClick={() => (keyOpen && providerId === p.provider_id ? closeKeyEditor() : selectProviderForKey(p.provider_id))}
-                        className={btnSm.secondary}
+                        className={cx(btnSm.secondary, "min-w-[96px]")}
                       >
                         {p.configured ? "Manage key" : "Add key"}
                         <span className="sr-only"> for {providerLabel(p.provider_id)}</span>
@@ -647,11 +653,10 @@ export function SettingsView() {
           {routing.updating && <span className="shrink-0 text-xs text-secondary">Saving…</span>}
         </div>
 
-        {/* These two apply as soon as they are chosen; the hint under each says so. */}
+        {/* These two apply as soon as they are chosen; the limit and the models below wait for Save. */}
         <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
           <RichSelect
             label="Prefer"
-            hint="Applies as soon as you choose."
             value={routing.data?.preset ?? ""}
             placeholder={routing.isLoading ? "Loading…" : "Unavailable"}
             options={PRESET_OPTIONS}
@@ -660,13 +665,13 @@ export function SettingsView() {
           />
           <RichSelect
             label="If a model fails"
-            hint="Applies as soon as you choose."
             value={routing.data ? (routing.data.fallback_enabled ? "on" : "off") : ""}
             placeholder={routing.isLoading ? "Loading…" : "Unavailable"}
             options={FALLBACK_OPTIONS}
             disabled={!routing.data || routing.updating}
             onChange={(v) => updateRoutingChoice({ fallback_enabled: v === "on" })}
           />
+          <p className="-mt-2 text-xs text-secondary sm:col-span-2">Both apply as soon as you choose.</p>
         </div>
 
         <form
@@ -676,7 +681,11 @@ export function SettingsView() {
             saveRouting();
           }}
         >
-          <div className="max-w-[420px] space-y-1.5">
+          <div>
+            <h3 className="text-sm font-medium text-ink">Limits and models</h3>
+            <p className="mt-0.5 text-xs text-secondary">Changes here wait for Save.</p>
+          </div>
+          <div className="space-y-1.5 sm:w-[calc(50%-0.625rem)]">
             <label htmlFor="cost-ceiling" className="block text-sm font-medium text-body">
               Spending limit per question (US$)
             </label>
@@ -812,13 +821,16 @@ export function SettingsView() {
             </div>
           )}
 
-          {/* Always in view, so it is clear how the cost limit and per-role models get saved. */}
+          {/* Save and Discard appear once something here changes; at rest a line says how changes get saved. The row
+              keeps its height either way, so nothing below it moves. */}
           {routing.data && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border pt-4">
-              <button type="submit" className={btn.primary} disabled={!canSaveRouting}>
-                {routing.updating && <Spinner />}
-                Save
-              </button>
+            <div className="flex min-h-[32px] flex-wrap items-center gap-x-3 gap-y-2 border-t border-border pt-4">
+              {(dirty || routing.updating) && (
+                <button type="submit" className={btn.primary} disabled={!canSaveRouting}>
+                  {routing.updating && <Spinner />}
+                  Save
+                </button>
+              )}
               {dirty && (
                 <button
                   type="button"
@@ -833,7 +845,7 @@ export function SettingsView() {
                   Discard changes
                 </button>
               )}
-              <span className="text-xs text-secondary">{dirty ? "Unsaved changes" : "Saves the spending limit and the models for each step."}</span>
+              <span className="text-xs text-secondary">{dirty ? "Unsaved changes" : "Change the limit or a step's models to save them here."}</span>
             </div>
           )}
         </form>

@@ -31,7 +31,8 @@ test("usage breaks model calls down by model and filters by provider", async ({ 
   await expect(section.getByRole("row")).toHaveCount(3);
   await expect(section.getByRole("cell", { name: /gpt-x/ })).toBeVisible();
   await expect(section.getByText("1.2 s").first()).toBeVisible();
-  await section.getByRole("group", { name: "Provider" }).getByRole("button", { name: "anthropic" }).click();
+  await section.getByRole("combobox", { name: "Provider" }).click();
+  await page.getByRole("option", { name: /Anthropic/ }).click();
   await expect(section.getByRole("row")).toHaveCount(2);
   await expect(page).toHaveURL(/provider=anthropic/);
 });

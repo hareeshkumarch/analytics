@@ -329,13 +329,11 @@ export function ConnectSource({
   onImported,
   onCancelReimport,
   offerSample,
-  onClose,
 }: {
   reimport: ReimportTarget | null;
   onImported: (snapshotId: string) => void;
   onCancelReimport: () => void;
   offerSample: boolean;
-  onClose?: () => void;
 }) {
   const [selectedId, setSelectedId] = useState<ConnectorId | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
@@ -364,18 +362,11 @@ export function ConnectSource({
         />
       ) : (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h2 className={sectionTitleCls}>Add data</h2>
-              <p className="mt-1 text-xs text-secondary">
-                Stitch keeps its own copy and only reads it. A password or key you enter is used once and not stored.
-              </p>
-            </div>
-            {onClose && (
-              <button type="button" className={btn.ghost} onClick={onClose}>
-                Close
-              </button>
-            )}
+          <div className="min-w-0">
+            <h2 className={sectionTitleCls}>Add data</h2>
+            <p className="mt-1 text-xs text-secondary">
+              Stitch keeps its own copy and only reads it. A password or key you enter is used once and not stored.
+            </p>
           </div>
           <ConnectorCatalog onSelect={setSelectedId} onSampleImported={offerSample ? (snap) => onImported(snap.snapshot_id) : undefined} />
         </div>
