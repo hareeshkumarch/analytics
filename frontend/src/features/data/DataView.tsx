@@ -3,7 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { toast } from "@/lib/toast";
-import { Notice, btn, sectionTitleCls } from "@/components/ui";
+import { Icon } from "@/components/Icon";
+import { Notice, btn, cx, sectionTitleCls } from "@/components/ui";
 import { setUrlParam } from "@/lib/url";
 import { CONNECTOR_BY_ID, ConnectorId } from "@/lib/connectors";
 import { isSampleDataset } from "@/lib/sample";
@@ -82,13 +83,17 @@ export function DataView() {
         description="Bring in your data, check what Ask can count in it, and approve it. Then ask questions about it."
         action={
           hasData && !serverDown ? (
+            // The name stays "Add data" whether the sources are open or not, so the button never jumps; the chevron and
+            // aria-expanded say which.
             <button
               type="button"
               aria-expanded={showSources}
+              aria-controls="add-data"
               className={btn.secondary}
               onClick={() => (showSources ? closeSources() : setAdding(true))}
             >
-              {showSources ? "Close" : "Add data"}
+              Add data
+              <Icon name="chevron-down" className={cx("h-3.5 w-3.5 transition-transform", showSources && "rotate-180")} />
             </button>
           ) : undefined
         }
@@ -97,10 +102,7 @@ export function DataView() {
       {!serverDown && showSources && (
         <ConnectSource
           reimport={reimport}
-          onCancelReimport={() => {
-            setReimport(null);
-            setAdding(true);
-          }}
+          onCancelReimport={closeSources}
           onImported={(id) => {
             closeSources();
             select(id, "definitions", true);

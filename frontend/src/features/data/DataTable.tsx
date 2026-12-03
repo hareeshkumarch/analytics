@@ -36,7 +36,8 @@ export function DataTable({
   rawHead?: boolean;
   scrollY?: boolean;
   /**
-   * On phones, show each row as a block instead of a wide row (`.table-stack` in globals.css): the cell marked
+   * When the table's box is narrower than 560px (a phone, or a narrow card), show each row as a block instead of a wide
+   * row (`.table-stack` in globals.css): the cell marked
    * `data-stack-lead` on its own line, then every cell with a `data-label` under that column name, two to a line
    * (`data-stack-wide` for a long one that takes the whole line; `data-stack-hide` to leave a cell out). Give such a table a
    * `minWidth` that starts at `sm:`, so nothing is pushed off-screen on a phone. The column headers are hidden there, so
@@ -94,7 +95,7 @@ export function DataTable({
     <div
       role="region"
       aria-label={label}
-      className="max-h-[480px] scroll-pt-11 overflow-auto overscroll-contain rounded-lg border border-border"
+      className="scroll-fade-x max-h-[480px] scroll-pt-11 overflow-auto overscroll-contain rounded-lg border border-border"
     >
       {table}
     </div>
@@ -104,31 +105,34 @@ export function DataTable({
     </HScroll>
   );
   const sorts = stack ? head.flatMap((h) => (typeof h !== "string" && h.sort ? [{ label: h.label, ...h.sort }] : [])) : [];
-  if (sorts.length === 0) return framed;
+  if (!stack) return framed;
   const active = sorts.find((s) => s.dir !== null);
   return (
-    <div>
-      <div className="mb-2 flex items-center gap-2 sm:hidden">
-        <span className="text-xs text-secondary">Sort by</span>
-        <RichSelect
-          dense
-          ariaLabel={`Sort ${label.toLowerCase()} by`}
-          value={active?.label ?? ""}
-          placeholder="Choose a column"
-          options={sorts.map((s) => ({ value: s.label, label: s.label }))}
-          onChange={(v) => sorts.find((s) => s.label === v && s.dir === null)?.onToggle()}
-        />
-        {active && (
-          <button
-            type="button"
-            onClick={active.onToggle}
-            aria-label={active.dir === "asc" ? "Ascending; switch to descending" : "Descending; switch to ascending"}
-            className={btnSm.icon}
-          >
-            <Icon name={active.dir === "asc" ? "arrow-up" : "arrow-down"} className="h-3.5 w-3.5" strokeWidth={2.25} />
-          </button>
-        )}
-      </div>
+    // The wrapper is what the stacking measures (an inline-size container), so a narrow card stacks as a phone does.
+    <div className="[container-type:inline-size]">
+      {sorts.length > 0 && (
+        <div className="table-stack-sort mb-2 items-center gap-2">
+          <span className="text-xs text-secondary">Sort by</span>
+          <RichSelect
+            dense
+            ariaLabel={`Sort ${label.toLowerCase()} by`}
+            value={active?.label ?? ""}
+            placeholder="Choose a column"
+            options={sorts.map((s) => ({ value: s.label, label: s.label }))}
+            onChange={(v) => sorts.find((s) => s.label === v && s.dir === null)?.onToggle()}
+          />
+          {active && (
+            <button
+              type="button"
+              onClick={active.onToggle}
+              aria-label={active.dir === "asc" ? "Ascending; switch to descending" : "Descending; switch to ascending"}
+              className={btnSm.icon}
+            >
+              <Icon name={active.dir === "asc" ? "arrow-up" : "arrow-down"} className="h-3.5 w-3.5" strokeWidth={2.25} />
+            </button>
+          )}
+        </div>
+      )}
       {framed}
     </div>
   );

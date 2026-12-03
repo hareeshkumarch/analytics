@@ -170,8 +170,9 @@ export function DatasetPanel({
 
   return (
     <div className={cx(cardCls, "min-w-0 space-y-4 p-5 sm:p-6")}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-3">
+      {/* From 640px a long name wraps beside the actions instead of pushing them onto a line of their own. */}
+      <div className="flex items-start justify-between gap-3 max-sm:flex-wrap">
+        <div className="flex min-w-0 grow basis-60 items-start gap-3">
           <ConnectorLogo id={logoIdForFamily(snapshot.source_family) ?? "uploaded_file"} size="md" />
           <div className="min-w-0">
             <h3 ref={headingRef} tabIndex={-1} data-route-focus="" className="break-words text-lg font-semibold leading-snug text-ink">
@@ -180,13 +181,31 @@ export function DatasetPanel({
             <p className="mt-0.5 text-xs text-secondary">{meta.join(" · ")}</p>
           </div>
         </div>
-        <div ref={actionsWrapRef} className="flex flex-wrap items-center gap-2">
+        <div ref={actionsWrapRef} className="flex shrink-0 flex-wrap items-center justify-end gap-2">
           {/* The point of an approved dataset is asking about it, so this is the panel's one solid button. Other states
               are named once, in the list and in the notice below, not again here. */}
           {approved && !snapshot.unavailable_tables?.length && (
             <Link href={`/ask?dataset=${encodeURIComponent(snapshot.snapshot_id)}`} className={btn.primary}>
               Ask about this data
             </Link>
+          )}
+          {/* A dataset waiting for approval shows its next step here, so the delete icon never stands alone; on the
+              definitions tab the list's own Approve button is that step. */}
+          {!approved && !snapshot.unavailable_tables?.length && tab !== "definitions" && (
+            <button
+              type="button"
+              className={btn.primary}
+              onClick={() => {
+                onTabChange("definitions");
+                requestAnimationFrame(() => {
+                  const approve = document.querySelector<HTMLButtonElement>("[data-approve-definitions]");
+                  approve?.scrollIntoView({ block: "nearest" });
+                  approve?.focus({ preventScroll: true });
+                });
+              }}
+            >
+              Review and approve
+            </button>
           )}
           {onReimport && (
             <button type="button" onClick={onReimport} className={btn.secondary}>
@@ -259,15 +278,7 @@ export function DatasetPanel({
 
       {/* On the definitions tab the list and its Approve button say this already. */}
       {!approved && tab !== "definitions" && (
-        <Notice
-          tone="info"
-          title="Check what Ask can count, then approve it"
-          action={
-            <button type="button" className={btn.secondary} onClick={() => onTabChange("definitions")}>
-              Check the list
-            </button>
-          }
-        >
+        <Notice tone="info" title="Check what Ask can count, then approve it">
           Ask answers only from data you&apos;ve approved.
         </Notice>
       )}
@@ -311,7 +322,6 @@ export function DatasetPanel({
           id={`${base}-panel-${t.id}`}
           aria-labelledby={`${base}-tab-${t.id}`}
           hidden={t.id !== tab}
-          tabIndex={0}
           className="space-y-4"
         >
           {t.id === tab && (
@@ -319,7 +329,7 @@ export function DatasetPanel({
               {(tab === "profile" || tab === "preview") && snapshot.tables.length > 1 && (
                 <div className="max-w-sm">
                   <RichSelect
-                    ariaLabel="Table"
+                    label="Table"
                     value={table}
                     onChange={setTable}
                     options={snapshot.tables.map((name) => {

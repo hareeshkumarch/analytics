@@ -69,7 +69,7 @@ export function NotesTab({ snapshot }: { snapshot: SnapshotSummary }) {
   return (
     <div className="space-y-4">
       <p className="max-w-prose text-sm leading-relaxed text-body">
-        Tell the assistant what it should know about this data: what a column means, which rows to leave out, how a metric is defined. Notes
+        Tell Ask what it should know about this data: what a column means, which rows to leave out, how a metric is defined. Notes
         apply to every version of this source and are read on every new question.
       </p>
 
@@ -101,7 +101,7 @@ export function NotesTab({ snapshot }: { snapshot: SnapshotSummary }) {
       {remove.error && <Notice tone="err" title={errorMessage(remove.error, "Couldn't delete the note.")} />}
 
       {list.length === 0 ? (
-        <EmptyState title="No notes yet" body="Without notes the assistant relies on column names and the approved definitions alone." />
+        <EmptyState title="No notes yet" body="Without notes, Ask relies on column names and the approved definitions alone." />
       ) : (
         <ul className="divide-y divide-border rounded-lg border border-border" aria-label="Notes for this source">
           {list.map((note) => (

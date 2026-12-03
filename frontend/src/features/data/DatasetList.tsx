@@ -68,13 +68,15 @@ export function DatasetList({
       {snapshots.length > 5 && (
         <div className="flex flex-col gap-2">
           <SearchInput label="Search datasets" placeholder="Search datasets" value={query} onChange={setQuery} />
+          {/* Short labels and equal chips, so the three fit the list column on one line. */}
           <FilterChips
+            fill
             label="Dataset status"
             value={status}
             onChange={setStatus}
             options={[
               { value: "all", label: "All", count: matches.length },
-              { value: "draft", label: "Needs approval", count: matches.length - approvedCount },
+              { value: "draft", label: "To approve", count: matches.length - approvedCount },
               { value: "approved", label: "Approved", count: approvedCount },
             ]}
           />
@@ -83,7 +85,8 @@ export function DatasetList({
       {visible.length === 0 ? (
         <p className="text-sm text-secondary">No datasets match.</p>
       ) : (
-        <ul role="list" aria-label="Datasets" className="max-h-[320px] space-y-0.5 overflow-y-auto lg:max-h-[calc(100vh-15rem)]">
+        // Beside the dataset (from 1024px) the list scrolls on its own; stacked above it, the page does the scrolling.
+        <ul role="list" aria-label="Datasets" className="space-y-0.5 lg:max-h-[calc(100vh-15rem)] lg:overflow-y-auto">
           {visible.map((s) => {
             const active = s.snapshot_id === selectedId;
             return (

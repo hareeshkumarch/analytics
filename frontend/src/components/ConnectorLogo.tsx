@@ -42,7 +42,8 @@ const MARKS: Record<LogoId, Mark> = {
   supabase: { kind: "brand", slug: "supabase", fg: "#3FCF8E", bg: "#1C1C1C" },
   neon: { kind: "brand", slug: "neon", fg: "#00E599", bg: "#0C0D0D" },
   cloud_sql_postgres: { kind: "brand", slug: "googlecloud", fg: "#4285F4", bg: WHITE },
-  mysql: { kind: "brand", slug: "mysql", fg: "#4479A1", bg: WHITE },
+  // The MySQL mark is a wordmark that turns to specks at 16px, so it is drawn as text, like Azure's.
+  mysql: { kind: "text", text: "My", fg: WHITE, bg: "#00758F" },
   mariadb: { kind: "brand", slug: "mariadb", fg: "#003545", bg: WHITE },
   bigquery: { kind: "brand", slug: "googlebigquery", fg: "#4285F4", bg: WHITE },
   gcs: { kind: "brand", slug: "googlecloudstorage", fg: "#4285F4", bg: WHITE },
@@ -179,13 +180,15 @@ function LogoTile({ mark, size }: { mark: Mark; size: keyof typeof SIZES }) {
     );
   }
 
+  // A mid-tone mark (PostgreSQL's blue, Gemini's violet) is faint on the dark panel, so in dark mode it is brightened.
+  const lift = brightness(mark.bg) > 0.85 && brightness(mark.fg) >= 0.25 && brightness(mark.fg) < 0.6 ? "dark:brightness-150" : "";
   const content =
     mark.kind === "brand" ? (
-      <svg className={s.mark} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <svg className={`${s.mark} ${lift}`} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path d={BRAND_PATHS[mark.slug]} />
       </svg>
     ) : mark.kind === "glyph" ? (
-      <GlyphSvg name={mark.glyph} className={s.mark} />
+      <GlyphSvg name={mark.glyph} className={`${s.mark} ${lift}`} />
     ) : (
       <span className={s.text}>{mark.text}</span>
     );

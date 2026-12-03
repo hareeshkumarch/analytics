@@ -7,7 +7,7 @@ import { errorHint, errorMessage } from "@/lib/api/client";
 import { isVersionConflict, useApproveSemantics, useSemantics, useUpdateSemantics, type NewMetric } from "@/lib/api/semantics";
 import { AddMetricForm, previewExpression, type TableDetail } from "@/features/data/AddMetricForm";
 import { DataTable, cellCls, rowCls } from "@/features/data/DataTable";
-import { describeMetric } from "@/features/data/describeMetric";
+import { describeMetric, needsFormula } from "@/features/data/describeMetric";
 import { toast } from "@/lib/toast";
 
 interface DraftMetric {
@@ -119,7 +119,7 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
         <p className="text-sm text-body">
           {data.approved
             ? `Ask can count ${count === 1 ? "this 1 thing" : `these ${count} things`} in this data.`
-            : `Stitch suggests ${count === 1 ? "this 1 thing" : `these ${count} things`} Ask can count. Check the list, then approve it.`}
+            : `Ask suggests ${count === 1 ? "this 1 thing" : `these ${count} things`} it can count. Check the list, then approve it.`}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           {editing ? (
@@ -157,6 +157,7 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
               ) : (
                 <button
                   type="button"
+                  data-approve-definitions=""
                   className={btn.primary}
                   disabled={approve.isPending || semantics.isFetching}
                   onClick={() => {
@@ -235,7 +236,7 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
             "Name",
             "What it counts",
             ...(showFormulas ? ["Formula"] : []),
-            editing ? "Unit / Currency" : "Unit",
+            editing ? "Unit / Currency" : "Measured in",
             ...(editing ? [{ label: "Actions", srOnly: true }] : []),
           ]}
         >
@@ -266,9 +267,13 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
                     <span className={removed ? "line-through" : undefined}>{m.display_name}</span>
                   )}
                 </td>
-                <td data-label="What it counts" data-stack-wide="" className={cx(cellCls, removed ? "text-secondary" : "text-body")}>{describeMetric(m.expression, m.grain)}</td>
+                <td data-label="What it counts" data-stack-wide="" className={cx(cellCls, removed ? "text-secondary" : "text-body")}>
+                  {describeMetric(m.expression, m.grain)}
+                  {/* When the sentence can't say which rows are counted, the formula is shown right here. */}
+                  {!showFormulas && needsFormula(m.expression) && <span className="mt-0.5 block font-mono text-xs text-secondary">{m.expression}</span>}
+                </td>
                 {showFormulas && <td data-label="Formula" data-stack-wide="" className={cx(cellCls, "font-mono text-xs", removed ? "text-secondary" : "text-body")}>{m.expression}</td>}
-                <td data-label={editing ? "Unit / Currency" : "Unit"} data-stack-wide={editing ? "" : undefined} className={cx(cellCls, "text-secondary")}>
+                <td data-label={editing ? "Unit / Currency" : "Measured in"} data-stack-wide={editing ? "" : undefined} className={cx(cellCls, "text-secondary")}>
                   {editing && !removed ? (
                     <div className="flex items-center gap-1.5">
                       <input

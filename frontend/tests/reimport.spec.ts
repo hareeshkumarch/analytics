@@ -52,6 +52,7 @@ test("a dataset can be imported again with its saved settings", async ({ page })
     form: { connector_id: "mysql", values: { host: "db.example.com", database: "shop" } },
   });
   expect(JSON.stringify(seen.body?.form)).not.toContain("s3cret");
-  await add.getByRole("button", { name: "Change source" }).click();
-  await expect(add.getByRole("heading", { name: "Add data" })).toBeVisible();
+  // Opened from a dataset, the form's way out is Cancel, which closes it rather than opening the whole catalogue.
+  await add.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("region", { name: "Add data" })).toHaveCount(0);
 });

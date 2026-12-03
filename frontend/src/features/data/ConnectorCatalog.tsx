@@ -15,7 +15,11 @@ const CATEGORIES = Object.keys(CATEGORY_LABELS) as ConnectorCategory[];
 /** The ways most people bring data in; everything else waits under "More sources". */
 const MAIN_IDS: ConnectorId[] = ["file", "sheets_public"];
 const MAIN = MAIN_IDS.map((id) => CONNECTOR_BY_ID.get(id)).filter((c): c is ConnectorDef => Boolean(c));
-const MORE_LISTED = CONNECTORS.filter((c) => !MAIN_IDS.includes(c.id) && !c.hidden);
+const CATEGORY_ORDER = Object.keys(CATEGORY_LABELS) as ConnectorCategory[];
+/** Grouped by kind, in the order of the category chips, so a database never sits between two storage services. */
+const MORE_LISTED = CONNECTORS.filter((c) => !MAIN_IDS.includes(c.id) && !c.hidden).sort(
+  (a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category),
+);
 
 const SEARCH_TEXT = new Map(
   CONNECTORS.map((c) => [c.id, [c.label, c.sublabel, c.basedOn, CATEGORY_LABELS[c.category], ...(c.keywords ?? [])].join(" ").toLowerCase()])
@@ -106,7 +110,7 @@ export function ConnectorCatalog({
 
         {moreOpen && (
           <div id={moreId} className="mt-3 space-y-4">
-            <SearchInput label="Search connectors" placeholder="Search, for example Postgres or Stripe" value={query} onChange={setQuery} />
+            <SearchInput label="Search connectors" placeholder="Search sources" value={query} onChange={setQuery} />
             <FilterChips label="Connector category" options={options} value={category} onChange={setCategory} />
             {visible.length === 0 ? (
               <EmptyState

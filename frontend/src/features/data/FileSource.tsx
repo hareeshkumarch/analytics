@@ -184,9 +184,7 @@ export function FileSource({
             <span id={`${id}-file-help`} className="text-xs text-secondary">
               {draft.file
                 ? `${detected?.label ?? "Unknown type"} · ${formatBytes(draft.file.size)}`
-                : maxBytes
-                  ? `Up to ${formatBytes(maxBytes)}`
-                  : "One file per import"}
+                : `CSV, Excel, JSON, Parquet, SQLite or DuckDB${maxBytes ? `, up to ${formatBytes(maxBytes)}` : ""}`}
             </span>
           </label>
           {fileError && (

@@ -45,11 +45,11 @@ function clearSecrets(def: ConnectorDef, values: Values): Values {
   return next;
 }
 
-function statusText(phase: FlowPhase, error: FlowError | null, probe: boolean, tableCount: number): string {
+function statusText(phase: FlowPhase, error: FlowError | null, probe: boolean, tableCount: number, isFile: boolean): string {
   if (error) return phase === "tables" ? "The import didn't finish." : "Couldn't read this source.";
   switch (phase) {
     case "details":
-      return "";
+      return isFile ? "Nothing is saved until you import it." : "Nothing is copied until you choose the tables.";
     case "probing":
       return "Testing the connection…";
     case "discovering":
@@ -162,7 +162,7 @@ function SourceSetup({
   const steps = [
     { key: "details", label: isFile ? "Choose a file" : "Enter details" },
     ...(probe ? [{ key: "probe", label: "Test connection" }] : []),
-    { key: "tables", label: "Choose tables" },
+    { key: "tables", label: isFile ? "Check what's in it" : "Choose tables" },
     { key: "import", label: "Import" },
     { key: "approve", label: "Approve" },
   ];
@@ -206,15 +206,18 @@ function SourceSetup({
             <p className="mt-0.5 text-xs text-secondary">{def.sublabel}</p>
           </div>
         </div>
+        {/* From a dataset the way out is Cancel, back to that dataset; from the catalogue it is another source. */}
         <button type="button" className={btn.secondary} onClick={onBack} disabled={flow.phase === "importing"}>
-          Change source
+          {reimport ? "Cancel" : "Change source"}
         </button>
       </div>
 
       <div className="space-y-2">
-        <div className="flex flex-wrap gap-1.5">
-          <Badge>{def.authSummary}</Badge>
-        </div>
+        {def.authSummary && (
+          <div className="flex flex-wrap gap-1.5">
+            <Badge>{def.authSummary}</Badge>
+          </div>
+        )}
         {def.note && <p className="text-sm leading-relaxed text-body">{def.note}</p>}
         {def.alternative && !reimport && flow.phase === "details" && (
           <button type="button" className={textBtnLgCls} onClick={() => onSwitch(def.alternative!.id)}>
@@ -233,7 +236,7 @@ function SourceSetup({
         </Notice>
       )}
 
-      <StepProgress steps={steps} current={current} busy={flow.busy} status={statusText(flow.phase, flow.error, probe, flow.tables.length)} />
+      <StepProgress steps={steps} current={current} busy={flow.busy} status={statusText(flow.phase, flow.error, probe, flow.tables.length, isFile)} />
 
       {flow.error && (
         <FlowErrorNotice
@@ -243,7 +246,8 @@ function SourceSetup({
       )}
 
       {inDetails && (
-        <form ref={formRef} noValidate onSubmit={submitDetails} className="space-y-4">
+        // Fields stop at 36rem: a host name or a file name doesn't need the width of the page.
+        <form ref={formRef} noValidate onSubmit={submitDetails} className="max-w-xl space-y-4">
           {isFile ? (
             <FileSource source={file} showErrors={showErrors} disabled={flow.busy} maxBytes={maxBytes} />
           ) : (
@@ -253,7 +257,7 @@ function SourceSetup({
           <div className="flex flex-wrap items-center gap-2">
             <button type="submit" className={btn.primary} disabled={flow.busy}>
               {flow.busy && <Spinner />}
-              {flow.phase === "probing" ? "Testing…" : flow.phase === "discovering" ? "Reading…" : probe ? "Test connection" : isFile ? "Read file" : "Read tables"}
+              {flow.phase === "probing" ? "Testing…" : flow.phase === "discovering" ? "Reading…" : probe ? "Test connection" : isFile ? "Continue" : "Find the tables"}
             </button>
             {flow.busy && (
               <button type="button" className={btn.ghost} onClick={flow.back}>
@@ -344,20 +348,21 @@ export function ConnectSource({
   useEffect(() => {
     if (!reimport) return;
     sectionRef.current?.scrollIntoView({ block: "start", behavior: scrollBehavior() });
-    sectionRef.current?.querySelector<HTMLElement>("form input:not([type=hidden]), form textarea, input:not([type=hidden]), button")?.focus({ preventScroll: true });
+    const section = sectionRef.current;
+    const first =
+      section?.querySelector<HTMLElement>("form input:not([type=hidden]):not([disabled]), form textarea:not([disabled])") ??
+      section?.querySelector<HTMLElement>("input:not([type=hidden]):not([disabled]), button:not([disabled])");
+    first?.focus({ preventScroll: true });
   }, [reimport]);
 
   return (
-    <section ref={sectionRef} aria-label="Add data" className={cx(cardCls, "min-w-0 scroll-mt-4 p-5 sm:p-6")}>
+    <section id="add-data" ref={sectionRef} aria-label="Add data" className={cx(cardCls, "min-w-0 scroll-mt-4 p-5 sm:p-6")}>
       {def ? (
         <SourceSetup
           key={reimport ? `re-${reimport.nonce}` : def.id}
           def={def}
           reimport={reimport ?? undefined}
-          onBack={() => {
-            setSelectedId(null);
-            onCancelReimport();
-          }}
+          onBack={reimport ? onCancelReimport : () => setSelectedId(null)}
           onSwitch={setSelectedId}
           onImported={onImported}
         />

@@ -6,19 +6,34 @@ import { errorHint, errorMessage } from "@/lib/api/client";
 import { useSnapshotProfile } from "@/lib/api/snapshots";
 import type { ColumnDetail, SnapshotSummary } from "@/lib/workspace";
 import { DataTable, cellCls, rowCls } from "@/features/data/DataTable";
+import { dateFormats, dateUnit } from "@/lib/chart";
 
-function typeText(c: ColumnDetail | undefined): string {
-  if (!c) return "—";
-  return [c.type, c.currency, c.leading_zero_id && "leading zeros kept", c.note].filter(Boolean).join(" · ");
-}
+const TYPE_WORDS: Record<string, string> = {
+  integer: "Whole number",
+  bigint: "Whole number",
+  int: "Whole number",
+  decimal: "Number",
+  numeric: "Number",
+  double: "Number",
+  float: "Number",
+  real: "Number",
+  date: "Date",
+  timestamp: "Date and time",
+  datetime: "Date and time",
+  boolean: "Yes or no",
+  bool: "Yes or no",
+  text: "Text",
+  string: "Text",
+  varchar: "Text",
+};
 
-function Bound({ label, value }: { label: string; value: string | null }) {
-  if (value === null) return <td data-label={label} className={cx(cellCls, "text-secondary")}>—</td>;
-  return (
-    <td data-label={label} className={cx(cellCls, "max-w-[200px] truncate font-mono text-xs")} title={value}>
-      {value}
-    </td>
-  );
+/** A column's kind in words ("Number · INR", "Text · leading zeros kept"), and whether it has a meaningful range. */
+function typeOf(c: ColumnDetail | undefined): { text: string; ranged: boolean } {
+  if (!c) return { text: "—", ranged: false };
+  const base = c.type.toLowerCase().replace(/\(.*$/, "");
+  const word = TYPE_WORDS[base] ?? c.type;
+  const ranged = ["Whole number", "Number", "Date", "Date and time"].includes(word);
+  return { text: [word, c.currency, c.leading_zero_id && "leading zeros kept", c.note].filter(Boolean).join(" · "), ranged };
 }
 
 export function ProfileTab({ snapshot, table }: { snapshot: SnapshotSummary; table: string }) {
@@ -59,27 +74,35 @@ export function ProfileTab({ snapshot, table }: { snapshot: SnapshotSummary; tab
         label={`Column profile of ${table}`}
         head={[
           "Column",
-          "Type",
-          { label: "Nulls", align: "right" },
-          { label: "Distinct", align: "right" },
-          { label: "Duplicates", align: "right" },
-          "Min",
-          "Max",
+          "Kind",
+          { label: "Empty", align: "right" },
+          { label: "Different values", align: "right" },
+          { label: "Repeated", align: "right" },
+          "Range",
         ]}
-        minWidth="sm:min-w-[760px]"
+        minWidth="sm:min-w-[700px]"
         stack
       >
-        {columns.map((c) => (
-          <tr key={c.column_name} className={rowCls}>
-            <td data-stack-lead="" className={cx(cellCls, "font-mono text-sm text-ink")}>{c.column_name}</td>
-            <td data-label="Type" className={cx(cellCls, "font-mono text-xs text-secondary")}>{typeText(types.get(c.column_name))}</td>
-            <td data-label="Nulls" className={cx(cellCls, "text-right tabular-nums")}>{c.null_count.toLocaleString()}</td>
-            <td data-label="Distinct" className={cx(cellCls, "text-right tabular-nums")}>{c.distinct_count.toLocaleString()}</td>
-            <td data-label="Duplicates" className={cx(cellCls, "text-right tabular-nums")}>{c.duplicate_count.toLocaleString()}</td>
-            <Bound label="Min" value={c.min_value} />
-            <Bound label="Max" value={c.max_value} />
-          </tr>
-        ))}
+        {columns.map((c) => {
+          const kind = typeOf(types.get(c.column_name));
+          // A range says something for numbers and dates; for text it would only be the first and last word A to Z.
+          const ends = kind.ranged && c.min_value !== null && c.max_value !== null ? [c.min_value, c.max_value] : null;
+          const unit = ends ? dateUnit(ends) : null;
+          const shown = ends && unit ? ends.map(dateFormats(unit, ends).medium) : ends;
+          const range = shown ? (shown[0] === shown[1] ? shown[0] : `${shown[0]} to ${shown[1]}`) : null;
+          return (
+            <tr key={c.column_name} className={rowCls}>
+              <td data-stack-lead="" className={cx(cellCls, "font-mono text-sm text-ink")}>{c.column_name}</td>
+              <td data-label="Kind" className={cx(cellCls, "text-secondary")}>{kind.text}</td>
+              <td data-label="Empty" className={cx(cellCls, "text-right tabular-nums")}>{c.null_count.toLocaleString()}</td>
+              <td data-label="Different values" className={cx(cellCls, "text-right tabular-nums")}>{c.distinct_count.toLocaleString()}</td>
+              <td data-label="Repeated" className={cx(cellCls, "text-right tabular-nums")}>{c.duplicate_count.toLocaleString()}</td>
+              <td data-label="Range" className={cx(cellCls, "max-w-[220px] truncate tabular-nums", range ? "text-body" : "text-secondary")} title={range ?? undefined}>
+                {range ?? "—"}
+              </td>
+            </tr>
+          );
+        })}
       </DataTable>
     </div>
   );

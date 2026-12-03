@@ -69,7 +69,8 @@ export interface ConnectorDef {
   label: string;
   sublabel: string;
   category: ConnectorCategory;
-  authSummary: string;
+  /** What the source asks for to connect ("Database password"); left out when it asks for nothing. */
+  authSummary?: string;
   note?: string;
   /** Shown when this entry is a preset of a more general connector. */
   basedOn?: string;
@@ -298,8 +299,7 @@ export const CONNECTORS: ConnectorDef[] = [
     label: "Upload a file",
     sublabel: "A spreadsheet or data file from your computer: CSV, Excel and more",
     category: "files",
-    authSummary: "No credentials",
-    note: "Drop a file or paste CSV text. Each upload becomes an isolated, read-only snapshot.",
+    note: "Drop a file or paste CSV text. Stitch keeps its own read-only copy of each upload.",
     fields: [],
     keywords: ["csv", "excel", "xlsx", "json", "ndjson", "parquet", "arrow", "feather", "sqlite", "duckdb", "tsv", "upload"],
   },

@@ -46,7 +46,7 @@ test("the data preview is one Tab stop, and the arrow keys move between its cell
   await expect(table.getByRole("button", { name: "refunded" })).toBeFocused();
   // An empty cell is reachable too, so the arrows never skip over it, but it opens nothing.
   await page.keyboard.press("ArrowRight");
-  await expect(table.getByRole("button", { name: "null" })).toBeFocused();
+  await expect(table.getByRole("button", { name: "Empty" })).toBeFocused();
   await page.keyboard.press("Control+End");
   await expect(table.getByRole("button", { name: "300" })).toBeFocused();
   await expect(table.locator('button[tabindex="0"]')).toHaveText("300");

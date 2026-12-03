@@ -4,23 +4,41 @@ import React from "react";
 import { Details, Notice, Skeleton, btn } from "@/components/ui";
 import { errorMessage } from "@/lib/api/client";
 import { useSnapshotDiagnostics } from "@/lib/api/snapshots";
-import { SnapshotSummary, formatBytes, humanize } from "@/lib/workspace";
+import { SnapshotSummary, formatBytes } from "@/lib/workspace";
 
 const CONSISTENCY: Record<string, string> = {
   static_export: "Static export: a fixed copy of the file",
   repeatable_read: "Consistent: read in one repeatable-read transaction",
   best_effort_window: "Best effort: records read over a short time window",
+  snapshot_isolation: "Consistent: read from one snapshot of the database",
 };
 
 function formatTime(iso: string | undefined): string {
   const t = iso ? Date.parse(iso) : NaN;
-  return Number.isNaN(t) ? "—" : new Date(t).toLocaleString();
+  return Number.isNaN(t) ? "—" : new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
 function duration(start: string | undefined, end: string | undefined): string {
   const ms = Date.parse(end ?? "") - Date.parse(start ?? "");
   if (!Number.isFinite(ms) || ms < 0) return "—";
+  if (ms < 100) return "Under 0.1 s";
   return ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 60_000)} min`;
+}
+
+const SEPARATORS: Record<string, string> = { ",": "Comma", ";": "Semicolon", "\t": "Tab", "|": "Pipe", " ": "Space" };
+
+/** One fact the source reported about itself, as words: "point_in_time" → "Point in time", "," → "Comma". */
+function sentence(id: string): string {
+  const words = id.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function sourceFact(key: string, value: unknown): [string, string] {
+  const label = key === "delimiter" ? "Separator" : sentence(key);
+  const text = String(value);
+  if (key === "delimiter") return [label, SEPARATORS[text] ?? `“${text}”`];
+  if (typeof value === "boolean") return [label, value ? "Yes" : "No"];
+  return [label, text];
 }
 
 function FactList({ facts }: { facts: [string, string][] }) {
@@ -60,7 +78,7 @@ export function DiagnosticsTab({ snapshot }: { snapshot: SnapshotSummary }) {
   const d = data.diagnostics;
   const level = data.consistency_level ?? "";
   const facts: [string, string][] = [
-    ["Consistency", CONSISTENCY[level] ?? (level ? humanize(level) : "—")],
+    ["Consistency", CONSISTENCY[level] ?? (level ? sentence(level) : "—")],
     ["Rows", data.total_rows.toLocaleString()],
     ["Stored size", formatBytes(data.total_normalized_bytes)],
   ];
@@ -72,7 +90,7 @@ export function DiagnosticsTab({ snapshot }: { snapshot: SnapshotSummary }) {
       ["Sampled", d.is_sampled ? "Yes, a sample of the source" : "No, every row"],
       ...Object.entries(d.source_summary ?? {})
         .filter(([key]) => key !== "family")
-        .map(([key, value]): [string, string] => [humanize(key), String(value)])
+        .map(([key, value]) => sourceFact(key, value))
     );
   }
   const warnings = d?.warnings ?? [];
@@ -91,20 +109,18 @@ export function DiagnosticsTab({ snapshot }: { snapshot: SnapshotSummary }) {
         </Notice>
       )}
       <FactList facts={facts} />
-      {d && (
-        <div className="space-y-1.5">
-          <h4 className="text-sm font-semibold text-ink">Warnings</h4>
-          {warnings.length ? (
-            <ul className="list-disc space-y-1 pl-5 text-sm text-body">
+      {d &&
+        (warnings.length ? (
+          <Notice tone="warn" title={warnings.length === 1 ? "One thing to know about this import" : `${warnings.length} things to know about this import`}>
+            <ul className="list-disc space-y-1 pl-4">
               {warnings.map((w, i) => (
                 <li key={i}>{typeof w === "string" ? w : JSON.stringify(w)}</li>
               ))}
             </ul>
-          ) : (
-            <p className="text-sm text-secondary">No warnings.</p>
-          )}
-        </div>
-      )}
+          </Notice>
+        ) : (
+          <p className="text-sm text-secondary">The import finished with no warnings.</p>
+        ))}
       <Details summary="Technical details">
         <div className="font-mono text-xs">
           <FactList facts={technical} />

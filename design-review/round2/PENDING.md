@@ -1,8 +1,8 @@
-# What is still pending (after round 2, the button fix and Batches A, B and C)
+# What is still pending (after round 2, the button fix, Batches A, B and C, and parts 1–2 of Batch D)
 
 This list is every open item from the six round-2 reports, minus what was fixed since. Each item names the report and finding ID, so details, screenshots and file references can be found in `01`–`06`. Severity is the reviewer's: **High** = looks broken or blocks a task, **Med** = clearly below a polished product, **Low** = polish.
 
-I re-checked a sample in the current code before writing this, including: the two smooth scrolls that ignore reduced motion, "1 rows", the check icon on "0 of 1 checks passed", Pin on non-answers, 11px text, the faint text-field focus ring, the client-only 404, the Add model menu rows and the theme radios. All are still open.
+Each batch re-checks its items in the running app (screenshots, measurements and the test suite) before they move to the closed list below.
 
 ---
 
@@ -54,12 +54,23 @@ No round-2 High is still open.
 | Smooth scrolls respect reduced motion, spinners keep turning, distinct checks labels, link-opened datasets don't take focus | 05 L1–L4 |
 | Tests: WCAG 2.2 rules, no sideways scroll at 320/390px on any page, the 404 title | 05 Tests |
 
+**Batch D** (copy and polish), parts 1–2:
+
+| Item | Report |
+|---|---|
+| Ask: a table icon for file datasets, a Prefer menu that explains itself, one band of footer actions with `Sources (n)`, badges for "Not enough data" and "No data used", plain step names, a "Keep in mind" note, history labelled by outcome, the History row kept in view, "1 row" | 02 #5, #10, #12–#15, #17, #18, R7 |
+| Data: re-import has `Cancel` and focuses the first field; tables stack by their own width; metric sentences quote values, read dates and name columns in words; one name for the assistant; `Measured in` | 03 R4–R6, M13 |
+| Data: the preview's edge fade, label, right-aligned amounts, "All 3 rows", "Empty" cells, no arrow hint on touch, no extra Tab stop; a cell dialog titled in words | 03 H5, M9, R11, L9 · 05 N8 |
+| Data: Columns and Details in words (Empty / Different values / Repeated / Range, "Separator: Comma", "Under 0.1 s", warnings in a notice), Versions stacked on phones | 03 M10, L4, R12 |
+| Data: lighter add-source forms (36rem fields, no jargon or credentials pill, a reassurance line, file types named), `Add data` that keeps its name, `Review and approve` in a waiting dataset's header, long names and phone headers that wrap cleanly, the list scrolling on its own only on wide screens, filter chips that fit | 03 M11, R8–R10, L2, L10 |
+| Catalogue ordered by category, a readable MySQL mark, mid-tone marks lifted on dark tiles, a short search placeholder | 03 L3, R14 · 06 N6 |
+| Notes and Details intros capped at a readable width | 05 M5 |
+
 ---
 
 ## 1. Ask (`/ask`)
 
-| # | Sev | What is wrong | Report |
-|---|---|---|---|
+Nothing open.
 
 ## 2. Dashboard
 
@@ -71,26 +82,7 @@ No round-2 High is still open.
 
 ## 3. Data
 
-| # | Sev | What is wrong | Report |
-|---|---|---|---|
-| T1 | Med | "Import new version" opens a form whose only way out is off-screen. Its "Change source" opens the whole catalogue, and focus lands there instead of the first field | 03 R4 |
-| T2 | Med | At 1024–1180px the "What Ask can count" table scrolls sideways and hides the Unit column, because stacking keys off the screen width, not the card's | 03 R5 |
-| T3 | Med | Metric sentences don't mark values as values: "where country is IN" reads as the word "in", "where status is " dangles for an empty value, dates are compared as numbers, a lower-case "and" or an OR falls back to "for matching rows only" | 03 R6 |
-| T4 | Med | Preview on phones: no edge fade on the sideways-scrolling grid. The table picker has no visible label, and amounts are left-aligned | 03 H5, M9 |
-| T5 | Med | Columns tab: Nulls / Distinct / Duplicates / Min / Max headers, Min and Max on text columns, a white fade over the grey header | 03 M10 |
-| T6 | Med | Add-source forms: inputs 1,110px wide, "isolated, read-only snapshot" jargon, a "No credentials" pill, 4 steps for one CSV, "Read file" | 03 M11 |
-| T7 | Med | Three names for the assistant ("Stitch suggests", "Tell the assistant", "Ask can count"); snake_case column names in sentences; "Unit" heading over "USD / customers" | 03 M13 |
-| T8 | Low | The dataset filter chips wrap in the narrower list column | 03 R8 |
-| T9 | Low | A pending dataset's header holds only the delete icon | 03 R9 |
-| T10 | Low | "Add data" turns into "Close": the button jumps 22px, and is announced as "Close, expanded" | 03 R10 |
-| T11 | Low | Preview copy: "First 3 of 3 rows", an arrow-key hint shown on phones, an extra Tab stop on the tab panel. Empty cells are announced as "null" | 03 R11 · 05 N8 |
-| T12 | Low | The Versions table isn't stacked on phones (Status and Open are off-screen) | 03 R12 |
-| T13 | Low | Long dataset names push the header actions under the title | 03 L2 |
-| T14 | Low | Catalogue order (Airtable between Azure and PostgreSQL); the MySQL mark is unreadable; the phone search placeholder is cut | 03 L3, R14 |
-| T15 | Low | Details tab: "Point In Time", "Delimiter ,", "Took 0.0 s", a plain bullet warning, "Open" heading over "Viewing" | 03 L4 |
-| T16 | Low | The cell dialog's title is 13px mono "fee_id"; "Row 1 · fees" | 03 L9 |
-| T17 | Low | On phones the dataset list scrolls inside a 320px box and cuts a row | 03 L10 |
-| T20 | Low | Notes and Details intros run 127–130 characters per line | 05 M5 |
+Nothing open.
 
 ## 4. Usage
 
@@ -153,7 +145,6 @@ No round-2 High is still open.
 
 | # | Sev | What is wrong | Report |
 |---|---|---|---|
-| C6 | Low | PostgreSQL, MySQL and Gemini marks are faint on dark tiles (3.2–3.9:1) | 06 N6 |
 | C7 | Low | Docs drift: the skeleton radius, `rounded` vs `rounded-sm`, the dark data colours are undocumented | 06 N7, #4 |
 | C8 | Low | The stacked-table labels hard-code 12px and a shortened font list | 06 N8 (rest) |
 | C9 | Low | The Ask rail and the app shell depend on each other's padding | 06 N9 |
@@ -168,24 +159,23 @@ No round-2 High is still open.
 
 | Area | High | Med | Low |
 |---|---|---|---|
-| Ask | 0 | 6 | 3 |
+| Ask | 0 | 0 | 0 |
 | Dashboard | 0 | 0 | 3 |
-| Data | 0 | 7 | 11 |
+| Data | 0 | 0 | 0 |
 | Usage | 0 | 0 | 10 |
 | Settings and shell | 0 | 1 | 9 |
 | Landing | 0 | 1 | 14 |
 | Accessibility | 0 | 0 | 2 |
-| Design system and code | 0 | 0 | 8 |
-| **Total** | **0** | **15** | **60** |
+| Design system and code | 0 | 0 | 7 |
+| **Total** | **0** | **2** | **45** |
 
-Before Batch C: 0 / 22 / 71. Before Batch B: 1 / 37 / 74. Round 2 found 4 High / 50 Med / 96 Low. Some rows here group two or three findings.
+Before Batch D: 0 / 15 / 60. Before Batch C: 0 / 22 / 71. Before Batch B: 1 / 37 / 74. Round 2 found 4 High / 50 Med / 96 Low. Some rows here group two or three findings.
 
 ---
 
 ## Suggested order
 
-**Batch D: copy and polish** (everything left).
-- Ask: composer controls, badges for "answered" and "not enough data", fewer bands at the end of an answer, plain step names, limitations, history (A8–A10, A12–A14, A17–A19).
-- Data: re-import's way out, the definitions table at 1024–1180px, metric sentences that quote values, plain Columns and Details labels, a lighter add-source flow, one name for the assistant (T1–T7, T15), then the Data Lows.
-- Settings and Usage copy and Lows (S2–S12, U4–U14).
-- Landing copy and Lows (L1–L15), the Dashboard Lows, and the design-system and accessibility leftovers (C6–C13, X4, X5).
+**Batch D: copy and polish** (what is left).
+- Settings and Usage copy and Lows (S2–S12, U4–U14), and the Dashboard Lows (D7, D9, D10).
+- Landing copy and Lows (L1–L15).
+- The design-system and accessibility leftovers (C7–C13, X4, X5).

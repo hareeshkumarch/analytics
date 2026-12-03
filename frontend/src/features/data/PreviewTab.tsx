@@ -9,6 +9,7 @@ import { useSnapshotPreview } from "@/lib/api/snapshots";
 import { toast } from "@/lib/toast";
 import type { SnapshotSummary } from "@/lib/workspace";
 import { DataTable, cellCls, rowCls } from "@/features/data/DataTable";
+import { columnTitle } from "@/lib/chart";
 
 /** Rows that Page Up and Page Down move by in the preview grid. */
 const PAGE_ROWS = 10;
@@ -48,11 +49,14 @@ function Cell({
   onFocusCell,
   onMove,
   onInspect,
+  numeric,
 }: {
   value: unknown;
   column: string;
   row: number;
   col: number;
+  /** A column of numbers: right-aligned, so the digits line up. */
+  numeric: boolean;
   tabbable: boolean;
   onFocusCell: (row: number, col: number) => void;
   onMove: (e: React.KeyboardEvent<HTMLButtonElement>, row: number, col: number) => void;
@@ -68,6 +72,7 @@ function Cell({
         data-cell={`${row}:${col}`}
         tabIndex={tabbable ? 0 : -1}
         aria-disabled={empty || undefined}
+        aria-label={empty ? "Empty" : undefined}
         onFocus={() => onFocusCell(row, col)}
         onKeyDown={(e) => onMove(e, row, col)}
         onClick={empty ? undefined : () => onInspect({ column, rowIndex: row, text, formatted })}
@@ -75,7 +80,8 @@ function Cell({
         className={cx(
           cellCls,
           coarseTallCls,
-          "block w-full truncate whitespace-nowrap text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus",
+          "block w-full truncate whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus",
+          numeric ? "text-right tabular-nums" : "text-left",
           empty ? "cursor-default italic text-secondary" : "hover:underline",
         )}
       >
@@ -110,6 +116,7 @@ export function PreviewTab({ snapshot, table }: { snapshot: SnapshotSummary; tab
   }
 
   const { columns, rows, row_count } = preview.data;
+  const numericColumns = new Set(columns.filter((c) => rows.some((r) => typeof r[c] === "number") && rows.every((r) => r[c] === null || r[c] === undefined || typeof r[c] === "number")));
   if (!rows.length) return <EmptyState title="This table has no rows" body="The import succeeded, but the source table was empty." />;
   // The cell in the Tab order: the last one focused, back to the first when another table is shown or rows shrink.
   const at = current.table === table ? current : { table, row: 0, col: 0 };
@@ -143,9 +150,11 @@ export function PreviewTab({ snapshot, table }: { snapshot: SnapshotSummary; tab
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-body">
-        First {row_count.toLocaleString()} {total != null ? `of ${total.toLocaleString()} ` : ""}rows · select any cell to see its full value; the
-        arrow keys move between cells
+      <p className="max-w-prose text-sm text-body">
+        {total != null && total > row_count ? `First ${row_count.toLocaleString()} of ${total.toLocaleString()} rows` : `All ${row_count.toLocaleString()} rows`} ·
+        select any cell to see its full value
+        {/* Arrow keys are for keyboards; a touch screen just taps. */}
+        <span className="[@media(pointer:coarse)]:hidden">; the arrow keys move between cells</span>
       </p>
       <DataTable label={`Preview of ${table}`} head={columns} rawHead scrollY minWidth="min-w-max">
         {rows.map((row, i) => (
@@ -161,6 +170,7 @@ export function PreviewTab({ snapshot, table }: { snapshot: SnapshotSummary; tab
                 onFocusCell={(r, col) => setCurrent({ table, row: r, col })}
                 onMove={moveFocus}
                 onInspect={setInspected}
+                numeric={numericColumns.has(c)}
               />
             ))}
           </tr>
@@ -177,9 +187,9 @@ export function PreviewTab({ snapshot, table }: { snapshot: SnapshotSummary; tab
               dialogCls,
             )}
           >
-            <Dialog.Title className="font-mono text-sm font-semibold text-ink">{inspected?.column}</Dialog.Title>
-            <Dialog.Description className="mt-0.5 text-xs text-secondary">
-              Row {inspected ? inspected.rowIndex + 1 : 0} · {table}
+            <Dialog.Title className="text-lg font-semibold text-ink">{inspected ? columnTitle(inspected.column) : ""}</Dialog.Title>
+            <Dialog.Description className="mt-0.5 text-sm text-secondary">
+              Row {inspected ? (inspected.rowIndex + 1).toLocaleString() : 0} of {table} · column <span className="font-mono text-xs">{inspected?.column}</span>
             </Dialog.Description>
             <pre className="mt-3 max-h-[50vh] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-panel p-3 font-mono text-xs leading-relaxed text-ink">
               {inspected?.formatted}

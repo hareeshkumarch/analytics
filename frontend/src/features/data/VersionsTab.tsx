@@ -19,18 +19,23 @@ export function VersionsTab({
       <p className="max-w-prose text-sm leading-relaxed text-body">
         {sorted.length === 1
           ? "This is the only version of this source. Importing the same source again adds a new version here; pinned answers keep the version they used."
-          : `${sorted.length} versions of this source, newest first. Each version is a separate, immutable snapshot.`}
+          : `${sorted.length} versions of this source, newest first. Each is its own read-only copy, kept as it was imported.`}
       </p>
-      <DataTable label="Versions of this source" head={["Version", "Imported", { label: "Rows", align: "right" }, "Tables", "Status", "Open"]}>
+      <DataTable
+        label="Versions of this source"
+        head={["Version", "Imported", { label: "Rows", align: "right" }, "Tables", "Status", { label: "Open a version", srOnly: true }]}
+        minWidth="sm:min-w-[620px]"
+        stack
+      >
         {sorted.map((s) => (
           <tr key={s.snapshot_id} className={rowCls}>
-            <td className={cx(cellCls, "font-medium text-ink")}>v{s.version}</td>
-            <td className={cx(cellCls, "whitespace-nowrap text-secondary")}>{relativeTime(s.created_at)}</td>
-            <td className={cx(cellCls, "text-right tabular-nums")}>{s.total_rows.toLocaleString()}</td>
-            <td className={cx(cellCls, "max-w-[220px] truncate font-mono text-xs")} title={s.tables.join(", ")}>
+            <td data-stack-lead="" className={cx(cellCls, "font-medium text-ink")}>v{s.version}</td>
+            <td data-label="Imported" className={cx(cellCls, "whitespace-nowrap text-secondary")}>{relativeTime(s.created_at)}</td>
+            <td data-label="Rows" className={cx(cellCls, "text-right tabular-nums")}>{s.total_rows.toLocaleString()}</td>
+            <td data-label="Tables" data-stack-wide="" className={cx(cellCls, "max-w-[220px] truncate font-mono text-xs")} title={s.tables.join(", ")}>
               {s.tables.join(", ")}
             </td>
-            <td className={cellCls}>
+            <td data-label="Status" className={cellCls}>
               {s.approved ? (
                 <Badge tone="ok" dot>
                   Approved
@@ -41,7 +46,7 @@ export function VersionsTab({
                 </Badge>
               )}
             </td>
-            <td className={cellCls}>
+            <td data-stack-wide="" className={cellCls}>
               {s.snapshot_id === snapshot.snapshot_id ? (
                 <span className="text-xs text-secondary">Viewing</span>
               ) : (
