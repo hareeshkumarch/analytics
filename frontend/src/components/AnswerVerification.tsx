@@ -33,14 +33,23 @@ export function OutcomeBadge({ outcome }: { outcome: string | null }) {
 }
 
 /** The checks behind the answer's `OutcomeBadge`, folded under the answer; open by itself when any check didn't pass. */
-export function AnswerVerification({ outcome, criteria }: { outcome: string | null; criteria: Criterion[] }) {
+export function AnswerVerification({
+  outcome,
+  criteria,
+  label = "Answer checks",
+}: {
+  outcome: string | null;
+  criteria: Criterion[];
+  /** Names the region; give each answer in a thread its own ("Checks on answer 2"), so landmarks stay distinct. */
+  label?: string;
+}) {
   if (!outcome || !OUTCOMES[outcome] || criteria.length === 0) return null;
   const passed = criteria.filter((c) => c.status === "verified").length;
   // Criteria nobody reviewed (Quick mode has no evidence review) are reported apart from the checks that ran.
   const unreviewed = criteria.filter((c) => c.status === "unreviewed").length;
   const checked = criteria.length - unreviewed;
   return (
-    <section aria-label="Answer checks" className="mt-4">
+    <section aria-label={label} className="mt-4">
       <details open={passed < checked || undefined} className="group text-sm">
         <summary className={cx("flex min-h-[32px] cursor-pointer list-none items-center gap-2 text-secondary hover:text-ink [&::-webkit-details-marker]:hidden", coarseTallCls)}>
           {passed === checked && checked > 0 ? (

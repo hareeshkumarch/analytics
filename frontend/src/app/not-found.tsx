@@ -1,8 +1,9 @@
-"use client";
-
+import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/PageHeader";
-import { btn } from "@/components/ui";
+import { btn } from "@/components/styles";
+
+export const metadata: Metadata = { title: "Page not found" };
 
 export default function NotFound() {
   return (

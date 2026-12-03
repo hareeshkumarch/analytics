@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useId, useMemo, useState } from "react";
-import { btn, btnSm, coarseTallCls, cx, inputCls, segmentTrackCls, selectedCls } from "@/components/ui";
+import { Segmented, btn, btnSm, coarseTallCls, cx, inputCls } from "@/components/ui";
 import {
   ConnectorDef,
   DetectedFormat,
@@ -134,36 +134,19 @@ export function FileSource({
 
   return (
     <div className="space-y-4">
-      <div role="tablist" aria-label="Import method" className={cx("inline-flex", segmentTrackCls)}>
-        {(
-          [
-            { key: "file", label: draft.file ? "Upload file · ready" : "Upload file" },
-            { key: "paste", label: hasPaste ? "Paste CSV · ready" : "Paste CSV" },
-          ] as const
-        ).map((tab) => {
-          const active = draft.mode === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              disabled={disabled}
-              onClick={() => source.setMode(tab.key)}
-              className={cx(
-                "min-h-[28px] rounded px-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
-                coarseTallCls,
-                active ? cx(selectedCls, "text-ink") : "text-secondary hover:text-ink",
-              )}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <Segmented
+        label="Import method"
+        value={draft.mode}
+        onChange={(mode) => source.setMode(mode)}
+        disabled={disabled}
+        options={[
+          { value: "file", label: draft.file ? "Upload file · ready" : "Upload file" },
+          { value: "paste", label: hasPaste ? "Paste CSV · ready" : "Paste CSV" },
+        ]}
+      />
 
       {draft.mode === "file" ? (
-        <div role="tabpanel" aria-label="Upload file" className="space-y-1.5">
+        <div className="space-y-1.5">
           <input
             id={`${id}-file`}
             type="file"
@@ -218,7 +201,7 @@ export function FileSource({
           )}
         </div>
       ) : (
-        <div role="tabpanel" aria-label="Paste CSV" className="space-y-1.5">
+        <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <label htmlFor={`${id}-paste`} className="block text-sm font-medium text-body">
               Paste CSV text

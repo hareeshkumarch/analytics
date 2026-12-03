@@ -2,14 +2,12 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "@/components/ui";
+import { prefersReducedMotion } from "@/lib/motion";
 
 /** A layout effect in the browser and a plain effect on the server, for measuring before the first paint. */
 export const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-/** Read at the moment it matters (inside an effect or a handler). Always false on the server. */
-export function prefersReducedMotion(): boolean {
-  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
+export { prefersReducedMotion };
 
 /** True once at least `amount` of the element has been on screen; it then stays true. */
 export function useInViewOnce<T extends Element>(amount = 0.35): [React.RefObject<T | null>, boolean] {

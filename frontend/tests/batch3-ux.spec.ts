@@ -172,10 +172,10 @@ test("data definitions can be filtered and edited, preview cells open modal, and
 
   await page.getByRole("button", { name: "Add data" }).click();
   await page.getByRole("button", { name: /Upload a file/ }).click();
-  await page.getByRole("tab", { name: /Paste CSV/ }).click();
+  await page.getByRole("radio", { name: /Paste CSV/ }).click();
   await page.getByLabel("Paste CSV text").fill("a,b\n1,2");
-  await page.getByRole("tab", { name: /Upload file/ }).click();
-  await page.getByRole("tab", { name: /Paste CSV/ }).click();
+  await page.getByRole("radio", { name: /Upload file/ }).click();
+  await page.getByRole("radio", { name: /Paste CSV/ }).click();
   await expect(page.getByLabel("Paste CSV text")).toHaveValue("a,b\n1,2");
 });
 

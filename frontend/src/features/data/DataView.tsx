@@ -19,8 +19,10 @@ export function DataView() {
   const [chosenId, setChosenId] = useState<string | null>(null);
   // null: each dataset opens on its own default tab (its data once approved, else the list to approve).
   const [tab, setTab] = useState<DatasetTab | null>(null);
-  const [revealId, setRevealId] = useState<string | null>(null);
-  const clearReveal = useCallback(() => setRevealId(null), []);
+  // A dataset opened from this page is scrolled to and focused; one opened from a link is only scrolled to, so the first
+  // Tab still reaches the skip link and the sidebar.
+  const [reveal, setReveal] = useState<{ id: string; focus: boolean } | null>(null);
+  const clearReveal = useCallback(() => setReveal(null), []);
   const [reimport, setReimport] = useState<ReimportTarget | null>(null);
   const [adding, setAdding] = useState(false);
 
@@ -30,7 +32,7 @@ export function DataView() {
     const linkedTab = datasetTabFromParam(params.get("tab"));
     if (dataset) {
       setChosenId(dataset);
-      setRevealId(dataset);
+      setReveal({ id: dataset, focus: false });
     }
     if (linkedTab) setTab(linkedTab);
   }, []);
@@ -50,7 +52,7 @@ export function DataView() {
     setChosenId(id);
     setUrlParam("dataset", id);
     if (nextTab) changeTab(nextTab);
-    if (reveal) setRevealId(id);
+    if (reveal) setReveal({ id, focus: true });
   }
 
   function reimportOf(snapshot: SnapshotSummary): (() => void) | undefined {
@@ -147,7 +149,7 @@ export function DataView() {
                 tab={tab}
                 onTabChange={changeTab}
                 onOpenVersion={(id) => select(id, undefined, true)}
-                reveal={revealId === selected.snapshot_id}
+                reveal={reveal?.id === selected.snapshot_id ? (reveal.focus ? "focus" : "scroll") : null}
                 onRevealed={clearReveal}
                 onReimport={reimportOf(selected)}
                 onDeleted={() => {

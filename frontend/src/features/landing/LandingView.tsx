@@ -10,6 +10,7 @@ import { btn, btnLg, coarseTallCls, cx, navActiveCls, popoverCls } from "@/compo
 import { LandingAsk } from "@/features/landing/LandingAsk";
 import { LandingPath } from "@/features/landing/LandingPath";
 import { Reveal, prefersReducedMotion, useInViewOnce, useIsoLayoutEffect } from "@/features/landing/motion";
+import { scrollBehavior } from "@/lib/motion";
 import { CONNECTORS, type ConnectorId } from "@/lib/connectors";
 import { providerLabel } from "@/lib/workspace";
 
@@ -105,10 +106,6 @@ const menuRowCls = "flex min-h-[44px] items-center gap-3 rounded-md px-3 text-md
 /** A footer link. On touch screens it becomes a 44px row, and its list drops the gap that rows that tall don't need. */
 const footLinkCls = `rounded-sm text-body underline-offset-4 transition-colors hover:text-ink hover:underline [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:items-center ${coarseTallCls}`;
 const footListCls = "mt-3 space-y-2 text-sm [@media(pointer:coarse)]:mt-1 [@media(pointer:coarse)]:space-y-0";
-
-function scrollBehavior(): ScrollBehavior {
-  return prefersReducedMotion() ? "auto" : "smooth";
-}
 
 /** Scrolls to a section of this page (smoothly unless reduced motion is on) and moves focus there. */
 function jumpTo(event: React.MouseEvent<HTMLAnchorElement>, id: string) {
@@ -332,8 +329,7 @@ function LandingNav() {
               <ProductMenu />
               {sectionLink(SECTIONS[3])}
             </nav>
-            {/* On touch screens the buttons grow to 44px, and the theme icon reaches 44px through an invisible edge
-                (touchAreaCls); the wider gap keeps that edge from overlapping its neighbour. */}
+            {/* On touch screens the buttons and the theme icon grow to 44px; the wider gap keeps them apart. */}
             <div className="flex items-center gap-1.5 lg:ml-2 [@media(pointer:coarse)]:gap-3">
               <ThemeToggle compact />
               <Link href="/ask" className={btn.secondary}>
@@ -555,7 +551,7 @@ export function LandingView() {
               </Reveal>
 
               <Reveal className="mt-10 border-t border-border pt-8">
-                <p className="text-sm text-secondary">
+                <p className="max-w-prose text-sm text-secondary">
                   Answers are written by an AI provider you choose. You add your own key from one of them in Settings, and pay them directly.
                 </p>
                 <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-3">

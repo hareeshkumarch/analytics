@@ -378,7 +378,7 @@ export function AskThreadTurn({
               </div>
               {s.status === "completed" && <AnswerCharts charts={s.charts} />}
             </EvidenceContext.Provider>
-            {s.status === "completed" && <AnswerVerification outcome={s.outcome} criteria={s.criteria} />}
+            {s.status === "completed" && <AnswerVerification outcome={s.outcome} criteria={s.criteria} label={`Checks on answer ${turnIndex + 1}`} />}
           </ErrorBoundary>
         ) : (
           isWorking && (
@@ -487,8 +487,8 @@ export function AskThreadTurn({
                 onClick={() => setTechOpen((open) => !open)}
                 className={cx("ml-auto inline-flex min-h-[32px] items-center gap-1.5 px-1 text-sm text-secondary transition-colors hover:text-ink", coarseTallCls)}
               >
-                <Icon name="chevron-right" className={cx("h-3 w-3 transition-transform", techOpen && "rotate-90")} />
                 Technical details
+                <Icon name="chevron-down" className={cx("h-3.5 w-3.5 transition-transform", techOpen && "rotate-180")} />
               </button>
             )}
           </div>

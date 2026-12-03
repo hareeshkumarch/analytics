@@ -45,21 +45,22 @@ const config: Config = {
         err: { DEFAULT: token("err"), soft: token("err-soft"), dot: token("err-dot") },
         "data-1": token("data-1"),
       },
-      // The app's whole type scale: text from 11 to 15px, headings at 17, 19 and 22px, the large figure on
-      // Dashboard and Usage at 26px, and page titles at 28px (32px from `sm`). The landing page keeps its own
-      // display sizes. Text fields use 16px on phones so iOS doesn't zoom in on focus.
+      // The app's whole type scale: text from 12 to 15px (11px only for the keyboard-shortcut hint), headings at 17,
+      // 19 and 22px, the large figure on Dashboard and Usage at 26px, and page titles at 28px (32px from `sm`). The
+      // heading steps carry their own line height, so a heading inside answer prose doesn't inherit the prose's 1.7.
+      // The landing page keeps its own display sizes. Text fields use 16px on phones so iOS doesn't zoom in on focus.
       fontSize: {
         "2xs": "11px",
         xs: "12px",
         sm: "13px",
         base: "14px",
         md: "15px",
-        lg: "17px",
-        xl: "19px",
-        "2xl": "22px",
-        figure: "26px",
-        title: "28px",
-        "title-lg": "32px",
+        lg: ["17px", { lineHeight: "1.5" }],
+        xl: ["19px", { lineHeight: "1.4" }],
+        "2xl": ["22px", { lineHeight: "1.3" }],
+        figure: ["26px", { lineHeight: "1.2" }],
+        title: ["28px", { lineHeight: "1.2" }],
+        "title-lg": ["32px", { lineHeight: "1.2" }],
       },
       // Claude's interface weights sit between the usual steps (435 for controls, 520 for labels).
       fontWeight: {

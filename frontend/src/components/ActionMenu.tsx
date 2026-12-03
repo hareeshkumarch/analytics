@@ -2,15 +2,12 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
-import { btn, coarseTallCls, popoverCls } from "@/components/ui";
+import { btn, menuItemCls, menuItemDangerCls, popoverCls } from "@/components/ui";
 
 /** Widest the menu can grow (it sizes to its longest item); used to decide which edge it opens from. */
 const MENU_WIDTH_PX = 300;
 // Keyboard focus shows the app's standard 2px focus outline (from globals.css), drawn inside the item; the tint
 // alone was about 1.1:1 against the menu and invisible to most people.
-const ITEM_BASE = `flex w-full items-center gap-2 rounded px-2 py-1.5 ${coarseTallCls} text-left text-base hover:bg-ink/[0.07] focus:bg-ink/[0.07] focus-visible:[outline-offset:-2px] dark:hover:bg-ink/[0.1] dark:focus:bg-ink/[0.1]`;
-const ITEM_CLS = `${ITEM_BASE} text-ink`;
-const ITEM_DANGER_CLS = `${ITEM_BASE} text-err`;
 /** Both plain items and on/off items take part in focus and arrow-key movement. */
 const ITEM_SELECTOR = "[role=menuitem],[role=menuitemcheckbox]";
 
@@ -109,7 +106,7 @@ export function ActionMenu({
               if ((!now || now === document.body) && trigger.current?.isConnected) trigger.current.focus();
             });
           }}
-          className={action.danger ? ITEM_DANGER_CLS : ITEM_CLS}
+          className={action.danger ? menuItemDangerCls : menuItemCls}
         >
           {toggle && (
             <span aria-hidden="true" className="flex h-4 w-4 shrink-0 items-center justify-center self-start pt-[3px]">

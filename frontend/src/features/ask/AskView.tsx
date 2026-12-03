@@ -23,6 +23,7 @@ import {
   useWorkspace,
   workspacePath,
 } from "@/lib/workspace";
+import { scrollBehavior } from "@/lib/motion";
 import { setUrlParam } from "@/lib/url";
 import { SampleDataButton } from "@/components/SampleDataButton";
 import { SAMPLE_QUESTIONS, isSampleDataset } from "@/lib/sample";
@@ -80,7 +81,7 @@ const HistoryItem = React.memo(function HistoryItem({
     >
       {followUp && <span className="sr-only">Follow-up: </span>}
       <span className={cx("line-clamp-2 text-sm leading-snug", active && "font-medium")}>{question}</span>
-      <span className="mt-1 flex items-center gap-1.5 text-2xs text-secondary">
+      <span className="mt-1 flex items-center gap-1.5 text-xs text-secondary">
         <span
           aria-hidden="true"
           className={cx(
@@ -464,7 +465,7 @@ export function AskView() {
     if (previous.id !== activeKey) {
       setLiveMessage("");
       if (activeKey && activeThread.length > 1) {
-        turnRefs.current.get(activeKey)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        turnRefs.current.get(activeKey)?.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
       }
       return;
     }

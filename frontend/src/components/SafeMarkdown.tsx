@@ -483,7 +483,7 @@ export const SafeMarkdown = memo(function SafeMarkdown({ content, lead = false }
   const numbers = useMemo(() => citationNumbers(content), [content]);
   return (
     <CitationNumbers.Provider value={numbers}>
-      <div className="space-y-3.5 break-words text-md leading-[1.7] text-body [&>:is(p,ul,ol,blockquote)]:max-w-[68ch]">
+      <div className="space-y-3.5 break-words text-md leading-[1.7] text-body [&>:is(p,ul,ol,blockquote)]:max-w-[34em]">
         {blocks.map((b, idx) => {
           const key = `b${idx}`;
           switch (b.kind) {
@@ -496,9 +496,9 @@ export const SafeMarkdown = memo(function SafeMarkdown({ content, lead = false }
               );
             }
             case "lead":
-              // 60ch at 17px is the same width as the body's 68ch at 15px.
+              // 30em at 17px is the same width as the body's 34em at 15px.
               return (
-                <p key={key} className="!max-w-[60ch] text-pretty text-lg leading-[1.6] text-ink [&_strong]:tabular-nums">
+                <p key={key} className="!max-w-[30em] text-pretty text-lg leading-[1.6] text-ink [&_strong]:tabular-nums">
                   {renderInline(b.text, key)}
                 </p>
               );
@@ -516,7 +516,7 @@ export const SafeMarkdown = memo(function SafeMarkdown({ content, lead = false }
               return (
                 <div key={key} className="overflow-hidden rounded-lg border border-border bg-panel">
                   {b.lang && (
-                    <div className="border-b border-border px-3.5 py-1.5 font-mono text-2xs uppercase tracking-wide text-secondary">
+                    <div className="border-b border-border px-3.5 py-1.5 font-mono text-xs uppercase tracking-wide text-secondary">
                       {b.lang}
                     </div>
                   )}

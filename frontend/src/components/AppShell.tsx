@@ -245,7 +245,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   href={item.href}
                   aria-label={collapsed ? item.label : undefined}
                   aria-current={active ? "page" : undefined}
-                  className={`group relative flex h-8 items-center gap-2.5 rounded-md text-base transition-colors ${
+                  className={`group relative flex h-8 items-center gap-2.5 rounded-md text-base transition-colors [@media(pointer:coarse)]:h-11 ${
                     collapsed ? "justify-center" : "px-2"
                   } ${
                     // The current page: a stronger tint and a heavier label. No accent bar.
@@ -276,7 +276,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={toggle}
               aria-expanded={!collapsed}
               aria-label={collapsed ? `Expand sidebar (${isMac ? "⌘ B" : "Ctrl B"})` : `Collapse sidebar (${isMac ? "⌘ B" : "Ctrl B"})`}
-              className={`group relative flex h-8 w-full items-center gap-2.5 rounded-md text-base text-secondary transition-colors hover:text-ink ${navIdleCls} ${
+              className={`group relative flex h-8 w-full items-center gap-2.5 rounded-md text-base text-secondary transition-colors hover:text-ink [@media(pointer:coarse)]:h-11 ${navIdleCls} ${
                 collapsed ? "justify-center" : "px-2"
               }`}
             >
@@ -320,7 +320,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 key={item.href}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={`flex min-h-[56px] flex-col items-center justify-center gap-1 text-2xs transition-colors ${
+                className={`flex min-h-[56px] flex-col items-center justify-center gap-1 text-xs transition-colors ${
                   active ? "font-semibold text-ink" : "text-secondary hover:text-ink"
                 }`}
               >

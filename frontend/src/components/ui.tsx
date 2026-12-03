@@ -1,156 +1,10 @@
 "use client";
 
 import React, { useEffect, useId, useRef, useState } from "react";
-import { Icon } from "@/components/Icon";
+import { Icon, type IconName } from "@/components/Icon";
+import { chipOnCls, coarseTallCls, cx, iconBtnCls, inputCls, inputSmCls, segmentTrackCls, selectedCls } from "@/components/styles";
 
-export function cx(...parts: (string | false | null | undefined)[]): string {
-  return parts.filter(Boolean).join(" ");
-}
-
-/*
- * Control rules (keep every control on these, never restyle one at the call site):
- *   Height  32px default, 28px small. Controls that share a row share a height.
- *   Shape   3px corners (`rounded-md`) on buttons, fields and chips, 2px (`rounded-sm`) on the options inside a
- *           control's track; only status badges are pills.
- *   Fill    primary is solid near-black (near-white in dark); secondary is a soft grey tile with no edge that
- *           deepens on hover; ghost has no fill until hovered. Only fields (and cards) carry an edge, so an
- *           outline always means "type here".
- *   Off     a disabled primary turns flat grey so it can't be mistaken for a secondary button; other
- *           disabled controls fade to half strength. Disabled controls don't react to hover.
- *   Busy    a button that is disabled because its own action is running (it holds a <Spinner />) keeps its
- *           normal fill and shows a progress cursor: grey and faded mean "not available", never "working".
- *   Text    14px at weight 450; small controls 13px.
- */
-// A slight press (scale 0.98) on click; disabled controls don't move. The `[&:disabled:has([data-spinner])]`
-// classes match a disabled button that holds a <Spinner />, meaning its own action is in flight. They are written
-// out in full because Tailwind only generates classes it can read as literal text.
-const btnBase =
-  "inline-flex shrink-0 select-none items-center justify-center rounded-md font-medium transition-[color,background-color,box-shadow,transform] duration-100 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:scale-100 [&:disabled:has([data-spinner])]:cursor-progress [&:disabled:has([data-spinner])]:opacity-100";
-/** On touch screens (a coarse pointer), makes a control at least 44px tall; mouse and trackpad sizes are unchanged. */
-export const coarseTallCls = "[@media(pointer:coarse)]:min-h-11";
-/** The same for a square icon-only control: 44 by 44 on touch screens. */
-export const coarseSquareCls = "[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11";
-const btnMd = `min-h-[32px] ${coarseTallCls} gap-1.5 px-3 text-base`;
-const btnSmSize = `min-h-[28px] ${coarseTallCls} gap-1.5 px-2.5 text-sm`;
-const solid =
-  "bg-accent text-on-accent hover:bg-accent-hover active:bg-accent disabled:bg-ink/[0.12] disabled:text-ink/45 disabled:hover:bg-ink/[0.12] [&:disabled:has([data-spinner])]:bg-accent [&:disabled:has([data-spinner])]:text-on-accent";
-/** Fill and hover shared by secondary buttons, suggestion chips, icon buttons and filter-bar selects: no edge. */
-const tonalFill = "bg-ink/[0.06] hover:bg-ink/[0.1] dark:bg-ink/[0.1] dark:hover:bg-ink/[0.15]";
-/** Cancels the hover of the tonal fill on a disabled control. */
-const tonalOff = "disabled:opacity-50 disabled:hover:bg-ink/[0.06] dark:disabled:hover:bg-ink/[0.1]";
-export const tonalCls = `${tonalFill} ${tonalOff}`;
-const tonal = `${tonalCls} text-ink`;
-/** A whole card that is one button (a source in the connector catalogue): the cards' own hairline, darker on hover. */
-export const outlineCls = "bg-surface ring-1 ring-inset ring-border hover:ring-ink/30";
-const quietFill =
-  "hover:bg-ink/[0.07] disabled:opacity-50 disabled:hover:bg-transparent dark:hover:bg-ink/[0.1] dark:disabled:hover:bg-transparent";
-const quiet = `text-ink ${quietFill}`;
-
-/** A suggested question or other tappable chip whose label may wrap: filled like a secondary button. */
-export const chipBtnCls = `${tonalCls} inline-flex min-h-[32px] ${coarseTallCls} items-center rounded-md px-2.5 py-1.5 text-left text-base text-ink transition-[color,background-color,box-shadow,transform] duration-100 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:scale-100`;
-/** The pressed chip in a row of `chipBtnCls` chips (the landing page's example questions): inverted, so the one in force is unmistakable. */
-export const chipBtnOnCls = "!bg-ink !text-canvas";
-/**
- * Widens a small control's touch area to 44px with an invisible edge, without changing how it looks. The control
- * needs about 6px of free space around it, or the widened areas of neighbours overlap.
- */
-export const touchAreaCls = "relative before:absolute before:-inset-1.5 before:content-['']";
-/** A 28px icon-only button with no edge: dismiss, clear. Always give it an aria-label. */
-const iconBtnBase = `inline-flex h-7 w-7 ${coarseSquareCls} shrink-0 items-center justify-center rounded-md text-secondary transition-colors hover:bg-ink/[0.07] dark:hover:bg-ink/[0.1]`;
-export const iconBtnCls = `${iconBtnBase} hover:text-ink`;
-/** The same icon button for an action that deletes something: it turns red on hover. */
-export const iconBtnDangerCls = `${iconBtnBase} hover:text-err`;
-const textBtnBase = `inline-flex min-h-[28px] ${coarseTallCls} cursor-pointer items-center rounded-sm text-secondary underline decoration-border-strong underline-offset-4 transition-colors hover:text-ink hover:decoration-ink`;
-/** A small underlined text action under a chart or table ("Show data", "View source query"). */
-export const textBtnCls = `${textBtnBase} text-xs`;
-/** The same text action at 13px, beside a toolbar or inside a form ("Show formulas"). */
-export const textBtnLgCls = `${textBtnBase} text-sm`;
-
-/** The selected option of a segmented control: a raised white tile on the grey track, lifted by a soft shadow. */
-export const selectedCls = "bg-surface shadow-segment dark:bg-ink/[0.16] dark:shadow-none";
-/** The selected chip in a row of filter chips: a plain tint, about twice the hover's. */
-const chipOnCls = "bg-ink/[0.08] dark:bg-ink/[0.14]";
-/**
- * Track behind a segmented control (theme, Quick/Deep). The options inside use `selectedCls` when on.
- * Keep the fill at 5%: the unselected labels are secondary text, which only clears 4.5:1 on washes this light.
- */
-export const segmentTrackCls = "rounded-md bg-ink/[0.05] p-0.5 dark:bg-ink/[0.08]";
-/**
- * The current row of a navigation list (sidebar pages, question history): a plain tint, clearly stronger than the
- * hover tint, with a heavier label added at the call site. No accent bar or coloured edge. Keep the fill at 7%:
- * history rows carry secondary text, which only clears 4.5:1 on washes this light.
- */
-export const navActiveCls = "bg-ink/[0.07] text-ink dark:bg-ink/[0.14]";
-/** Hover of a navigation row that isn't current: about half the strength of the current row. */
-export const navIdleCls = "hover:bg-ink/[0.04] dark:hover:bg-ink/[0.07]";
-/** Edge of a menu, listbox or other floating panel. */
-export const popoverCls = "rounded-lg border border-ink/20 bg-popover shadow-pop";
-/** Surface of a centred dialog. */
-export const dialogCls = "rounded-xl border border-ink/20 bg-popover shadow-pop";
-/** Backdrop behind a dialog or drawer. */
-export const overlayCls =
-  "fixed inset-0 z-50 bg-black/45 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in dark:bg-black/65";
-
-export const btn = {
-  primary: `${btnBase} ${btnMd} ${solid}`,
-  secondary: `${btnBase} ${btnMd} ${tonal}`,
-  ghost: `${btnBase} ${btnMd} ${quiet}`,
-  /** The first, reversible step of a destructive action ("Remove key"): a ghost button in red. */
-  ghostDanger: `${btnBase} ${btnMd} text-err ${quietFill}`,
-  /** Square icon-only button at the default height. */
-  icon: `${btnBase} h-8 w-8 ${coarseSquareCls} ${tonal}`,
-  /** The square icon button for an action that deletes something (the trash icon): its tint and icon turn red on hover. */
-  iconDanger: `${btnBase} h-8 w-8 ${coarseSquareCls} bg-ink/[0.06] text-ink hover:bg-err/10 hover:text-err dark:bg-ink/[0.1] dark:hover:bg-err/20 ${tonalOff}`,
-  link: `inline-flex min-h-[32px] ${coarseTallCls} items-center gap-1.5 px-1 text-sm font-medium text-ink underline decoration-border-strong underline-offset-4 hover:decoration-ink`,
-};
-
-export const btnSm = {
-  primary: `${btnBase} ${btnSmSize} ${solid}`,
-  secondary: `${btnBase} ${btnSmSize} ${tonal}`,
-  ghost: `${btnBase} ${btnSmSize} ${quiet}`,
-  /** A ghost button in body text, for in-page links that shouldn't read as a row of buttons. */
-  ghostMuted: `${btnBase} ${btnSmSize} text-body hover:text-ink ${quietFill}`,
-  /** Square icon-only button at the small height, beside a dense select or small buttons. */
-  icon: `${btnBase} h-7 w-7 ${coarseSquareCls} ${tonal}`,
-};
-
-/** Large buttons for the landing page's calls to action: 40px, and 44px on phones for thumbs. */
-const btnLgSize = "min-h-[44px] gap-2 px-5 text-md sm:min-h-[40px]";
-export const btnLg = {
-  primary: `${btnBase} ${btnLgSize} ${solid}`,
-  secondary: `${btnBase} ${btnLgSize} ${tonal}`,
-  /**
-   * On the landing page's one inverted (ink) band the fills swap: solid paper, and a faint paper tint. In dark mode that
-   * band is a raised surface rather than a near-white slab, so these fall back to the usual primary and secondary.
-   */
-  onInk: `${btnBase} ${btnLgSize} bg-canvas text-ink hover:bg-canvas/85 dark:bg-accent dark:text-on-accent dark:hover:bg-accent-hover`,
-  onInkSecondary: `${btnBase} ${btnLgSize} bg-canvas/[0.12] text-canvas hover:bg-canvas/20 dark:bg-ink/[0.1] dark:text-ink dark:hover:bg-ink/[0.15]`,
-};
-
-/** Confirms a destructive action: solid red, so it never reads as the safe choice next to Cancel. */
-export const dangerConfirmBtnCls = `${btnBase} ${btnMd} bg-err text-surface hover:bg-err/90 disabled:opacity-50 disabled:hover:bg-err`;
-
-export const inputBaseCls =
-  "w-full rounded-md border border-border-strong bg-surface px-2.5 text-[16px] sm:text-base text-ink placeholder:font-sans placeholder:normal-case placeholder:text-placeholder transition-shadow focus:border-focus focus:outline-none focus:ring-[3px] focus:ring-focus/15 disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-err dark:bg-ink/[0.05]";
-
-/** Default 32px field. */
-export const inputCls = `min-h-[32px] ${coarseTallCls} ${inputBaseCls}`;
-/** 28px field for filter bars, next to small buttons and chips. */
-export const inputSmCls = `min-h-[32px] sm:h-7 sm:min-h-[28px] ${coarseTallCls} ${inputBaseCls}`;
-
-export const cardCls = "rounded-xl border border-border bg-surface";
-
-/** Heading for a card or page section. */
-export const sectionTitleCls = "text-md font-semibold leading-snug text-ink";
-/** A page's title (PageHeader, the Ask start screen, the 404 and error pages): the display face at 28px, 32px from `sm`. */
-export const pageTitleCls = "font-display text-title font-[360] leading-[1.2] text-ink sm:text-title-lg";
-/** A large figure read at a glance: a Dashboard card's headline number, a Usage total. */
-export const figureCls = "text-figure font-semibold leading-tight tracking-tight text-ink tabular-nums";
-/** A small uppercase label over a block ("Limitations", "Evidence", "Query"). */
-export const eyebrowCls = "text-xs font-medium uppercase tracking-wide text-secondary";
-
-/** Header row shared by every data table. */
-export const tableHeadCls = "bg-panel text-xs text-secondary";
+export * from "@/components/styles";
 
 export function Spinner({ className = "h-3.5 w-3.5" }: { className?: string }) {
   return (
@@ -184,7 +38,7 @@ export function useSlidingIndicator<T extends HTMLElement>(key: string) {
     const root = ref.current;
     if (!root) return;
     const measure = () => {
-      const el = root.querySelector<HTMLElement>('[aria-pressed="true"]');
+      const el = root.querySelector<HTMLElement>('[aria-pressed="true"], [aria-checked="true"]');
       setBox(el ? { left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight } : null);
     };
     measure();
@@ -387,7 +241,7 @@ export function FilterChips<T extends string>({
           >
             {o.label}
             {o.count !== undefined && (
-              <span className={cx("tabular-nums text-2xs", active ? "text-accent" : "text-secondary")}>{o.count}</span>
+              <span className={cx("tabular-nums text-xs", active ? "text-accent" : "text-secondary")}>{o.count}</span>
             )}
           </button>
         );
@@ -419,8 +273,11 @@ export function EmptyState({
   );
 }
 
-/** Collapsible "technical details" block for information most users don't need. */
-export function Details({ summary, children, className = "" }: { summary: string; children: React.ReactNode; className?: string }) {
+/**
+ * Collapsible block for information most users don't need. Every disclosure in the app looks like this one: the label,
+ * then a chevron that points down and turns over when it opens.
+ */
+export function Details({ summary, children, className = "" }: { summary: React.ReactNode; children: React.ReactNode; className?: string }) {
   const id = useId();
   return (
     <details className={cx("group", className)}>
@@ -428,11 +285,86 @@ export function Details({ summary, children, className = "" }: { summary: string
         id={id}
         className={cx("inline-flex min-h-[32px] cursor-pointer list-none items-center gap-1.5 px-1 text-sm text-secondary transition-colors hover:text-ink [&::-webkit-details-marker]:hidden", coarseTallCls)}
       >
-        <Icon name="chevron-right" className="h-3 w-3 transition-transform group-open:rotate-90" />
         {summary}
+        <Icon name="chevron-down" className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
       </summary>
       {/* Replays each time the section opens, since the content goes from hidden to shown. */}
       <div className="mt-2 animate-fade-in">{children}</div>
     </details>
+  );
+}
+
+interface SegmentOption<T extends string> {
+  value: T;
+  label: string;
+  /** Shown instead of the label, which then names the option for screen readers and in its tooltip. */
+  icon?: IconName;
+  title?: string;
+}
+
+/**
+ * Two or three mutually exclusive options on a grey track (Quick/Deep, the theme, Upload/Paste): a radio group whose
+ * chosen option sits on a raised tile that slides to the next choice. The arrow keys move the choice, as in any radio
+ * group, and only the chosen option is a Tab stop. Options are 44px tall on touch screens, and icon options 44px wide.
+ */
+export function Segmented<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  disabled = false,
+  className = "",
+}: {
+  label: string;
+  options: readonly SegmentOption<T>[];
+  value: T;
+  onChange: (value: T) => void;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const slide = useSlidingIndicator<HTMLDivElement>(`${value}|${options.map((o) => o.label).join(",")}`);
+  const radios = useRef<(HTMLButtonElement | null)[]>([]);
+
+  function onKey(e: React.KeyboardEvent, index: number) {
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = (index + step + options.length) % options.length;
+    onChange(options[next].value);
+    radios.current[next]?.focus();
+  }
+
+  return (
+    <div ref={slide.ref} role="radiogroup" aria-label={label} className={cx("relative inline-flex", segmentTrackCls, className)}>
+      {slide.indicator(cx("rounded", selectedCls))}
+      {options.map((o, index) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={o.value}
+            ref={(el) => {
+              radios.current[index] = el;
+            }}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            aria-label={o.icon ? o.label : undefined}
+            title={o.title ?? (o.icon ? o.label : undefined)}
+            tabIndex={on ? 0 : -1}
+            disabled={disabled}
+            onKeyDown={(e) => onKey(e, index)}
+            onClick={() => onChange(o.value)}
+            className={cx(
+              "relative inline-flex min-h-[28px] items-center justify-center rounded text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+              coarseTallCls,
+              o.icon ? "w-9 [@media(pointer:coarse)]:w-11" : "px-2.5",
+              on ? cx("text-ink", !slide.ready && selectedCls) : "text-secondary hover:text-ink",
+            )}
+          >
+            {o.icon ? <Icon name={o.icon} className="h-[15px] w-[15px]" /> : o.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }

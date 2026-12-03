@@ -25,6 +25,7 @@ import { SourceForm } from "@/features/data/SourceForm";
 import { StepProgress } from "@/features/data/StepProgress";
 import { TableSelector, tableMeta } from "@/features/data/TableSelector";
 import { FlowError, FlowPhase, useSourceFlow } from "@/features/data/useSourceFlow";
+import { scrollBehavior } from "@/lib/motion";
 
 const PASTED_DISPLAY_NAME = "Pasted data";
 
@@ -342,7 +343,7 @@ export function ConnectSource({
 
   useEffect(() => {
     if (!reimport) return;
-    sectionRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    sectionRef.current?.scrollIntoView({ block: "start", behavior: scrollBehavior() });
     sectionRef.current?.querySelector<HTMLElement>("form input:not([type=hidden]), form textarea, input:not([type=hidden]), button")?.focus({ preventScroll: true });
   }, [reimport]);
 
@@ -364,7 +365,7 @@ export function ConnectSource({
         <div className="space-y-4">
           <div className="min-w-0">
             <h2 className={sectionTitleCls}>Add data</h2>
-            <p className="mt-1 text-xs text-secondary">
+            <p className="mt-1 max-w-prose text-xs text-secondary">
               Stitch keeps its own copy and only reads it. A password or key you enter is used once and not stored.
             </p>
           </div>

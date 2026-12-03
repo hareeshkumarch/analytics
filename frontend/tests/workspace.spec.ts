@@ -3,9 +3,9 @@ import { test, expect } from "@playwright/test";
 test("navigates the main views in journey order", async ({ page }) => {
   await page.goto("/ask");
   await expect(page.getByRole("heading", { name: "What would you like to know?" })).toBeVisible();
-  const deep = page.getByRole("group", { name: "Run mode" }).getByRole("button", { name: "deep" });
+  const deep = page.getByRole("radiogroup", { name: "Run mode" }).getByRole("radio", { name: "Deep" });
   await deep.click();
-  await expect(deep).toHaveAttribute("aria-pressed", "true");
+  await expect(deep).toHaveAttribute("aria-checked", "true");
 
   const nav = page.getByRole("navigation", { name: "Primary Navigation" }).last();
   await nav.getByRole("link", { name: "Data" }).click();

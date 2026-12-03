@@ -1,5 +1,6 @@
 import React from "react";
-import { Badge, btnSm, cx } from "@/components/ui";
+import { btnSm, cx } from "@/components/styles";
+import { Badge } from "@/components/ui";
 import { SnapshotSummary, relativeTime } from "@/lib/workspace";
 import { DataTable, cellCls, rowCls } from "@/features/data/DataTable";
 
@@ -15,7 +16,7 @@ export function VersionsTab({
   const sorted = [...versions].sort((a, b) => b.version - a.version);
   return (
     <div className="space-y-3">
-      <p className="text-sm leading-relaxed text-body">
+      <p className="max-w-prose text-sm leading-relaxed text-body">
         {sorted.length === 1
           ? "This is the only version of this source. Importing the same source again adds a new version here; pinned answers keep the version they used."
           : `${sorted.length} versions of this source, newest first. Each version is a separate, immutable snapshot.`}

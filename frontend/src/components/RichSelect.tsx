@@ -210,7 +210,7 @@ export function RichSelect({
           dense
             ? // Filter-bar selectors are 28px and filled like the small buttons beside them, so they read as controls.
               `h-7 px-2.5 font-medium ${tonalCls} ${open ? "!bg-ink/[0.1] dark:!bg-ink/[0.15]" : ""}`
-            : `min-h-[32px] border bg-surface px-2.5 dark:bg-ink/[0.05] ${open ? "border-focus ring-[3px] ring-focus/15" : "border-border-strong"}`
+            : `min-h-[32px] border bg-surface px-2.5 dark:bg-ink/[0.05] ${open ? "border-focus ring-1 ring-focus" : "border-border-strong"}`
         } ${triggerClassName}`}
       >
         <span id={`${id}-value`} className={`flex min-w-0 items-center gap-2 ${selected ? "" : "text-placeholder"}`}>
@@ -219,7 +219,7 @@ export function RichSelect({
         </span>
         <Icon name="chevron-down" className={`h-3.5 w-3.5 shrink-0 text-secondary transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
-      {hint && <p id={`${id}-hint`} className="mt-1.5 text-2xs leading-snug text-secondary">{hint}</p>}
+      {hint && <p id={`${id}-hint`} className="mt-1.5 text-xs leading-snug text-secondary">{hint}</p>}
 
       {open && (
         <div

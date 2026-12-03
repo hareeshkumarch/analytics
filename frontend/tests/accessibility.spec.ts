@@ -7,7 +7,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.addInitScript((t) => localStorage.setItem("stitch.theme", t), theme);
       await page.goto(path);
       await expect(page.getByRole("main")).toBeVisible();
-      const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+      const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
       const serious = results.violations
         .filter((v) => v.impact === "serious" || v.impact === "critical")
         .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`);
@@ -61,7 +61,7 @@ test("dark Ask active view has no contrast violations and phone Data has no hori
 
   await page.goto("/ask?run=run_1");
   await expect(page.getByRole("region", { name: "Answer" })).toBeVisible();
-  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   const serious = axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   expect(serious).toEqual([]);
 
@@ -76,4 +76,23 @@ test("dark Ask active view has no contrast violations and phone Data has no hori
   await expect(page.getByRole("table", { name: "What Ask can count" })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+for (const width of [320, 390]) {
+  test(`no page scrolls sideways at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    for (const path of ["/", "/ask", "/data", "/dashboard", "/usage", "/settings", "/does-not-exist"]) {
+      await page.goto(path);
+      await expect(page.locator("body")).toBeVisible();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow, `${path} at ${width}px`).toBeLessThanOrEqual(0);
+    }
+  });
+}
+
+test("the 404 page names itself in the tab and offers a styled way back", async ({ page }) => {
+  await page.goto("/does-not-exist");
+  await expect(page).toHaveTitle("Page not found · Stitch");
+  const back = page.getByRole("link", { name: "Go to Ask" });
+  await expect(back).toHaveCSS("background-color", "rgb(17, 17, 17)");
 });

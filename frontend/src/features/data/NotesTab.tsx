@@ -68,7 +68,7 @@ export function NotesTab({ snapshot }: { snapshot: SnapshotSummary }) {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm leading-relaxed text-body">
+      <p className="max-w-prose text-sm leading-relaxed text-body">
         Tell the assistant what it should know about this data: what a column means, which rows to leave out, how a metric is defined. Notes
         apply to every version of this source and are read on every new question.
       </p>

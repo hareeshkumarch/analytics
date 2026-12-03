@@ -1,6 +1,7 @@
 import React from "react";
 import { Icon } from "@/components/Icon";
-import { Spinner, cx } from "@/components/ui";
+import { cx } from "@/components/styles";
+import { Spinner } from "@/components/ui";
 
 interface Step {
   key: string;

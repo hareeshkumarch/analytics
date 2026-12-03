@@ -60,7 +60,8 @@ export function DatasetPanel({
   tab: DatasetTab | null;
   onTabChange: (tab: DatasetTab) => void;
   onOpenVersion: (snapshotId: string) => void;
-  reveal: boolean;
+  /** Bring the dataset into view, and with "focus" move focus to its heading too. */
+  reveal: "focus" | "scroll" | null;
   onRevealed: () => void;
   onDeleted: () => void;
   onReimport?: () => void;
@@ -111,7 +112,7 @@ export function DatasetPanel({
   useEffect(() => {
     if (!reveal) return;
     headingRef.current?.scrollIntoView({ block: "nearest" });
-    headingRef.current?.focus({ preventScroll: true });
+    if (reveal === "focus") headingRef.current?.focus({ preventScroll: true });
     onRevealed();
   }, [reveal, onRevealed]);
 
@@ -296,7 +297,7 @@ export function DatasetPanel({
                 )}
               >
                 {t.label}
-                {t.id === "details" && versions.length > 1 && <span className="tabular-nums text-2xs text-secondary">{versions.length} versions</span>}
+                {t.id === "details" && versions.length > 1 && <span className="tabular-nums text-xs text-secondary">{versions.length} versions</span>}
               </button>
             );
           })}

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ConnectorLogo, logoIdForFamily } from "@/components/ConnectorLogo";
 import { Icon } from "@/components/Icon";
 import { RichSelect } from "@/components/RichSelect";
-import { Badge, Spinner, btn, coarseSquareCls, coarseTallCls, cx, segmentTrackCls, selectedCls, useSlidingIndicator } from "@/components/ui";
+import { Badge, Segmented, Spinner, btn, coarseSquareCls, coarseTallCls, cx } from "@/components/ui";
 import type { SnapshotOut } from "@/lib/api/types";
 import { PRESET_SUMMARY } from "@/lib/routing";
 import type { RunMode } from "@/lib/types";
@@ -83,7 +83,6 @@ export function AskComposer({
 }: AskComposerProps) {
   const localRef = useRef<HTMLTextAreaElement>(null);
   const resolvedRef = textareaRef ?? localRef;
-  const modeSlide = useSlidingIndicator<HTMLDivElement>(runMode);
 
   useAutoGrow(resolvedRef, value);
 
@@ -154,32 +153,15 @@ export function AskComposer({
 
         <div className="flex items-end justify-between gap-2.5">
           <div className={cx("flex min-w-0 flex-1 flex-wrap items-center gap-2", setupPending && "hidden")}>
-            <div
-              ref={modeSlide.ref}
-              role="group"
-              aria-label="Run mode"
-              className={cx("relative inline-flex min-h-[32px] items-center", segmentTrackCls)}
-            >
-              {modeSlide.indicator(cx("rounded", selectedCls))}
-              {(["quick", "deep"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  aria-pressed={runMode === mode}
-                  onClick={() => onRunModeChange(mode)}
-                  title={mode === "quick" ? "One focused analysis step" : "Plans several steps and reviews the evidence"}
-                  className={cx(
-                    "relative min-h-[28px] rounded px-2.5 text-sm font-medium capitalize transition-colors",
-                    coarseTallCls,
-                    runMode === mode
-                      ? cx("text-ink", !modeSlide.ready && selectedCls)
-                      : "text-secondary hover:text-ink",
-                  )}
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
+            <Segmented
+              label="Run mode"
+              value={runMode}
+              onChange={onRunModeChange}
+              options={[
+                { value: "quick", label: "Quick", title: "One focused analysis step" },
+                { value: "deep", label: "Deep", title: "Plans several steps and reviews the evidence" },
+              ]}
+            />
 
             {showSelector ? (
               <div className="min-w-[140px] flex-1 basis-[140px] sm:flex-none sm:basis-auto">

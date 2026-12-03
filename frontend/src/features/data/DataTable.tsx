@@ -2,7 +2,7 @@ import React from "react";
 import { HScroll } from "@/components/HScroll";
 import { Icon } from "@/components/Icon";
 import { RichSelect } from "@/components/RichSelect";
-import { btnSm, coarseTallCls, cx, tableHeadCls } from "@/components/ui";
+import { btnSm, coarseTallCls, cx, tableHeadCls } from "@/components/styles";
 
 export const rowCls = "border-t border-border align-top";
 export const cellCls = "px-3.5 py-2.5";

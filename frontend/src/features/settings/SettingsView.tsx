@@ -6,7 +6,7 @@ import { Icon } from "@/components/Icon";
 import { apiFetch, errorHint, errorMessage } from "@/lib/api/client";
 import { RichSelect, RichOption } from "@/components/RichSelect";
 import { PageHeader } from "@/components/PageHeader";
-import { Badge, Notice, Skeleton, Spinner, btn, btnSm, cardCls, coarseSquareCls, coarseTallCls, cx, dangerConfirmBtnCls, iconBtnCls, inputCls, popoverCls, sectionTitleCls } from "@/components/ui";
+import { Badge, Notice, Skeleton, Spinner, btn, btnSm, cardCls, coarseTallCls, cx, dangerConfirmBtnCls, iconBtnCls, iconBtnSmCls, iconBtnSmDangerCls, inputCls, menuItemCls, popoverCls, sectionTitleCls } from "@/components/ui";
 import { ProviderLogo } from "@/components/ConnectorLogo";
 import { BusinessTimezone } from "@/features/settings/BusinessTimezone";
 import { IncidentControls, providerSwitchId, useOpsSwitches } from "@/features/settings/IncidentControls";
@@ -135,7 +135,7 @@ function AddModelPopover({
                 setOpen(false);
                 triggerRef.current?.focus();
               }}
-              className="flex w-full items-center rounded px-2 py-1.5 text-left font-mono text-xs text-ink transition-colors hover:bg-ink/[0.07] focus:bg-ink/[0.07] focus-visible:[outline-offset:-2px] dark:hover:bg-ink/[0.1] dark:focus:bg-ink/[0.1]"
+              className={cx(menuItemCls, "font-mono text-sm")}
             >
               {modelId}
             </button>
@@ -549,7 +549,7 @@ export function SettingsView() {
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
             <h2 className={sectionTitleCls}>AI providers</h2>
-            <p className="mt-1 max-w-[620px] text-sm leading-relaxed text-secondary">
+            <p className="mt-1 max-w-prose text-sm leading-relaxed text-secondary">
               Stitch uses an AI model to understand your question and write the answer. One provider is enough to start; you can add more
               later.
             </p>
@@ -773,9 +773,9 @@ export function SettingsView() {
                                   disabled={!routing.data || idx === 0}
                                   onClick={() => moveRoleModel(role, idx, idx - 1)}
                                   aria-label={`Move ${modelId} earlier in ${roleLabel}`}
-                                  className={CHIP_ICON_BTN}
+                                  className={iconBtnSmCls}
                                 >
-                                  ‹
+                                  <Icon name="chevron-left" className="h-3.5 w-3.5" />
                                 </button>
                               )}
                               <span className="break-all px-1">{modelId}</span>
@@ -785,9 +785,9 @@ export function SettingsView() {
                                   disabled={!routing.data || idx === current.length - 1}
                                   onClick={() => moveRoleModel(role, idx, idx + 1)}
                                   aria-label={`Move ${modelId} later in ${roleLabel}`}
-                                  className={CHIP_ICON_BTN}
+                                  className={iconBtnSmCls}
                                 >
-                                  ›
+                                  <Icon name="chevron-right" className="h-3.5 w-3.5" />
                                 </button>
                               )}
                               <button
@@ -795,9 +795,9 @@ export function SettingsView() {
                                 disabled={!routing.data}
                                 onClick={() => removeRoleModel(role, idx)}
                                 aria-label={`Remove ${modelId} from ${roleLabel}`}
-                                className={cx(CHIP_REMOVE_BTN, "ml-0.5")}
+                                className={cx(iconBtnSmDangerCls, "ml-0.5")}
                               >
-                                ×
+                                <Icon name="x" className="h-3.5 w-3.5" />
                               </button>
                             </span>
                           ))}
@@ -869,12 +869,6 @@ export function SettingsView() {
     </div>
   );
 }
-
-/** 24px move/remove buttons inside a model chip (44px on touch screens); remove turns red on hover. */
-const CHIP_ICON_BASE =
-  `inline-flex h-6 w-6 ${coarseSquareCls} items-center justify-center rounded text-sm leading-none text-secondary transition-colors disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent`;
-const CHIP_ICON_BTN = `${CHIP_ICON_BASE} hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]`;
-const CHIP_REMOVE_BTN = `${CHIP_ICON_BASE} hover:bg-err-soft hover:text-err`;
 
 /** Every model a provider offers: its name, which steps of an answer it is used for, and whether it can run now. */
 function ModelList({ models, hasKey }: { models: { id: string; roles: string[]; enabled: boolean }[]; hasKey: boolean }) {
