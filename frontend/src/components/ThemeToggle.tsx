@@ -2,7 +2,7 @@
 
 import React from "react";
 import { Icon, type IconName } from "@/components/Icon";
-import { Segmented, iconBtnLgCls } from "@/components/ui";
+import { Segmented, cx, iconBtnLgCls } from "@/components/ui";
 import { ThemePreference, useTheme } from "@/lib/theme";
 
 const OPTIONS: { value: ThemePreference; label: string }[] = [
@@ -19,7 +19,7 @@ function ThemeIcon({ name }: { name: ThemePreference }) {
 
 const NEXT: Record<ThemePreference, ThemePreference> = { system: "light", light: "dark", dark: "system" };
 
-export function ThemeToggle({ compact = false }: { compact?: boolean }) {
+export function ThemeToggle({ compact = false, tip }: { compact?: boolean; tip?: (label: string) => React.ReactNode }) {
   const { preference, choose } = useTheme();
 
   if (compact) {
@@ -29,10 +29,11 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
         type="button"
         onClick={() => choose(NEXT[preference])}
         aria-label={`Theme: ${current}. Switch to ${NEXT[preference]}`}
-        title={`Theme: ${current}`}
-        className={iconBtnLgCls}
+        title={tip ? undefined : `Theme: ${current}`}
+        className={cx(iconBtnLgCls, tip && "group relative")}
       >
         <ThemeIcon name={preference} />
+        {tip?.(`Theme: ${current}`)}
       </button>
     );
   }

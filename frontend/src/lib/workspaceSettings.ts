@@ -36,6 +36,46 @@ export function deviceTimeZone(): string | undefined {
   }
 }
 
+/** Minutes to add to UTC to get the zone's clock at a moment ("Asia/Kolkata" → 330), or null for an unknown zone. */
+export function zoneOffsetMinutes(zone: string, at = new Date()): number | null {
+  try {
+    const name = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" }).formatToParts(at).find((p) => p.type === "timeZoneName")?.value ?? "";
+    if (name === "GMT") return 0;
+    const m = /^GMT([+-])(\d{1,2})(?::(\d{2}))?$/.exec(name);
+    return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] ?? 0)) : null;
+  } catch {
+    return null;
+  }
+}
+
+function offsetText(minutes: number): string {
+  if (minutes === 0) return "GMT";
+  const abs = Math.abs(minutes);
+  return `GMT${minutes < 0 ? "−" : "+"}${Math.floor(abs / 60)}${abs % 60 ? `:${String(abs % 60).padStart(2, "0")}` : ""}`;
+}
+
+const zoneNames = new Map<string, { label: string; sublabel?: string }>();
+
+/** A zone as people say it: "Kolkata (GMT+5:30)", with its name, "India Standard Time", to go beside it. */
+export function zoneName(zone: string): { label: string; sublabel?: string } {
+  const known = zoneNames.get(zone);
+  if (known) return known;
+  const offset = zoneOffsetMinutes(zone);
+  let generic: string | undefined;
+  try {
+    generic = new Intl.DateTimeFormat(undefined, { timeZone: zone, timeZoneName: "longGeneric" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value;
+  } catch {
+    generic = undefined;
+  }
+  const place = zone === "UTC" ? "UTC" : zone.split("/").pop()!.replaceAll("_", " ");
+  const named = {
+    label: offset === null || zone === "UTC" ? place : `${place} (${offsetText(offset)})`,
+    sublabel: generic && !generic.startsWith("GMT") && generic !== place ? generic : undefined,
+  };
+  zoneNames.set(zone, named);
+  return named;
+}
+
 /** UTC first, then the saved zone and this device's zone, so the likely choices are at the top. */
 export function timeZoneOptions(current: string | undefined): string[] {
   const zones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];

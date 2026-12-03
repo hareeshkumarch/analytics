@@ -1,17 +1,17 @@
 "use client";
 
-import React, { useId, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import { errorMessage } from "@/lib/api/client";
 import { Badge, Notice, cardCls, cx, sectionTitleCls } from "@/components/ui";
 import { RichSelect } from "@/components/RichSelect";
 import { toast } from "@/lib/toast";
-import { deviceTimeZone, timeZoneOptions, useWorkspaceSettings } from "@/lib/workspaceSettings";
+import { deviceTimeZone, timeZoneOptions, useWorkspaceSettings, zoneName } from "@/lib/workspaceSettings";
 
 function zoneOptions(current: string | undefined) {
   const device = deviceTimeZone();
   return timeZoneOptions(current).map((zone) => ({
     value: zone,
-    label: zone.replaceAll("_", " "),
+    ...zoneName(zone),
     badge: zone === device && zone !== "UTC" ? "Your time zone" : undefined,
   }));
 }
@@ -21,6 +21,7 @@ export function BusinessTimezone({ workspaceId }: { workspaceId: string }) {
   const [error, setError] = useState<string | null>(null);
   const id = useId();
   const current = settings.data?.business_timezone;
+  const options = useMemo(() => (settings.data ? zoneOptions(current) : []), [settings.data, current]);
   return (
     <section aria-labelledby={`${id}-title`} className={cx(cardCls, "space-y-4 p-5 sm:p-6")}>
       <div className="flex items-start justify-between gap-3">
@@ -41,13 +42,13 @@ export function BusinessTimezone({ workspaceId }: { workspaceId: string }) {
         value={current ?? ""}
         placeholder={settings.isLoading ? "Loading…" : "Unavailable"}
         disabled={!settings.data || settings.saving}
-        options={settings.data ? zoneOptions(current) : []}
+        options={options}
         onChange={(zone) => {
           setError(null);
           settings.save(
             { business_timezone: zone },
             {
-              onSuccess: () => toast(`Time zone set to ${zone.replaceAll("_", " ")}.`),
+              onSuccess: () => toast(`Time zone set to ${zoneName(zone).label}.`),
               onError: (err) => setError(errorMessage(err, "Couldn't save the time zone.")),
             },
           );

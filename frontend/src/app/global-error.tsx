@@ -30,7 +30,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
       <body>
         <main role="alert">
           <h1 style={{ fontSize: "1.5rem", margin: 0 }}>Stitch couldn&apos;t load</h1>
-          <p style={{ color: "var(--muted)", lineHeight: 1.6 }}>Something went wrong before the page could start. Your data and runs are safe.</p>
+          <p style={{ color: "var(--muted)", lineHeight: 1.6 }}>Something went wrong before the page could start. Your data and questions are safe.</p>
           <div className="actions">
             <button type="button" onClick={reset} className="btn btn-primary">
               Try again

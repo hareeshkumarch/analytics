@@ -104,6 +104,7 @@ function timeUntil(iso: string): string {
 }
 
 type WindowFilter = "any" | "7d" | "30d";
+const FILTER_FROM = 6;
 const isWindowFilter = (value: string): value is WindowFilter => value === "any" || value === "7d" || value === "30d";
 
 const isSort = (value: string): value is string => SORT_OPTIONS.some((o) => o.value === value);
@@ -350,6 +351,7 @@ export function DashboardView() {
     d7: pins.filter((p) => Date.parse(p.created_at) >= nowMs - 7 * 864e5).length,
     d30: pins.filter((p) => Date.parse(p.created_at) >= nowMs - 30 * 864e5).length,
   };
+  const countsDiffer = windowCounts.d7 !== windowCounts.any || windowCounts.d30 !== windowCounts.any;
 
   const loadError = pinsQuery.error;
 
@@ -372,10 +374,11 @@ export function DashboardView() {
         }
       />
 
-      {pins.length > 1 && (
+      {/* A handful of pins fit on one screen, so search and filters appear only once there are more than that. */}
+      {(pins.length > FILTER_FROM || filtersActive || sort !== "newest") && (
         <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
           <div className="flex gap-2 lg:contents">
-            <SearchInput dense className="flex-1 lg:w-[280px] lg:flex-none" label="Search pinned answers" placeholder="Search pinned answers" value={query} onChange={setQuery} />
+            <SearchInput dense className="flex-1 lg:w-[240px] lg:flex-none" label="Search pinned answers" placeholder="Search pinned answers" value={query} onChange={setQuery} />
             {/* Below desktop width the filters fold behind one button so the pins start near the top. */}
             <button
               type="button"
@@ -395,16 +398,16 @@ export function DashboardView() {
             value={windowFilter}
             onChange={setWindowFilter}
             options={[
-              { value: "any", label: "Any time", count: windowCounts.any },
-              { value: "7d", label: "Last 7 days", count: windowCounts.d7 },
-              { value: "30d", label: "Last 30 days", count: windowCounts.d30 },
+              { value: "any", label: "Any time", count: countsDiffer ? windowCounts.any : undefined },
+              { value: "7d", label: "Last 7 days", count: countsDiffer ? windowCounts.d7 : undefined },
+              { value: "30d", label: "Last 30 days", count: countsDiffer ? windowCounts.d30 : undefined },
             ]}
           />
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:flex">
-            <div className="min-w-0 lg:w-[220px]">
+            <div className="min-w-0 lg:w-[200px]">
               <RichSelect dense ariaLabel="Dataset" value={dataset} options={datasetOptions} onChange={setDataset} />
             </div>
-            <div className="min-w-0 lg:w-[170px]">
+            <div className="min-w-0 lg:w-[150px]">
               <RichSelect dense ariaLabel="Sort pins" value={sort} options={SORT_OPTIONS} onChange={setSort} />
             </div>
           </div>
@@ -425,7 +428,7 @@ export function DashboardView() {
             </button>
           }
         >
-          They still show figures from an older dataset version.
+          They still show figures from an earlier import.
         </Notice>
       )}
 
@@ -599,7 +602,7 @@ export function DashboardView() {
             </Badge>
           ) : newer ? (
             <Badge tone="warn" dot>
-              Newer data: v{newer}
+              Newer data available
             </Badge>
           ) : null}
         </div>
@@ -623,7 +626,16 @@ export function DashboardView() {
           )}
         </div>
         <AnswerCharts charts={run?.answer?.charts} small contextTitle={pin.title} />
-        {latestFailed && <p className="text-xs text-err">The latest re-run failed; showing the earlier answer.</p>}
+        {latestFailed && (
+          <p className="text-xs text-secondary">
+            Showing the earlier answer.{" "}
+            {pin.latest_run_id && (
+              <Link href={`/ask?run=${encodeURIComponent(pin.latest_run_id)}`} className="font-medium text-ink underline decoration-border-strong underline-offset-4 hover:decoration-ink">
+                See why the re-run failed
+              </Link>
+            )}
+          </p>
+        )}
         {(schedule || pin.auto_refresh || (pin.alert && !alertHit)) && (
           <div
             className="flex flex-wrap items-center gap-1.5"
@@ -692,7 +704,7 @@ export function DashboardView() {
                 onClick={() => void rerun(pin)}
                 disabled={busy || updating || !canRefresh}
                 aria-label={`${newer ? "Re-run on new data" : "Re-run"} ${pin.title}`}
-                title={!canRefresh ? "Dataset was deleted" : newer ? `Ask again using v${newer}` : "Ask the same question again"}
+                title={!canRefresh ? "Dataset was deleted" : newer ? "Ask again with the newest import" : "Ask the same question again"}
               >
                 {(busy || updating) && <Spinner />}
                 {/* The card's "Updating" badge names the state; the button only shows it is busy. */}

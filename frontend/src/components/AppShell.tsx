@@ -186,8 +186,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex min-h-screen flex-col overflow-x-clip bg-canvas text-ink md:flex-row">
         <header className="sticky top-0 z-30 border-b border-border bg-canvas/95 px-4 pb-2.5 pt-3 backdrop-blur-md md:hidden">
           <div className="flex items-center gap-2">
-            <LogoMark className="h-7 w-7 shrink-0" />
-            <Wordmark className="min-w-0 truncate text-2xl" />
+            <Link href="/ask" aria-label="Stitch home" className="-my-2 flex min-h-11 min-w-0 items-center gap-2 rounded-md">
+              <LogoMark className="h-7 w-7 shrink-0" />
+              <Wordmark className="min-w-0 truncate text-2xl" />
+            </Link>
             <div className="ml-auto flex items-center gap-2">
               <ThemeToggle compact />
             </div>
@@ -266,7 +268,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="mt-auto space-y-2">
             {collapsed ? (
               <div className="flex justify-center">
-                <ThemeToggle compact />
+                <ThemeToggle compact tip={(label) => <RailTip show>{label}</RailTip>} />
               </div>
             ) : (
               <ThemeToggle />
@@ -285,9 +287,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {!collapsed && (
                 <>
                   <span className={cx("flex-1 text-left", labelFade)}>Collapse</span>
-                  <kbd className={cx("rounded-sm border border-border bg-canvas px-1.5 py-0.5 font-sans text-2xs text-secondary", labelFade)}>
-                    {isMac ? "⌘ B" : "Ctrl B"}
-                  </kbd>
+                  <span className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 [@media(pointer:coarse)]:hidden">
+                    <kbd className="rounded-sm border border-border bg-canvas px-1.5 py-0.5 font-sans text-2xs text-secondary">{isMac ? "⌘ B" : "Ctrl B"}</kbd>
+                  </span>
                 </>
               )}
               <RailTip show={collapsed}>Expand · {isMac ? "⌘ B" : "Ctrl B"}</RailTip>
@@ -300,8 +302,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           tabIndex={-1}
           className="min-w-0 flex-1 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-6 focus:outline-none sm:px-5 sm:pb-6 md:px-6 md:py-8 lg:px-8"
         >
-          {/* Ask spans the full width so its history rail stays flush with the sidebar; other pages keep a readable cap. */}
-          <div className={cx("mx-auto w-full", pathname !== "/ask" && "max-w-[1480px]")}>
+          {/* Ask spans the full width so its history rail stays flush with the sidebar; other pages keep a readable cap,
+              anchored to the same left edge, so the page title doesn't move between pages on a wide screen. */}
+          <div className={cx("w-full", pathname !== "/ask" && "max-w-[1480px]")}>
             <ServerDownNotice />
             {/* Keyed by route so each page fades in on arrival; query-string changes within a page don't replay it. */}
             <div key={pathname} className="animate-fade-in">

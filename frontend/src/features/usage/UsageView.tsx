@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { DataTable, SortDir } from "@/features/data/DataTable";
 import { Details, EmptyState, FilterChips, Notice, SearchInput, Skeleton, SkeletonRows, btn, btnSm, cardCls, cx, figureCls, sectionTitleCls } from "@/components/ui";
 import { providerLabel, relativeTime, useServerDown, useWorkspace } from "@/lib/workspace";
+import { useWorkspaceSettings, zoneName, zoneOffsetMinutes } from "@/lib/workspaceSettings";
 import type { ModelUsageOut, RunUsageOut, ToolUsageOut, UsageOut } from "@/lib/api/types";
 
 type RunUsageItem = RunUsageOut;
@@ -37,6 +38,7 @@ const WINDOW_OPTIONS: { value: WindowKey; label: string }[] = [
 ];
 
 const HOUR_MS = 3600 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 const RUN_TABLE_ROWS = 100;
 // The API returns at most this many questions per request.
 const RUN_TABLE_MAX = 500;
@@ -91,9 +93,27 @@ function formatTileCost(value: number): string {
   return value >= 1000 ? usdCompact.format(value) : formatCost(value);
 }
 
-/** A cost missing some prices: "≥" marks it as a lower bound, and a bound under a cent says nothing, so it reads "Unknown". */
-function formatPartialCost(value: number, format = formatCost): string {
-  return value < 0.01 ? "Unknown" : `≥ ${format(value)}`;
+/** A cost some model calls had no price for is at least the amount shown: a "+" hangs after it, so figures still line up. */
+function AtLeast({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="relative" title="Some model calls had no listed price, so the cost is at least this">
+      <span className="sr-only">At least </span>
+      {children}
+      <span aria-hidden="true" className="absolute left-full pl-px text-secondary">
+        +
+      </span>
+    </span>
+  );
+}
+
+/** A lower bound under a cent says nothing, so it reads "Unknown", the word used for a cost with no price at all. */
+function partialCost(value: number, format = formatCost): React.ReactNode {
+  return value < 0.01 ? <span className="text-secondary">Unknown</span> : <AtLeast>{format(value)}</AtLeast>;
+}
+
+function formatSeconds(ms: number): string {
+  if (ms < 100) return "Under 0.1 s";
+  return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
 }
 
 function formatAxisCost(value: number): string {
@@ -103,12 +123,26 @@ function formatAxisCost(value: number): string {
   return `$${compact.format(value)}`;
 }
 
-function Stat({ label, value, hint, loading, title }: { label: string; value: string; hint: string; loading: boolean; title?: string }) {
+function Stat({
+  label,
+  value,
+  hint,
+  loading,
+  title,
+  className,
+}: {
+  label: string;
+  value: React.ReactNode;
+  hint: string;
+  loading: boolean;
+  title?: string;
+  className?: string;
+}) {
   return (
-    <div className="min-w-0 px-5 py-4">
+    <div className={cx("min-w-0 border-border px-5 py-4", className)}>
       <dt className="text-xs font-medium text-secondary">{label}</dt>
       <dd title={title} className={cx("mt-1.5 truncate", figureCls)}>{loading ? <Skeleton className="h-8 w-16" /> : value}</dd>
-      <dd className="mt-1 truncate text-xs text-secondary">{hint}</dd>
+      <dd className="mt-1 text-xs text-secondary">{hint}</dd>
     </div>
   );
 }
@@ -195,7 +229,7 @@ function ModelUsage({
                   <td data-label="Calls" className="px-3.5 py-3 text-right tabular-nums">
                     {m.calls.toLocaleString()}
                     {m.unsettled_calls > 0 && (
-                      <span className="block text-xs text-secondary" title="Calls that failed or are still running">
+                      <span className="block whitespace-nowrap text-xs text-secondary" title="Calls that failed or are still running">
                         {m.unsettled_calls} unfinished
                       </span>
                     )}
@@ -203,7 +237,7 @@ function ModelUsage({
                   <td data-label="Tokens" className="px-3.5 py-3 text-right tabular-nums">{m.total_tokens.toLocaleString()}</td>
                   <td data-label="Cost" className="px-3.5 py-3 text-right tabular-nums">
                     {m.cost_unknown ? (
-                      <span className="text-secondary" title="This model has no declared price">
+                      <span className="text-secondary" title="This model has no listed price">
                         Unknown
                       </span>
                     ) : (
@@ -211,7 +245,7 @@ function ModelUsage({
                     )}
                   </td>
                   <td data-label="Avg latency" className="px-3.5 py-3 text-right tabular-nums text-body">
-                    {m.avg_latency_ms === null ? "—" : `${(m.avg_latency_ms / 1000).toFixed(1)} s`}
+                    {m.avg_latency_ms === null ? "—" : formatSeconds(m.avg_latency_ms)}
                   </td>
                 </tr>
               ))}
@@ -226,6 +260,11 @@ const TOOL_LABELS: Record<string, string> = {
   run_query_ir: "Run query",
   calculate: "Calculate",
 };
+
+function sentenceCase(id: string): string {
+  const words = id.replaceAll("_", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 
 function ToolUsage({ tools, loading }: { tools: ToolUsageOut[]; loading: boolean }) {
   return (
@@ -243,7 +282,7 @@ function ToolUsage({ tools, loading }: { tools: ToolUsageOut[]; loading: boolean
           ]}>
               {tools.map((t) => (
                 <tr key={t.tool} className="border-t border-border">
-                  <td className="px-3.5 py-3 font-medium text-ink">{TOOL_LABELS[t.tool] ?? t.tool}</td>
+                  <td className="px-3.5 py-3 font-medium text-ink">{TOOL_LABELS[t.tool] ?? sentenceCase(t.tool)}</td>
                   <td className="px-3.5 py-3 text-right tabular-nums">{t.calls.toLocaleString()}</td>
                   <td className="px-3.5 py-3 text-right tabular-nums">{t.calls_per_task}</td>
                   <td className="px-3.5 py-3 text-right tabular-nums">{t.failed_calls}</td>
@@ -251,7 +290,7 @@ function ToolUsage({ tools, loading }: { tools: ToolUsageOut[]; loading: boolean
                   <td className="px-3.5 py-3 text-right tabular-nums">{t.duplicate_calls}</td>
                   <td className="px-3.5 py-3 text-right tabular-nums">{t.timeouts}</td>
                   <td className="px-3.5 py-3 text-right tabular-nums">{t.cache_hits ?? 0}</td>
-                  <td className="px-3.5 py-3 text-right tabular-nums text-body">{t.avg_duration_ms.toLocaleString()} ms</td>
+                  <td className="px-3.5 py-3 text-right tabular-nums text-body">{formatSeconds(t.avg_duration_ms)}</td>
                 </tr>
               ))}
             </DataTable>
@@ -261,32 +300,40 @@ function ToolUsage({ tools, loading }: { tools: ToolUsageOut[]; loading: boolean
   );
 }
 
-/** An hour's axis tick is its hour ("2 PM"), except midnight, which names the new day; a day's is "3 Dec". */
-function formatBucketLabel(date: Date, hourly: boolean): string {
-  if (hourly && (date.getHours() !== 0 || date.getMinutes() !== 0)) return date.toLocaleTimeString(undefined, { hour: "numeric" });
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+/**
+ * Buckets follow the business time zone from Settings, on its offset today, as the server does with the same offset:
+ * a day starts at that zone's midnight. Times are shown on that clock, not the browser's.
+ */
+function floorBucket(date: Date, hourly: boolean, offset: number): Date {
+  const shift = offset * 60_000;
+  const unit = hourly ? HOUR_MS : DAY_MS;
+  return new Date(Math.floor((date.getTime() + shift) / unit) * unit - shift);
+}
+
+/** An hour's axis tick is its hour ("2 PM"), except midnight, which names the new day; a day's is "Dec 3". */
+function formatBucketLabel(start: Date, hourly: boolean, offset: number): string {
+  const wall = new Date(start.getTime() + offset * 60_000);
+  if (hourly && wall.getUTCHours() !== 0) return wall.toLocaleTimeString(undefined, { hour: "numeric", timeZone: "UTC" });
+  return wall.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
 /** The bucket's full time for the tooltip: "Wed, Dec 3, 2 PM" or "Wed, Dec 3". */
-function formatBucketTitle(date: Date, hourly: boolean): string {
-  return date.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", ...(hourly ? { hour: "numeric" } : {}) });
+function formatBucketTitle(start: Date, hourly: boolean, offset: number): string {
+  const wall = new Date(start.getTime() + offset * 60_000);
+  return wall.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC", ...(hourly ? { hour: "numeric" } : {}) });
 }
 
-function floorBucket(date: Date, hourly: boolean): Date {
-  const d = new Date(date);
-  if (hourly) d.setMinutes(0, 0, 0);
-  else d.setHours(0, 0, 0, 0);
-  return d;
+type BucketPoint = { startMs: number; key: string; label: string; title: string; tokens: number; cost: number; runs: number };
+
+function bucketPoint(start: Date, hourly: boolean, offset: number, key = start.toISOString()): BucketPoint {
+  return { startMs: start.getTime(), key, label: formatBucketLabel(start, hourly, offset), title: formatBucketTitle(start, hourly, offset), tokens: 0, cost: 0, runs: 0 };
 }
 
 /** Fill empty hours/days inside bounded windows so sparse activity renders on a continuous timeline. */
-function fillBucketGaps(
-  points: { startMs: number; key: string; label: string; title: string; tokens: number; cost: number; runs: number }[],
-  windowKey: WindowKey,
-) {
+function fillBucketGaps(points: BucketPoint[], windowKey: WindowKey, offset: number): BucketPoint[] {
   if (!points.length) return [];
   const hourly = windowKey === "24h";
-  const byStart = new Map<number, { key: string; label: string; title: string; tokens: number; cost: number; runs: number }>();
+  const byStart = new Map<number, BucketPoint>();
   for (const pt of points) {
     const prev = byStart.get(pt.startMs);
     if (prev) {
@@ -294,68 +341,41 @@ function fillBucketGaps(
       prev.cost += pt.cost;
       prev.runs += pt.runs;
     } else {
-      byStart.set(pt.startMs, { key: pt.key, label: pt.label, title: pt.title, tokens: pt.tokens, cost: pt.cost, runs: pt.runs });
+      byStart.set(pt.startMs, { ...pt });
     }
   }
-  const end = floorBucket(new Date(), hourly);
-  let cursor: Date;
-  if (windowKey === "24h") {
-    cursor = new Date(end);
-    cursor.setHours(cursor.getHours() - 23);
-  } else if (windowKey === "7d" || windowKey === "30d" || windowKey === "90d") {
-    const days = windowKey === "7d" ? 7 : windowKey === "30d" ? 30 : 90;
-    cursor = new Date(end);
-    cursor.setDate(cursor.getDate() - (days - 1));
-  } else {
-    const sorted = Array.from(byStart.entries()).sort((a, b) => a[0] - b[0]);
-    return sorted.map(([, v]) => v);
-  }
-  const maxStart = Math.max(end.getTime(), ...byStart.keys());
-  const minStart = Math.min(cursor.getTime(), ...byStart.keys());
-  cursor = floorBucket(new Date(minStart), hourly);
-  const out: { key: string; label: string; title: string; tokens: number; cost: number; runs: number }[] = [];
-  for (let guard = 0; guard < 400 && cursor.getTime() <= maxStart; guard++) {
-    const ms = cursor.getTime();
-    out.push(
-      byStart.get(ms) ?? {
-        key: cursor.toISOString(),
-        label: formatBucketLabel(cursor, hourly),
-        title: formatBucketTitle(cursor, hourly),
-        tokens: 0,
-        cost: 0,
-        runs: 0,
-      },
-    );
-    if (hourly) cursor.setHours(cursor.getHours() + 1);
-    else cursor.setDate(cursor.getDate() + 1);
+  const days = windowKey === "7d" ? 7 : windowKey === "30d" ? 30 : windowKey === "90d" ? 90 : null;
+  if (!hourly && days === null) return Array.from(byStart.values()).sort((a, b) => a.startMs - b.startMs);
+  const unit = hourly ? HOUR_MS : DAY_MS;
+  const end = floorBucket(new Date(), hourly, offset).getTime();
+  const first = end - (hourly ? 23 : days! - 1) * unit;
+  const maxStart = Math.max(end, ...byStart.keys());
+  const out: BucketPoint[] = [];
+  for (let ms = Math.min(first, ...byStart.keys()), guard = 0; guard < 400 && ms <= maxStart; ms += unit, guard++) {
+    out.push(byStart.get(ms) ?? bucketPoint(new Date(ms), hourly, offset));
   }
   return out;
 }
 
 /** Bucket runs by hour (24 h view) or by day (longer views) so the chart stays readable at any volume. */
-function bucketRuns(runs: RunUsageItem[], windowKey: WindowKey) {
+function bucketRuns(runs: RunUsageItem[], windowKey: WindowKey, offset: number) {
   const hourly = windowKey === "24h";
-  const points: { startMs: number; key: string; label: string; title: string; tokens: number; cost: number; runs: number }[] = [];
+  const points: BucketPoint[] = [];
   for (const r of runs) {
     const t = r.created_at ? new Date(r.created_at) : null;
     if (!t || Number.isNaN(t.getTime())) continue;
-    const start = floorBucket(t, hourly);
-    points.push({
-      startMs: start.getTime(),
-      key: start.toISOString(),
-      label: formatBucketLabel(start, hourly),
-      title: formatBucketTitle(start, hourly),
-      tokens: r.total_tokens,
-      cost: Number(r.total_cost_usd) || 0,
-      runs: 1,
-    });
+    points.push({ ...bucketPoint(floorBucket(t, hourly, offset), hourly, offset), tokens: r.total_tokens, cost: Number(r.total_cost_usd) || 0, runs: 1 });
   }
-  return fillBucketGaps(points, windowKey);
+  return fillBucketGaps(points, windowKey, offset);
 }
 
 export function UsageView() {
   const ws = useWorkspace();
   const serverDown = useServerDown();
+  const settings = useWorkspaceSettings(ws.id);
+  const businessZone = settings.data?.business_timezone;
+  const zoneOffset = businessZone ? zoneOffsetMinutes(businessZone) : null;
+  const offset = zoneOffset ?? -new Date().getTimezoneOffset();
   const [windowFilter, setWindowFilter] = useUrlState<WindowKey>("window", "7d", isWindowKey);
   const [statusFilter, setStatusFilter] = useUrlState("status", "all", isStatusFilter);
   const [modeFilter, setModeFilter] = useUrlState("mode", "all", isModeFilter);
@@ -382,7 +402,7 @@ export function UsageView() {
     order: sort.dir,
     limit: String(rowLimit),
     bucket: windowFilter === "24h" ? "hour" : "day",
-    tz_offset_minutes: String(-new Date().getTimezoneOffset()),
+    tz_offset_minutes: String(offset),
   });
   if (since) params.set("since", since);
   if (statusFilter !== "all") params.set("status", statusFilter);
@@ -393,6 +413,8 @@ export function UsageView() {
     queryKey: ["usage", ws.id, queryString],
     queryFn: () => apiFetch<UsageResponse>(ws.path(`/usage?${queryString}`)),
     refetchInterval: REFRESH_MS,
+    // Wait for the business time zone so the chart isn't fetched twice, once on the browser's clock.
+    enabled: !settings.isLoading,
     // Keep the current rows on screen while a new sort or filter loads.
     placeholderData: keepPreviousData,
   });
@@ -439,26 +461,17 @@ export function UsageView() {
 
   const chartData = useMemo(() => {
     const buckets = data?.buckets;
-    if (!buckets?.length) return bucketRuns(runs, windowFilter);
+    if (!buckets?.length) return bucketRuns(runs, windowFilter, offset);
     const hourly = windowFilter === "24h";
     const points = buckets
       .map((b) => {
         const parsed = new Date(b.start);
         if (Number.isNaN(parsed.getTime())) return null;
-        const start = floorBucket(parsed, hourly);
-        return {
-          startMs: start.getTime(),
-          key: b.start,
-          label: formatBucketLabel(start, hourly),
-          title: formatBucketTitle(start, hourly),
-          tokens: b.tokens,
-          cost: Number(b.cost_usd) || 0,
-          runs: b.runs,
-        };
+        return { ...bucketPoint(floorBucket(parsed, hourly, offset), hourly, offset, b.start), tokens: b.tokens, cost: Number(b.cost_usd) || 0, runs: b.runs };
       })
       .filter((pt): pt is NonNullable<typeof pt> => pt !== null);
-    return fillBucketGaps(points, windowFilter);
-  }, [data, runs, windowFilter]);
+    return fillBucketGaps(points, windowFilter, offset);
+  }, [data, runs, windowFilter, offset]);
   const metricLabel = metric === "tokens" ? "Tokens" : metric === "cost" ? "Cost (USD)" : "Questions";
   const hasAnyRuns = (data?.run_count ?? 0) > 0;
   const windowLabel = WINDOW_OPTIONS.find((o) => o.value === windowFilter)?.label ?? "";
@@ -471,7 +484,7 @@ export function UsageView() {
   }
 
   if (serverDown) {
-    return <PageHeader title="Usage" description="How many questions were asked and what the AI provider charged for them. A cost that couldn't be worked out is marked." />;
+    return <PageHeader title="Usage" description="How many questions were asked and what the AI provider charged for them. A cost with a + is at least that much: some model calls had no listed price." />;
   }
 
   const failed = Boolean(error) && !data;
@@ -497,11 +510,11 @@ export function UsageView() {
     <div className="space-y-6">
       <PageHeader
         title="Usage"
-        description="How many questions were asked and what the AI provider charged for them. A cost that couldn't be worked out is marked."
+        description="How many questions were asked and what the AI provider charged for them. A cost with a + is at least that much: some model calls had no listed price."
         action={
           <span className="inline-flex items-center gap-2 text-xs text-secondary" aria-live={error ? "polite" : undefined}>
-            <span aria-hidden="true" className={cx("h-1.5 w-1.5 rounded-full", error ? "bg-err-dot" : "animate-pulse bg-ok-dot")} />
-            {error ? "Not updating" : dataUpdatedAt ? `Updated ${new Date(dataUpdatedAt).toLocaleTimeString()}` : "Live"}
+            <span aria-hidden="true" className={cx("h-1.5 w-1.5 rounded-full", error ? "bg-err-dot" : "bg-ok-dot")} />
+            {error ? "Not updating" : dataUpdatedAt ? `Updated ${new Date(dataUpdatedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : "Live"}
           </span>
         }
       />
@@ -530,26 +543,28 @@ export function UsageView() {
       )}
 
       {!failed && (
-      <dl
-        className={cx(
-          cardCls,
-          "grid grid-cols-2 divide-border overflow-hidden max-lg:[&>*:last-child]:col-span-2 max-lg:[&>*:nth-child(-n+4)]:border-b max-lg:[&>*:nth-child(odd):not(:last-child)]:border-r lg:grid-cols-5 lg:divide-x"
-        )}
-      >
-        <Stat label="Questions" value={totals.runs.toLocaleString()} hint={totals.byMode.map((m) => `${m.runs} ${m.mode}`).join(" · ")} loading={isLoading} />
-        <Stat label="Success rate" value={totals.successRate === null ? "—" : `${totals.successRate}%`} hint="Of finished runs" loading={isLoading} />
-        <Stat label="Model calls" value={totals.attempts.toLocaleString()} hint="Including retries" loading={isLoading} />
-        <Stat label="Tokens" value={compact.format(totals.tokens)} hint={`${totals.tokens.toLocaleString()} total`} loading={isLoading} />
+      <dl className={cx(cardCls, "grid grid-cols-2 divide-border overflow-hidden lg:grid-cols-5 lg:divide-x")}>
+        <Stat className="max-lg:border-b max-lg:border-r" label="Questions" value={totals.runs.toLocaleString()} hint={totals.byMode.map((m) => `${m.runs} ${m.mode}`).join(" · ")} loading={isLoading} />
+        <Stat className="max-lg:border-b" label="Success rate" value={totals.successRate === null ? "—" : `${totals.successRate}%`} hint="Of finished questions" loading={isLoading} />
+        <Stat className="max-lg:border-r" label="Model calls" value={totals.attempts.toLocaleString()} hint="Including retries" loading={isLoading} />
         <Stat
+          label="Tokens"
+          value={compact.format(totals.tokens)}
+          title={totals.tokens.toLocaleString()}
+          hint={totals.runs > 0 ? `${compact.format(Math.round(totals.tokens / totals.runs))} per question` : "Read and written"}
+          loading={isLoading}
+        />
+        <Stat
+          className="max-lg:order-first max-lg:col-span-2 max-lg:border-b"
           label="Cost"
-          value={totals.runs === 0 ? "—" : totals.incomplete > 0 ? formatPartialCost(totals.cost, formatTileCost) : formatTileCost(totals.cost)}
+          value={totals.runs === 0 ? "—" : totals.incomplete > 0 ? partialCost(totals.cost, formatTileCost) : formatTileCost(totals.cost)}
           title={totals.runs === 0 ? undefined : formatCost(totals.cost)}
           hint={
             totals.incomplete > 0
               ? `${totals.incomplete} question${totals.incomplete === 1 ? "" : "s"} not fully priced`
               : totals.cost >= 1000
                 ? `${formatCost(totals.cost)} in total`
-                : "From the price table"
+                : "At the models' listed prices"
           }
           loading={isLoading}
         />
@@ -562,6 +577,7 @@ export function UsageView() {
         <div className={cx(cardCls, "overflow-hidden")}>
           {widerWindow ? (
             <EmptyState
+              className="bg-transparent"
               title={`No questions in the last ${windowLabel}`}
               body="Usage shows up here for every question asked in the time window you pick."
               action={
@@ -572,6 +588,7 @@ export function UsageView() {
             />
           ) : (
             <EmptyState
+              className="bg-transparent"
               title="No usage recorded yet"
               body="Ask your first question and what it cost shows up here."
               action={
@@ -586,9 +603,14 @@ export function UsageView() {
         <>
             <section aria-labelledby="usage-chart" className={cx(cardCls, "space-y-4 p-5 sm:p-6")}>
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 id="usage-chart" className={sectionTitleCls}>
-                  {metricLabel} per {windowFilter === "24h" ? "hour" : "day"}
-                </h2>
+                <div>
+                  <h2 id="usage-chart" className={sectionTitleCls}>
+                    {metricLabel} per {windowFilter === "24h" ? "hour" : "day"}
+                  </h2>
+                  {businessZone && zoneOffset !== null && (
+                    <p className="mt-0.5 text-xs text-secondary">{windowFilter === "24h" ? "Hours" : "Days"} in {zoneName(businessZone).label}, the time zone in Settings</p>
+                  )}
+                </div>
                 <FilterChips
                   label="Chart metric"
                   value={metric}
@@ -632,7 +654,9 @@ export function UsageView() {
               <h2 id="usage-runs" className={sectionTitleCls}>
                 Questions
               </h2>
-              <span className="text-xs text-secondary">{matchedCount.toLocaleString()} in view</span>
+              <span className="text-xs text-secondary">
+                {matchedCount.toLocaleString()} question{matchedCount === 1 ? "" : "s"}
+              </span>
             </div>
             {runFilters}
             {isLoading ? (
@@ -660,37 +684,53 @@ export function UsageView() {
                 ]}>
                     {runs.map((r) => {
                       const status = r.status ?? "queued";
-                      const cost = formatCost(Number(r.total_cost_usd) || 0);
+                      const cost = Number(r.total_cost_usd) || 0;
+                      const unfinished = status === "running" || status === "queued" || status === "awaiting_input";
+                      const costShown =
+                        unfinished && cost === 0 ? (
+                          <span className="text-secondary" title="Still running">
+                            —
+                          </span>
+                        ) : unfinished || r.incomplete ? (
+                          partialCost(cost)
+                        ) : (
+                          formatCost(cost)
+                        );
+                      const statusLabel = status === "awaiting_input" ? "Needs input" : sentenceCase(status);
+                      const dot = <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT[status] ?? "bg-secondary"}`} />;
                       return (
                         <tr key={r.run_id} className="border-t border-border align-top">
-                          <td data-label="When" className="whitespace-nowrap px-3.5 py-3 text-secondary" title={r.created_at ? new Date(r.created_at).toLocaleString() : undefined}>
+                          <td data-stack-hide="" className="whitespace-nowrap px-3.5 py-3 text-secondary" title={r.created_at ? new Date(r.created_at).toLocaleString() : undefined}>
                             {relativeTime(r.created_at)}
                           </td>
                           <td data-stack-lead="" className="max-w-[320px] px-3.5 py-3">
-                            {/* Clamp on the text, touch area on an invisible edge: a taller clamped box would show a third-line sliver. */}
-                            <Link href={`/ask?run=${encodeURIComponent(r.run_id)}`} className="group relative block before:absolute before:inset-x-0 before:-inset-y-[13px] before:content-['']" title={r.question ?? undefined}>
-                              <span className="line-clamp-2 text-ink underline decoration-border underline-offset-4 group-hover:decoration-ink">{r.question || "Untitled question"}</span>
-                            </Link>
+                            <div className="flex items-start justify-between gap-4">
+                              {/* Clamp on the text, touch area on an invisible edge: a taller clamped box would show a third-line sliver. */}
+                              <Link href={`/ask?run=${encodeURIComponent(r.run_id)}`} className="group relative block min-w-0 before:absolute before:inset-x-0 before:-inset-y-[13px] before:content-['']" title={r.question ?? undefined}>
+                                <span className="line-clamp-2 text-ink underline decoration-border underline-offset-4 group-hover:decoration-ink">{r.question || "Untitled question"}</span>
+                              </Link>
+                              <span className="table-stack-only shrink-0 pr-2 tabular-nums text-ink">{costShown}</span>
+                            </div>
                             {r.error && <span className="mt-0.5 line-clamp-1 block text-xs text-err">Failed: see the run for details</span>}
-                          </td>
-                          <td data-label="Mode" className="hidden px-3.5 py-3 capitalize text-body xl:table-cell">{r.mode ?? "quick"}</td>
-                          <td data-label="Status" className="whitespace-nowrap px-3.5 py-3">
-                            <span className="inline-flex items-center gap-1.5 capitalize text-body">
-                              <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT[status] ?? "bg-secondary"}`} />
-                              {status === "awaiting_input" ? "Needs input" : status.replaceAll("_", " ")}
+                            <span className="table-stack-only mt-1.5 text-xs text-secondary">
+                              {relativeTime(r.created_at)} · {r.mode === "deep" ? "Deep" : "Quick"} ·{" "}
+                              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                                {dot}
+                                {statusLabel}
+                              </span>{" "}
+                              · {r.total_tokens.toLocaleString()} tokens
                             </span>
                           </td>
-                          <td data-label="Model calls" className="hidden px-3.5 py-3 text-right tabular-nums xl:table-cell">{r.used_attempts}</td>
-                          <td data-label="Tokens" className="px-3.5 py-3 text-right tabular-nums">{r.total_tokens.toLocaleString()}</td>
-                          <td data-label="Cost" className="px-3.5 py-3 text-right tabular-nums">
-                            {r.incomplete ? (
-                              <span className="whitespace-nowrap text-secondary" title="Some model calls had no declared price">
-                                {formatPartialCost(Number(r.total_cost_usd) || 0)}
-                              </span>
-                            ) : (
-                              cost
-                            )}
+                          <td data-stack-hide="" className="hidden px-3.5 py-3 text-body xl:table-cell">{r.mode === "deep" ? "Deep" : "Quick"}</td>
+                          <td data-stack-hide="" className="whitespace-nowrap px-3.5 py-3">
+                            <span className="flex items-center gap-1.5 text-body">
+                              {dot}
+                              {statusLabel}
+                            </span>
                           </td>
+                          <td data-stack-hide="" className="hidden px-3.5 py-3 text-right tabular-nums xl:table-cell">{r.used_attempts}</td>
+                          <td data-stack-hide="" className="px-3.5 py-3 text-right tabular-nums">{r.total_tokens.toLocaleString()}</td>
+                          <td data-stack-hide="" className="px-3.5 py-3 text-right tabular-nums">{costShown}</td>
                         </tr>
                       );
                     })}

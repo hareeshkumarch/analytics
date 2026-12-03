@@ -167,12 +167,16 @@ td {
    laptop): the row's lead cell on its own line, then each other value under its column name (the cell's data-label),
    so no figure sits off-screen to the right. The header row is removed, not clipped, so it takes no Tab stops; the
    "Sort by" select DataTable puts above the blocks shows instead. Measured on the table's wrapper, not the window. */
-.table-stack-sort {
+.table-stack-sort,
+.table-stack-only {
   display: none;
 }
 @container (max-width: 559.98px) {
   .table-stack-sort {
     display: flex;
+  }
+  .table-stack .table-stack-only {
+    display: block;
   }
   .table-stack {
     min-width: 0 !important;

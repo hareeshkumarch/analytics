@@ -1,4 +1,4 @@
-# What is still pending (after round 2, the button fix, Batches A, B and C, and parts 1–2 of Batch D)
+# What is still pending (after round 2, the button fix, Batches A, B and C, and parts 1–3 of Batch D)
 
 This list is every open item from the six round-2 reports, minus what was fixed since. Each item names the report and finding ID, so details, screenshots and file references can be found in `01`–`06`. Severity is the reviewer's: **High** = looks broken or blocks a task, **Med** = clearly below a polished product, **Low** = polish.
 
@@ -54,7 +54,7 @@ No round-2 High is still open.
 | Smooth scrolls respect reduced motion, spinners keep turning, distinct checks labels, link-opened datasets don't take focus | 05 L1–L4 |
 | Tests: WCAG 2.2 rules, no sideways scroll at 320/390px on any page, the 404 title | 05 Tests |
 
-**Batch D** (copy and polish), parts 1–2:
+**Batch D** (copy and polish), parts 1–3:
 
 | Item | Report |
 |---|---|
@@ -65,6 +65,11 @@ No round-2 High is still open.
 | Data: lighter add-source forms (36rem fields, no jargon or credentials pill, a reassurance line, file types named), `Add data` that keeps its name, `Review and approve` in a waiting dataset's header, long names and phone headers that wrap cleanly, the list scrolling on its own only on wide screens, filter chips that fit | 03 M11, R8–R10, L2, L10 |
 | Catalogue ordered by category, a readable MySQL mark, mid-tone marks lifted on dark tiles, a short search placeholder | 03 L3, R14 · 06 N6 |
 | Notes and Details intros capped at a readable width | 05 M5 |
+| Usage: "Updated 5:02 PM" without seconds or a pulse; plain tile hints (finished questions, tokens per question, listed prices); Cost leads the tiles below 1024px; one "+" marker for partly priced costs and "—" for a question still running; durations in seconds; tool names in words; dates without this year; no grey slab in the empty state | 04 U6–U9, U11–U13, N4 |
+| Usage: hours and days follow the business time zone from Settings; on phones each question is one compact block with its cost on the right | 04 U14, N9 |
+| Settings: "Key can't be read" with `Replace key` and plain words, no Close beside Cancel; a `Models (N)` toggle that keeps its width; a sticky "On this page" list with the current section from 1280px; saving explained once; "Automatic" for an empty step and a reason when nothing can be added; "$" in the limit field; time zones by place and offset | 04 T1 (rest), T3, T4, T5, T8, T9, N8, N12 |
+| Shell: a quiet rail bottom (the shortcut shows on hover), the same tooltip for the collapsed theme button, one left edge for every page on wide screens, a favicon that reads at 16px, a linked phone logo, "questions" on the error pages | 04 S4, S8, N6, N10, N11 |
+| Dashboard: search and filters only past six pins, counts only when they differ, one row at 1280px; a failed re-run said once with a link to why; "Newer data available" | 03 L5, L7, L8 |
 
 ---
 
@@ -74,11 +79,7 @@ Nothing open.
 
 ## 2. Dashboard
 
-| # | Sev | What is wrong | Report |
-|---|---|---|---|
-| D7 | Low | The filter bar is heavy for 4 pins ("4 · 4 · 4"), and at 1280 the selects wrap to a second line | 03 L5 |
-| D9 | Low | A failed card says "failed" twice in red and gives no reason or next step | 03 L7 |
-| D10 | Low | "Newer data: v2" is jargon | 03 L8 |
+Nothing open.
 
 ## 3. Data
 
@@ -86,33 +87,11 @@ Nothing open.
 
 ## 4. Usage
 
-| # | Sev | What is wrong | Report |
-|---|---|---|---|
-| U4 | Low | "Updated 11:52:52 AM" shows seconds and has a pulsing dot | 04 U6 |
-| U5 | Low | Copy: "Of finished runs", "30 in view", "From the price table" | 04 U7 |
-| U6 | Low | The Tokens tile repeats itself ("639K / 639,000 total") | 04 U8 |
-| U7 | Low | Below 1024px the Cost tile sits alone on its own row | 04 U9 |
-| U9 | Low | Raw snake_case tool names as a fallback; "Avg time" in ms while latency is in s | 04 U11 |
-| U10 | Low | Row details: the status cell is 1px off, "31 unfinished" wraps, "Nov 23, 2026" shows the current year | 04 U12 |
-| U11 | Low | The empty state is a grey slab inside a white card | 04 U13 |
-| U12 | Low | Day buckets follow the browser's time zone, not the business time zone set in Settings | 04 U14 |
-| U13 | Low | On phones each question is a six-field form block (about 205px each, a 3,635px page) | 04 N9 |
-| U14 | Low | "Not fully priced" is still shown three ways: "≥ $x", "Unknown" and the tile's hint | 04 N4 (rest) |
+Nothing open.
 
 ## 5. Settings and the app shell
 
-| # | Sev | What is wrong | Report |
-|---|---|---|---|
-| S2 | Med | "Key unreadable" offers "Add key" with "this machine's encryption key" copy. The remove dialog shows Cancel and Close together | 04 T4 |
-| S3 | Low | The bottom of the sidebar is busy, and its right edges don't line up (207 vs 199) | 04 S4 |
-| S4 | Low | The collapsed sidebar's theme button uses a native tooltip, unlike the other rail tooltips | 04 S8 |
-| S5 | Low | On wide screens the left edge jumps between Ask (uncapped) and the other pages (centred at 1,480px): 400px at 2560 | 04 N6 · 06 11 |
-| S7 | Low | Settings says how saving works three times within 250px | 04 N8 |
-| S8 | Low | The favicon turns to specks at 16px | 04 N10 |
-| S9 | Low | The phone top-bar logo isn't a link; the error page says "runs" | 04 N11 |
-| S10 | Low | A step with no other model to add shows no "Add model" and no explanation; empty steps have no "Automatic" placeholder | 04 N12, T1 |
-| S11 | Low | "Show models (2)" → "Hide models" changes width; section links aren't sticky and show no current section | 04 T3, T5 |
-| S12 | Low | Time zone shows raw "Asia/Kolkata"; the spending limit has no "$" in the field | 04 T8, T9 |
+Nothing open.
 
 ## 6. Landing page
 
@@ -160,22 +139,21 @@ Nothing open.
 | Area | High | Med | Low |
 |---|---|---|---|
 | Ask | 0 | 0 | 0 |
-| Dashboard | 0 | 0 | 3 |
+| Dashboard | 0 | 0 | 0 |
 | Data | 0 | 0 | 0 |
-| Usage | 0 | 0 | 10 |
-| Settings and shell | 0 | 1 | 9 |
+| Usage | 0 | 0 | 0 |
+| Settings and shell | 0 | 0 | 0 |
 | Landing | 0 | 1 | 14 |
 | Accessibility | 0 | 0 | 2 |
 | Design system and code | 0 | 0 | 7 |
-| **Total** | **0** | **2** | **45** |
+| **Total** | **0** | **1** | **23** |
 
-Before Batch D: 0 / 15 / 60. Before Batch C: 0 / 22 / 71. Before Batch B: 1 / 37 / 74. Round 2 found 4 High / 50 Med / 96 Low. Some rows here group two or three findings.
+Before Batch D part 3: 0 / 2 / 45. Before Batch D: 0 / 15 / 60. Before Batch C: 0 / 22 / 71. Before Batch B: 1 / 37 / 74. Round 2 found 4 High / 50 Med / 96 Low. Some rows here group two or three findings.
 
 ---
 
 ## Suggested order
 
 **Batch D: copy and polish** (what is left).
-- Settings and Usage copy and Lows (S2–S12, U4–U14), and the Dashboard Lows (D7, D9, D10).
 - Landing copy and Lows (L1–L15).
 - The design-system and accessibility leftovers (C7–C13, X4, X5).

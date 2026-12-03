@@ -14,7 +14,7 @@ export default function RouteError({ error, reset }: { error: Error & { digest?:
     <div className="space-y-6" role="alert">
       <PageHeader
         title="This page hit a problem"
-        description="Something on this page couldn't be shown. Your data and runs are safe. Try again, or go back to Ask."
+        description="Something on this page couldn't be shown. Your data and questions are safe. Try again, or go back to Ask."
       />
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={reset} className={btn.primary}>

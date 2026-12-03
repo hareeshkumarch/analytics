@@ -10,6 +10,7 @@ import { OPERATION_LABELS } from "@/features/ask/askTypes";
 import { columnCurrency, columnTitle, dateFormats, dateUnit } from "@/lib/chart";
 import { useReturnFocus } from "@/lib/focus";
 import { citedSentence } from "@/lib/text";
+import { zoneName } from "@/lib/workspaceSettings";
 
 export interface EvidenceRecord {
   evidence_id: string;
@@ -245,7 +246,7 @@ export function EvidencePanel({
                     {ev.business_timezone && (
                       <>
                         <dt className="text-secondary">Time zone</dt>
-                        <dd className="text-body">{ev.business_timezone}</dd>
+                        <dd className="text-body">{zoneName(ev.business_timezone).label}</dd>
                       </>
                     )}
                     {ev.task_id && (
