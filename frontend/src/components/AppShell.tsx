@@ -268,7 +268,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="mt-auto space-y-2">
             {collapsed ? (
               <div className="flex justify-center">
-                <ThemeToggle compact tip={(label) => <RailTip show>{label}</RailTip>} />
+                <ThemeToggle compact side="right" tip={(label) => <RailTip show>{label}</RailTip>} />
               </div>
             ) : (
               <ThemeToggle />

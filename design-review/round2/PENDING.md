@@ -1,4 +1,4 @@
-# What is still pending (after round 2, the button fix, Batches A, B and C, and parts 1–3 of Batch D)
+# What is still pending (after round 2, the button fix, Batches A, B and C, and parts 1–4 of Batch D)
 
 This list is every open item from the six round-2 reports, minus what was fixed since. Each item names the report and finding ID, so details, screenshots and file references can be found in `01`–`06`. Severity is the reviewer's: **High** = looks broken or blocks a task, **Med** = clearly below a polished product, **Low** = polish.
 
@@ -54,7 +54,7 @@ No round-2 High is still open.
 | Smooth scrolls respect reduced motion, spinners keep turning, distinct checks labels, link-opened datasets don't take focus | 05 L1–L4 |
 | Tests: WCAG 2.2 rules, no sideways scroll at 320/390px on any page, the 404 title | 05 Tests |
 
-**Batch D** (copy and polish), parts 1–3:
+**Batch D** (copy and polish), parts 1–4:
 
 | Item | Report |
 |---|---|
@@ -70,6 +70,10 @@ No round-2 High is still open.
 | Settings: "Key can't be read" with `Replace key` and plain words, no Close beside Cancel; a `Models (N)` toggle that keeps its width; a sticky "On this page" list with the current section from 1280px; saving explained once; "Automatic" for an empty step and a reason when nothing can be added; "$" in the limit field; time zones by place and offset | 04 T1 (rest), T3, T4, T5, T8, T9, N8, N12 |
 | Shell: a quiet rail bottom (the shortcut shows on hover), the same tooltip for the collapsed theme button, one left edge for every page on wide screens, a favicon that reads at 16px, a linked phone logo, "questions" on the error pages | 04 S4, S8, N6, N10, N11 |
 | Dashboard: search and filters only past six pins, counts only when they differ, one row at 1280px; a failed re-run said once with a link to why; "Newer data available" | 03 L5, L7, L8 |
+| Landing: three distinct section shapes after "How it works" (reasons in columns, connectors split with only the heading sticky, questions in one column); one grid for facts, reasons and footer; balanced titles; copy with one home per claim; the source count said once | 01 M4, M6, N6, N7, N8, L1–L3 |
+| Landing: the ledger's check on "Matches its 6 source rows"; stages that fade as a whole; the figure's button in its caption, which stops stating the answer when scattered; a question of your own scatters the example; short chip names on phones; a 44px hero field and footer links | 01 N1 (rest), M8, M3, N3, L4, L5 · 05 N9 |
+| Landing: a theme menu instead of a cycling icon; a dimmed page under the phone menu; even bar insets and a blurred strip; a footer with first steps instead of a repeated line | 01 M1, L8, L9, N5, R5 |
+| Landing cloud: round, jittered dots on one pitch for every example; no reseeding on resize; a resting finger lets it stop; reduced motion followed live; a calmer stream on phones; its comment matches what it does | 01 N2, N4, L7, Motion · 05 N6, L8 |
 
 ---
 
@@ -95,23 +99,7 @@ Nothing open.
 
 ## 6. Landing page
 
-| # | Sev | What is wrong | Report |
-|---|---|---|---|
-| L1 | Med | "Why trust it", Connectors and FAQ are three identical heading-left/list-right sections in a row | 01 M4 |
-| L2 | Low | The ✓ marks the note about excluded rows, not the check; stage headings change colour instead of the whole stage fading | 01 N1 (rest), M8 |
-| L3 | Low | The figure's button sits in the drawing's bottom-right corner; while scattered, the caption still states the answer | 01 M3, N3 |
-| L4 | Low | The theme control is a monitor icon cycling through three states | 01 M1 |
-| L5 | Low | Copy repeats itself ("every" ×10; read-only, "your machine" and "matched to rows" each said 3–4 times); "Costs you can see"; "definitions first" | 01 M6, N8 |
-| L6 | Low | The "Works with" count is given three ways ("and 18 more", "24 sources", "See all 24") | 01 N7 |
-| L7 | Low | Title widows; four different column grids; "and 18 more" lands on 12 names; a lone example chip on phones | 01 L1–L4 |
-| L8 | Low | Typing in the hero box keeps showing "₹3,000 — Net sales"; trust rows run about 95 characters per line | 01 L5, L6 |
-| L9 | Low | On phones the path reads as a jittery dotted line, and the menu has no dimmed backdrop | 01 L7, L8 |
-| L10 | Low | A thin footer that repeats "Runs on your machine" | 01 L9 |
-| L11 | Low | The figure looks like a dot-matrix display, and its dot spacing changes per example | 01 N2 |
-| L12 | Low | The top bar's insets are uneven (25px vs 13px); the Connectors heading and paragraph are both sticky; the header strip shows as a pale slab over the grey band | 01 N5, N6, R5 |
-| L13 | Low | Resizing reseeds the whole cloud; a resting finger keeps it redrawing 60 times a second; reduced motion is read once, so turning it on needs a reload | 01 Motion · 05 N6, L8 |
-| L14 | Low | The hero question field is 40px tall on phones, and the footer links are 23–39px wide | 05 N9 |
-| L15 | Low | A code comment still says moving the pointer turns the cloud | 01 N4 |
+Nothing open.
 
 ## 7. Accessibility across the app
 
@@ -143,17 +131,16 @@ Nothing open.
 | Data | 0 | 0 | 0 |
 | Usage | 0 | 0 | 0 |
 | Settings and shell | 0 | 0 | 0 |
-| Landing | 0 | 1 | 14 |
+| Landing | 0 | 0 | 0 |
 | Accessibility | 0 | 0 | 2 |
 | Design system and code | 0 | 0 | 7 |
-| **Total** | **0** | **1** | **23** |
+| **Total** | **0** | **0** | **9** |
 
-Before Batch D part 3: 0 / 2 / 45. Before Batch D: 0 / 15 / 60. Before Batch C: 0 / 22 / 71. Before Batch B: 1 / 37 / 74. Round 2 found 4 High / 50 Med / 96 Low. Some rows here group two or three findings.
+Before Batch D part 4: 0 / 1 / 23. Before Batch D part 3: 0 / 2 / 45. Before Batch D: 0 / 15 / 60. Before Batch C: 0 / 22 / 71. Before Batch B: 1 / 37 / 74. Round 2 found 4 High / 50 Med / 96 Low. Some rows here group two or three findings.
 
 ---
 
 ## Suggested order
 
 **Batch D: copy and polish** (what is left).
-- Landing copy and Lows (L1–L15).
 - The design-system and accessibility leftovers (C7–C13, X4, X5).

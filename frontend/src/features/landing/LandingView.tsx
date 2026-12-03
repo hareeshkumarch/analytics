@@ -50,6 +50,12 @@ const CONNECTOR_PICKS: { id: ConnectorId; label: string }[] = [
 
 const PROVIDERS = ["openai", "anthropic", "gemini", "groq", "xai", "kimi", "nvidia_nim"];
 
+const START_LINKS = [
+  { href: "/settings#providers", label: "Add an AI key" },
+  { href: "/data", label: "Try the sample data" },
+  { href: "/data", label: "Upload a file" },
+];
+
 /** Figures about the product itself, each counted from this code, never an estimate. */
 const FACTS = [
   { value: CONNECTORS.length, label: "sources you can connect" },
@@ -61,18 +67,29 @@ const FEATURES: { icon: IconName; title: string; body: string }[] = [
   {
     icon: "database",
     title: "The AI can't invent a calculation",
-    body: "It never writes a query of its own. Every calculation it asks for is checked against your data's structure and run on a read-only copy.",
+    body: "It never writes a query of its own. Each calculation it asks for is checked against your data's structure before it runs.",
   },
-  { icon: "check", title: "Checked before you read it", body: "Every figure in an answer is matched against the rows it cites. Anything that doesn't match is flagged, and any limitation is listed in plain words." },
-  { icon: "gauge", title: "Costs you can see", body: "Every question has a limit on model calls and time. Usage shows tokens and cost for each question and each model." },
+  {
+    icon: "check",
+    title: "Checked before you read it",
+    body: "Figures are matched against the rows they cite before the answer is shown. Anything that doesn't match is flagged, and limitations are listed in plain words.",
+  },
+  {
+    icon: "gauge",
+    title: "Questions stay within a budget",
+    body: "A question stops at a limit on model calls and time, and at a cost cap if you set one. Usage shows what each question and model cost.",
+  },
 ];
 
 const QUESTIONS = [
-  { q: "Where does Stitch run?", a: "On your own machine. The app listens on localhost only, and there is no account to create." },
-  { q: "Does it change my data?", a: "No. It imports a read-only snapshot and works on that copy. Your source is never written to." },
+  { q: "Where does Stitch run?", a: "Locally. The app listens on localhost only, so other computers can't reach it." },
+  {
+    q: "Does it change my data?",
+    a: "No. It reads a source only when you import it, and answers from that copy. Changes made to the source later show up when you import it again.",
+  },
   {
     q: "How do I know a number is right?",
-    a: "Every figure in an answer opens the rows it came from. Answers are also checked against the criteria set for the question, and anything that could not be checked is listed with the answer.",
+    a: "Open a figure to see its rows and the calculation behind it. Each answer also says how far it was checked (Verified, Partly verified or Needs review) and lists anything that couldn't be checked.",
   },
   {
     q: "Which models can I use?",
@@ -80,7 +97,7 @@ const QUESTIONS = [
   },
   {
     q: "What does a question cost?",
-    a: "You pay your model provider directly. Each question has a limit on model calls and time, you can set a cost limit per question, and the Usage page shows tokens and cost for every question and model.",
+    a: "You pay your AI provider directly, at their prices. Deep questions make more model calls than Quick ones, so they cost more; set a cost cap per question in Settings and a question stops before it would go over.",
   },
   {
     q: "What kinds of questions can I ask?",
@@ -92,7 +109,7 @@ const QUESTIONS = [
 // screen a modest margin instead of a wide empty band down each side.
 const container = "mx-auto w-full max-w-[1280px] px-5 sm:px-8 lg:px-10";
 const eyebrow = "text-xs font-medium uppercase tracking-[0.16em] text-secondary";
-const sectionTitle = "font-display text-[30px] font-[360] leading-[1.15] tracking-[-0.02em] text-ink sm:text-[40px]";
+const sectionTitle = "font-display text-[30px] font-[360] leading-[1.15] tracking-[-0.02em] text-ink [text-wrap:balance] sm:text-[40px]";
 // scroll-mt clears the top bar, which stays in the window, when a section is jumped to.
 const sectionCls = "scroll-mt-20 py-16 focus:outline-none sm:py-20";
 /** Beside a section's list, its heading stays in view while the list scrolls past (from 1024px). */
@@ -104,7 +121,7 @@ const barLinkIdleCls = "text-body hover:bg-ink/[0.07] hover:text-ink dark:hover:
 /** A row of the menu that replaces the bar's links on narrow screens: thumb height. */
 const menuRowCls = "flex min-h-[44px] items-center gap-3 rounded-md px-3 text-md text-ink transition-colors hover:bg-ink/[0.07] dark:hover:bg-ink/[0.1]";
 /** A footer link. On touch screens it becomes a 44px row, and its list drops the gap that rows that tall don't need. */
-const footLinkCls = `rounded-sm text-body underline-offset-4 transition-colors hover:text-ink hover:underline [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:items-center ${coarseTallCls}`;
+const footLinkCls = `rounded-sm text-body underline-offset-4 transition-colors hover:text-ink hover:underline [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:items-center ${coarseTallCls}`;
 const footListCls = "mt-3 space-y-2 text-sm [@media(pointer:coarse)]:mt-1 [@media(pointer:coarse)]:space-y-0";
 
 /** Scrolls to a section of this page (smoothly unless reduced motion is on) and moves focus there. */
@@ -295,103 +312,109 @@ function LandingNav() {
   );
 
   return (
-    // A fixed height: the open menu hangs below the bar over the page instead of pushing the page down.
-    <header className="sticky top-0 z-40 h-[70px] bg-canvas pt-3">
-      <div
-        ref={barRef}
-        className={cx(
-          // The same edges as the page's content (`container`): its side padding as margins, then its 1200px
-          // content width, so the bar's edges line up exactly with where the text below begins and ends.
-          "relative mx-5 max-w-[1200px] border transition-[background-color,border-color,box-shadow] duration-200 sm:mx-8 lg:mx-10 min-[1280px]:mx-auto",
-          scrolled || menuOpen ? "border-ink/25 bg-canvas/95 shadow-[0_12px_30px_-20px_rgb(0_0_0/0.4)] backdrop-blur-md" : "border-ink/15 bg-canvas/60 backdrop-blur-sm",
-        )}
-      >
-        <div className="flex h-14 items-center gap-2 px-2 sm:px-3 lg:grid lg:grid-cols-[1fr_auto_1fr]">
-          <nav aria-label="On this page" className="hidden items-center justify-start gap-0.5 lg:flex">
-            {SECTIONS.slice(0, 3).map(sectionLink)}
-          </nav>
-          <Link
-            href="/"
-            aria-label="Stitch home"
-            onClick={(e) => {
-              // Already on this page: go back to the top instead of loading it again.
-              e.preventDefault();
-              window.scrollTo({ top: 0, behavior: scrollBehavior() });
-              window.history.replaceState(null, "", window.location.pathname);
-            }}
-            className={cx("flex items-center gap-2 rounded-md lg:justify-self-center lg:px-6", coarseTallCls)}
-          >
-            <LogoMark className="h-7 w-7" />
-            <Wordmark className="text-2xl max-[359px]:hidden" />
-          </Link>
-          <div className="ml-auto flex items-center gap-1 lg:ml-0">
-            <nav aria-label="Product and questions" className="hidden items-center gap-0.5 lg:ml-auto lg:flex">
-              <ProductMenu />
-              {sectionLink(SECTIONS[3])}
+    <>
+      {/* Under the open menu the page dims, so the menu reads as a layer over it (a press on it closes the menu). */}
+      {menuOpen && <div aria-hidden="true" className="fixed inset-0 z-30 animate-fade-in bg-black/30 lg:hidden" />}
+      {/* A fixed height: the open menu hangs below the bar over the page instead of pushing the page down. The strip
+          behind the bar is the page colour, translucent and blurred, so over the grey band it tints rather than slabs. */}
+      <header className="sticky top-0 z-40 h-[70px] bg-canvas/85 pt-3 backdrop-blur-md">
+        <div
+          ref={barRef}
+          className={cx(
+            // The same edges as the page's content (`container`): its side padding as margins, then its 1200px
+            // content width, so the bar's edges line up exactly with where the text below begins and ends.
+            "relative mx-5 max-w-[1200px] border transition-[background-color,border-color,box-shadow] duration-200 sm:mx-8 lg:mx-10 min-[1280px]:mx-auto",
+            scrolled || menuOpen ? "border-ink/25 bg-canvas/95 shadow-[0_12px_30px_-20px_rgb(0_0_0/0.4)] backdrop-blur-md" : "border-ink/15 bg-canvas/60 backdrop-blur-sm",
+          )}
+        >
+          {/* From 1024px the right inset matches the first link's text inset on the left (its own padding plus this). */}
+          <div className="flex h-14 items-center gap-2 px-2 sm:px-3 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:pr-6">
+            <nav aria-label="On this page" className="hidden items-center justify-start gap-0.5 lg:flex">
+              {SECTIONS.slice(0, 3).map(sectionLink)}
             </nav>
-            {/* On touch screens the buttons and the theme icon grow to 44px; the wider gap keeps them apart. */}
-            <div className="flex items-center gap-1.5 lg:ml-2 [@media(pointer:coarse)]:gap-3">
-              <ThemeToggle compact />
-              <Link href="/ask" className={btn.secondary}>
-                Open app
-              </Link>
-              <button
-                ref={menuButtonRef}
-                type="button"
-                aria-label="Menu"
-                aria-expanded={menuOpen}
-                aria-controls="landing-menu"
-                onClick={() => setMenuOpen((open) => !open)}
-                className={cx(btn.icon, "lg:hidden")}
-              >
-                <Icon name={menuOpen ? "x" : "menu"} className="h-4 w-4" />
-              </button>
+            <Link
+              href="/"
+              aria-label="Stitch home"
+              onClick={(e) => {
+                // Already on this page: go back to the top instead of loading it again.
+                e.preventDefault();
+                window.scrollTo({ top: 0, behavior: scrollBehavior() });
+                window.history.replaceState(null, "", window.location.pathname);
+              }}
+              className={cx("flex items-center gap-2 rounded-md lg:justify-self-center lg:px-6", coarseTallCls)}
+            >
+              <LogoMark className="h-7 w-7" />
+              <Wordmark className="text-2xl max-[359px]:hidden" />
+            </Link>
+            <div className="ml-auto flex items-center gap-1 lg:ml-0">
+              <nav aria-label="Product and questions" className="hidden items-center gap-0.5 lg:ml-auto lg:flex">
+                <ProductMenu />
+                {sectionLink(SECTIONS[3])}
+              </nav>
+              {/* On touch screens the buttons and the theme icon grow to 44px; the wider gap keeps them apart. */}
+              <div className="flex items-center gap-1.5 lg:ml-2 [@media(pointer:coarse)]:gap-3">
+                <ThemeToggle compact />
+                <Link href="/ask" className={btn.secondary}>
+                  Open app
+                </Link>
+                <button
+                  ref={menuButtonRef}
+                  type="button"
+                  aria-label="Menu"
+                  aria-expanded={menuOpen}
+                  aria-controls="landing-menu"
+                  onClick={() => setMenuOpen((open) => !open)}
+                  className={cx(btn.icon, "lg:hidden")}
+                >
+                  <Icon name={menuOpen ? "x" : "menu"} className="h-4 w-4" />
+                </button>
+              </div>
             </div>
           </div>
-        </div>
 
-        {menuOpen && (
-          <nav
-            id="landing-menu"
-            aria-label="Menu"
-            className="grid max-h-[calc(100dvh-5.5rem)] animate-fade-in gap-x-6 gap-y-5 overflow-y-auto border-t border-border px-2 py-4 sm:grid-cols-2 lg:hidden"
-          >
-            <div>
-              <p className={cx(eyebrow, "px-3")}>On this page</p>
-              <ul className="mt-1.5">
-                {SECTIONS.map((s) => (
-                  <li key={s.id}>
-                    <a
-                      href={`#${s.id}`}
-                      onClick={(e) => {
-                        setMenuOpen(false);
-                        jumpTo(e, s.id);
-                      }}
-                      className={menuRowCls}
-                    >
-                      {s.label}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div>
-              <p className={cx(eyebrow, "px-3")}>Product</p>
-              <ul className="mt-1.5">
-                {APP_LINKS.map((link) => (
-                  <li key={link.href}>
-                    <Link href={link.href} className={menuRowCls}>
-                      <Icon name={link.icon} className="h-4 w-4 text-secondary" />
-                      {link.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </nav>
-        )}
-      </div>
-    </header>
+          {menuOpen && (
+            <nav
+              id="landing-menu"
+              aria-label="Menu"
+              className="grid max-h-[calc(100dvh-5.5rem)] animate-fade-in gap-x-6 gap-y-5 overflow-y-auto border-t border-border px-2 py-4 sm:grid-cols-2 lg:hidden"
+            >
+              <div>
+                <p className={cx(eyebrow, "px-3")}>On this page</p>
+                <ul className="mt-1.5">
+                  {SECTIONS.map((s) => (
+                    <li key={s.id}>
+                      <a
+                        href={`#${s.id}`}
+                        onClick={(e) => {
+                          setMenuOpen(false);
+                          jumpTo(e, s.id);
+                        }}
+                        className={menuRowCls}
+                      >
+                        {s.label}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <p className={cx(eyebrow, "px-3")}>Product</p>
+                <ul className="mt-1.5">
+                  {APP_LINKS.map((link) => (
+                    <li key={link.href}>
+                      <Link href={link.href} className={menuRowCls}>
+                        <Icon name={link.icon} className="h-4 w-4 text-secondary" />
+                        {link.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </nav>
+          )}
+        </div>
+      </header>
+    </>
   );
 }
 
@@ -456,8 +479,9 @@ export function LandingView() {
                   {c.label}
                 </span>
               ))}
+              {/* The number of sources is given once, in the facts below. */}
               <a href="#connectors" onClick={(e) => jumpTo(e, "connectors")} className={cx(btn.link, "text-sm")}>
-                and {CONNECTORS.length - 6} more
+                and more
               </a>
             </p>
           </div>
@@ -479,7 +503,7 @@ export function LandingView() {
             </dl>
             <Reveal delay={180} className="border-t border-ink/40 pt-4 lg:col-span-2">
               <p className="font-display text-title font-[360] leading-[1.2] tracking-[-0.015em] text-ink [text-wrap:balance] sm:text-title-lg">
-                It runs on your own machine, and it never writes to your data.
+                It runs on your own machine, and there is no account to create.
               </p>
             </Reveal>
           </div>
@@ -497,23 +521,23 @@ export function LandingView() {
           </div>
         </section>
 
+        {/* The three sections after "How it works" each have their own shape: four reasons in the facts' columns, then
+            sources beside their heading, then questions in one reading column. */}
         <section id="trust" tabIndex={-1} aria-labelledby="trust-title" className={sectionCls}>
-          <div className={cx(container, "grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]")}>
-            <Reveal className={stickyHeadCls}>
-              <h2 id="trust-title" className={sectionTitle}>
+          <div className={container}>
+            <Reveal>
+              <h2 id="trust-title" className={cx(sectionTitle, "max-w-[20ch]")}>
                 Built so you never have to take a number on faith
               </h2>
             </Reveal>
-            {/* A ruled list instead of a grid of cards. */}
-            <ul>
+            {/* Each reason under its own rule, like the facts above: no cards. */}
+            <ul className="mt-10 grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:mt-12 xl:grid-cols-4">
               {FEATURES.map((feature, i) => (
-                <li key={feature.title} className="border-t border-border last:border-b">
-                  <Reveal delay={i * 70} className="flex gap-4 py-5">
-                    <Icon name={feature.icon} className="mt-1 h-4 w-4 text-secondary" />
-                    <div className="min-w-0">
-                      <h3 className="text-lg font-semibold leading-snug text-ink">{feature.title}</h3>
-                      <p className="mt-1 text-md leading-relaxed text-body">{feature.body}</p>
-                    </div>
+                <li key={feature.title} className="border-t border-ink/40 pt-4">
+                  <Reveal delay={i * 70}>
+                    <Icon name={feature.icon} className="h-4 w-4 text-secondary" />
+                    <h3 className="mt-3 text-lg font-semibold leading-snug text-ink">{feature.title}</h3>
+                    <p className="mt-2 text-md leading-relaxed text-body">{feature.body}</p>
                   </Reveal>
                 </li>
               ))}
@@ -522,21 +546,20 @@ export function LandingView() {
         </section>
 
         <section id="connectors" tabIndex={-1} aria-labelledby="connectors-title" className={sectionCls}>
-          {/* Heading on the left, names on the right: the same two columns as "Why trust it" and the questions. */}
-          <div className={cx(container, "grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]")}>
+          {/* Heading on the left half, which stays in view, and the sources on the right half, on the facts' columns. */}
+          <div className={cx(container, "grid gap-x-8 gap-y-8 lg:grid-cols-2")}>
             <Reveal className={stickyHeadCls}>
               <h2 id="connectors-title" className={cx(sectionTitle, "max-w-[16ch]")}>
                 Bring the data you already have
               </h2>
-              <p className="mt-4 max-w-[560px] text-md leading-relaxed text-body">
-                Files, databases, warehouses and business apps. Each import is a read-only snapshot, so a question always runs against data that
-                can&apos;t change underneath it.
-              </p>
             </Reveal>
             <div>
               {/* Names in a flowing line rather than a wall of tiles. */}
               <Reveal delay={80}>
-                <ul className="flex flex-wrap gap-x-7 gap-y-4 lg:pt-1">
+                <p className="max-w-[560px] text-md leading-relaxed text-body lg:pt-2">
+                  Files, databases, warehouses and business apps. Import one in a few steps, and import it again whenever its data changes.
+                </p>
+                <ul className="mt-6 flex flex-wrap gap-x-7 gap-y-4">
                   {CONNECTOR_PICKS.map((c) => (
                     <li key={c.id} className="flex items-center gap-2.5 text-base text-ink">
                       <ConnectorLogo id={c.id} />
@@ -545,7 +568,7 @@ export function LandingView() {
                   ))}
                 </ul>
                 <Link href="/data" className={cx(btnLg.secondary, "mt-9")}>
-                  See all {CONNECTORS.length} connectors
+                  See the full list
                   <Arrow />
                 </Link>
               </Reveal>
@@ -568,21 +591,22 @@ export function LandingView() {
         </section>
 
         <section id="faq" tabIndex={-1} aria-labelledby="faq-title" className={sectionCls}>
-          <div className={cx(container, "grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]")}>
-            <Reveal className={stickyHeadCls}>
+          <div className={container}>
+            <Reveal>
               <h2 id="faq-title" className={sectionTitle}>
                 Asked before the first question
               </h2>
             </Reveal>
-            {/* Native disclosure elements: they open with a click, a tap, Enter or Space, and need no script. */}
-            <div>
+            {/* Native disclosure elements: they open with a click, a tap, Enter or Space, and need no script. Three
+                quarters of the width, so an answer reads at a comfortable length. */}
+            <div className="mt-10 lg:w-3/4">
               {QUESTIONS.map((item) => (
                 <details key={item.q} className="group border-t border-border last:border-b">
                   <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-lg font-semibold leading-snug text-ink [&::-webkit-details-marker]:hidden">
                     {item.q}
                     <Icon name="plus" className="h-4 w-4 text-secondary transition-transform duration-200 ease-out group-open:rotate-45" />
                   </summary>
-                  <p className="animate-fade-in pb-6 pr-10 text-md leading-relaxed text-body">{item.a}</p>
+                  <p className="max-w-[62ch] animate-fade-in pb-6 pr-10 text-md leading-relaxed text-body">{item.a}</p>
                 </details>
               ))}
             </div>
@@ -599,8 +623,7 @@ export function LandingView() {
                   Ask your first question.
                 </h2>
                 <p className="mt-3 max-w-[520px] text-md leading-relaxed text-canvas/75 dark:text-body">
-                  Stitch runs on your own machine with a key from an AI provider you choose. Upload a file or connect a database, and ask in
-                  plain language.
+                  All it needs is a key from an AI provider you choose. Upload a file or connect a database, and ask in plain language.
                 </p>
               </div>
               <div className="flex flex-wrap gap-3 lg:shrink-0">
@@ -618,17 +641,30 @@ export function LandingView() {
         </section>
       </main>
 
+      {/* Four columns on the facts' grid: the name, then the first steps, the app's pages and this page's sections. */}
       <footer className="border-t border-border">
-        <div className={cx(container, "grid gap-10 py-12 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]")}>
+        <div className={cx(container, "grid gap-x-8 gap-y-10 py-12 sm:grid-cols-2 lg:grid-cols-4")}>
           <div>
             <span className="flex items-center gap-2">
               <LogoMark className="h-6 w-6" />
               <Wordmark />
             </span>
             <p className="mt-3 max-w-[320px] text-sm leading-relaxed text-secondary">
-              Local, evidence-backed analytics. Ask in plain language, and check every number it gives you.
+              Evidence-backed analytics: ask in plain language, and see where each number comes from.
             </p>
           </div>
+          <nav aria-label="Get started">
+            <p className={eyebrow}>Get started</p>
+            <ul className={footListCls}>
+              {START_LINKS.map((link) => (
+                <li key={link.href}>
+                  <Link href={link.href} className={footLinkCls}>
+                    {link.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
           <nav aria-label="App pages">
             <p className={eyebrow}>Product</p>
             <ul className={footListCls}>
@@ -653,9 +689,6 @@ export function LandingView() {
               ))}
             </ul>
           </nav>
-        </div>
-        <div className="border-t border-border">
-          <p className={cx(container, "py-6 text-xs text-secondary")}>Runs on your machine. No account needed.</p>
         </div>
       </footer>
     </div>

@@ -3,7 +3,7 @@
 import React, { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/Icon";
-import { btnLg, chipBtnCls, chipBtnOnCls, cx } from "@/components/ui";
+import { btnLg, chipBtnCls, chipBtnOnCls, coarseTallCls, cx } from "@/components/ui";
 import { FIGURES, type FigureId } from "@/features/landing/figures";
 import { LandingCloud } from "@/features/landing/LandingCloud";
 
@@ -11,8 +11,8 @@ import { LandingCloud } from "@/features/landing/LandingCloud";
  * The hero's working part: the app's own question box, the example questions, and the dot cloud they drive.
  *
  * You start by typing, as you would in the app. Enter (or the button) opens Ask with the question filled in, never
- * sent on its own (`/ask?q=…`). While you type the cloud stirs; an example question fills the box and gathers its
- * answer in the dots. The placeholder stays the same: a rotating example would often name a different question from
+ * sent on its own (`/ask?q=…`). While you type the cloud stirs, and a question of your own scatters the example's
+ * answer back into rows, since the page can't answer it; an example question fills the box and gathers its answer. The placeholder stays the same: a rotating example would often name a different question from
  * the figure the dots are showing. The box looks like the app's composer, so the page and the product match.
  */
 export function LandingAsk() {
@@ -24,6 +24,7 @@ export function LandingAsk() {
   // Said to screen readers only after something the reader did, never for the cloud gathering by itself.
   const [said, setSaid] = useState("");
   const figure = FIGURES.find((f) => f.id === figureId) ?? FIGURES[0];
+  const ownQuestion = question.trim() !== "" && !FIGURES.some((f) => f.question === question);
 
   const onFirstSeen = useCallback(() => setGathered(true), []);
 
@@ -61,13 +62,14 @@ export function LandingAsk() {
             onChange={(e) => {
               setQuestion(e.target.value);
               setStir((n) => n + 1);
+              if (gathered && e.target.value !== figure.question) setGathered(false);
             }}
             placeholder="Ask about your data"
             autoComplete="off"
             enterKeyHint="go"
             maxLength={1000}
             // 16px from phones up so iOS doesn't zoom into the field on focus.
-            className="min-w-0 flex-1 bg-transparent py-2 text-[16px] text-ink placeholder:text-placeholder focus:outline-none"
+            className={cx("min-w-0 flex-1 bg-transparent py-2 text-[16px] text-ink placeholder:text-placeholder focus:outline-none", coarseTallCls)}
           />
           <button type="submit" className={cx(btnLg.primary, "shrink-0")}>
             Ask
@@ -89,13 +91,14 @@ export function LandingAsk() {
             onClick={() => pick(f.id)}
             className={cx(chipBtnCls, f.id === figure.id && question === f.question && chipBtnOnCls)}
           >
-            {f.label}
+            <span className="sm:hidden">{f.short}</span>
+            <span className="max-sm:hidden">{f.label}</span>
           </button>
         ))}
       </div>
 
       <div className="mt-8">
-        <LandingCloud figure={figure} gathered={gathered} stir={stir} onToggle={toggle} onFirstSeen={onFirstSeen} />
+        <LandingCloud figure={figure} gathered={gathered} ownQuestion={ownQuestion} stir={stir} onToggle={toggle} onFirstSeen={onFirstSeen} />
       </div>
       <p role="status" className="sr-only">
         {said}

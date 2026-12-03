@@ -13,15 +13,15 @@ const STAGES = [
   },
   {
     title: "A read-only copy",
-    body: "Stitch imports a snapshot and works on that copy. Your source is never written to.",
+    body: "Stitch imports a copy and answers from it. Your source is never written to.",
   },
   {
     title: "What the numbers mean",
-    body: "You approve how revenue, orders and refunds are counted. Answers use those definitions first.",
+    body: "You approve how revenue, orders and refunds are counted, and answers count them that way each time.",
   },
   {
     title: "A checked answer",
-    body: "Every figure is matched to the rows it came from. Anything that doesn't add up is flagged.",
+    body: "The figure comes with its working: the rows behind it and how they add up.",
   },
 ] as const;
 
@@ -48,8 +48,9 @@ interface Mote {
 /**
  * The stream itself, outside React: dots travelling along one line through the stage markers to the answer. Scroll
  * decides how far the stream has got (`setReach`). The dots flow while the stream is growing and for a moment after,
- * then stop until a scroll moves it on, so a page left alone costs nothing; with reduced motion they are drawn once,
- * spread along the whole line.
+ * then stop until a scroll moves it on, so a page left alone costs nothing; with reduced motion (followed live) they
+ * are drawn once, spread along the whole line. Running down a phone's left edge, the stream is narrower and sparser,
+ * so it reads as a line rather than a jittery dotted band.
  */
 function createStream(
   wrap: HTMLElement,
@@ -59,7 +60,9 @@ function createStream(
   onReached: (count: number) => void,
 ) {
   const ctx = canvas.getContext("2d");
-  const still = prefersReducedMotion();
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let still = motion.matches;
+  let narrow = false;
   let width = 0;
   let height = 0;
   let path: Point[] = [];
@@ -111,6 +114,7 @@ function createStream(
       lengths.push(lengths[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y));
     }
     total = lengths[lengths.length - 1] || 0;
+    narrow = path.length > 1 && Math.abs(path[path.length - 1].x - path[0].x) < 24;
     report();
   };
 
@@ -154,13 +158,14 @@ function createStream(
     }
     if (end < 4) return;
     const seconds = elapsed / 1000;
-    for (const mote of motes) {
+    const spread = narrow ? 0.4 : 1;
+    for (const mote of narrow ? motes.slice(0, 90) : motes) {
       const trip = still ? mote.phase : (mote.phase + seconds * mote.speed) % 1;
       const distance = trip * end;
       const p = at(distance);
-      const sway = still ? 0 : Math.sin(seconds * 1.6 + mote.wobble) * 1.5;
-      const x = p.x + p.nx * (mote.lane + sway);
-      const y = p.y + p.ny * (mote.lane + sway);
+      const sway = still || narrow ? 0 : Math.sin(seconds * 1.6 + mote.wobble) * 1.5;
+      const x = p.x + p.nx * (mote.lane * spread + sway);
+      const y = p.y + p.ny * (mote.lane * spread + sway);
       // Fade in as they leave the source and out as they reach the front of the stream (or the answer).
       const alpha = Math.min(1, trip / 0.06) * Math.min(1, (1 - trip) / 0.12);
       ctx.fillStyle = `rgba(${ink},${(0.2 + 0.7 * alpha).toFixed(3)})`;
@@ -215,6 +220,16 @@ function createStream(
     start();
   });
   viewWatch.observe(wrap);
+  const onMotion = () => {
+    still = motion.matches;
+    if (!still) return;
+    window.cancelAnimationFrame(frame);
+    frame = 0;
+    reach = reachTo = 1;
+    report();
+    draw();
+  };
+  motion.addEventListener("change", onMotion);
 
   return {
     setReach(next: number) {
@@ -235,6 +250,7 @@ function createStream(
       resizeWatch.disconnect();
       themeWatch.disconnect();
       viewWatch.disconnect();
+      motion.removeEventListener("change", onMotion);
     },
   };
 }
@@ -329,13 +345,12 @@ export function LandingPath() {
           return (
             <li key={stage.title} className="relative">
               {marker(i, on)}
-              <p className={cx("text-xs font-medium uppercase tracking-[0.14em] transition-colors duration-300", on ? "text-ink" : "text-secondary")}>
-                0{i + 1}
-              </p>
-              <h3 className={cx("mt-2 text-lg font-semibold leading-snug transition-colors duration-300", on ? "text-ink" : "text-secondary")}>
-                {stage.title}
-              </h3>
-              <p className="mt-2 text-md leading-relaxed text-body">{stage.body}</p>
+              {/* A stage the stream hasn't reached yet fades as a whole, so it reads as "next", never as disabled text. */}
+              <div className={cx("transition-opacity duration-300", on ? "opacity-100" : "opacity-45")}>
+                <p className="text-xs font-medium uppercase tracking-[0.14em] text-ink">0{i + 1}</p>
+                <h3 className="mt-2 text-lg font-semibold leading-snug text-ink">{stage.title}</h3>
+                <p className="mt-2 text-md leading-relaxed text-body">{stage.body}</p>
+              </div>
             </li>
           );
         })}
@@ -363,10 +378,12 @@ export function LandingPath() {
               <dd className="whitespace-nowrap tabular-nums">{ANSWER.text}</dd>
             </div>
           </dl>
-          <p className="mt-2.5 flex max-w-[340px] items-start gap-1.5 text-xs leading-snug text-secondary">
-            <Icon name="check" className="mt-px h-3.5 w-3.5 shrink-0 text-ok" strokeWidth={2.25} />
-            {NET_SALES_WORKING.note}
+          {/* The check belongs to the verification, not to the note about which rows were left out. */}
+          <p className="mt-2.5 flex max-w-[340px] items-start gap-1.5 text-sm leading-snug text-ink">
+            <Icon name="check" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ok" strokeWidth={2.25} />
+            {NET_SALES_WORKING.check}
           </p>
+          <p className="mt-1.5 max-w-[340px] text-xs leading-snug text-secondary">{NET_SALES_WORKING.note}</p>
         </li>
       </ol>
     </div>

@@ -107,3 +107,28 @@ for (const theme of ["light", "dark"] as const) {
     expect(serious).toEqual([]);
   });
 }
+
+test("the theme button names the theme in force and opens the three choices", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+  await page.goto("/");
+  const button = page.getByRole("button", { name: "Theme: System (light)" });
+  await button.click();
+  const menu = page.getByRole("menu", { name: "Theme" });
+  await expect(menu.getByRole("menuitemradio", { name: "System" })).toHaveAttribute("aria-checked", "true");
+  await expect(menu.getByRole("menuitemradio", { name: "System" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.getByRole("button", { name: "Theme: Dark" })).toBeFocused();
+});
+
+test("typing a question of your own scatters the example's answer", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Show the rows" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Ask a question about your data" }).fill("Which region grew fastest?");
+  await expect(page.getByText("Ask opens the app with your question.")).toBeVisible();
+  await expect(page.getByText("Net sales in October, after refunds.")).toHaveCount(0);
+});
