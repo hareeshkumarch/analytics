@@ -60,15 +60,6 @@ No round-2 High is still open.
 
 | # | Sev | What is wrong | Report |
 |---|---|---|---|
-| A8 | Med | Composer controls: an upload icon on the dataset picker, "Prefer Balanced" with no explanation for touch users | 02 #12 |
-| A9 | Med | An answer is still 6–7 stacked bands, with three routes to the same evidence | 02 #10 |
-| A10 | Med | "Answered" and "Not enough data" outcomes have no badge; history dots don't follow the outcome | 02 #5 |
-| A12 | Med | Progress steps are named "Analyze / Reconcile / Review" | 02 #13 |
-| A13 | Med | Limitations are a 12px uppercase box under the checks, easy to miss | 02 #14 |
-| A14 | Med | In multi-question threads the History row is pushed off-screen; on phones it sits under the sticky header | 02 #15 |
-| A17 | Low | History rail: the filter chips overflow with two-digit counts, and the list stops at a fixed height, leaving 84px empty | 02 R7 |
-| A18 | Low | History list: a green dot on every Done item, 68px rows, "Running 0", counts that ignore the search, "New question" on the start screen | 02 #17 |
-| A19 | Low | "1 rows" (no singular); uncited sources mixed with numbered ones | 02 #18 |
 
 ## 2. Dashboard
 

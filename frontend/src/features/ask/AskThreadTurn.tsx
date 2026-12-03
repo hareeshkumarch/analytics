@@ -8,7 +8,7 @@ import { AnswerVerification, OutcomeBadge } from "@/components/AnswerVerificatio
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Icon } from "@/components/Icon";
 import { EvidenceContext, SafeMarkdown } from "@/components/SafeMarkdown";
-import { Badge, Details, Notice, Skeleton, Spinner, btn, btnSm, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls, eyebrowCls, textBtnLgCls } from "@/components/ui";
+import { Badge, Details, Notice, Skeleton, Spinner, btn, btnSm, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls, textBtnLgCls } from "@/components/ui";
 import { AnswerMenu } from "@/features/ask/AnswerMenu";
 import {
   BUDGET_RESOURCES,
@@ -21,6 +21,7 @@ import {
   isTerminal,
   statusLabel,
   statusTone,
+  stepLabel,
   taskName,
 } from "@/features/ask/askTypes";
 import type { SnapshotOut, TaskRecordListOut } from "@/lib/api/types";
@@ -66,7 +67,7 @@ export function RunProgress({
   }
   return (
     <ol className="space-y-1.5" aria-label="Progress">
-      {steps.map(({ taskId: t, status: st, queries }) => (
+      {steps.map(({ taskId: t, status: st, queries, objective }) => (
         <li key={t} className="flex animate-fade-in items-center gap-2.5 text-sm">
           {/* A finished step's dot turns into a check mark; both markers take the same 14px. */}
           {st === "completed" ? (
@@ -82,8 +83,10 @@ export function RunProgress({
               )}
             />
           )}
-          <span className={st === "pending" ? "text-secondary" : "text-ink"}>{taskName(t)}</span>
-          <span className="text-xs text-secondary">
+          <span className={cx("min-w-0 truncate", st === "pending" ? "text-secondary" : "text-ink")} title={stepLabel(t, objective)}>
+            {stepLabel(t, objective)}
+          </span>
+          <span className="shrink-0 text-xs text-secondary">
             {st === "running"
               ? "working"
               : st === "completed"
@@ -102,6 +105,9 @@ export function RunProgress({
     </ol>
   );
 }
+
+/** The quiet toggles at the right of an answer's footer row (Sources, Technical details). */
+const toggleCls = `inline-flex min-h-[32px] ${coarseTallCls} items-center gap-1.5 px-1 text-sm text-secondary transition-colors hover:text-ink`;
 
 interface AskThreadTurnProps {
   session: Session;
@@ -163,6 +169,8 @@ export function AskThreadTurn({
   const [copyError, setCopyError] = useState<string | null>(null);
   const [techOpen, setTechOpen] = useState(false);
   const techId = useId();
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const sourcesId = useId();
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
 
@@ -191,6 +199,9 @@ export function AskThreadTurn({
       e.payload.tool !== "inspect_schema" &&
       (typeof e.payload.evidence_id !== "string" || all.findIndex((o) => o.payload.evidence_id === e.payload.evidence_id) === i),
   );
+  // Cited sources first, in the order of their [n] numbers; sources nothing in the text cites come after them.
+  const citedNumber = (e: SseEnvelope) => (typeof e.payload.evidence_id === "string" ? sourceNumbers.get(e.payload.evidence_id) : undefined) ?? Infinity;
+  const sources = [...nonSchemaTools].sort((a, b) => citedNumber(a) - citedNumber(b));
   const finishedEvent = [...s.events].reverse().find((e) => e.type === "run.finished");
   const timeLimited = Boolean(finishedEvent?.payload.time_budget_exceeded);
   const budgetWarnings = s.events.filter((e) => e.type === "budget.warning");
@@ -221,7 +232,7 @@ export function AskThreadTurn({
       ref={registerRef}
       aria-label={isFocusedTurn ? "Current question" : `Follow-up ${turnIndex}: ${s.question}`}
       // Scroll margins keep a scrolled-to turn clear of the sticky header and the pinned follow-up box.
-      className="scroll-mb-40 scroll-mt-6 animate-fade-up space-y-4"
+      className="scroll-mb-40 scroll-mt-[calc(55px+1.5rem)] animate-fade-up space-y-4 md:scroll-mt-6"
     >
       <div className="flex justify-end">
         <p className="max-w-[560px] whitespace-pre-wrap break-words rounded-xl bg-bubble px-4 py-2.5 text-base leading-relaxed">
@@ -376,6 +387,21 @@ export function AskThreadTurn({
               <div className={cx(isWorking && "streaming-caret")}>
                 <SafeMarkdown content={s.answer} lead />
               </div>
+              {/* What the answer leaves out, read with the answer rather than after the chart and checks. */}
+              {s.status === "completed" && s.limitations.length > 0 && (
+                <section aria-label="Limitations" className="mt-3 max-w-[34em] border-l-2 border-border-strong pl-3 text-base leading-relaxed text-body">
+                  <p className="font-medium text-ink">Keep in mind</p>
+                  {s.limitations.length === 1 ? (
+                    <p>{s.limitations[0]}</p>
+                  ) : (
+                    <ul className="list-disc space-y-0.5 pl-4">
+                      {s.limitations.map((lim, idx) => (
+                        <li key={idx}>{lim}</li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              )}
               {s.status === "completed" && <AnswerCharts charts={s.charts} />}
             </EvidenceContext.Provider>
             {s.status === "completed" && <AnswerVerification outcome={s.outcome} criteria={s.criteria} label={`Checks on answer ${turnIndex + 1}`} />}
@@ -388,49 +414,6 @@ export function AskThreadTurn({
               <Skeleton className="h-3 w-[72%]" />
             </div>
           )
-        )}
-
-        {s.status === "completed" && s.limitations.length > 0 && (
-          <section aria-label="Limitations" className="rounded-lg border border-border bg-panel/60 px-3.5 py-2.5">
-            <p className={eyebrowCls}>Limitations</p>
-            <ul className="mt-1 list-disc space-y-1 pl-4 text-xs leading-relaxed text-body">
-              {s.limitations.map((lim, idx) => (
-                <li key={idx}>{lim}</li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        {nonSchemaTools.length > 0 && (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-            <p className="text-xs text-secondary">Sources</p>
-            <ul aria-label="Sources" className="flex flex-wrap gap-1.5">
-              {nonSchemaTools.map((evt) => {
-                const p = evt.payload;
-                const evId = typeof p.evidence_id === "string" ? p.evidence_id : null;
-                const purpose = typeof p.purpose === "string" ? p.purpose.trim().replace(/\.$/, "") : "";
-                const cited = evId ? sourceNumbers.get(evId) : undefined;
-                const label = `${cited ? `${cited}. ` : ""}${purpose || (OPERATION_LABELS[String(p.operation ?? "")] ?? "Query")}${
-                  p.row_count !== undefined ? ` · ${Number(p.row_count).toLocaleString()} rows` : ""
-                }`;
-                return (
-                  <li key={evt.event_id}>
-                    {evId && s.runId ? (
-                      <button type="button" onClick={() => onOpenEvidence(s.runId!, evId)} className={cx(btnSm.secondary, "font-normal")}>
-                        <span className="h-1.5 w-1.5 rounded-full bg-ok-dot" aria-hidden="true" />
-                        {label}
-                      </button>
-                    ) : (
-                      <span className="inline-flex min-h-[28px] items-center gap-1.5 rounded-md bg-panel px-2.5 text-sm text-secondary">
-                        <span className={cx("h-1.5 w-1.5 rounded-full", p.ok ? "bg-secondary" : "bg-err-dot")} aria-hidden="true" />
-                        {p.ok ? label : `${label} · failed (retried)`}
-                      </span>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
         )}
 
         {/* One row ends every answer: its actions on the left, the technical-details toggle on the right. */}
@@ -479,19 +462,64 @@ export function AskThreadTurn({
                 )
               )}
             </div>
-            {hasTechDetails && (
-              <button
-                type="button"
-                aria-expanded={techOpen}
-                aria-controls={techOpen ? techId : undefined}
-                onClick={() => setTechOpen((open) => !open)}
-                className={cx("ml-auto inline-flex min-h-[32px] items-center gap-1.5 px-1 text-sm text-secondary transition-colors hover:text-ink", coarseTallCls)}
-              >
-                Technical details
-                <Icon name="chevron-down" className={cx("h-3.5 w-3.5 transition-transform", techOpen && "rotate-180")} />
-              </button>
-            )}
+            {/* The sources and the technical details fold away on the right; the [n] chips in the text already open each source. */}
+            <div className="ml-auto flex flex-wrap items-center gap-x-3">
+              {sources.length > 0 && (
+                <button
+                  type="button"
+                  aria-expanded={sourcesOpen}
+                  aria-controls={sourcesOpen ? sourcesId : undefined}
+                  onClick={() => setSourcesOpen((open) => !open)}
+                  className={toggleCls}
+                >
+                  Sources ({sources.length})
+                  <Icon name="chevron-down" className={cx("h-3.5 w-3.5 transition-transform", sourcesOpen && "rotate-180")} />
+                </button>
+              )}
+              {hasTechDetails && (
+                <button
+                  type="button"
+                  aria-expanded={techOpen}
+                  aria-controls={techOpen ? techId : undefined}
+                  onClick={() => setTechOpen((open) => !open)}
+                  className={toggleCls}
+                >
+                  Technical details
+                  <Icon name="chevron-down" className={cx("h-3.5 w-3.5 transition-transform", techOpen && "rotate-180")} />
+                </button>
+              )}
+            </div>
           </div>
+        )}
+
+        {sourcesOpen && sources.length > 0 && (
+          <ul id={sourcesId} aria-label="Sources" className="flex animate-fade-in flex-wrap gap-1.5">
+            {sources.map((evt) => {
+              const p = evt.payload;
+              const evId = typeof p.evidence_id === "string" ? p.evidence_id : null;
+              const purpose = typeof p.purpose === "string" ? p.purpose.trim().replace(/\.$/, "") : "";
+              const cited = evId ? sourceNumbers.get(evId) : undefined;
+              const rows = p.row_count !== undefined ? Number(p.row_count) : null;
+              const label = `${cited ? `${cited}. ` : ""}${purpose || (OPERATION_LABELS[String(p.operation ?? "")] ?? "Query")}${
+                rows !== null ? ` · ${rows.toLocaleString()} row${rows === 1 ? "" : "s"}` : ""
+              }`;
+              return (
+                <li key={evt.event_id}>
+                  {evId && s.runId ? (
+                    <button type="button" onClick={() => onOpenEvidence(s.runId!, evId)} className={cx(btnSm.secondary, "font-normal")}>
+                      <span className="h-1.5 w-1.5 rounded-full bg-ok-dot" aria-hidden="true" />
+                      {label}
+                    </button>
+                  ) : (
+                    <span className="inline-flex min-h-[28px] items-center gap-1.5 rounded-md bg-panel px-2.5 text-sm text-secondary">
+                      <span className={cx("h-1.5 w-1.5 rounded-full", p.ok ? "bg-secondary" : "bg-err-dot")} aria-hidden="true" />
+                      {p.ok ? label : `${label} · failed (retried)`}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         )}
 
         {hasTechDetails && techOpen && (

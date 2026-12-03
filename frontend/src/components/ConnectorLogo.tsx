@@ -10,10 +10,13 @@ import { BRAND_PATHS, BrandSlug } from "@/components/brandPaths";
  * so S3, RDS and the Azure connectors keep drawn marks.
  */
 
-/** Catalog connectors plus file types that appear as dataset sources. */
-export type LogoId = ConnectorId | "sqlite" | "duckdb";
+/**
+ * Catalog connectors plus file types that appear as dataset sources. "file" is the upload source (an upload arrow);
+ * "uploaded_file" is a dataset that came from one (a table), so a dataset never reads as an Upload button.
+ */
+export type LogoId = ConnectorId | "sqlite" | "duckdb" | "uploaded_file";
 
-type Glyph = "upload" | "link" | "bucket" | "cloud" | "braces";
+type Glyph = "upload" | "table" | "link" | "bucket" | "cloud" | "braces";
 
 type Mark =
   | { kind: "brand"; slug: BrandSlug; fg: string; bg: string }
@@ -31,6 +34,7 @@ const brightness = (hex: string) => {
 
 const MARKS: Record<LogoId, Mark> = {
   file: { kind: "neutral", glyph: "upload" },
+  uploaded_file: { kind: "neutral", glyph: "table" },
   remote_url: { kind: "neutral", glyph: "link" },
   rest_json: { kind: "neutral", glyph: "braces" },
 
@@ -64,7 +68,7 @@ const MARKS: Record<LogoId, Mark> = {
 /** Logo for a dataset's backend family (used in the Data datasets list). */
 export function logoIdForFamily(family: string | null | undefined): LogoId | null {
   const map: Record<string, LogoId> = {
-    uploaded_file: "file",
+    uploaded_file: "uploaded_file",
     uploaded_sqlite: "sqlite",
     uploaded_duckdb: "duckdb",
     remote_file: "remote_url",
@@ -95,6 +99,13 @@ function GlyphSvg({ name, className }: { name: Glyph; className: string }) {
         <svg {...common}>
           <path d="M12 15V4M7 9l5-5 5 5" />
           <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+        </svg>
+      );
+    case "table":
+      return (
+        <svg {...common}>
+          <rect x="4" y="5" width="16" height="14" rx="1.5" />
+          <path d="M4 10h16M4 14.5h16M10 10v9" />
         </svg>
       );
     case "link":

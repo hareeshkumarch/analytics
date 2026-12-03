@@ -228,3 +228,23 @@ export function eventSummary(payload: Record<string, unknown>): string {
 export function taskName(taskId: string): string {
   return humanize(taskId.replace(/^t\d+_/, ""));
 }
+
+const STEP_WORDS: Record<string, string> = {
+  plan: "Planning the steps",
+  schema: "Reading the tables",
+  analyze: "Working out the figures",
+  analysis: "Working out the figures",
+  reconcile: "Cross-checking the figures",
+  review: "Reviewing the evidence",
+  compose: "Writing the answer",
+  answer: "Writing the answer",
+};
+
+/** A step as a person would say it: the planner's own objective when it is known, otherwise plain words for its kind. */
+export function stepLabel(taskId: string, objective: string | null): string {
+  const text = objective?.trim().replace(/\.$/, "");
+  if (text) return text.charAt(0).toUpperCase() + text.slice(1);
+  const kind = taskId.replace(/^t\d+_/, "").toLowerCase();
+  const words = kind.replace(/_/g, " ");
+  return STEP_WORDS[kind] ?? words.charAt(0).toUpperCase() + words.slice(1);
+}

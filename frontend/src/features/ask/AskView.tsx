@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { API_BASE, apiFetch, cancelRun, clarifyRun, createRun, deleteRun, errorHint, errorMessage, newId } from "@/lib/api/client";
 import { subscribeRunEvents, SseEnvelope } from "@/lib/sse";
 import { useUiStore } from "@/lib/store";
-import { PRESET_SUMMARY, useRoutingPolicy } from "@/lib/routing";
+import { type RoutingPreset, useRoutingPolicy } from "@/lib/routing";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { EvidencePanel } from "@/features/ask/EvidencePanel";
 import { Icon } from "@/components/Icon";
@@ -28,6 +28,7 @@ import { setUrlParam } from "@/lib/url";
 import { SampleDataButton } from "@/components/SampleDataButton";
 import { SAMPLE_QUESTIONS, isSampleDataset } from "@/lib/sample";
 import type { CreatePinRequest } from "@/lib/api/types";
+import { outcomeLook } from "@/components/AnswerVerification";
 import { AskComposer, ClarificationReply } from "@/features/ask/AskComposer";
 import { AskThreadTurn } from "@/features/ask/AskThreadTurn";
 import {
@@ -54,6 +55,7 @@ const HistoryItem = React.memo(function HistoryItem({
   runId,
   question,
   status,
+  outcome,
   error,
   mode,
   createdAt,
@@ -65,6 +67,7 @@ const HistoryItem = React.memo(function HistoryItem({
   runId: string | null;
   question: string;
   status: string;
+  outcome: string | null;
   error: string | null;
   mode: string;
   createdAt: string | null;
@@ -72,30 +75,28 @@ const HistoryItem = React.memo(function HistoryItem({
   followUp: boolean;
   onSelect: (id: string, runId: string | null) => void;
 }) {
+  const label = status === "completed" ? outcomeLook(outcome).label : status === "failed" ? failureLook(error).label : statusLabel(status);
+  const dot =
+    status === "completed"
+      ? outcomeLook(outcome).dot
+      : status === "failed"
+        ? FAILURE_DOT[failureLook(error).tone]
+        : isTerminal(status)
+          ? null
+          : "animate-pulse bg-warn-dot";
   return (
     <button
       type="button"
       aria-current={active ? "true" : undefined}
       onClick={() => onSelect(id, runId)}
-      className={cx("block w-full rounded-md px-2 py-1.5 text-left text-ink transition-colors", active ? navActiveCls : navIdleCls)}
+      className={cx("block w-full rounded-md px-2 py-1 text-left text-ink transition-colors", active ? navActiveCls : navIdleCls)}
     >
       {followUp && <span className="sr-only">Follow-up: </span>}
       <span className={cx("line-clamp-2 text-sm leading-snug", active && "font-medium")}>{question}</span>
-      <span className="mt-1 flex items-center gap-1.5 text-xs text-secondary">
-        <span
-          aria-hidden="true"
-          className={cx(
-            "h-1.5 w-1.5 rounded-full",
-            status === "completed"
-              ? "bg-ok-dot"
-              : status === "failed"
-                ? FAILURE_DOT[failureLook(error).tone]
-                : isTerminal(status)
-                  ? "bg-secondary"
-                  : "animate-pulse bg-warn-dot"
-          )}
-        />
-        {status === "failed" ? failureLook(error).label : statusLabel(status)} · {mode === "deep" ? "Deep" : "Quick"} · {relativeTime(createdAt)}
+      {/* A dot only where a row needs a look (partly verified, failed, still running); a verified answer goes quiet. */}
+      <span className="mt-0.5 flex items-center gap-1.5 text-xs text-secondary">
+        {dot && <span aria-hidden="true" className={cx("h-1.5 w-1.5 rounded-full", dot)} />}
+        {label} · {mode === "deep" ? "Deep" : "Quick"} · {relativeTime(createdAt)}
       </span>
     </button>
   );
@@ -464,7 +465,8 @@ export function AskView() {
     watched.current = { id: activeKey, status: activeStatus };
     if (previous.id !== activeKey) {
       setLiveMessage("");
-      if (activeKey && activeThread.length > 1) {
+      // Only a later turn is scrolled to; the first one is already at the top, under the History row.
+      if (activeKey && activeThread.findIndex((t) => t.id === activeKey) > 0) {
         turnRefs.current.get(activeKey)?.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
       }
       return;
@@ -742,14 +744,15 @@ export function AskView() {
     [sessions]
   );
   const hq = historyQuery.trim().toLowerCase();
+  // The chip counts follow the search, so they always add up to what the list can show.
+  const searched = hq ? sortedSessions.filter((s) => s.question.toLowerCase().includes(hq)) : sortedSessions;
   const historyCounts = {
-    all: sortedSessions.length,
-    done: sortedSessions.filter((s) => s.status === "completed").length,
-    running: sortedSessions.filter((s) => !isTerminal(s.status)).length,
-    failed: sortedSessions.filter((s) => s.status === "failed" || s.status === "cancelled").length,
+    all: searched.length,
+    done: searched.filter((s) => s.status === "completed").length,
+    running: searched.filter((s) => !isTerminal(s.status)).length,
+    failed: searched.filter((s) => s.status === "failed" || s.status === "cancelled").length,
   };
-  const visibleHistory = sortedSessions.filter((s) => {
-    if (hq && !s.question.toLowerCase().includes(hq)) return false;
+  const visibleHistory = searched.filter((s) => {
     if (historyFilter === "done") return s.status === "completed";
     if (historyFilter === "running") return !isTerminal(s.status);
     if (historyFilter === "failed") return s.status === "failed" || s.status === "cancelled";
@@ -769,7 +772,8 @@ export function AskView() {
     thread.unshift(s);
   }
 
-  const presetSummary = routing.data ? PRESET_SUMMARY[routing.data.preset] : undefined;
+  const changePreset = (preset: RoutingPreset) =>
+    routing.update({ preset }, { onSuccess: () => toast("Preference saved."), onError: (err) => toast(errorMessage(err, "Couldn't save the preference.")) });
   const activeDataset = active?.snapshotId ? snapshotById.get(active.snapshotId) : undefined;
   const composer = (
     <AskComposer
@@ -787,8 +791,8 @@ export function AskView() {
       snapshotsLoading={snapshotsQuery.isLoading}
       canAsk={canAsk}
       submitting={submitting}
-      presetSummary={presetSummary ?? null}
-      routingLoading={routing.isLoading}
+      preset={routing.data?.preset ?? null}
+      onPresetChange={changePreset}
       maxLength={inputLimits?.max_question_chars}
       budget={budget}
       healthError={health.isError}
@@ -803,6 +807,7 @@ export function AskView() {
       runId={s.runId}
       question={s.question}
       status={s.status}
+      outcome={s.outcome}
       error={s.error}
       mode={s.mode}
       createdAt={s.createdAt}
@@ -834,7 +839,7 @@ export function AskView() {
   }, [historyOpen]);
 
   const history = (
-    <nav aria-label="Question history" className="space-y-2">
+    <nav aria-label="Question history" className="space-y-2 xl:flex xl:min-h-0 xl:flex-1 xl:flex-col">
       {showHistoryControls && (
         <>
           <SearchInput dense label="Search history" placeholder="Search questions" value={historyQuery} onChange={setHistoryQuery} />
@@ -846,7 +851,8 @@ export function AskView() {
             options={[
               { value: "all", label: "All", count: historyCounts.all },
               { value: "done", label: "Done", count: historyCounts.done },
-              { value: "running", label: "Running", count: historyCounts.running },
+              // "Running 0" is noise: the chip shows only while something is running, or while it is the filter.
+              ...(historyCounts.running > 0 || historyFilter === "running" ? [{ value: "running" as const, label: "Running", count: historyCounts.running }] : []),
               { value: "failed", label: "Failed", count: historyCounts.failed },
             ]}
           />
@@ -865,8 +871,8 @@ export function AskView() {
       ) : visibleHistory.length === 0 ? (
         <p className="px-1 py-2 text-xs text-secondary">No questions match.</p>
       ) : (
-        // On desktop the sidebar is sticky, so the list must end above the viewport bottom.
-        <ul className="max-h-[50vh] space-y-0.5 overflow-y-auto xl:max-h-[calc(100vh-17rem)]">
+        // In the panel below 1280px the list stops at half the window; in the rail it fills the height left and scrolls.
+        <ul className="max-h-[50vh] space-y-0.5 overflow-y-auto xl:max-h-none xl:min-h-0 xl:flex-1">
           {threads.map((thread) => (
             <li key={thread[0].id}>
               {thread.length === 1 ? (
@@ -1125,8 +1131,6 @@ export function AskView() {
                       !snapshotsQuery.isLoading &&
                       !snapshotById.get(latestTurn.snapshotId ?? "")
                     }
-                    presetSummary={presetSummary ?? null}
-                    routingLoading={routing.isLoading}
                     maxLength={inputLimits?.max_question_chars}
                     serverDown={serverDown}
                   />
@@ -1144,10 +1148,10 @@ export function AskView() {
         // History button, sized like a menu, instead of spreading across the page and pushing everything down.
         <aside
           ref={historyAsideRef}
-          className="relative order-first space-y-3 xl:sticky xl:top-0 xl:-my-8 xl:-ml-8 xl:h-[100dvh] xl:overflow-y-auto xl:border-r xl:border-border xl:px-5 xl:py-8"
+          className="relative order-first space-y-3 xl:sticky xl:top-0 xl:-my-8 xl:-ml-8 xl:flex xl:h-[100dvh] xl:flex-col xl:border-r xl:border-border xl:px-5 xl:py-8"
         >
           <div className="flex items-center gap-2">
-            <button type="button" onClick={startNew} className={cx(btn.secondary, "xl:flex-1", !active && "max-xl:hidden")}>
+            <button type="button" onClick={startNew} className={cx(btn.secondary, "xl:flex-1", !active && "hidden")}>
               <Icon name="plus" className="h-3.5 w-3.5" />
               New question
             </button>
@@ -1160,7 +1164,7 @@ export function AskView() {
               onClick={() => setHistoryOpen((o) => !o)}
             >
               <Icon name="clock" className="h-3.5 w-3.5" />
-              History{historyCounts.all ? ` (${historyCounts.all})` : ""}
+              History{sortedSessions.length ? ` (${sortedSessions.length})` : ""}
             </button>
           </div>
           <div
@@ -1169,7 +1173,7 @@ export function AskView() {
               historyOpen ? "block animate-pop-in" : "hidden",
               "absolute right-0 top-full z-30 w-[min(380px,calc(100vw-2rem))] origin-top-right p-3",
               popoverCls,
-              "xl:static xl:z-auto xl:block xl:w-auto xl:animate-none xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none",
+              "xl:static xl:z-auto xl:flex xl:min-h-0 xl:w-auto xl:flex-1 xl:animate-none xl:flex-col xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none",
             )}
           >
             {history}

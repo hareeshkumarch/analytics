@@ -172,7 +172,7 @@ export function DatasetPanel({
     <div className={cx(cardCls, "min-w-0 space-y-4 p-5 sm:p-6")}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
-          <ConnectorLogo id={logoIdForFamily(snapshot.source_family) ?? "file"} size="md" />
+          <ConnectorLogo id={logoIdForFamily(snapshot.source_family) ?? "uploaded_file"} size="md" />
           <div className="min-w-0">
             <h3 ref={headingRef} tabIndex={-1} data-route-focus="" className="break-words text-lg font-semibold leading-snug text-ink">
               {datasetLabel(snapshot)}

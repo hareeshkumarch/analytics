@@ -7,11 +7,20 @@ import type { CriterionOut } from "@/lib/api/types";
 
 export type Criterion = Pick<CriterionOut, "criterion" | "status"> & Partial<Pick<CriterionOut, "detail">>;
 
-const OUTCOMES: Record<string, { label: string; tone: "ok" | "warn" | "err" }> = {
+const OUTCOMES: Record<string, { label: string; tone: "ok" | "warn" | "err" | "neutral" }> = {
   success: { label: "Verified", tone: "ok" },
   partial_success: { label: "Partly verified", tone: "warn" },
   needs_review: { label: "Needs review", tone: "err" },
+  insufficient_data: { label: "Not enough data", tone: "warn" },
+  answered: { label: "No data used", tone: "neutral" },
 };
+
+/** The outcome as history names it, with a dot colour only when the answer needs a second look. */
+export function outcomeLook(outcome: string | null): { label: string; dot: string | null } {
+  const shown = outcome ? OUTCOMES[outcome] : undefined;
+  if (!shown) return { label: "Done", dot: null };
+  return { label: shown.label, dot: shown.tone === "warn" ? "bg-warn-dot" : shown.tone === "err" ? "bg-err-dot" : null };
+}
 
 const STATUS_LABELS: Record<string, string> = {
   verified: "Verified",

@@ -7,7 +7,7 @@ import { Icon } from "@/components/Icon";
 import { RichSelect } from "@/components/RichSelect";
 import { Badge, Segmented, Spinner, btn, coarseSquareCls, coarseTallCls, cx } from "@/components/ui";
 import type { SnapshotOut } from "@/lib/api/types";
-import { PRESET_SUMMARY } from "@/lib/routing";
+import { PRESET_OPTIONS, type RoutingPreset } from "@/lib/routing";
 import type { RunMode } from "@/lib/types";
 import { datasetLabel, datasetTables } from "@/lib/workspace";
 
@@ -35,8 +35,9 @@ interface AskComposerProps {
   /** The thread's latest question failed: the box invites asking it another way. */
   afterFailure?: boolean;
   datasetRemoved?: boolean;
-  presetSummary: string | null;
-  routingLoading: boolean;
+  /** How Stitch picks the AI model (a workspace setting), offered in the new-question box only. */
+  preset?: RoutingPreset | null;
+  onPresetChange?: (preset: RoutingPreset) => void;
   maxLength?: number;
   budget?: string;
   healthError?: boolean;
@@ -73,8 +74,8 @@ export function AskComposer({
   isWorking = false,
   afterFailure = false,
   datasetRemoved = false,
-  presetSummary,
-  routingLoading,
+  preset = null,
+  onPresetChange,
   maxLength,
   budget,
   healthError = false,
@@ -180,34 +181,33 @@ export function AskComposer({
                       : "Needs approval on the Data page",
                     badge: s.approved ? undefined : "Draft",
                     disabled: !s.approved,
-                    icon: <ConnectorLogo id={logoIdForFamily(s.source_family) ?? "file"} />,
+                    icon: <ConnectorLogo id={logoIdForFamily(s.source_family) ?? "uploaded_file"} />,
                   }))}
                   searchable={snapshots.length > 8}
                   disabled={approvedCount === 0}
                   onChange={onSnapshotChange}
                 />
               </div>
-            ) : selectedSnapshot ? (
-              // Shown only, not chosen here; on phones the thread's own heading line names the dataset, so the box keeps
-              // to one row of controls.
-              <span className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md border border-border bg-panel/60 px-2.5 text-sm text-secondary max-sm:hidden">
-                <ConnectorLogo id={logoIdForFamily(selectedSnapshot.source_family) ?? "file"} size="sm" />
-                <span className="max-w-[180px] truncate text-body">
-                  {datasetLabel(selectedSnapshot)} · v{selectedSnapshot.version}
-                </span>
-              </span>
             ) : datasetRemoved ? (
               <Badge tone="neutral">Removed dataset</Badge>
             ) : null}
 
-            <Link
-              href="/settings#answers"
-              className={cx(btn.ghost, "whitespace-nowrap !px-2 text-sm")}
-              title="How Stitch picks the AI model for every question. Change it in Settings."
-            >
-              <span className="text-secondary">Prefer</span>
-              {presetSummary ?? (routingLoading ? "…" : PRESET_SUMMARY.balanced)}
-            </Link>
+            {/* A thread keeps its dataset and the workspace's model preference, so the follow-up box offers neither. */}
+            {!isFollowUp && onPresetChange && preset && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="text-sm text-secondary" aria-hidden="true">
+                  Prefer
+                </span>
+                <RichSelect
+                  dense
+                  triggerClassName="!h-8"
+                  ariaLabel="How Stitch picks the AI model"
+                  value={preset}
+                  options={PRESET_OPTIONS}
+                  onChange={(v) => onPresetChange(v as RoutingPreset)}
+                />
+              </span>
+            )}
           </div>
 
           <div className="ml-auto flex shrink-0 items-center gap-2.5">

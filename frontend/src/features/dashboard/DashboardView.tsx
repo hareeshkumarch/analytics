@@ -219,7 +219,7 @@ export function DashboardView() {
               value: id,
               label: `${datasetLabel(snap)} · v${snap.version}`,
               sublabel: `${snap.total_rows.toLocaleString()} rows · ${snap.tables.length} table${snap.tables.length === 1 ? "" : "s"}`,
-              icon: <ConnectorLogo id={logoIdForFamily(snap.source_family) ?? "file"} />,
+              icon: <ConnectorLogo id={logoIdForFamily(snap.source_family) ?? "uploaded_file"} />,
               badge: p.newer_version != null ? "Older" : undefined,
             }
           : { value: id, label: "Removed dataset", sublabel: "The dataset this answer used was deleted" }

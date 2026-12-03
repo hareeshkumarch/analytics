@@ -16,8 +16,8 @@ describe("progressSteps", () => {
       undefined,
     );
     expect(steps).toEqual([
-      { taskId: "t1_analyze", status: "running", queries: 1 },
-      { taskId: "t2_review", status: "pending", queries: 0 },
+      { taskId: "t1_analyze", status: "running", queries: 1, objective: null },
+      { taskId: "t2_review", status: "pending", queries: 0, objective: null },
     ]);
   });
 
@@ -31,6 +31,11 @@ describe("progressSteps", () => {
       ["t2_review", "failed"],
       ["t3_remediate", "running"],
     ]);
+  });
+
+  it("carries each task's objective from its record", () => {
+    const steps = progressSteps([], [{ ...rec("t1_analyze", "running"), objective: "Add up paid orders in October." } as TaskRecordOut]);
+    expect(steps[0].objective).toBe("Add up paid orders in October.");
   });
 
   it("lets a newer live event win until the records are refetched", () => {

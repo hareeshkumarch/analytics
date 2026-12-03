@@ -1,7 +1,8 @@
 import type { SseEnvelope } from "@/lib/sse";
 import type { TaskRecordOut } from "@/lib/api/types";
 
-export type StepProgress = { taskId: string; status: string; queries: number };
+/** A step of a running answer; `objective` is the planner's own description of it, once the task records arrive. */
+export type StepProgress = { taskId: string; status: string; queries: number; objective: string | null };
 
 const RANK: Record<string, number> = { pending: 0, running: 1, completed: 2, failed: 2, cancelled: 2, superseded: 2 };
 
@@ -21,12 +22,13 @@ export function progressSteps(events: SseEnvelope[], records: TaskRecordOut[] | 
     if (e.type === "tool.result" && e.payload.tool !== "inspect_schema") queries.set(taskId, (queries.get(taskId) ?? 0) + 1);
   }
   const recorded = new Map((records ?? []).map((r) => [r.task_id, r.status]));
+  const objectives = new Map((records ?? []).map((r) => [r.task_id, r.objective?.trim() || null]));
   const order = records?.length ? [...records].sort((a, b) => a.plan_revision - b.plan_revision).map((r) => r.task_id) : planned;
   const ids = [...order, ...planned.filter((t) => !order.includes(t))];
   return ids.map((taskId) => {
     const stored = recorded.get(taskId);
     const live = fromEvents.get(taskId);
     const status = rank(live) > rank(stored) ? live! : (stored ?? live ?? "pending");
-    return { taskId, status, queries: queries.get(taskId) ?? 0 };
+    return { taskId, status, queries: queries.get(taskId) ?? 0, objective: objectives.get(taskId) ?? null };
   });
 }

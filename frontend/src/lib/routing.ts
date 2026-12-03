@@ -17,14 +17,6 @@ export const PRESET_OPTIONS: RichOption[] = [
   { value: "quality", label: "Higher quality", sublabel: "Uses the strongest models; slower and costs more" },
 ];
 
-/** The preset as Settings names it, for the short "Prefer" link under the question box. */
-export const PRESET_SUMMARY: Record<RoutingPreset, string> = {
-  balanced: "Balanced",
-  cost: "Lower cost",
-  latency: "Faster",
-  quality: "Higher quality",
-};
-
 export function useRoutingPolicy(workspaceId: string) {
   const qc = useQueryClient();
   const key = ["routing", workspaceId];
