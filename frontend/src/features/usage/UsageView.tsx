@@ -668,7 +668,7 @@ export function UsageView() {
                           </td>
                           <td data-stack-lead="" className="max-w-[320px] px-3.5 py-3">
                             {/* Clamp on the text, touch area on an invisible edge: a taller clamped box would show a third-line sliver. */}
-                            <Link href={`/ask?run=${encodeURIComponent(r.run_id)}`} className="group relative block before:absolute before:inset-x-0 before:-inset-y-3 before:content-['']" title={r.question ?? undefined}>
+                            <Link href={`/ask?run=${encodeURIComponent(r.run_id)}`} className="group relative block before:absolute before:inset-x-0 before:-inset-y-[13px] before:content-['']" title={r.question ?? undefined}>
                               <span className="line-clamp-2 text-ink underline decoration-border underline-offset-4 group-hover:decoration-ink">{r.question || "Untitled question"}</span>
                             </Link>
                             {r.error && <span className="mt-0.5 line-clamp-1 block text-xs text-err">Failed: see the run for details</span>}

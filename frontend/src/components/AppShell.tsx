@@ -216,7 +216,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <aside
           aria-label="Sidebar"
           className={`${
-            collapsed ? "md:w-[52px]" : "md:w-[216px]"
+            // On touch screens the collapsed rail is a little wider, so each icon row is 44 by 44.
+            collapsed ? "md:w-[52px] md:[@media(pointer:coarse)]:w-[62px]" : "md:w-[216px]"
           } sticky top-0 z-20 hidden h-screen shrink-0 flex-col border-r border-border bg-sidebar py-4 md:flex ${
             animate ? "transition-[width] duration-200 ease-out" : ""
           } ${

@@ -28,7 +28,7 @@ export function BusinessTimezone({ workspaceId }: { workspaceId: string }) {
           <h2 id={`${id}-title`} className={sectionTitleCls}>
             Time zone
           </h2>
-          <p className="mt-1 text-sm text-secondary">
+          <p className="mt-1 max-w-prose text-sm text-secondary">
             Used for dates in questions, such as &ldquo;October&rdquo; or &ldquo;last week&rdquo;. Applies as soon as you choose.
           </p>
         </div>
