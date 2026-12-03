@@ -236,7 +236,7 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
             "What it counts",
             ...(showFormulas ? ["Formula"] : []),
             editing ? "Unit / Currency" : "Unit",
-            ...(editing ? [""] : []),
+            ...(editing ? [{ label: "Actions", srOnly: true }] : []),
           ]}
         >
           {visibleMetrics.map((m) => {
@@ -247,8 +247,8 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
               currency: m.currency ?? "",
             };
             return (
-              <tr key={m.metric_id} className={cx(rowCls, removed && "opacity-50")}>
-                <td data-stack-lead="" className={cx(cellCls, "font-medium text-ink")}>
+              <tr key={m.metric_id} className={rowCls}>
+                <td data-stack-lead="" className={cx(cellCls, "font-medium", removed ? "text-secondary" : "text-ink")}>
                   {editing && !removed ? (
                     <input
                       aria-label={`Metric name for ${m.display_name}`}
@@ -266,9 +266,9 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
                     <span className={removed ? "line-through" : undefined}>{m.display_name}</span>
                   )}
                 </td>
-                <td data-label="What it counts" data-stack-wide="" className={cx(cellCls, "text-body")}>{describeMetric(m.expression, m.grain)}</td>
-                {showFormulas && <td data-label="Formula" data-stack-wide="" className={cx(cellCls, "font-mono text-xs text-body")}>{m.expression}</td>}
-                <td data-label={editing ? "Unit / Currency" : "Unit"} className={cx(cellCls, "text-secondary")}>
+                <td data-label="What it counts" data-stack-wide="" className={cx(cellCls, removed ? "text-secondary" : "text-body")}>{describeMetric(m.expression, m.grain)}</td>
+                {showFormulas && <td data-label="Formula" data-stack-wide="" className={cx(cellCls, "font-mono text-xs", removed ? "text-secondary" : "text-body")}>{m.expression}</td>}
+                <td data-label={editing ? "Unit / Currency" : "Unit"} data-stack-wide={editing ? "" : undefined} className={cx(cellCls, "text-secondary")}>
                   {editing && !removed ? (
                     <div className="flex items-center gap-1.5">
                       <input
@@ -282,11 +282,11 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
                             [m.metric_id]: { ...draft, unit: ev.target.value },
                           }))
                         }
-                        className={cx(inputSmCls, "!w-20 font-mono")}
+                        className={cx(inputSmCls, "min-w-0 flex-1 font-mono sm:w-28 sm:flex-none")}
                       />
                       <input
                         aria-label={`Currency for ${m.display_name}`}
-                        placeholder="CCY"
+                        placeholder="Currency"
                         value={draft.currency}
                         maxLength={16}
                         onChange={(ev) =>
@@ -295,7 +295,7 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
                             [m.metric_id]: { ...draft, currency: ev.target.value },
                           }))
                         }
-                        className={cx(inputSmCls, "!w-20 font-mono uppercase")}
+                        className={cx(inputSmCls, "min-w-0 flex-1 font-mono uppercase sm:w-24 sm:flex-none")}
                       />
                     </div>
                   ) : (
@@ -303,10 +303,10 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
                   )}
                 </td>
                 {editing && (
-                  <td className={cx(cellCls, "text-right")}>
+                  <td data-stack-wide="" className={cx(cellCls, "text-right")}>
                     <button
                       type="button"
-                      className={btnSm.ghost}
+                      className={cx(btnSm.ghost, "max-sm:-ml-2.5")}
                       onClick={() =>
                         setRemovedIds((prev) => {
                           const next = new Set(prev);
@@ -325,19 +325,19 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
           })}
           {pendingAdds.map((m, i) => (
             <tr key={`new-${i}`} className={rowCls}>
-              <td className={cx(cellCls, "font-medium text-ink")}>
+              <td data-stack-lead="" className={cx(cellCls, "font-medium text-ink")}>
                 <span className="inline-flex items-center gap-2">
                   {m.display_name}
                   <Badge tone="neutral">New</Badge>
                 </span>
               </td>
-              <td className={cx(cellCls, "text-body")}>{describeMetric(previewExpression(m), m.table)}</td>
-              {showFormulas && <td className={cx(cellCls, "font-mono text-xs text-body")}>{previewExpression(m)}</td>}
-              <td className={cx(cellCls, "text-secondary")}>{m.currency?.toUpperCase() ?? (m.func.startsWith("count") ? "count" : "")}</td>
-              <td className={cx(cellCls, "text-right")}>
+              <td data-label="What it counts" data-stack-wide="" className={cx(cellCls, "text-body")}>{describeMetric(previewExpression(m), m.table)}</td>
+              {showFormulas && <td data-label="Formula" data-stack-wide="" className={cx(cellCls, "font-mono text-xs text-body")}>{previewExpression(m)}</td>}
+              <td data-label="Unit / Currency" className={cx(cellCls, "text-secondary")}>{m.currency?.toUpperCase() ?? (m.func.startsWith("count") ? "count" : "")}</td>
+              <td data-stack-wide="" className={cx(cellCls, "text-right")}>
                 <button
                   type="button"
-                  className={btnSm.ghost}
+                  className={cx(btnSm.ghost, "max-sm:-ml-2.5")}
                   aria-label={`Discard new metric ${m.display_name}`}
                   onClick={() => setPendingAdds((prev) => prev.filter((_, j) => j !== i))}
                 >

@@ -110,6 +110,8 @@ export const btnSm = {
   ghost: `${btnBase} ${btnSmSize} ${quiet}`,
   /** A ghost button in body text, for in-page links that shouldn't read as a row of buttons. */
   ghostMuted: `${btnBase} ${btnSmSize} text-body hover:text-ink ${quietFill}`,
+  /** Square icon-only button at the small height, beside a dense select or small buttons. */
+  icon: `${btnBase} h-7 w-7 ${coarseSquareCls} ${tonal}`,
 };
 
 /** Large buttons for the landing page's calls to action: 40px, and 44px on phones for thumbs. */

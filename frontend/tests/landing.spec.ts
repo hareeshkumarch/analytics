@@ -42,7 +42,10 @@ test("the landing path lights each stage and reaches the answer", async ({ page 
   // With reduced motion the path is drawn complete: every stage and the answer are there to read.
   await expect(path.getByRole("listitem")).toHaveCount(5);
   await expect(path.getByRole("heading", { level: 3, name: "A checked answer" })).toBeVisible();
-  await expect(path.getByText("₹3,000")).toBeVisible();
+  // The figure, and the total line its working adds up to.
+  await expect(path.getByText("₹3,000")).toHaveCount(2);
+  await expect(path.getByText("₹3,000").first()).toBeVisible();
+  await expect(path.getByText("Net sales", { exact: true })).toBeVisible();
 });
 
 test("the landing top bar lists the page's sections and opens the product's pages", async ({ page }) => {

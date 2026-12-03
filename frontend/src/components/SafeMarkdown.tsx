@@ -2,7 +2,7 @@
 
 import React, { createContext, memo, useContext, useMemo } from "react";
 import { HScroll } from "@/components/HScroll";
-import { citationNumbers, parseEvidenceCitation } from "@/lib/text";
+import { citationNumbers, parseEvidenceCitation, splitLeadSentence } from "@/lib/text";
 
 const SAFE_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 
@@ -404,8 +404,16 @@ const HEADING_CLS: Record<number, string> = {
   6: "text-sm font-semibold text-secondary",
 };
 
-export const SafeMarkdown = memo(function SafeMarkdown({ content }: { content: string }) {
-  const blocks = useMemo(() => parse(content), [content]);
+/** With `lead`, the first sentence of an opening paragraph (or of the one after an opening heading) becomes its own paragraph. */
+function withLead(blocks: Block[]): (Block | { kind: "lead"; text: string })[] {
+  const at = blocks[0]?.kind === "para" ? 0 : blocks[0]?.kind === "heading" && blocks[1]?.kind === "para" ? 1 : -1;
+  if (at === -1) return blocks;
+  const [lead, rest] = splitLeadSentence((blocks[at] as { text: string }).text);
+  return [...blocks.slice(0, at), { kind: "lead", text: lead }, ...(rest ? [{ kind: "para" as const, text: rest }] : []), ...blocks.slice(at + 1)];
+}
+
+export const SafeMarkdown = memo(function SafeMarkdown({ content, lead = false }: { content: string; lead?: boolean }) {
+  const blocks = useMemo(() => (lead ? withLead(parse(content)) : parse(content)), [content, lead]);
   const numbers = useMemo(() => citationNumbers(content), [content]);
   return (
     <CitationNumbers.Provider value={numbers}>
@@ -421,6 +429,13 @@ export const SafeMarkdown = memo(function SafeMarkdown({ content }: { content: s
                 </Tag>
               );
             }
+            case "lead":
+              // 60ch at 17px is the same width as the body's 68ch at 15px.
+              return (
+                <p key={key} className="!max-w-[60ch] text-pretty text-lg leading-[1.6] text-ink [&_strong]:tabular-nums">
+                  {renderInline(b.text, key)}
+                </p>
+              );
             case "para":
               return <p key={key}>{renderInline(b.text, key)}</p>;
             case "rule":

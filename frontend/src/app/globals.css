@@ -164,15 +164,11 @@ td {
 }
 
 /* A DataTable with `stack` reads as a list of small blocks on phones: the row's lead cell on its own line, then each
-   other value under its column name (the cell's data-label), so no figure sits off-screen to the right. */
+   other value under its column name (the cell's data-label), so no figure sits off-screen to the right. The header row
+   is removed, not clipped, so it takes no Tab stops; DataTable shows a "Sort by" select instead. */
 @media (max-width: 639.98px) {
   .table-stack thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    display: none;
   }
   .table-stack tbody tr {
     display: grid;
@@ -205,17 +201,6 @@ td {
     line-height: 1.5;
     color: rgb(var(--muted));
   }
-}
-
-/* An answer leads with its first sentence, which carries the key figure in bold with its citation (AskThreadTurn):
-   a size up and in ink, so the figure is read in its own sentence instead of standing alone without a label. */
-.answer-lead > div > p:first-child {
-  font-size: theme("fontSize.lg");
-  line-height: 1.6;
-  color: rgb(var(--ink));
-}
-.answer-lead > div > p:first-child strong {
-  font-variant-numeric: tabular-nums;
 }
 
 /* Blinking caret after the last line of an answer that is still streaming in (AskThreadTurn). The markdown root
@@ -310,6 +295,13 @@ input[type="number"]::-webkit-outer-spin-button {
 @media (max-width: 767px) {
   html {
     scroll-padding-top: 120px;
+  }
+}
+
+/* Keeps focused controls clear of the phone tab bar; the Ask page's docked box sets a larger value inline. */
+@media (max-width: 639.98px) {
+  html {
+    scroll-padding-bottom: calc(3.5rem + env(safe-area-inset-bottom) + 0.5rem);
   }
 }
 

@@ -35,5 +35,6 @@ export const NET_SALES_WORKING = {
     { label: "Paid orders", rows: 4, amount: "₹6,500" },
     { label: "Refunds", rows: 2, amount: "−₹3,500" },
   ],
+  total: "Net sales",
   note: "A repeated row for order 00102 is counted once, and a cancelled order is left out.",
 } as const;

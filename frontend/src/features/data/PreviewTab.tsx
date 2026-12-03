@@ -134,7 +134,11 @@ export function PreviewTab({ snapshot, table }: { snapshot: SnapshotSummary; tab
     e.preventDefault();
     const r = Math.max(0, Math.min(lastRow, target[0]));
     const c = Math.max(0, Math.min(lastCol, target[1]));
-    e.currentTarget.closest("table")?.querySelector<HTMLElement>(`[data-cell="${r}:${c}"]`)?.focus();
+    const cell = e.currentTarget.closest("table")?.querySelector<HTMLElement>(`[data-cell="${r}:${c}"]`);
+    if (!cell) return;
+    cell.focus({ preventScroll: true });
+    // Scrolled by the whole cell, and with the scroll region's top padding, so the sticky header row never covers it.
+    cell.closest("td")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
   return (

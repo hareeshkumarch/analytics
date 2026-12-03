@@ -422,7 +422,8 @@ export function LandingView() {
 
       <main id="main" tabIndex={-1} className="focus:outline-none">
         <section className="relative isolate overflow-hidden">
-          <div className={cx(container, "pt-10 text-center sm:pt-12 lg:pt-8")}>
+          {/* Under 753px of window height the hero fills the window, so the "Works with" row starts below the fold, never cut. */}
+          <div className={cx(container, "pt-10 text-center sm:pt-12 lg:pt-8 lg:[@media(max-height:752px)]:min-h-[calc(100svh-70px)]")}>
             {/* The entrance is quick on purpose: the headline and the question box are in place within about half a
                 second. Only the drawing below takes its time. */}
             <p className={cx(eyebrow, "animate-rise [animation-duration:450ms]")}>Evidence-backed analytics</p>
@@ -440,7 +441,7 @@ export function LandingView() {
                 </span>
               </span>
             </h1>
-            <p className="mx-auto mt-4 max-w-[620px] animate-rise text-md leading-relaxed text-body [animation-delay:140ms] [animation-duration:500ms] [text-wrap:balance] sm:text-lg">
+            <p className="mx-auto mt-4 max-w-[620px] animate-rise text-md leading-relaxed text-body [animation-delay:140ms] [animation-duration:500ms] [text-wrap:balance] sm:text-[18px] sm:leading-7">
               Stitch answers questions about your business data in plain language, and shows the working behind every figure.
             </p>
             {/* The question box, its examples and the dot cloud they drive (LandingAsk). */}

@@ -6,7 +6,7 @@ import { Icon } from "@/components/Icon";
 import { apiFetch, errorHint, errorMessage } from "@/lib/api/client";
 import { RichSelect, RichOption } from "@/components/RichSelect";
 import { PageHeader } from "@/components/PageHeader";
-import { Badge, Notice, Skeleton, Spinner, btn, btnSm, cardCls, coarseTallCls, cx, dangerConfirmBtnCls, iconBtnCls, inputCls, popoverCls, sectionTitleCls } from "@/components/ui";
+import { Badge, Notice, Skeleton, Spinner, btn, btnSm, cardCls, coarseSquareCls, coarseTallCls, cx, dangerConfirmBtnCls, iconBtnCls, inputCls, popoverCls, sectionTitleCls } from "@/components/ui";
 import { ProviderLogo } from "@/components/ConnectorLogo";
 import { BusinessTimezone } from "@/features/settings/BusinessTimezone";
 import { IncidentControls, providerSwitchId, useOpsSwitches } from "@/features/settings/IncidentControls";
@@ -824,28 +824,30 @@ export function SettingsView() {
           {/* Save and Discard appear once something here changes; at rest a line says how changes get saved. The row
               keeps its height either way, so nothing below it moves. */}
           {routing.data && (
-            <div className="flex min-h-[32px] flex-wrap items-center gap-x-3 gap-y-2 border-t border-border pt-4">
-              {(dirty || routing.updating) && (
-                <button type="submit" className={btn.primary} disabled={!canSaveRouting}>
-                  {routing.updating && <Spinner />}
-                  Save
-                </button>
-              )}
-              {dirty && (
-                <button
-                  type="button"
-                  className={btn.secondary}
-                  disabled={routing.updating}
-                  onClick={() => {
-                    setRoleDraftState(savedRoutes);
-                    setCeilingDraft(savedCeiling);
-                    setRoutingMsg(null);
-                  }}
-                >
-                  Discard changes
-                </button>
-              )}
-              <span className="text-xs text-secondary">{dirty ? "Unsaved changes" : "Change the limit or a step's models to save them here."}</span>
+            <div className="border-t border-border pt-4">
+              <div className={cx("flex min-h-[32px] flex-wrap items-center gap-x-3 gap-y-2", coarseTallCls)}>
+                {(dirty || routing.updating) && (
+                  <button type="submit" className={btn.primary} disabled={!canSaveRouting}>
+                    {routing.updating && <Spinner />}
+                    Save
+                  </button>
+                )}
+                {dirty && (
+                  <button
+                    type="button"
+                    className={btn.secondary}
+                    disabled={routing.updating}
+                    onClick={() => {
+                      setRoleDraftState(savedRoutes);
+                      setCeilingDraft(savedCeiling);
+                      setRoutingMsg(null);
+                    }}
+                  >
+                    Discard changes
+                  </button>
+                )}
+                <span className="text-xs text-secondary">{dirty ? "Unsaved changes" : "Change the limit or a step's models to save them here."}</span>
+              </div>
             </div>
           )}
         </form>
@@ -868,9 +870,9 @@ export function SettingsView() {
   );
 }
 
-/** 24px move/remove buttons inside a model chip; remove turns red on hover. */
+/** 24px move/remove buttons inside a model chip (44px on touch screens); remove turns red on hover. */
 const CHIP_ICON_BASE =
-  "inline-flex h-6 w-6 items-center justify-center rounded text-sm leading-none text-secondary transition-colors disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent";
+  `inline-flex h-6 w-6 ${coarseSquareCls} items-center justify-center rounded text-sm leading-none text-secondary transition-colors disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent`;
 const CHIP_ICON_BTN = `${CHIP_ICON_BASE} hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]`;
 const CHIP_REMOVE_BTN = `${CHIP_ICON_BASE} hover:bg-err-soft hover:text-err`;
 

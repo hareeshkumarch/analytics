@@ -102,3 +102,19 @@ export function parseEvidenceCitation(text: string, start: number): { ids: strin
   }
   return { ids, end: close + 1 };
 }
+
+const LEAD_END = /[.!?](?=\s+[\p{Lu}\p{Sc}\d"“(])/gu;
+const ABBREVIATION = /(?:\b(?:e\.g|i\.e|vs|approx|incl|Inc|Ltd|Co|No|Mr|Mrs|Ms|Dr|St)|\b\p{Lu})$/u;
+const balanced = (text: string) => (text.match(/\*\*/g) ?? []).length % 2 === 0 && (text.match(/`/g) ?? []).length % 2 === 0;
+
+/** Split a markdown paragraph after its first sentence, never inside bold or code, nor at "e.g." or an initial. */
+export function splitLeadSentence(text: string): [string, string] {
+  for (const match of text.matchAll(LEAD_END)) {
+    const end = match.index + 1;
+    const head = text.slice(0, end);
+    if (match[0] === "." && ABBREVIATION.test(text.slice(0, match.index))) continue;
+    if (!balanced(head)) continue;
+    return [head, text.slice(end).trim()];
+  }
+  return [text, ""];
+}

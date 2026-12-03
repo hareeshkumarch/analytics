@@ -36,3 +36,43 @@ test("usage breaks model calls down by model and filters by provider", async ({ 
   await expect(section.getByRole("row")).toHaveCount(2);
   await expect(page).toHaveURL(/provider=anthropic/);
 });
+
+test("on a phone, the stacked questions table sorts from a visible select and leaves no invisible Tab stops", async ({ page }) => {
+  const sorts: string[] = [];
+  await page.route("**/api/v1/**", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/usage")) {
+      sorts.push(`${url.searchParams.get("sort")} ${url.searchParams.get("order")}`);
+      return route.fulfill({
+        json: {
+          workspace_id: "default",
+          run_count: 2,
+          runs: ["Fees?", "Refunds?"].map((question, i) => ({ run_id: `run_${i}`, used_attempts: 2, total_tokens: 900, total_cost_usd: "0.20", incomplete: false, mode: "quick", status: "completed", created_at: new Date().toISOString(), question })),
+          models: [model("openai", "gpt-x", 4, "0.40")],
+        },
+      });
+    }
+    return route.fulfill({ status: 404, json: { detail: "not mocked" } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/usage");
+  await expect(page.getByRole("link", { name: "Refunds?" })).toBeVisible();
+
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press("Tab");
+    const shown = await page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body) return true;
+      const r = el.getBoundingClientRect();
+      const hit = r.width && r.height ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+      return !!hit && (el.contains(hit) || hit.contains(el));
+    });
+    expect(shown, `Tab stop ${i + 1} is on screen`).toBe(true);
+  }
+
+  await page.getByRole("combobox", { name: "Sort questions asked by" }).click();
+  await page.getByRole("option", { name: "Cost" }).click();
+  await expect.poll(() => sorts.at(-1)).toBe("cost desc");
+  await page.getByRole("button", { name: /switch to ascending/ }).click();
+  await expect.poll(() => sorts.at(-1)).toBe("cost asc");
+});

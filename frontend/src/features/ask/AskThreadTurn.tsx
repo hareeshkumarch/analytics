@@ -344,8 +344,8 @@ export function AskThreadTurn({
           <ErrorBoundary title="This answer couldn't be formatted">
             <EvidenceContext.Provider value={s.runId ? (evId) => onOpenEvidence(s.runId!, evId) : null}>
               {/* While the answer streams in, a caret blinks after its last line (see .streaming-caret in globals.css). */}
-              <div className={cx("answer-lead", isWorking && "streaming-caret")}>
-                <SafeMarkdown content={s.answer} />
+              <div className={cx(isWorking && "streaming-caret")}>
+                <SafeMarkdown content={s.answer} lead />
               </div>
               {s.status === "completed" && <AnswerCharts charts={s.charts} />}
             </EvidenceContext.Provider>

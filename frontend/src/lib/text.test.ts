@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { citationNumbers, excerptMarkdown, headlineFigure, parseEvidenceCitation, stripEvidenceIds } from "./text";
+import { citationNumbers, excerptMarkdown, headlineFigure, parseEvidenceCitation, splitLeadSentence, stripEvidenceIds } from "./text";
 
 describe("stripEvidenceIds", () => {
   it("removes single and grouped evidence citations", () => {
@@ -83,5 +83,27 @@ describe("excerptMarkdown", () => {
   it("returns an empty string for a missing answer and trims long text", () => {
     expect(excerptMarkdown(undefined)).toBe("");
     expect(excerptMarkdown("a".repeat(300), 10)).toBe("aaaaaaaaaa…");
+  });
+});
+
+describe("splitLeadSentence", () => {
+  it("splits after the first sentence, keeping its citations", () => {
+    expect(splitLeadSentence("Net sales were **₹3,000** [ev_1]. Paid orders came to ₹6,500.")).toEqual([
+      "Net sales were **₹3,000** [ev_1].",
+      "Paid orders came to ₹6,500.",
+    ]);
+  });
+
+  it("keeps a one-sentence paragraph whole", () => {
+    expect(splitLeadSentence("Fees came to ₹100, about 3.3% of net sales.")).toEqual(["Fees came to ₹100, about 3.3% of net sales.", ""]);
+  });
+
+  it("doesn't split at decimals, abbreviations, initials or inside bold", () => {
+    expect(splitLeadSentence("Revenue rose 4.5% vs. September, e.g. Card sales. Refunds fell.")).toEqual([
+      "Revenue rose 4.5% vs. September, e.g. Card sales.",
+      "Refunds fell.",
+    ]);
+    expect(splitLeadSentence("Sales from J. Smith were high. Next.")).toEqual(["Sales from J. Smith were high.", "Next."]);
+    expect(splitLeadSentence("**Total. Paid** orders were ₹10. Done.")).toEqual(["**Total. Paid** orders were ₹10.", "Done."]);
   });
 });

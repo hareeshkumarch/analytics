@@ -383,7 +383,7 @@ export function LandingCloud({
           // pan-y: a sideways drag turns the cloud, an up-and-down drag still scrolls the page.
           // From lg up the height follows the window: what is left once the hero above it (headline, question box and
           // examples, about 450px), the caption and the "Works with" row below it have their room, with a margin.
-          className="relative h-[240px] w-full cursor-pointer touch-pan-y select-none sm:h-[320px] lg:h-[clamp(210px,calc(100svh_-_600px),420px)]"
+          className="relative h-[240px] w-full cursor-pointer touch-pan-y select-none sm:h-[320px] lg:h-[clamp(180px,calc(100svh_-_600px),420px)]"
         >
           <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
         </div>

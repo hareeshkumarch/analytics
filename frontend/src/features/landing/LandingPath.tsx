@@ -339,33 +339,31 @@ export function LandingPath() {
             </li>
           );
         })}
-        {/* Where the stream arrives: the figure of the hero's first answer, firm once the stream reaches it. */}
+        {/* Where the stream arrives; only the marker and label wait for it, so the figure is never left faded. */}
         <li className="relative">
           {marker(STAGES.length, answerLit)}
           <p className={cx("text-xs font-medium uppercase tracking-[0.14em] transition-colors duration-300", answerLit ? "text-ink" : "text-secondary")}>
             Answer
           </p>
-          <p
-            className={cx(
-              "mt-2 font-display text-[44px] font-[360] leading-none tracking-[-0.02em] text-ink tabular-nums transition-opacity duration-500",
-              answerLit ? "opacity-100" : "opacity-30",
-            )}
-          >
-            {ANSWER.text}
-          </p>
+          <p className="mt-2 font-display text-[44px] font-[360] leading-none tracking-[-0.02em] text-ink tabular-nums">{ANSWER.text}</p>
           <p className="mt-2 text-sm leading-snug text-secondary">{ANSWER.caption}</p>
-          {/* The working, so "checked" is something to see: the two figures the answer is made of, from their rows. */}
-          <dl className="mt-4 space-y-1.5 border-t border-border pt-3 text-sm">
+          {/* The working, so "checked" is something to see: the two figures, their row counts and the total. */}
+          <dl className="mt-4 max-w-[340px] border-t border-border pt-2 text-base">
             {NET_SALES_WORKING.lines.map((line) => (
-              <div key={line.label} className="flex items-baseline justify-between gap-3">
+              <div key={line.label} className="flex items-baseline justify-between gap-3 py-1">
                 <dt className="text-body">
-                  {line.label} <span className="text-secondary">· {line.rows} rows</span>
+                  {line.label}
+                  <span className="block whitespace-nowrap text-xs text-secondary">{line.rows} rows</span>
                 </dt>
                 <dd className="whitespace-nowrap tabular-nums text-ink">{line.amount}</dd>
               </div>
             ))}
+            <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-border pt-2 font-medium text-ink">
+              <dt>{NET_SALES_WORKING.total}</dt>
+              <dd className="whitespace-nowrap tabular-nums">{ANSWER.text}</dd>
+            </div>
           </dl>
-          <p className="mt-2.5 flex items-start gap-1.5 text-xs leading-snug text-secondary">
+          <p className="mt-2.5 flex max-w-[340px] items-start gap-1.5 text-xs leading-snug text-secondary">
             <Icon name="check" className="mt-px h-3.5 w-3.5 shrink-0 text-ok" strokeWidth={2.25} />
             {NET_SALES_WORKING.note}
           </p>

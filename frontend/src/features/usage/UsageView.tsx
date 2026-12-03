@@ -9,7 +9,7 @@ import { apiFetch, errorMessage } from "@/lib/api/client";
 import { RichSelect, RichOption } from "@/components/RichSelect";
 import { PageHeader } from "@/components/PageHeader";
 import { DataTable, SortDir } from "@/features/data/DataTable";
-import { Details, EmptyState, FilterChips, Notice, SearchInput, Skeleton, SkeletonRows, btn, btnSm, cardCls, coarseTallCls, cx, figureCls, sectionTitleCls } from "@/components/ui";
+import { Details, EmptyState, FilterChips, Notice, SearchInput, Skeleton, SkeletonRows, btn, btnSm, cardCls, cx, figureCls, sectionTitleCls } from "@/components/ui";
 import { providerLabel, relativeTime, useServerDown, useWorkspace } from "@/lib/workspace";
 import type { ModelUsageOut, RunUsageOut, ToolUsageOut, UsageOut } from "@/lib/api/types";
 
@@ -79,9 +79,21 @@ const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumS
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+const usdCompact = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumSignificantDigits: 3 });
+
 /** Dollars with grouping and two decimals, so a column of costs lines up; a cost under a cent reads "< $0.01". */
 function formatCost(value: number): string {
   return value > 0 && value < 0.01 ? "< $0.01" : usd.format(value);
+}
+
+/** The Cost tile's figure: $1,000 and over shortened to "$12.9K", like the Tokens tile, so it fits a fifth of the row. */
+function formatTileCost(value: number): string {
+  return value >= 1000 ? usdCompact.format(value) : formatCost(value);
+}
+
+/** A cost missing some prices: "≥" marks it as a lower bound, and a bound under a cent says nothing, so it reads "Unknown". */
+function formatPartialCost(value: number, format = formatCost): string {
+  return value < 0.01 ? "Unknown" : `≥ ${format(value)}`;
 }
 
 function formatAxisCost(value: number): string {
@@ -91,11 +103,11 @@ function formatAxisCost(value: number): string {
   return `$${compact.format(value)}`;
 }
 
-function Stat({ label, value, hint, loading }: { label: string; value: string; hint: string; loading: boolean }) {
+function Stat({ label, value, hint, loading, title }: { label: string; value: string; hint: string; loading: boolean; title?: string }) {
   return (
     <div className="min-w-0 px-5 py-4">
       <dt className="text-xs font-medium text-secondary">{label}</dt>
-      <dd className={cx("mt-1.5 truncate", figureCls)}>{loading ? <Skeleton className="h-8 w-16" /> : value}</dd>
+      <dd title={title} className={cx("mt-1.5 truncate", figureCls)}>{loading ? <Skeleton className="h-8 w-16" /> : value}</dd>
       <dd className="mt-1 truncate text-xs text-secondary">{hint}</dd>
     </div>
   );
@@ -520,8 +532,15 @@ export function UsageView() {
         <Stat label="Tokens" value={compact.format(totals.tokens)} hint={`${totals.tokens.toLocaleString()} total`} loading={isLoading} />
         <Stat
           label="Cost"
-          value={totals.runs === 0 ? "—" : totals.incomplete > 0 ? `≥ ${formatCost(totals.cost)}` : formatCost(totals.cost)}
-          hint={totals.incomplete > 0 ? `${totals.incomplete} question${totals.incomplete === 1 ? "" : "s"} not fully priced` : "From the price table"}
+          value={totals.runs === 0 ? "—" : totals.incomplete > 0 ? formatPartialCost(totals.cost, formatTileCost) : formatTileCost(totals.cost)}
+          title={totals.runs === 0 ? undefined : formatCost(totals.cost)}
+          hint={
+            totals.incomplete > 0
+              ? `${totals.incomplete} question${totals.incomplete === 1 ? "" : "s"} not fully priced`
+              : totals.cost >= 1000
+                ? `${formatCost(totals.cost)} in total`
+                : "From the price table"
+          }
           loading={isLoading}
         />
       </dl>
@@ -624,8 +643,9 @@ export function UsageView() {
                             {relativeTime(r.created_at)}
                           </td>
                           <td data-stack-lead="" className="max-w-[320px] px-3.5 py-3">
-                            <Link href={`/ask?run=${encodeURIComponent(r.run_id)}`} className={cx("line-clamp-2 text-ink underline decoration-border underline-offset-4 hover:decoration-ink", coarseTallCls)} title={r.question ?? undefined}>
-                              {r.question || "Untitled question"}
+                            {/* Clamp on the text, touch area on an invisible edge: a taller clamped box would show a third-line sliver. */}
+                            <Link href={`/ask?run=${encodeURIComponent(r.run_id)}`} className="group relative block before:absolute before:inset-x-0 before:-inset-y-3 before:content-['']" title={r.question ?? undefined}>
+                              <span className="line-clamp-2 text-ink underline decoration-border underline-offset-4 group-hover:decoration-ink">{r.question || "Untitled question"}</span>
                             </Link>
                             {r.error && <span className="mt-0.5 line-clamp-1 block text-xs text-err">Failed: see the run for details</span>}
                           </td>
@@ -641,7 +661,7 @@ export function UsageView() {
                           <td data-label="Cost" className="px-3.5 py-3 text-right tabular-nums">
                             {r.incomplete ? (
                               <span className="whitespace-nowrap text-secondary" title="Some model calls had no declared price">
-                                {Number(r.total_cost_usd) < 0.01 ? "Partly priced" : `≥ ${cost}`}
+                                {formatPartialCost(Number(r.total_cost_usd) || 0)}
                               </span>
                             ) : (
                               cost

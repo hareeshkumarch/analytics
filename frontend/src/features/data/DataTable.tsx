@@ -1,7 +1,8 @@
 import React from "react";
 import { HScroll } from "@/components/HScroll";
 import { Icon } from "@/components/Icon";
-import { coarseTallCls, cx, tableHeadCls } from "@/components/ui";
+import { RichSelect } from "@/components/RichSelect";
+import { btnSm, coarseTallCls, cx, tableHeadCls } from "@/components/ui";
 
 export const rowCls = "border-t border-border align-top";
 export const cellCls = "px-3.5 py-2.5";
@@ -38,7 +39,8 @@ export function DataTable({
    * On phones, show each row as a block instead of a wide row (`.table-stack` in globals.css): the cell marked
    * `data-stack-lead` on its own line, then every cell with a `data-label` under that column name, two to a line
    * (`data-stack-wide` for a long one that takes the whole line; `data-stack-hide` to leave a cell out). Give such a table a
-   * `minWidth` that starts at `sm:`, so nothing is pushed off-screen on a phone.
+   * `minWidth` that starts at `sm:`, so nothing is pushed off-screen on a phone. The column headers are hidden there, so
+   * sortable columns are offered as a "Sort by" select and a direction button above the blocks.
    */
   stack?: boolean;
   children: React.ReactNode;
@@ -88,20 +90,46 @@ export function DataTable({
       <tbody>{children}</tbody>
     </table>
   );
-  if (scrollY) {
-    return (
-      <div
-        role="region"
-        aria-label={label}
-        className="max-h-[480px] overflow-auto overscroll-contain rounded-lg border border-border"
-      >
-        {table}
-      </div>
-    );
-  }
-  return (
+  const framed = scrollY ? (
+    <div
+      role="region"
+      aria-label={label}
+      className="max-h-[480px] scroll-pt-11 overflow-auto overscroll-contain rounded-lg border border-border"
+    >
+      {table}
+    </div>
+  ) : (
     <HScroll bar className="rounded-lg border border-border" label={label}>
       {table}
     </HScroll>
+  );
+  const sorts = stack ? head.flatMap((h) => (typeof h !== "string" && h.sort ? [{ label: h.label, ...h.sort }] : [])) : [];
+  if (sorts.length === 0) return framed;
+  const active = sorts.find((s) => s.dir !== null);
+  return (
+    <div>
+      <div className="mb-2 flex items-center gap-2 sm:hidden">
+        <span className="text-xs text-secondary">Sort by</span>
+        <RichSelect
+          dense
+          ariaLabel={`Sort ${label.toLowerCase()} by`}
+          value={active?.label ?? ""}
+          placeholder="Choose a column"
+          options={sorts.map((s) => ({ value: s.label, label: s.label }))}
+          onChange={(v) => sorts.find((s) => s.label === v && s.dir === null)?.onToggle()}
+        />
+        {active && (
+          <button
+            type="button"
+            onClick={active.onToggle}
+            aria-label={active.dir === "asc" ? "Ascending; switch to descending" : "Descending; switch to ascending"}
+            className={btnSm.icon}
+          >
+            <Icon name={active.dir === "asc" ? "arrow-up" : "arrow-down"} className="h-3.5 w-3.5" strokeWidth={2.25} />
+          </button>
+        )}
+      </div>
+      {framed}
+    </div>
   );
 }
