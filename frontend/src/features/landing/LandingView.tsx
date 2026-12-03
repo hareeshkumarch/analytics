@@ -336,7 +336,7 @@ function LandingNav() {
                 (touchAreaCls); the wider gap keeps that edge from overlapping its neighbour. */}
             <div className="flex items-center gap-1.5 lg:ml-2 [@media(pointer:coarse)]:gap-3">
               <ThemeToggle compact />
-              <Link href="/ask" className={btn.frame}>
+              <Link href="/ask" className={btn.secondary}>
                 Open app
               </Link>
               <button
@@ -612,7 +612,7 @@ export function LandingView() {
                   Ask a question
                   <Arrow />
                 </Link>
-                <Link href="/data" className={btnLg.onInkOutline}>
+                <Link href="/data" className={btnLg.onInkSecondary}>
                   Add your data
                 </Link>
               </div>

@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
-import { coarseTallCls, inputSmCls, outlineCls, popoverCls } from "@/components/ui";
+import { coarseTallCls, inputSmCls, popoverCls, tonalCls } from "@/components/ui";
 import type { RichOption } from "@/lib/types";
 
 export type { RichOption };
@@ -208,12 +208,12 @@ export function RichSelect({
         onKeyDown={handleKeyDown}
         className={`flex w-full items-center justify-between gap-1.5 rounded-md text-left text-base text-ink transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${coarseTallCls} ${
           dense
-            ? // Filter-bar selectors are 28px and outlined like the small buttons beside them, so they read as controls.
-              `h-7 px-2.5 font-medium ${outlineCls} ${open ? "!bg-panel !ring-ink/50 dark:!bg-ink/[0.12]" : ""}`
+            ? // Filter-bar selectors are 28px and filled like the small buttons beside them, so they read as controls.
+              `h-7 px-2.5 font-medium ${tonalCls} ${open ? "!bg-ink/[0.1] dark:!bg-ink/[0.15]" : ""}`
             : `min-h-[32px] border bg-surface px-2.5 dark:bg-ink/[0.05] ${open ? "border-focus ring-[3px] ring-focus/15" : "border-border-strong"}`
         } ${triggerClassName}`}
       >
-        <span id={`${id}-value`} className={`flex min-w-0 items-center gap-2 ${selected ? "" : "text-secondary"}`}>
+        <span id={`${id}-value`} className={`flex min-w-0 items-center gap-2 ${selected ? "" : "text-placeholder"}`}>
           {selected?.icon}
           <span className="truncate">{selected ? selected.label : placeholder}</span>
         </span>

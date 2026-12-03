@@ -135,7 +135,7 @@ export function AskComposer({
           }}
           placeholder={placeholder}
           className={cx(
-            "w-full resize-none bg-transparent px-2 pt-1.5 text-[16px] sm:text-md leading-[21px] placeholder:text-secondary focus:outline-none",
+            "w-full resize-none bg-transparent px-2 pt-1.5 text-[16px] sm:text-md leading-[21px] placeholder:text-placeholder focus:outline-none",
             isFollowUp ? "min-h-[36px]" : "min-h-[50px]",
             coarseTallCls,
             canAsk ? "text-ink" : "text-secondary",
@@ -279,7 +279,7 @@ export function ClarificationReply({
           e.currentTarget.form?.requestSubmit();
         }}
         placeholder="Answer the question above…"
-        className={cx("min-h-[36px] w-full resize-none bg-transparent px-2 pt-1.5 text-[16px] leading-[21px] text-ink placeholder:text-secondary focus:outline-none sm:text-md", coarseTallCls)}
+        className={cx("min-h-[36px] w-full resize-none bg-transparent px-2 pt-1.5 text-[16px] leading-[21px] text-ink placeholder:text-placeholder focus:outline-none sm:text-md", coarseTallCls)}
       />
       <div className="flex shrink-0 items-center gap-2.5">
         <span className="hidden text-xs text-secondary sm:inline" title="Shift + Enter starts a new line">

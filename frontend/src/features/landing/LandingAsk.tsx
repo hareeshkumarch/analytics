@@ -67,7 +67,7 @@ export function LandingAsk() {
             enterKeyHint="go"
             maxLength={1000}
             // 16px from phones up so iOS doesn't zoom into the field on focus.
-            className="min-w-0 flex-1 bg-transparent py-2 text-[16px] text-ink placeholder:text-secondary focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent py-2 text-[16px] text-ink placeholder:text-placeholder focus:outline-none"
           />
           <button type="submit" className={cx(btnLg.primary, "shrink-0")}>
             Ask

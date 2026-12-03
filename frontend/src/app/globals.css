@@ -17,10 +17,12 @@
   --muted: 103 102 98; /* #676662 secondary text */
   --border: 230 228 223; /* #E6E4DF hairline borders */
   --border-strong: 142 141 136; /* #8E8D88 field borders, captions */
+  /* Lighter than any real text, so an empty field never looks filled in; still 4.5:1 on a white field. */
+  --placeholder: 119 118 113; /* #777671 */
   --pattern-dot: 216 214 208; /* #D8D6D0 dot grid */
   --accent: 17 17 17; /* #111111 primary buttons */
   --accent-hover: 54 53 50;
-  --accent-soft: 241 239 234;
+  --accent-soft: 231 229 223;
   --on-accent: 255 255 255;
   --ok: 0 108 16;
   --ok-soft: 202 236 200;
@@ -59,6 +61,7 @@
   --muted: 176 174 168;
   --border: 44 42 39;
   --border-strong: 113 111 106;
+  --placeholder: 154 152 147;
   --pattern-dot: 54 52 48;
   --accent: 239 238 234;
   --accent-hover: 215 213 208;
@@ -291,6 +294,17 @@ td {
 .overflow-y-auto :focus-visible,
 .overflow-hidden :focus-visible {
   outline-offset: -2px;
+}
+
+/* Money and limits are typed, never nudged in steps, so number fields drop the browser's spin arrows. */
+input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 @media (max-width: 767px) {

@@ -12,9 +12,9 @@ export function cx(...parts: (string | false | null | undefined)[]): string {
  *   Height  32px default, 28px small. Controls that share a row share a height.
  *   Shape   3px corners (`rounded-md`) on buttons, fields and chips, 2px (`rounded-sm`) on the options inside a
  *           control's track; only status badges are pills.
- *   Fill    primary is solid near-black (near-white in dark); secondary is the card surface with a crisp 1px
- *           edge that darkens on hover; ghost has no fill until hovered. No translucent washes: a control's
- *           edge must be visible on the page background and on a card.
+ *   Fill    primary is solid near-black (near-white in dark); secondary is a soft grey tile with no edge that
+ *           deepens on hover; ghost has no fill until hovered. Only fields (and cards) carry an edge, so an
+ *           outline always means "type here".
  *   Off     a disabled primary turns flat grey so it can't be mistaken for a secondary button; other
  *           disabled controls fade to half strength. Disabled controls don't react to hover.
  *   Busy    a button that is disabled because its own action is running (it holds a <Spinner />) keeps its
@@ -34,21 +34,22 @@ const btnMd = `min-h-[32px] ${coarseTallCls} gap-1.5 px-3 text-base`;
 const btnSmSize = `min-h-[28px] ${coarseTallCls} gap-1.5 px-2.5 text-sm`;
 const solid =
   "bg-accent text-on-accent hover:bg-accent-hover active:bg-accent disabled:bg-ink/[0.12] disabled:text-ink/45 disabled:hover:bg-ink/[0.12] [&:disabled:has([data-spinner])]:bg-accent [&:disabled:has([data-spinner])]:text-on-accent";
-/** Fill, edge and hover shared by every outlined control: secondary buttons, suggestion chips, icon buttons. */
-const outlineFill = "bg-surface ring-1 ring-inset ring-ink/25 hover:bg-panel dark:bg-ink/[0.06] dark:hover:bg-ink/[0.12]";
-export const outlineCls = `${outlineFill} hover:ring-ink/50`;
-/** Cancels the hover of `outlineCls` on a disabled control. */
-const outlineOff =
-  "disabled:opacity-50 disabled:hover:bg-surface disabled:hover:ring-ink/25 dark:disabled:hover:bg-ink/[0.06]";
-const outlined = `${outlineCls} ${outlineOff} text-ink`;
+/** Fill and hover shared by secondary buttons, suggestion chips, icon buttons and filter-bar selects: no edge. */
+const tonalFill = "bg-ink/[0.06] hover:bg-ink/[0.1] dark:bg-ink/[0.1] dark:hover:bg-ink/[0.15]";
+/** Cancels the hover of the tonal fill on a disabled control. */
+const tonalOff = "disabled:opacity-50 disabled:hover:bg-ink/[0.06] dark:disabled:hover:bg-ink/[0.1]";
+export const tonalCls = `${tonalFill} ${tonalOff}`;
+const tonal = `${tonalCls} text-ink`;
+/** A whole card that is one button (a source in the connector catalogue): the cards' own hairline, darker on hover. */
+export const outlineCls = "bg-surface ring-1 ring-inset ring-border hover:ring-ink/30";
 const quietFill =
   "hover:bg-ink/[0.07] disabled:opacity-50 disabled:hover:bg-transparent dark:hover:bg-ink/[0.1] dark:disabled:hover:bg-transparent";
 const quiet = `text-ink ${quietFill}`;
 
-/** A suggested question or other tappable chip whose label may wrap: outlined like a secondary button. */
-export const chipBtnCls = `${outlineCls} ${outlineOff} inline-flex min-h-[32px] ${coarseTallCls} items-center rounded-md px-2.5 py-1.5 text-left text-base text-ink transition-[color,background-color,box-shadow,transform] duration-100 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:scale-100`;
+/** A suggested question or other tappable chip whose label may wrap: filled like a secondary button. */
+export const chipBtnCls = `${tonalCls} inline-flex min-h-[32px] ${coarseTallCls} items-center rounded-md px-2.5 py-1.5 text-left text-base text-ink transition-[color,background-color,box-shadow,transform] duration-100 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:scale-100`;
 /** The pressed chip in a row of `chipBtnCls` chips (the landing page's example questions): inverted, so the one in force is unmistakable. */
-export const chipBtnOnCls = "!bg-ink !text-canvas !ring-ink";
+export const chipBtnOnCls = "!bg-ink !text-canvas";
 /**
  * Widens a small control's touch area to 44px with an invisible edge, without changing how it looks. The control
  * needs about 6px of free space around it, or the widened areas of neighbours overlap.
@@ -65,13 +66,15 @@ export const textBtnCls = `${textBtnBase} text-xs`;
 /** The same text action at 13px, beside a toolbar or inside a form ("Show formulas"). */
 export const textBtnLgCls = `${textBtnBase} text-sm`;
 
-/** The selected option of a chip row or a segmented control: a raised tile with a firm edge. */
-export const selectedCls = "bg-surface ring-1 ring-inset ring-ink/40 dark:bg-ink/[0.14]";
+/** The selected option of a segmented control: a raised white tile on the grey track, lifted by a soft shadow. */
+export const selectedCls = "bg-surface shadow-segment dark:bg-ink/[0.16] dark:shadow-none";
+/** The selected chip in a row of filter chips: a plain tint, about twice the hover's. */
+const chipOnCls = "bg-ink/[0.08] dark:bg-ink/[0.14]";
 /**
  * Track behind a segmented control (theme, Quick/Deep). The options inside use `selectedCls` when on.
  * Keep the fill at 5%: the unselected labels are secondary text, which only clears 4.5:1 on washes this light.
  */
-export const segmentTrackCls = "rounded-md bg-ink/[0.05] p-0.5 ring-1 ring-inset ring-ink/10 dark:bg-ink/[0.08]";
+export const segmentTrackCls = "rounded-md bg-ink/[0.05] p-0.5 dark:bg-ink/[0.08]";
 /**
  * The current row of a navigation list (sidebar pages, question history): a plain tint, clearly stronger than the
  * hover tint, with a heavier label added at the call site. No accent bar or coloured edge. Keep the fill at 7%:
@@ -90,22 +93,20 @@ export const overlayCls =
 
 export const btn = {
   primary: `${btnBase} ${btnMd} ${solid}`,
-  secondary: `${btnBase} ${btnMd} ${outlined}`,
+  secondary: `${btnBase} ${btnMd} ${tonal}`,
   ghost: `${btnBase} ${btnMd} ${quiet}`,
   /** The first, reversible step of a destructive action ("Remove key"): a ghost button in red. */
   ghostDanger: `${btnBase} ${btnMd} text-err ${quietFill}`,
-  /** The landing page's top-bar action: a firm 1px frame with no fill; on hover the frame turns solid ink over a faint tint. */
-  frame: `${btnBase} ${btnMd} text-ink ring-1 ring-inset ring-ink/70 hover:bg-ink/[0.06] hover:ring-ink`,
   /** Square icon-only button at the default height. */
-  icon: `${btnBase} h-8 w-8 ${coarseSquareCls} ${outlined}`,
-  /** The square icon button for an action that deletes something (the trash icon): its edge and icon turn red on hover. */
-  iconDanger: `${btnBase} h-8 w-8 ${coarseSquareCls} ${outlineFill} hover:text-err hover:ring-err/60 ${outlineOff} text-ink`,
+  icon: `${btnBase} h-8 w-8 ${coarseSquareCls} ${tonal}`,
+  /** The square icon button for an action that deletes something (the trash icon): its tint and icon turn red on hover. */
+  iconDanger: `${btnBase} h-8 w-8 ${coarseSquareCls} bg-ink/[0.06] text-ink hover:bg-err/10 hover:text-err dark:bg-ink/[0.1] dark:hover:bg-err/20 ${tonalOff}`,
   link: `inline-flex min-h-[32px] ${coarseTallCls} items-center gap-1.5 px-1 text-sm font-medium text-ink underline decoration-border-strong underline-offset-4 hover:decoration-ink`,
 };
 
 export const btnSm = {
   primary: `${btnBase} ${btnSmSize} ${solid}`,
-  secondary: `${btnBase} ${btnSmSize} ${outlined}`,
+  secondary: `${btnBase} ${btnSmSize} ${tonal}`,
   ghost: `${btnBase} ${btnSmSize} ${quiet}`,
   /** A ghost button in body text, for in-page links that shouldn't read as a row of buttons. */
   ghostMuted: `${btnBase} ${btnSmSize} text-body hover:text-ink ${quietFill}`,
@@ -115,20 +116,20 @@ export const btnSm = {
 const btnLgSize = "min-h-[44px] gap-2 px-5 text-md sm:min-h-[40px]";
 export const btnLg = {
   primary: `${btnBase} ${btnLgSize} ${solid}`,
-  secondary: `${btnBase} ${btnLgSize} ${outlined}`,
+  secondary: `${btnBase} ${btnLgSize} ${tonal}`,
   /**
-   * On the landing page's one inverted (ink) band the fills swap: solid paper, and a paper outline. In dark mode that
+   * On the landing page's one inverted (ink) band the fills swap: solid paper, and a faint paper tint. In dark mode that
    * band is a raised surface rather than a near-white slab, so these fall back to the usual primary and secondary.
    */
   onInk: `${btnBase} ${btnLgSize} bg-canvas text-ink hover:bg-canvas/85 dark:bg-accent dark:text-on-accent dark:hover:bg-accent-hover`,
-  onInkOutline: `${btnBase} ${btnLgSize} text-canvas ring-1 ring-inset ring-canvas/45 hover:bg-canvas/10 hover:ring-canvas/70 dark:text-ink dark:ring-ink/25 dark:hover:bg-ink/[0.08] dark:hover:ring-ink/50`,
+  onInkSecondary: `${btnBase} ${btnLgSize} bg-canvas/[0.12] text-canvas hover:bg-canvas/20 dark:bg-ink/[0.1] dark:text-ink dark:hover:bg-ink/[0.15]`,
 };
 
 /** Confirms a destructive action: solid red, so it never reads as the safe choice next to Cancel. */
 export const dangerConfirmBtnCls = `${btnBase} ${btnMd} bg-err text-surface hover:bg-err/90 disabled:opacity-50 disabled:hover:bg-err`;
 
 export const inputBaseCls =
-  "w-full rounded-md border border-border-strong bg-surface px-2.5 text-[16px] sm:text-base text-ink placeholder:text-secondary transition-shadow focus:border-focus focus:outline-none focus:ring-[3px] focus:ring-focus/15 disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-err dark:bg-ink/[0.05]";
+  "w-full rounded-md border border-border-strong bg-surface px-2.5 text-[16px] sm:text-base text-ink placeholder:font-sans placeholder:normal-case placeholder:text-placeholder transition-shadow focus:border-focus focus:outline-none focus:ring-[3px] focus:ring-focus/15 disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-err dark:bg-ink/[0.05]";
 
 /** Default 32px field. */
 export const inputCls = `min-h-[32px] ${coarseTallCls} ${inputBaseCls}`;
@@ -357,13 +358,13 @@ export function FilterChips<T extends string>({
   value: T;
   onChange: (value: T) => void;
   className?: string;
-  /** Tighter padding and equal-width chips for narrow columns. Height, shape and border stay the same. */
+  /** Tighter padding and equal-width chips for narrow columns. Height and shape stay the same. */
   fill?: boolean;
 }) {
   const slide = useSlidingIndicator<HTMLDivElement>(`${value}|${options.map((o) => `${o.label}:${o.count ?? ""}`).join(",")}`);
   return (
     <div ref={slide.ref} role="group" aria-label={label} className={cx("relative flex", fill ? "flex-nowrap gap-1" : "flex-wrap gap-1.5", className)}>
-      {slide.indicator(`rounded-md ${selectedCls}`)}
+      {slide.indicator(`rounded-md ${chipOnCls}`)}
       {options.map((o) => {
         const active = o.value === value;
         return (
@@ -377,8 +378,8 @@ export function FilterChips<T extends string>({
               coarseTallCls,
               fill ? "flex-auto justify-center px-1.5 text-xs" : "px-2.5 text-sm",
               active
-                ? cx("font-medium text-ink", !slide.ready && selectedCls)
-                : "text-secondary hover:bg-ink/[0.07] hover:text-ink dark:hover:bg-ink/[0.1]"
+                ? cx("font-medium text-ink", !slide.ready && chipOnCls)
+                : "text-secondary hover:bg-ink/[0.04] hover:text-ink dark:hover:bg-ink/[0.07]"
             )}
           >
             {o.label}

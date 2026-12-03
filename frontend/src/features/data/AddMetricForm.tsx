@@ -144,7 +144,7 @@ export function AddMetricForm({ tables, onAdd }: { tables: TableDetail[]; onAdd:
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block space-y-1.5">
           <span className="block text-sm font-medium text-body">Name</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Net sales" className={inputCls} />
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="e.g. Net sales" className={inputCls} />
         </label>
         {tables.length > 1 && (
           <RichSelect
@@ -185,7 +185,7 @@ export function AddMetricForm({ tables, onAdd }: { tables: TableDetail[]; onAdd:
             value={currency}
             onChange={(e) => setCurrency(e.target.value)}
             maxLength={16}
-            placeholder="INR, USD…"
+            placeholder="e.g. INR"
             className={cx(inputCls, "font-mono uppercase")}
           />
         </label>
@@ -216,7 +216,7 @@ export function AddMetricForm({ tables, onAdd }: { tables: TableDetail[]; onAdd:
                   aria-label={`Condition ${i + 1} value`}
                   value={c.value}
                   onChange={(e) => updateCondition(i, { value: e.target.value })}
-                  placeholder={c.op === "in" ? "paid, settled" : "Value"}
+                  placeholder={c.op === "in" ? "e.g. paid, settled" : "Value"}
                   className={inputCls}
                 />
               )}

@@ -89,7 +89,7 @@ export function NotesTab({ snapshot }: { snapshot: SnapshotSummary }) {
           onChange={(e) => setDraft(e.target.value)}
           maxLength={MAX_NOTE_CHARS}
           disabled={full}
-          placeholder={full ? `This source has ${limit} notes; delete one to add another` : 'For example: "Revenue means paid orders only"'}
+          placeholder={full ? `This source has ${limit} notes; delete one to add another` : 'e.g. "Revenue means paid orders only"'}
           className={cx(inputCls, "min-w-0 flex-1")}
         />
         <button type="submit" className={btn.primary} disabled={text.length < 3 || full || add.isPending}>

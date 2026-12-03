@@ -259,7 +259,7 @@ export function FileSource({
           disabled={disabled}
           spellCheck={false}
           autoComplete="off"
-          placeholder="orders"
+          placeholder="e.g. orders"
           aria-invalid={Boolean(nameError)}
           aria-describedby={cx(`${id}-name-help`, nameError && `${id}-name-err`)}
           onChange={(e) => source.setName(e.target.value)}

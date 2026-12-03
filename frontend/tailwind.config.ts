@@ -29,6 +29,7 @@ const config: Config = {
         secondary: token("muted"),
         border: token("border"),
         "border-strong": token("border-strong"),
+        placeholder: token("placeholder"),
         bubble: token("bubble"),
         accent: {
           DEFAULT: token("accent"),
@@ -73,6 +74,7 @@ const config: Config = {
       boxShadow: {
         composer: "0 4px 20px rgb(0 0 0 / 0.075), inset 0 0 0 1px rgb(var(--ink) / 0.1)",
         pop: "0 8px 24px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.08)",
+        segment: "0 1px 2px rgb(0 0 0 / 0.1), 0 1px 1px rgb(0 0 0 / 0.04)",
       },
       /*
        * Motion: short and quiet. Entrances ease out over 140-240ms, exits are faster. Keyframes use the

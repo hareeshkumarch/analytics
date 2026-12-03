@@ -665,7 +665,7 @@ export function DashboardView() {
                           setAlertValue(e.target.value);
                           if (alertError) setAlertError(null);
                         }}
-                        placeholder={pin.headline_value != null ? `Now ${formatNumber(pin.headline_value)}` : "For example 5000"}
+                        placeholder={pin.headline_value != null ? `Now ${formatNumber(pin.headline_value)}` : "e.g. 5000"}
                         className={cx(inputCls, "w-full min-w-0", alertError && "border-err")}
                       />
                     </label>
