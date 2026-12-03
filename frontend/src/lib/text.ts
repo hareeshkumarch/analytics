@@ -118,3 +118,36 @@ export function splitLeadSentence(text: string): [string, string] {
   }
   return [text, ""];
 }
+
+const CITATION_GROUP = /\[(ev_[^\]]+)\]/g;
+
+/**
+ * The sentence of an answer that cites `evidenceId`, without citations or markdown, so the evidence sheet can quote
+ * what was clicked. Null when the citation sits in a table or isn't found.
+ */
+export function citedSentence(markdown: string, evidenceId: string): string | null {
+  for (const match of markdown.matchAll(CITATION_GROUP)) {
+    if (!match[1].split(",").some((id) => id.trim() === evidenceId)) continue;
+    const lineStart = markdown.lastIndexOf("\n", match.index) + 1;
+    const lineEnd = markdown.indexOf("\n", match.index);
+    const line = markdown.slice(lineStart, lineEnd === -1 ? undefined : lineEnd);
+    if (line.trimStart().startsWith("|")) return null;
+    let at = match.index - lineStart;
+    let rest = line;
+    for (;;) {
+      const [head, tail] = splitLeadSentence(rest);
+      const used = rest.indexOf(tail, head.length);
+      if (!tail || at < head.length || used === -1) {
+        const text = stripEvidenceIds(head)
+          .replace(/^\s*(?:#{1,6}|[-*+]|\d+[.)])\s+/, "")
+          .replace(/[*_`]/g, "")
+          .replace(/\s+([.,;:!?])/g, "$1")
+          .trim();
+        return text || null;
+      }
+      at -= used;
+      rest = tail;
+    }
+  }
+  return null;
+}

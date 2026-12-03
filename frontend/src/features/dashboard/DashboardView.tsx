@@ -36,6 +36,63 @@ const DIRECTION_OPTIONS: RichOption[] = [
 
 const formatNumber = (value: number): string => new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 }).format(value);
 
+/** The sign in front of a figure ("₹", "$", "INR "), and "%" when it ends with one, so a threshold reads like its figure. */
+function figureAffixes(figure: string | null): { prefix: string; suffix: string } {
+  if (!figure) return { prefix: "", suffix: "" };
+  return { prefix: /^[−-]?([^\d−-]*)/.exec(figure)?.[1] ?? "", suffix: figure.trim().endsWith("%") ? "%" : "" };
+}
+
+/** A threshold in its figure's currency: "₹2,000", not "2,000" beside "₹2,600". */
+function formatLike(figure: string | null, value: number): string {
+  const { prefix, suffix } = figureAffixes(figure);
+  return `${value < 0 ? "−" : ""}${prefix}${formatNumber(Math.abs(value))}${suffix}`;
+}
+
+/** True when a sentence says little besides its figure ("Confirmed payouts total ₹2,600."): the card's title labels it then. */
+function onlyRestates(sentence: string, figure: string): boolean {
+  if (!sentence.includes(figure)) return false;
+  const rest = sentence.replace(figure, " ").replace(/[^\p{L}\p{N}\s]/gu, " ").trim().split(/\s+/).filter(Boolean);
+  return rest.length <= 3;
+}
+
+/** What the page looks like before anything is pinned: what a pinned answer does, and a faint preview of one. */
+function DashboardEmpty() {
+  return (
+    <div className={cx(cardCls, "grid gap-8 p-6 sm:p-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-center")}>
+      <div>
+        <h2 className="font-display text-2xl font-[360] leading-tight text-ink">Nothing pinned yet</h2>
+        <p className="mt-2 max-w-prose text-base leading-relaxed text-body">
+          Pin an answer from Ask and it stays here, ready to read at a glance.
+        </p>
+        <ul className="mt-5 space-y-2 text-base text-body">
+          {["Re-runs itself when you import newer data", "Can run again every day or every week", "Flags the card when its figure crosses a limit you set"].map((line) => (
+            <li key={line} className="flex items-start gap-2.5">
+              <Icon name="check" className="mt-[3px] h-4 w-4 shrink-0 text-ok" strokeWidth={2} />
+              {line}
+            </li>
+          ))}
+        </ul>
+        <Link href="/ask" className={cx(btn.primary, "mt-6")}>
+          Ask a question
+        </Link>
+      </div>
+      <div aria-hidden="true" className="rounded-xl border border-dashed border-border-strong/60 p-5">
+        <p className="text-md font-semibold text-ink/70">Net sales, October</p>
+        <p className={cx(figureCls, "mt-3 text-ink/70")}>₹3,000</p>
+        <p className="mt-1 text-sm text-secondary">Net sales in October were ₹3,000 after refunds.</p>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          <Badge tone="neutral">Re-runs daily</Badge>
+          <Badge tone="neutral">Alert when below ₹2,500</Badge>
+        </div>
+        <div className="mt-4 flex items-center justify-between border-t border-border pt-3">
+          <span className="h-2 w-28 rounded-sm bg-ink/[0.08]" />
+          <span className="h-6 w-16 rounded-md bg-ink/[0.06]" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** "in 5 h" for a time that has not come yet; "soon" once it is due. */
 function timeUntil(iso: string): string {
   const minutes = Math.round((Date.parse(iso) - Date.now()) / 60000);
@@ -205,6 +262,10 @@ export function DashboardView() {
     setRerunningAll(false);
   }
 
+  const hasChart = (pin: PinItem): boolean => Boolean(pin.shown_run?.answer?.charts?.length);
+  const tiles = visible.filter((pin) => !hasChart(pin));
+  const charted = visible.filter(hasChart);
+
   const filtersActive = Boolean(q) || windowFilter !== "any" || dataset !== "all";
   const activeFilterCount = Number(windowFilter !== "any") + Number(dataset !== "all") + Number(sort !== "newest");
 
@@ -304,7 +365,7 @@ export function DashboardView() {
         action={
           pins.length > 0 ? (
             // Phones reach Ask from the tab bar, so the button would only push the pins further down.
-            <Link href="/ask" className={cx(btn.primary, "max-sm:hidden")}>
+            <Link href="/ask" className={cx(stalePins.length > 1 ? btn.secondary : btn.primary, "max-sm:hidden")}>
               Ask a question
             </Link>
           ) : undefined
@@ -358,9 +419,9 @@ export function DashboardView() {
           tone="warn"
           title={`${stalePins.length} pinned answers have newer data`}
           action={
-            <button type="button" className={btn.secondary} disabled={rerunningAll} onClick={() => void rerunAll()}>
+            <button type="button" className={btn.primary} disabled={rerunningAll} onClick={() => void rerunAll()}>
               {rerunningAll && <Spinner />}
-              Re-run all
+              Re-run these {stalePins.length}
             </button>
           }
         >
@@ -394,17 +455,7 @@ export function DashboardView() {
         </div>
       )}
 
-      {!pinsQuery.isLoading && !pinsQuery.error && pins.length === 0 && (
-        <EmptyState
-          title="Nothing pinned yet"
-          body="Ask a question, then choose Pin to Dashboard on an answer worth keeping."
-          action={
-            <Link href="/ask" className={btn.primary}>
-              Ask a question
-            </Link>
-          }
-        />
-      )}
+      {!pinsQuery.isLoading && !pinsQuery.error && pins.length === 0 && <DashboardEmpty />}
 
       {pins.length > 0 && visible.length === 0 && (
         <EmptyState
@@ -428,271 +479,298 @@ export function DashboardView() {
         />
       )}
 
-      {visible.length > 0 && (
-        <ul className="grid items-start gap-3 xl:grid-cols-2">
-          {visible.map((pin, index) => {
-            const run = pin.shown_run ?? undefined;
-            const updating = isUpdating(pin);
-            const latestFailed = pin.latest_run_status === "failed";
-            const snap = pin.snapshot ?? undefined;
-            const newer = pin.newer_version ?? null;
-            const text = excerptMarkdown(run?.answer?.summary_markdown ?? undefined);
-            const headline = run?.answer?.summary_markdown ? headlineFigure(run.answer.summary_markdown) : null;
-            const busy = busyPin === pin.pin_id;
-            const canRefresh = Boolean(snap);
-            const schedule = pin.schedule === "daily" || pin.schedule === "weekly" ? pin.schedule : null;
-            const saving = autoRefreshPin === pin.pin_id;
-            const exporting = exportingPin === pin.pin_id;
-            const exportRunId = run?.status === "completed" ? run.run_id : null;
-            const menuActions = [
-              { label: "Rename title…", onSelect: () => openRename(pin) },
-              // Kept while the dataset is gone only so an existing setting can still be switched off.
-              ...(canRefresh || pin.auto_refresh
-                ? [
-                    {
-                      label: "Auto re-run on new data",
-                      hint: "Uses your newest imported snapshot, not live sources",
-                      checked: Boolean(pin.auto_refresh),
-                      separatorAbove: true,
-                      onSelect: () => void setAutoRefresh(pin, !pin.auto_refresh),
-                    },
-                  ]
-                : []),
-              ...(canRefresh && schedule !== "daily"
-                ? [{ label: "Re-run every day", onSelect: () => void updatePin(pin, { schedule: "daily" }, "Scheduled daily against latest imported data.") }]
-                : []),
-              ...(canRefresh && schedule !== "weekly"
-                ? [{ label: "Re-run every week", onSelect: () => void updatePin(pin, { schedule: "weekly" }, "Scheduled weekly against latest imported data.") }]
-                : []),
-              ...(schedule ? [{ label: "Stop scheduled re-runs", onSelect: () => void updatePin(pin, { schedule: "off" }, "Scheduled re-runs turned off.") }] : []),
-              { label: pin.alert ? "Change alert…" : "Set alert…", separatorAbove: true, onSelect: () => openAlertForm(pin) },
-              ...(pin.alert ? [{ label: "Remove alert", onSelect: () => void updatePin(pin, { clear_alert: true }, "Alert removed.") }] : []),
-              ...(exportRunId
-                ? EXPORT_FORMATS.map((fmt, idx) => ({
-                    label: fmt.label,
-                    separatorAbove: idx === 0,
-                    onSelect: () => void exportPin(pin, exportRunId, fmt),
-                  }))
-                : []),
-              { label: "Unpin", danger: true, separatorAbove: true, onSelect: () => setConfirmUnpin(pin.pin_id) },
-            ];
-            return (
-              <li
-                key={pin.pin_id}
-                // Cards arrive a beat apart, capped so a long list never keeps the last ones waiting.
-                style={{ animationDelay: `${Math.min(index, 5) * 45}ms` }}
-                className={cx(cardCls, "flex animate-fade-up flex-col gap-3 p-5")}
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  {renamingPin === pin.pin_id ? (
-                    <form
-                      className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void saveRename(pin);
-                      }}
-                    >
-                      <input
-                        ref={renameInputRef}
-                        aria-label={`Rename ${pin.title}`}
-                        value={renameTitle}
-                        onChange={(e) => setRenameTitle(e.target.value)}
-                        maxLength={maxPinTitleChars}
-                        className={cx(inputCls, "min-w-[160px] flex-1")}
-                      />
-                      {/* Same 32px height as the field they sit beside. */}
-                      <button type="submit" disabled={!renameTitle.trim() || saving} className={btn.primary}>
-                        {saving && <Spinner />}
-                        Save
-                      </button>
-                      <button type="button" onClick={() => setRenamingPin(null)} disabled={saving} className={btn.secondary}>
-                        Cancel
-                      </button>
-                    </form>
-                  ) : (
-                    // The title opens the answer, so the card needs no separate Open button.
-                    <h2 className="min-w-0 flex-1 text-md font-semibold leading-snug text-ink">
-                      <Link
-                        href={`/ask?run=${encodeURIComponent(run?.run_id ?? pin.run_id)}`}
-                        className="relative rounded-sm decoration-border-strong underline-offset-4 before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] hover:underline"
-                      >
-                        {pin.title}
-                      </Link>
-                    </h2>
-                  )}
-                  {updating ? (
-                    <Badge tone="info" dot pulse>
-                      Updating
-                    </Badge>
-                  ) : latestFailed ? (
-                    <Badge tone="err" dot>
-                      Re-run failed
-                    </Badge>
-                  ) : !snap && run ? (
-                    <Badge tone="warn" dot>
-                      Dataset removed
-                    </Badge>
-                  ) : newer ? (
-                    <Badge tone="warn" dot>
-                      Newer data: v{newer}
-                    </Badge>
-                  ) : null}
-                </div>
-                {pin.question_text.trim() !== pin.title.trim() && <p className="text-sm leading-relaxed text-secondary">{pin.question_text}</p>}
-                {/* The figure is never shown on its own: the answer's first sentence sits directly under it as its label. */}
-                <div className="space-y-1">
-                  {headline && <p className={figureCls}>{headline}</p>}
-                  <p className={cx("text-base leading-relaxed", text ? "text-body" : "text-secondary")}>
-                    {text || "The saved answer isn't available."}
-                  </p>
-                </div>
-                <AnswerCharts charts={run?.answer?.charts} small contextTitle={pin.title} />
-                {latestFailed && <p className="text-xs text-err">The latest re-run failed; showing the earlier answer.</p>}
-                {(schedule || pin.auto_refresh || pin.alert) && (
-                  <div
-                    className="flex flex-wrap items-center gap-1.5"
-                    title={
-                      schedule || pin.auto_refresh
-                        ? "Re-runs query your latest imported snapshot; they don't pull from external sources."
-                        : undefined
-                    }
-                  >
-                    {schedule && (
-                      <Badge tone="neutral">
-                        Re-runs {schedule}
-                        {pin.next_run_at ? ` · next ${timeUntil(pin.next_run_at)}` : ""}
-                      </Badge>
-                    )}
-                    {pin.auto_refresh && <Badge tone="neutral">Re-runs on new data</Badge>}
-                    {pin.alert && (
-                      <Badge tone={pin.alert_triggered ? "err" : "neutral"} dot={Boolean(pin.alert_triggered)}>
-                        {pin.alert_triggered ? "Alert: " : "Alert when "}
-                        {pin.alert.direction} {formatNumber(pin.alert.value)}
-                        {pin.alert_triggered == null ? " · no figure to compare" : ""}
-                      </Badge>
-                    )}
-                  </div>
-                )}
-                {/* One footer row: where the figures came from on the left, the two actions on the right. */}
-                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border pt-3">
-                  {/* On phones the source line always takes its own row, so every card wraps the same way. */}
-                  <p className="min-w-0 text-xs text-secondary max-sm:basis-full">
-                    {snap ? `${datasetLabel(snap)} v${snap.version} · ` : run ? "Removed dataset · " : ""}
-                    {run && run.run_id !== pin.run_id && run.created_at ? `updated ${relativeTime(run.created_at)} · ` : ""}
-                    pinned {relativeTime(pin.created_at)}
-                  </p>
-                  {confirmUnpin === pin.pin_id ? (
-                    <span className="ml-auto flex flex-wrap items-center gap-2">
-                      <span className="text-sm text-body">Unpin this answer?</span>
-                      <button
-                        type="button"
-                        className={dangerConfirmBtnCls}
-                        onClick={() => void unpin(pin)}
-                        disabled={busy}
-                        aria-label={`Confirm unpin ${pin.title}`}
-                      >
-                        {busy && <Spinner />}
-                        Unpin
-                      </button>
-                      <button
-                        ref={cancelUnpinRef}
-                        type="button"
-                        className={btn.secondary}
-                        onClick={() => {
-                          setConfirmUnpin(null);
-                          window.requestAnimationFrame(() =>
-                            document.getElementById(`pin-actions-${pin.pin_id}`)?.querySelector<HTMLButtonElement>("[aria-haspopup='menu']")?.focus()
-                          );
-                        }}
-                        disabled={busy}
-                      >
-                        Cancel
-                      </button>
-                    </span>
-                  ) : (
-                    <span id={`pin-actions-${pin.pin_id}`} className="ml-auto flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        className={newer ? btn.primary : btn.secondary}
-                        onClick={() => void rerun(pin)}
-                        disabled={busy || updating || !canRefresh}
-                        aria-label={`${newer ? "Re-run on new data" : "Re-run"} ${pin.title}`}
-                        title={!canRefresh ? "Dataset was deleted" : newer ? `Ask again using v${newer}` : "Ask the same question again"}
-                      >
-                        {(busy || updating) && <Spinner />}
-                        {/* The card's "Updating" badge names the state; the button only shows it is busy. */}
-                        {newer ? "Re-run on new data" : "Re-run"}
-                      </button>
-                      <ActionMenu
-                        menuLabel={`More actions for ${pin.title}`}
-                        triggerText={exporting ? "Exporting…" : "More"}
-                        triggerLabel={`More actions for ${pin.title}`}
-                        disabled={busy || saving || exporting}
-                        actions={menuActions}
-                      />
-                    </span>
-                  )}
-                </div>
-                {alertPin === pin.pin_id && (
-                  <form
-                    noValidate
-                    className="flex flex-wrap items-end gap-2 border-t border-border pt-3"
-                    aria-label={`Alert for ${pin.title}`}
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void saveAlert(pin);
-                    }}
-                  >
-                    <div className="w-44">
-                      <RichSelect
-                        label="Flag this card when it"
-                        value={alertDirection}
-                        options={DIRECTION_OPTIONS}
-                        onChange={(v) => setAlertDirection(v === "below" ? "below" : "above")}
-                      />
-                    </div>
-                    <label className="flex min-w-[8rem] flex-1 flex-col gap-1 text-sm text-body">
-                      Value
-                      <input
-                        ref={alertValueRef}
-                        type="number"
-                        step="any"
-                        inputMode="decimal"
-                        required
-                        aria-invalid={Boolean(alertError)}
-                        value={alertValue}
-                        onChange={(e) => {
-                          setAlertValue(e.target.value);
-                          if (alertError) setAlertError(null);
-                        }}
-                        placeholder={pin.headline_value != null ? `Now ${formatNumber(pin.headline_value)}` : "e.g. 5000"}
-                        className={cx(inputCls, "w-full min-w-0", alertError && "border-err")}
-                      />
-                    </label>
-                    <button type="submit" className={btn.primary} disabled={saving || alertValue.trim() === ""}>
-                      {saving && <Spinner />}
-                      Save alert
-                    </button>
-                    <button type="button" className={btn.secondary} onClick={() => setAlertPin(null)}>
-                      Cancel
-                    </button>
-                    {alertError && (
-                      <p role="alert" className="basis-full text-xs text-err">
-                        {alertError}
-                      </p>
-                    )}
-                    <p className="basis-full text-xs text-secondary">
-                      {pin.headline_value != null
-                        ? "Compared with the headline figure each time this answer re-runs."
-                        : "This answer has no headline figure yet, so the alert can't be checked until a re-run produces one."}
-                    </p>
-                  </form>
-                )}
-              </li>
-            );
-          })}
+      {/* Figures are compact tiles, as many to a row as fit at 17rem; answers with a chart get wider cards, two to a row.
+          Cards in a row share its height, so no card leaves a band of empty canvas under it. */}
+      {tiles.length > 0 && (
+        <ul aria-label="Pinned figures" className="grid grid-cols-[repeat(auto-fit,minmax(17rem,1fr))] items-stretch gap-3">
+          {tiles.map((pin, index) => renderPin(pin, index, true))}
+        </ul>
+      )}
+      {charted.length > 0 && (
+        <ul aria-label="Pinned charts" className="grid items-stretch gap-3 xl:grid-cols-2">
+          {charted.map((pin, index) => renderPin(pin, tiles.length + index, false))}
         </ul>
       )}
     </div>
   );
+
+  function renderPin(pin: PinItem, index: number, compact: boolean) {
+    const run = pin.shown_run ?? undefined;
+    const updating = isUpdating(pin);
+    const latestFailed = pin.latest_run_status === "failed";
+    const snap = pin.snapshot ?? undefined;
+    const newer = pin.newer_version ?? null;
+    const text = excerptMarkdown(run?.answer?.summary_markdown ?? undefined);
+    const headline = run?.answer?.summary_markdown ? headlineFigure(run.answer.summary_markdown) : null;
+    const busy = busyPin === pin.pin_id;
+    const alertHit = Boolean(pin.alert && pin.alert_triggered);
+    const canRefresh = Boolean(snap);
+    const schedule = pin.schedule === "daily" || pin.schedule === "weekly" ? pin.schedule : null;
+    const saving = autoRefreshPin === pin.pin_id;
+    const exporting = exportingPin === pin.pin_id;
+    const exportRunId = run?.status === "completed" ? run.run_id : null;
+    const menuActions = [
+      { label: "Rename title…", onSelect: () => openRename(pin) },
+      // Kept while the dataset is gone only so an existing setting can still be switched off.
+      ...(canRefresh || pin.auto_refresh
+        ? [
+            {
+              label: "Auto re-run on new data",
+              hint: "Uses your newest imported snapshot, not live sources",
+              checked: Boolean(pin.auto_refresh),
+              separatorAbove: true,
+              onSelect: () => void setAutoRefresh(pin, !pin.auto_refresh),
+            },
+          ]
+        : []),
+      ...(canRefresh && schedule !== "daily"
+        ? [{ label: "Re-run every day", onSelect: () => void updatePin(pin, { schedule: "daily" }, "Scheduled daily against latest imported data.") }]
+        : []),
+      ...(canRefresh && schedule !== "weekly"
+        ? [{ label: "Re-run every week", onSelect: () => void updatePin(pin, { schedule: "weekly" }, "Scheduled weekly against latest imported data.") }]
+        : []),
+      ...(schedule ? [{ label: "Stop scheduled re-runs", onSelect: () => void updatePin(pin, { schedule: "off" }, "Scheduled re-runs turned off.") }] : []),
+      { label: pin.alert ? "Change alert…" : "Set alert…", separatorAbove: true, onSelect: () => openAlertForm(pin) },
+      ...(pin.alert ? [{ label: "Remove alert", onSelect: () => void updatePin(pin, { clear_alert: true }, "Alert removed.") }] : []),
+      ...(exportRunId
+        ? EXPORT_FORMATS.map((fmt, idx) => ({
+            label: fmt.label,
+            separatorAbove: idx === 0,
+            onSelect: () => void exportPin(pin, exportRunId, fmt),
+          }))
+        : []),
+      { label: "Unpin", danger: true, separatorAbove: true, onSelect: () => setConfirmUnpin(pin.pin_id) },
+    ];
+    return (
+      <li
+        key={pin.pin_id}
+        // Cards arrive a beat apart, capped so a long list never keeps the last ones waiting.
+        style={{ animationDelay: `${Math.min(index, 5) * 45}ms` }}
+        className={cx(cardCls, "flex animate-fade-up flex-col gap-3 p-5")}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          {renamingPin === pin.pin_id ? (
+            <form
+              className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveRename(pin);
+              }}
+            >
+              <input
+                ref={renameInputRef}
+                aria-label={`Rename ${pin.title}`}
+                value={renameTitle}
+                onChange={(e) => setRenameTitle(e.target.value)}
+                maxLength={maxPinTitleChars}
+                className={cx(inputCls, "min-w-[160px] flex-1")}
+              />
+              {/* Same 32px height as the field they sit beside. */}
+              <button type="submit" disabled={!renameTitle.trim() || saving} className={btn.primary}>
+                {saving && <Spinner />}
+                Save
+              </button>
+              <button type="button" onClick={() => setRenamingPin(null)} disabled={saving} className={btn.secondary}>
+                Cancel
+              </button>
+            </form>
+          ) : (
+            // The title opens the answer, so the card needs no separate Open button.
+            <h2 className="min-w-0 flex-1 text-md font-semibold leading-snug text-ink">
+              <Link
+                href={`/ask?run=${encodeURIComponent(run?.run_id ?? pin.run_id)}`}
+                className="relative rounded-sm decoration-border-strong underline-offset-4 before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] hover:underline"
+              >
+                {pin.title}
+              </Link>
+            </h2>
+          )}
+          {updating ? (
+            <Badge tone="info" dot pulse>
+              Updating
+            </Badge>
+          ) : latestFailed ? (
+            <Badge tone="err" dot>
+              Re-run failed
+            </Badge>
+          ) : !snap && run ? (
+            <Badge tone="warn" dot>
+              Dataset removed
+            </Badge>
+          ) : newer ? (
+            <Badge tone="warn" dot>
+              Newer data: v{newer}
+            </Badge>
+          ) : null}
+        </div>
+        {pin.question_text.trim() !== pin.title.trim() && (
+          <p className={cx("text-sm leading-relaxed text-secondary", compact && "line-clamp-2")}>{pin.question_text}</p>
+        )}
+        {/* The figure is never shown on its own: the answer's first sentence sits under it as its label, unless it
+            only restates the figure, when the card's title does that job. */}
+        <div className="space-y-1">
+          {headline && <p className={figureCls}>{headline}</p>}
+          {alertHit && (
+            <p className="flex items-center gap-1.5 text-sm font-medium text-err">
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-err-dot" />
+              {pin.alert!.direction === "above" ? "Above" : "Below"} your {formatLike(headline, pin.alert!.value)} alert
+            </p>
+          )}
+          {!(text && headline && onlyRestates(text, headline)) && (
+            <p className={cx("text-base leading-relaxed", text ? "text-body" : "text-secondary", compact && "line-clamp-3")}>
+              {text || "The saved answer isn't available."}
+            </p>
+          )}
+        </div>
+        <AnswerCharts charts={run?.answer?.charts} small contextTitle={pin.title} />
+        {latestFailed && <p className="text-xs text-err">The latest re-run failed; showing the earlier answer.</p>}
+        {(schedule || pin.auto_refresh || (pin.alert && !alertHit)) && (
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            title={
+              schedule || pin.auto_refresh
+                ? "Re-runs query your latest imported snapshot; they don't pull from external sources."
+                : undefined
+            }
+          >
+            {schedule && (
+              <Badge tone="neutral">
+                Re-runs {schedule}
+                {pin.next_run_at ? ` · next ${timeUntil(pin.next_run_at)}` : ""}
+              </Badge>
+            )}
+            {pin.auto_refresh && <Badge tone="neutral">Re-runs on new data</Badge>}
+            {pin.alert && !alertHit && (
+              <Badge tone="neutral">
+                Alert when {pin.alert.direction} {formatLike(headline, pin.alert.value)}
+                {pin.alert_triggered == null ? " · no figure to compare" : ""}
+              </Badge>
+            )}
+          </div>
+        )}
+        {/* One footer row: where the figures came from on the left, the two actions on the right. */}
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border pt-3">
+          {/* In a tile, and on phones, the source line takes its own row, so every card wraps the same way. */}
+          <p className={cx("min-w-0 text-xs text-secondary", compact ? "basis-full" : "max-sm:basis-full")}>
+            {snap ? `${datasetLabel(snap)} v${snap.version} · ` : run ? "Removed dataset · " : ""}
+            {run && run.run_id !== pin.run_id && run.created_at ? `updated ${relativeTime(run.created_at)} · ` : ""}
+            pinned {relativeTime(pin.created_at)}
+          </p>
+          {confirmUnpin === pin.pin_id ? (
+            <span className="ml-auto flex flex-wrap items-center gap-2">
+              <span className="text-sm text-body">Unpin this answer?</span>
+              <button
+                type="button"
+                className={dangerConfirmBtnCls}
+                onClick={() => void unpin(pin)}
+                disabled={busy}
+                aria-label={`Confirm unpin ${pin.title}`}
+              >
+                {busy && <Spinner />}
+                Unpin
+              </button>
+              <button
+                ref={cancelUnpinRef}
+                type="button"
+                className={btn.secondary}
+                onClick={() => {
+                  setConfirmUnpin(null);
+                  window.requestAnimationFrame(() =>
+                    document.getElementById(`pin-actions-${pin.pin_id}`)?.querySelector<HTMLButtonElement>("[aria-haspopup='menu']")?.focus()
+                  );
+                }}
+                disabled={busy}
+              >
+                Cancel
+              </button>
+            </span>
+          ) : (
+            <span id={`pin-actions-${pin.pin_id}`} className="ml-auto flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className={btn.secondary}
+                onClick={() => void rerun(pin)}
+                disabled={busy || updating || !canRefresh}
+                aria-label={`${newer ? "Re-run on new data" : "Re-run"} ${pin.title}`}
+                title={!canRefresh ? "Dataset was deleted" : newer ? `Ask again using v${newer}` : "Ask the same question again"}
+              >
+                {(busy || updating) && <Spinner />}
+                {/* The card's "Updating" badge names the state; the button only shows it is busy. */}
+                {newer ? "Re-run on new data" : "Re-run"}
+              </button>
+              <ActionMenu
+                menuLabel={`More actions for ${pin.title}`}
+                triggerText={exporting ? "Exporting…" : "More"}
+                triggerLabel={`More actions for ${pin.title}`}
+                disabled={busy || saving || exporting}
+                actions={menuActions}
+              />
+            </span>
+          )}
+        </div>
+        {alertPin === pin.pin_id && (
+          <form
+            noValidate
+            className="flex flex-wrap items-end gap-2 border-t border-border pt-3"
+            aria-label={`Alert for ${pin.title}`}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void saveAlert(pin);
+            }}
+          >
+            <div className="w-44">
+              <RichSelect
+                label="Flag this card when it"
+                value={alertDirection}
+                options={DIRECTION_OPTIONS}
+                onChange={(v) => setAlertDirection(v === "below" ? "below" : "above")}
+              />
+            </div>
+            <label className="flex min-w-[8rem] flex-1 flex-col gap-1 text-sm text-body">
+              Value
+              <span className="relative block">
+                {figureAffixes(headline).prefix && (
+                  <span aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-base text-secondary">
+                    {figureAffixes(headline).prefix.trim()}
+                  </span>
+                )}
+                <input
+                  ref={alertValueRef}
+                  type="number"
+                  step="any"
+                  inputMode="decimal"
+                  required
+                  aria-invalid={Boolean(alertError)}
+                  value={alertValue}
+                  onChange={(e) => {
+                    setAlertValue(e.target.value);
+                    if (alertError) setAlertError(null);
+                  }}
+                  placeholder={pin.headline_value != null ? `Now ${formatNumber(pin.headline_value)}` : "e.g. 5000"}
+                  className={cx(inputCls, "w-full min-w-0", figureAffixes(headline).prefix && "pl-7", alertError && "border-err")}
+                />
+              </span>
+            </label>
+            <button type="submit" className={btn.primary} disabled={saving || alertValue.trim() === ""}>
+              {saving && <Spinner />}
+              Save alert
+            </button>
+            <button type="button" className={btn.secondary} onClick={() => setAlertPin(null)}>
+              Cancel
+            </button>
+            {alertError && (
+              <p role="alert" className="basis-full text-xs text-err">
+                {alertError}
+              </p>
+            )}
+            <p className="basis-full text-xs text-secondary">
+              {pin.headline_value != null
+                ? "Compared with the headline figure each time this answer re-runs."
+                : "This answer has no headline figure yet, so the alert can't be checked until a re-run produces one."}
+            </p>
+          </form>
+        )}
+      </li>
+    );
+  }
 }

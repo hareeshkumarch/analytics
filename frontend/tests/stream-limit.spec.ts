@@ -41,6 +41,8 @@ test("Ask keeps at most three live run streams open", async ({ page }) => {
   await page.goto("/ask");
   const box = page.getByLabel("Your question");
   for (let i = 1; i <= 5; i++) {
+    // Under a running answer the docked box waits for it, so each new question starts from "New question".
+    if (i > 1) await page.getByRole("button", { name: "New question" }).click();
     await box.fill(`Question ${i}`);
     await expect(page.getByRole("button", { name: "Ask (quick)" })).toBeEnabled();
     await box.press("Control+Enter");

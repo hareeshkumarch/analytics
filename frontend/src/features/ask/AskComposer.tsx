@@ -32,6 +32,8 @@ interface AskComposerProps {
   canAsk: boolean;
   submitting: boolean;
   isWorking?: boolean;
+  /** The thread's latest question failed: the box invites asking it another way. */
+  afterFailure?: boolean;
   datasetRemoved?: boolean;
   presetSummary: string | null;
   routingLoading: boolean;
@@ -41,6 +43,16 @@ interface AskComposerProps {
   serverDown?: boolean;
   /** Setup isn't finished (no AI provider or no approved data): show only the box, not controls that can't be used yet. */
   setupPending?: boolean;
+}
+
+/** Grows a question box with its text, up to 200px, after which it scrolls. */
+function useAutoGrow(ref: React.RefObject<HTMLTextAreaElement | null>, value: string) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [value, ref]);
 }
 
 export function AskComposer({
@@ -59,6 +71,7 @@ export function AskComposer({
   canAsk,
   submitting,
   isWorking = false,
+  afterFailure = false,
   datasetRemoved = false,
   presetSummary,
   routingLoading,
@@ -72,12 +85,7 @@ export function AskComposer({
   const resolvedRef = textareaRef ?? localRef;
   const modeSlide = useSlidingIndicator<HTMLDivElement>(runMode);
 
-  useEffect(() => {
-    const el = resolvedRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
-  }, [value, resolvedRef]);
+  useAutoGrow(resolvedRef, value);
 
   const isFollowUp = variant === "followup";
   const showSelector = !isFollowUp || (datasetRemoved && approvedCount > 0);
@@ -94,7 +102,9 @@ export function AskComposer({
         ? "Dataset removed — approve a dataset on Data to continue"
         : datasetRemoved
           ? "Pick a dataset below to ask a follow-up…"
-          : "Ask a follow-up…"
+          : afterFailure
+            ? "Ask differently…"
+            : "Ask a follow-up…"
     : canAsk
       ? "Ask a question about your data…"
       : "Finish the steps above to start asking";
@@ -220,7 +230,7 @@ export function AskComposer({
 
           <div className="ml-auto flex shrink-0 items-center gap-2.5">
             {!setupPending && (
-              <span className="hidden text-xs text-secondary sm:inline" title="Shift + Enter starts a new line">
+              <span className="hidden text-xs text-secondary sm:inline [@media(pointer:coarse)]:hidden" title="Shift + Enter starts a new line">
                 Enter to send
               </span>
             )}
@@ -265,9 +275,16 @@ export function ClarificationReply({
   submitting: boolean;
   maxLength?: number;
 }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(ref, value);
+  // Ready to type as soon as the question arrives, but not on touch screens, where focus would open the keyboard.
+  useEffect(() => {
+    if (window.matchMedia("(pointer: fine)").matches) ref.current?.focus({ preventScroll: true });
+  }, []);
   return (
     <form onSubmit={onSubmit} className={cx("flex items-end gap-2 rounded-xl p-2 transition-shadow", composerCardCls)}>
       <textarea
+        ref={ref}
         aria-label="Clarification answer"
         rows={1}
         maxLength={maxLength}
@@ -282,7 +299,7 @@ export function ClarificationReply({
         className={cx("min-h-[36px] w-full resize-none bg-transparent px-2 pt-1.5 text-[16px] leading-[21px] text-ink placeholder:text-placeholder focus:outline-none sm:text-md", coarseTallCls)}
       />
       <div className="flex shrink-0 items-center gap-2.5">
-        <span className="hidden text-xs text-secondary sm:inline" title="Shift + Enter starts a new line">
+        <span className="hidden text-xs text-secondary sm:inline [@media(pointer:coarse)]:hidden" title="Shift + Enter starts a new line">
           Enter to send
         </span>
         <button type="submit" aria-label={submitting ? "Sending" : "Continue"} disabled={!value.trim() || submitting} className={sendBtnCls}>

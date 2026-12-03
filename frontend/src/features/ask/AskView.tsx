@@ -39,16 +39,21 @@ import {
   StoredRun,
   applyEvents,
   budgetCopy,
+  failureLook,
   fromStored,
   isTerminal,
   statusLabel,
 } from "@/features/ask/askTypes";
+import type { RunMode } from "@/lib/types";
+
+const FAILURE_DOT = { err: "bg-err-dot", warn: "bg-warn-dot", neutral: "bg-secondary" } as const;
 
 const HistoryItem = React.memo(function HistoryItem({
   id,
   runId,
   question,
   status,
+  error,
   mode,
   createdAt,
   active,
@@ -59,6 +64,7 @@ const HistoryItem = React.memo(function HistoryItem({
   runId: string | null;
   question: string;
   status: string;
+  error: string | null;
   mode: string;
   createdAt: string | null;
   active: boolean;
@@ -79,10 +85,16 @@ const HistoryItem = React.memo(function HistoryItem({
           aria-hidden="true"
           className={cx(
             "h-1.5 w-1.5 rounded-full",
-            status === "completed" ? "bg-ok-dot" : status === "failed" ? "bg-err-dot" : isTerminal(status) ? "bg-secondary" : "animate-pulse bg-warn-dot"
+            status === "completed"
+              ? "bg-ok-dot"
+              : status === "failed"
+                ? FAILURE_DOT[failureLook(error).tone]
+                : isTerminal(status)
+                  ? "bg-secondary"
+                  : "animate-pulse bg-warn-dot"
           )}
         />
-        {statusLabel(status)} · {mode === "deep" ? "Deep" : "Quick"} · {relativeTime(createdAt)}
+        {status === "failed" ? failureLook(error).label : statusLabel(status)} · {mode === "deep" ? "Deep" : "Quick"} · {relativeTime(createdAt)}
       </span>
     </button>
   );
@@ -196,6 +208,7 @@ export function AskView() {
   const historyAsideRef = useRef<HTMLElement>(null);
   const historyButtonRef = useRef<HTMLButtonElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
+  const followUpRef = useRef<HTMLTextAreaElement>(null);
   const turnRefs = useRef(new Map<string, HTMLElement | null>());
   const fetchedDetailsRef = useRef(new Set<string>());
   const unmounted = useRef(false);
@@ -522,12 +535,12 @@ export function AskView() {
 
   async function startRun(
     question: string,
-    target: { snapshotId: string; semanticVersionId?: string; followUpOf?: string },
+    target: { snapshotId: string; semanticVersionId?: string; followUpOf?: string; mode?: RunMode },
     restore: (question: string) => void
   ) {
     const id = newId();
     const previousActiveId = activeId;
-    const mode = runMode;
+    const mode = target.mode ?? runMode;
     setSubmitError(null);
     setConfirmDeleteId(null);
     setSessions((prev) => [
@@ -708,10 +721,10 @@ export function AskView() {
     }
   }
 
-  function handleRetry(target: Session) {
+  function handleRetry(target: Session, mode?: RunMode) {
     const targetId = target.snapshotId && snapshotById.get(target.snapshotId)?.approved ? target.snapshotId : snapshot?.snapshot_id;
     if (!targetId) return;
-    void startRun(target.question, { snapshotId: targetId }, setDraftQuestion);
+    void startRun(target.question, { snapshotId: targetId, mode }, setDraftQuestion);
   }
 
   function startNew() {
@@ -789,6 +802,7 @@ export function AskView() {
       runId={s.runId}
       question={s.question}
       status={s.status}
+      error={s.error}
       mode={s.mode}
       createdAt={s.createdAt}
       active={s.id === activeId}
@@ -930,8 +944,10 @@ export function AskView() {
           "mx-auto w-full min-w-0 max-w-[760px]",
           // Before the first question the start screen fills the viewport left after the shell's chrome: centred
           // from tablet up, and on phones the question box sits at the bottom within thumb reach.
+          // In a thread the column is at least as tall as the window too, so a short thread's question box sits at the
+          // bottom (mt-auto below) instead of floating under the answer.
           active
-            ? "space-y-6"
+            ? "flex min-h-[calc(100dvh-9.5rem)] flex-col sm:min-h-[calc(100dvh-8rem)] md:min-h-[calc(100dvh-4rem)]"
             : "flex min-h-[calc(100dvh-14rem)] flex-col gap-4 sm:min-h-[calc(100dvh-13rem)] sm:justify-center sm:pb-[6vh] md:min-h-[calc(100dvh-8rem)] xl:min-h-[calc(100dvh-4rem)]"
         )}
       >
@@ -1005,7 +1021,7 @@ export function AskView() {
         )}
 
         {active && (
-          <div className="space-y-6">
+          <div className="flex flex-1 flex-col gap-6">
             {/* One quiet line of context; "New question" lives at the top of the history column. */}
             <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-border pb-3 text-xs text-secondary">
               {activeDataset ? (
@@ -1049,6 +1065,7 @@ export function AskView() {
                   onConfirmDelete={(s) => void handleConfirmDelete(s)}
                   onCancelDelete={() => setConfirmDeleteId(null)}
                   onRetry={handleRetry}
+                  onAskDifferently={() => followUpRef.current?.focus()}
                   onReconnect={(s) => s.runId && attach(s.id, s.runId, s.lastSeq)}
                   onOpenEvidence={handleOpenEvidence}
                   onAskSuggestion={(suggestion, s) => {
@@ -1066,15 +1083,26 @@ export function AskView() {
               // reach; the canvas-coloured fade lets the thread scroll underneath it.
               <div
                 ref={dockRef}
-                className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-2 bg-gradient-to-t from-canvas from-80% to-canvas/0 px-2 pb-3 pt-5 sm:bottom-0 sm:pb-5">
+                className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-2 mt-auto bg-gradient-to-t from-canvas from-80% to-canvas/0 px-2 pb-3 pt-5 sm:bottom-0 sm:pb-5">
                 {submitError && (
                   <Notice tone="err" title={submitError.message} className="mb-2">
                     {submitError.hint}
                   </Notice>
                 )}
-                {latestTurn.status === "completed" && latestTurn.runId ? (
+                {latestTurn.status === "awaiting_input" && latestTurn.clarificationPrompt ? (
+                  <ClarificationReply
+                    value={latestTurn.clarificationDraft}
+                    onChange={(draft) => patch(latestTurn.id, () => ({ clarificationDraft: draft }))}
+                    onSubmit={(e) => void handleClarificationSubmit(latestTurn, e)}
+                    submitting={clarificationSubmitting}
+                    maxLength={inputLimits?.max_clarification_chars}
+                  />
+                ) : latestTurn.runId ? (
+                  // While the answer is still being written the box waits; after a failure it asks the question another
+                  // way. Either way it stays in this conversation instead of starting a new one.
                   <AskComposer
                     variant="followup"
+                    textareaRef={followUpRef}
                     value={followUpDraft}
                     onChange={setFollowUpDraft}
                     onSubmit={(e) => void handleFollowUp(e)}
@@ -1089,7 +1117,8 @@ export function AskView() {
                     snapshotsLoading={snapshotsQuery.isLoading}
                     canAsk={canAsk || approvedSnapshots.length > 0}
                     submitting={submitting}
-                    isWorking={false}
+                    isWorking={!isTerminal(latestTurn.status)}
+                    afterFailure={latestTurn.status === "failed" || latestTurn.status === "cancelled"}
                     datasetRemoved={
                       Boolean(latestTurn.snapshotId) &&
                       !snapshotsQuery.isLoading &&
@@ -1099,14 +1128,6 @@ export function AskView() {
                     routingLoading={routing.isLoading}
                     maxLength={inputLimits?.max_question_chars}
                     serverDown={serverDown}
-                  />
-                ) : latestTurn.status === "awaiting_input" && latestTurn.clarificationPrompt ? (
-                  <ClarificationReply
-                    value={latestTurn.clarificationDraft}
-                    onChange={(draft) => patch(latestTurn.id, () => ({ clarificationDraft: draft }))}
-                    onSubmit={(e) => void handleClarificationSubmit(latestTurn, e)}
-                    submitting={clarificationSubmitting}
-                    maxLength={inputLimits?.max_clarification_chars}
                   />
                 ) : (
                   composer
@@ -1161,6 +1182,7 @@ export function AskView() {
             workspaceId={workspaceId}
             runId={openEvidence.runId}
             evidenceId={openEvidence.evidenceId}
+            answer={sessions.find((t) => t.runId === openEvidence.runId)?.answer}
             onClose={closeEvidence}
           />
         </ErrorBoundary>

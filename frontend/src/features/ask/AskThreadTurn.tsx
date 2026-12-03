@@ -8,7 +8,7 @@ import { AnswerVerification, OutcomeBadge } from "@/components/AnswerVerificatio
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Icon } from "@/components/Icon";
 import { EvidenceContext, SafeMarkdown } from "@/components/SafeMarkdown";
-import { Badge, Details, Notice, Skeleton, Spinner, btn, btnSm, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls, eyebrowCls } from "@/components/ui";
+import { Badge, Details, Notice, Skeleton, Spinner, btn, btnSm, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls, eyebrowCls, textBtnLgCls } from "@/components/ui";
 import { AnswerMenu } from "@/features/ask/AnswerMenu";
 import {
   BUDGET_RESOURCES,
@@ -16,6 +16,7 @@ import {
   ROUTE_LABELS,
   type Session,
   eventSummary,
+  failureLook,
   friendlyError,
   isTerminal,
   statusLabel,
@@ -123,7 +124,10 @@ interface AskThreadTurnProps {
   onRequestDelete: (session: Session) => void;
   onConfirmDelete: (session: Session) => void;
   onCancelDelete: () => void;
-  onRetry: (session: Session) => void;
+  /** Asks the same question again, in the given mode if one is named. */
+  onRetry: (session: Session, mode?: RunMode) => void;
+  /** Moves focus to the box under the thread, to ask the question another way. */
+  onAskDifferently: () => void;
   onReconnect: (session: Session) => void;
   onOpenEvidence: (runId: string, evidenceId: string) => void;
   onAskSuggestion: (suggestion: string, session: Session) => void;
@@ -150,6 +154,7 @@ export function AskThreadTurn({
   onConfirmDelete,
   onCancelDelete,
   onRetry,
+  onAskDifferently,
   onReconnect,
   onOpenEvidence,
   onAskSuggestion,
@@ -174,7 +179,8 @@ export function AskThreadTurn({
   const isWorking = isBusy && !isAwaitingInput;
   const canCopy = s.status === "completed" && Boolean(s.runId && s.answer);
   const canDelete = Boolean(s.runId) && !isBusy && isTerminal(s.status);
-  const canPin = s.status === "completed" && Boolean(s.runId);
+  // A dashboard card needs a figure: "not enough data" and conversational replies have none.
+  const canPin = s.status === "completed" && Boolean(s.runId) && s.outcome !== "insufficient_data" && s.outcome !== "answered";
   const hasTechDetails = Boolean(s.runId) || s.events.length > 0;
 
   const sourceNumbers = useMemo(() => citationNumbers(s.answer), [s.answer]);
@@ -244,8 +250,8 @@ export function AskThreadTurn({
             <OutcomeBadge outcome={s.outcome} />
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={statusTone(s.status)} dot pulse={isWorking}>
-                {statusLabel(s.status)}
+              <Badge tone={s.status === "failed" ? failureLook(s.error).tone : statusTone(s.status)} dot pulse={isWorking}>
+                {s.status === "failed" ? failureLook(s.error).label : statusLabel(s.status)}
               </Badge>
               {isBusy && s.runId && (
                 <button
@@ -281,7 +287,7 @@ export function AskThreadTurn({
 
         {errorInfo && (
           <Notice
-            tone={s.status === "failed" && errorInfo.next !== "settings" && errorInfo.next !== "data" ? "err" : "warn"}
+            tone={s.status !== "failed" ? "warn" : errorInfo.next === "retry" ? "err" : errorInfo.next === "rephrase" ? "neutral" : "warn"}
             title={errorInfo.title}
             action={
               s.status !== "failed" ? undefined : errorInfo.next === "settings" ? (
@@ -292,6 +298,29 @@ export function AskThreadTurn({
                 <Link href="/data" className={btn.secondary}>
                   Open Data
                 </Link>
+              ) : errorInfo.next === "quick" && canAsk && (dataset?.approved || fallbackSnapshot) ? (
+                <>
+                  <button type="button" className={btn.secondary} disabled={submitting} onClick={() => onRetry(s, "quick")}>
+                    Ask again in Quick mode
+                  </button>
+                  <Link href="/settings#answers" className={textBtnLgCls}>
+                    Spending limit
+                  </Link>
+                </>
+              ) : errorInfo.next === "rephrase" ? (
+                <>
+                  <button type="button" className={btn.secondary} onClick={onAskDifferently}>
+                    Ask differently
+                  </button>
+                  {(dataset ?? fallbackSnapshot) && (
+                    <Link
+                      href={`/data?dataset=${encodeURIComponent((dataset ?? fallbackSnapshot)!.snapshot_id)}&tab=profile`}
+                      className={textBtnLgCls}
+                    >
+                      What&apos;s in {datasetLabel((dataset ?? fallbackSnapshot)!)}
+                    </Link>
+                  )}
+                </>
               ) : errorInfo.next === "retry" && canAsk && (dataset?.approved || fallbackSnapshot) ? (
                 <button type="button" className={btn.secondary} disabled={submitting} onClick={() => onRetry(s)}>
                   Retry question

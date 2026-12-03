@@ -5,9 +5,11 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api/client";
 import { HScroll } from "@/components/HScroll";
-import { Details, Notice, Skeleton, btn, btnSm, eyebrowCls, overlayCls } from "@/components/ui";
+import { Details, Notice, Skeleton, btn, btnSm, eyebrowCls, overlayCls, tableHeadCls } from "@/components/ui";
 import { OPERATION_LABELS } from "@/features/ask/askTypes";
+import { columnCurrency, columnTitle, dateFormats, dateUnit } from "@/lib/chart";
 import { useReturnFocus } from "@/lib/focus";
+import { citedSentence } from "@/lib/text";
 
 export interface EvidenceRecord {
   evidence_id: string;
@@ -28,23 +30,56 @@ export interface EvidenceRecord {
   rows: unknown[][];
 }
 
-function cell(value: unknown): string {
-  if (value === null || value === undefined) return "—";
-  if (typeof value === "number") return value.toLocaleString(undefined, { maximumFractionDigits: 4 });
-  return String(value);
+const NOT_SUMMED = /(?:^|_)(?:avg|average|mean|median|min|max|rate|pct|percent|share|ratio|cumulative|running|balance)(?:_|$)/i;
+/** Results whose rows add up to the figure: a breakdown, a trend or a list of rows. Comparisons and distributions don't. */
+const SUMMED_OPERATIONS = new Set(["aggregate", "contribution_breakdown", "trend", "detail"]);
+
+interface Column {
+  title: string;
+  numeric: boolean;
+  format: (value: unknown) => string;
+  /** Adding the column up gives a meaningful total: an amount, not an average or a rate. */
+  summable: boolean;
 }
 
-/** Side sheet showing the query and rows behind a cited figure. Radix traps focus and handles Escape; on close, focus
- * goes back to the source chip that opened it. */
+/** How each result column reads: a heading, figures in their currency, dates as dates, and whether it can be totalled. */
+function describeColumns(ev: EvidenceRecord): Column[] {
+  return ev.columns.map((name, c) => {
+    const values = ev.rows.map((row) => row[c]).filter((v) => v !== null && v !== undefined);
+    const numeric = values.length > 0 && values.every((v) => typeof v === "number");
+    const currency = numeric ? columnCurrency(name) : null;
+    const whole = values.every((v) => typeof v !== "number" || Number.isInteger(v));
+    const money = currency
+      ? new Intl.NumberFormat(undefined, { style: "currency", currency, ...(whole ? { maximumFractionDigits: 0 } : {}) })
+      : null;
+    const unit = numeric ? null : dateUnit(values.map(String));
+    const dates = unit ? dateFormats(unit, values.map(String)) : null;
+    const format = (value: unknown) => {
+      if (value === null || value === undefined) return "—";
+      if (typeof value === "number") return money ? money.format(value) : value.toLocaleString(undefined, { maximumFractionDigits: 4 });
+      return dates ? dates.medium(String(value)) : String(value);
+    };
+    return { title: columnTitle(name), numeric, format, summable: Boolean(currency) && !NOT_SUMMED.test(name) };
+  });
+}
+
+/**
+ * Side sheet showing the rows behind a cited figure: it quotes the sentence that was clicked, reads like the answer's
+ * own tables (headings, currency, a total), and keeps the SQL folded for whoever wants it. Radix traps focus and
+ * handles Escape; on close, focus goes back to the source chip that opened it.
+ */
 export function EvidencePanel({
   workspaceId,
   runId,
   evidenceId,
+  answer,
   onClose,
 }: {
   workspaceId: string;
   runId: string;
   evidenceId: string;
+  /** The answer that cites this evidence, to quote the sentence it backs. */
+  answer?: string;
   onClose: () => void;
 }) {
   const query = useQuery({
@@ -61,6 +96,13 @@ export function EvidencePanel({
   const returnFocus = useReturnFocus(true);
   const ev = query.data;
   const shown = ev?.rows?.length ?? 0;
+  const quote = answer ? citedSentence(answer, evidenceId) : null;
+  const columns = ev ? describeColumns(ev) : [];
+  // A total only when every row is here, there is more than one, and a first text column can carry the label.
+  const totals =
+    ev && SUMMED_OPERATIONS.has(ev.operation) && shown > 1 && shown === ev.row_count && !columns[0]?.numeric && columns.some((c) => c.summable)
+      ? columns.map((c, i) => (c.summable ? c.format(ev.rows.reduce((sum, row) => sum + (Number(row[i]) || 0), 0)) : null))
+      : null;
 
   async function copySql() {
     if (!ev?.sql) return;
@@ -84,12 +126,16 @@ export function EvidencePanel({
         >
           <header className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
             <div className="min-w-0">
-              <p className={eyebrowCls}>Evidence</p>
-              <Dialog.Title className="mt-1 text-lg font-semibold text-ink">{ev?.purpose || "Query behind this figure"}</Dialog.Title>
+              <p className={eyebrowCls}>{quote ? "Evidence for" : "Evidence"}</p>
+              {quote && <blockquote className="mt-1.5 border-l-2 border-border-strong pl-3 text-md leading-snug text-ink">{quote}</blockquote>}
+              <Dialog.Title className={quote ? "mt-3 text-base font-semibold text-ink" : "mt-1 text-lg font-semibold text-ink"}>
+                {ev?.purpose || "Query behind this figure"}
+              </Dialog.Title>
               {ev && (
-                <p className="mt-1 text-sm text-secondary">
-                  {OPERATION_LABELS[ev.operation ?? ""] ?? (ev.operation ?? "Query").replaceAll("_", " ")} · {(ev.row_count ?? 0).toLocaleString()} row{ev.row_count === 1 ? "" : "s"}
-                  {ev.execution_ms !== undefined ? ` · ${ev.execution_ms} ms` : ""}
+                <p className="mt-0.5 text-sm text-secondary">
+                  {(ev.row_count ?? 0).toLocaleString()} row{ev.row_count === 1 ? "" : "s"}
+                  {shown < ev.row_count ? `, first ${shown} shown` : ""}
+                  {ev.truncated ? ", limited by the row cap" : ""}
                 </p>
               )}
             </div>
@@ -113,21 +159,17 @@ export function EvidencePanel({
             )}
             {ev && (
               <>
-                <section aria-label="Result rows" className="space-y-2">
-                  <h3 className={eyebrowCls}>
-                    Result{shown < ev.row_count ? ` · first ${shown} of ${ev.row_count.toLocaleString()}` : ""}
-                    {ev.truncated ? " · limited by the row cap" : ""}
-                  </h3>
+                <section aria-label="The rows behind this figure">
                   {shown === 0 ? (
                     <p className="text-sm text-secondary">The query returned no rows.</p>
                   ) : (
                     <HScroll bar className="rounded-lg border border-border" label="Evidence rows">
-                      <table className="w-full border-collapse text-left text-sm">
+                      <table className="w-full border-collapse text-left text-sm tabular-nums">
                         <thead>
-                          <tr className="bg-panel">
-                            {ev.columns.map((col) => (
-                              <th key={col} className="whitespace-nowrap px-3 py-2 font-semibold text-ink">
-                                {col}
+                          <tr className={tableHeadCls}>
+                            {columns.map((col, c) => (
+                              <th key={c} scope="col" className={`whitespace-nowrap px-3 py-2 font-medium ${col.numeric ? "text-right" : ""}`}>
+                                {col.title}
                               </th>
                             ))}
                           </tr>
@@ -135,35 +177,55 @@ export function EvidencePanel({
                         <tbody>
                           {ev.rows.map((row, r) => (
                             <tr key={r} className="border-t border-border">
-                              {ev.columns.map((_, c) => (
-                                <td key={c} className="whitespace-nowrap px-3 py-2 font-mono text-body">
-                                  {cell(row[c])}
+                              {columns.map((col, c) => (
+                                <td key={c} className={`whitespace-nowrap px-3 py-2 text-body ${col.numeric ? "text-right" : ""}`}>
+                                  {col.format(row[c])}
                                 </td>
                               ))}
                             </tr>
                           ))}
                         </tbody>
+                        {totals && (
+                          <tfoot>
+                            <tr className="border-t border-border-strong font-medium text-ink">
+                              {totals.map((total, c) => (
+                                <td key={c} className={`whitespace-nowrap px-3 py-2 ${columns[c].numeric ? "text-right" : ""}`}>
+                                  {c === 0 ? "Total" : total}
+                                </td>
+                              ))}
+                            </tr>
+                          </tfoot>
+                        )}
                       </table>
                     </HScroll>
                   )}
                 </section>
 
-                <section aria-label="SQL" className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className={eyebrowCls}>Query (read-only SQL)</h3>
-                    <button type="button" onClick={() => void copySql()} className={btnSm.secondary}>
-                      {copiedSql ? "Copied SQL" : "Copy SQL"}
-                    </button>
+                <Details summary="How it was calculated (SQL)">
+                  <div className="space-y-2">
+                    <div className="flex justify-end">
+                      <button type="button" onClick={() => void copySql()} className={btnSm.secondary}>
+                        {copiedSql ? "Copied SQL" : "Copy SQL"}
+                      </button>
+                    </div>
+                    <HScroll bar fadeFrom="from-panel" className="rounded-lg border border-border bg-panel" label="SQL query">
+                      <pre className="px-3.5 py-3 font-mono text-xs leading-relaxed text-ink">
+                        <code>{ev.sql}</code>
+                      </pre>
+                    </HScroll>
                   </div>
-                  <HScroll bar fadeFrom="from-panel" className="rounded-lg border border-border bg-panel" label="SQL query">
-                    <pre className="px-3.5 py-3 font-mono text-xs leading-relaxed text-ink">
-                      <code>{ev.sql}</code>
-                    </pre>
-                  </HScroll>
-                </section>
+                </Details>
 
                 <Details summary="Technical identifiers">
                   <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
+                    <dt className="text-secondary">Operation</dt>
+                    <dd className="text-body">{OPERATION_LABELS[ev.operation ?? ""] ?? (ev.operation ?? "Query").replaceAll("_", " ")}</dd>
+                    {ev.execution_ms !== undefined && (
+                      <>
+                        <dt className="text-secondary">Took</dt>
+                        <dd className="text-body">{ev.execution_ms.toLocaleString()} ms</dd>
+                      </>
+                    )}
                     <dt className="text-secondary">Evidence</dt>
                     <dd className="break-all font-mono text-body">{evidenceId}</dd>
                     <dt className="text-secondary">Snapshot</dt>

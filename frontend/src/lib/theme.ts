@@ -84,19 +84,28 @@ export function useThemeColor(token: string, fallback: string): string {
   return color;
 }
 
-/** The colours and tooltip every chart shares, read from the theme tokens so they follow light and dark. */
+/**
+ * The colours and tooltip every chart shares, read from the theme tokens so they follow light and dark. The tooltip
+ * reads like the app's menus: the label in secondary text, then "Series: value" in ink, never in the series colour.
+ */
 export function useChartTheme() {
   const grid = useThemeColor("border", "#E6E4DF");
   const axis = useThemeColor("muted", "#676662");
   const popover = useThemeColor("popover", "#FFFFFF");
   const ink = useThemeColor("ink", "#111111");
-  const tooltip: CSSProperties = {
-    borderRadius: 4,
-    border: `1px solid ${grid}`,
-    background: popover,
-    color: ink,
-    fontSize: 12,
-    boxShadow: "0 8px 24px rgb(0 0 0 / 0.12)",
+  const tooltip = {
+    contentStyle: {
+      borderRadius: 4,
+      border: `1px solid ${grid}`,
+      background: popover,
+      color: ink,
+      fontSize: 12,
+      padding: "6px 10px",
+      boxShadow: "0 8px 24px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.08)",
+    } satisfies CSSProperties,
+    labelStyle: { color: axis, marginBottom: 2 } satisfies CSSProperties,
+    itemStyle: { color: ink, padding: 0 } satisfies CSSProperties,
+    separator: ": ",
   };
   return { grid, axis, tooltip };
 }

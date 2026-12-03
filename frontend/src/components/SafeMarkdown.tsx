@@ -1,7 +1,8 @@
 "use client";
 
-import React, { createContext, memo, useContext, useMemo } from "react";
+import React, { createContext, memo, useContext, useMemo, useState } from "react";
 import { HScroll } from "@/components/HScroll";
+import { textBtnCls } from "@/components/ui";
 import { citationNumbers, parseEvidenceCitation, splitLeadSentence } from "@/lib/text";
 
 const SAFE_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
@@ -266,10 +267,11 @@ type Block =
   | { kind: "list"; ordered: boolean; items: { text: string; children: string[] }[] }
   | { kind: "quote"; text: string }
   | { kind: "code"; lang: string; text: string }
-  | { kind: "table"; head: string[]; rows: string[][]; align: Align[] }
+  | { kind: "table"; head: string[]; rows: string[][]; align: Align[]; kinds: CellKind[] }
   | { kind: "rule" };
 
 type Align = "left" | "right" | "center" | null;
+type CellKind = "figure" | "date" | "text";
 
 const splitRow = (line: string) =>
   line
@@ -288,17 +290,23 @@ function alignOf(cell: string): Align {
 
 /** Figures such as "2,900.00", "₹1,220", "-4.5%", "INR 12K" or "(300)": text with citations and emphasis removed. */
 const NUMERIC_CELL = /^[-+−]?\(?(?:[\p{Sc}]|[A-Z]{3})?\s?[-+−]?\d[\d,.\s]*\)?\s?(?:%|[kKmMbB]|[\p{Sc}])?$/u;
+/** Dates such as "2026-10-01", "2026-10", "2026-10-01 14:00", "1 Oct 2026", "Oct 1, 2026" or "October 2026". */
+const DATE_CELL = /^(?:\d{4}-\d{2}(?:-\d{2})?(?:[T ]\d{2}:\d{2}(?::\d{2})?)?|\d{1,2} \p{L}{3,9}\.?,? \d{4}|\p{L}{3,9}\.? \d{1,2},? \d{4}|\p{L}{3,9} \d{4})$/u;
 const EMPTY_CELL = /^(?:|—|–|-|n\/a|N\/A)$/;
 const plainCell = (cell: string) => cell.replace(/\[ev_[^\]]*\]/g, "").replace(/[*_`]/g, "").trim();
 
-/** Columns without an explicit alignment are right-aligned when every filled cell is a figure, so digits line up. */
-function columnAlign(explicit: Align[], rows: string[][], columns: number): Align[] {
+/** A column is a figure or a date column when every filled cell is one; those never wrap. */
+function columnKinds(rows: string[][], columns: number): CellKind[] {
   return Array.from({ length: columns }, (_, c) => {
-    if (explicit[c]) return explicit[c];
     const filled = rows.map((row) => plainCell(row[c] ?? "")).filter((cell) => !EMPTY_CELL.test(cell));
-    return filled.length > 0 && filled.every((cell) => NUMERIC_CELL.test(cell)) ? "right" : null;
+    if (filled.length === 0) return "text";
+    if (filled.every((cell) => NUMERIC_CELL.test(cell))) return "figure";
+    return filled.every((cell) => DATE_CELL.test(cell)) ? "date" : "text";
   });
 }
+
+/** Columns without an explicit alignment are right-aligned when they hold figures, so digits line up. */
+const columnAlign = (explicit: Align[], kinds: CellKind[]): Align[] => kinds.map((kind, c) => explicit[c] ?? (kind === "figure" ? "right" : null));
 
 const ALIGN_CLS: Record<Exclude<Align, null>, string> = { left: "text-left", right: "text-right", center: "text-center" };
 
@@ -344,7 +352,8 @@ function parse(src: string): Block[] {
       const rows: string[][] = [];
       i += 2;
       while (i < lines.length && lines[i].trim().startsWith("|")) rows.push(splitRow(lines[i++]));
-      blocks.push({ kind: "table", head, rows, align: columnAlign(explicit, rows, head.length) });
+      const kinds = columnKinds(rows, head.length);
+      blocks.push({ kind: "table", head, rows, align: columnAlign(explicit, kinds), kinds });
       continue;
     }
 
@@ -393,6 +402,63 @@ function parse(src: string): Block[] {
     blocks.push({ kind: "para", text: para.join(" ") });
   }
   return blocks;
+}
+
+const TABLE_ROWS = 10;
+const CELL_CLS: Record<CellKind, string> = {
+  figure: "whitespace-nowrap",
+  date: "whitespace-nowrap",
+  text: "min-w-[14ch] max-w-[28ch]",
+};
+
+/**
+ * A table from an answer. Figures and dates never wrap and text columns keep a readable width, so a wide table scrolls
+ * sideways instead of squeezing names onto four lines. Up to three columns it is only as wide as its content.
+ */
+function AnswerTable({ table, keyPrefix }: { table: Extract<Block, { kind: "table" }>; keyPrefix: string }) {
+  const [all, setAll] = useState(false);
+  const narrow = table.head.length <= 3;
+  const long = table.rows.length > TABLE_ROWS + 2;
+  const rows = long && !all ? table.rows.slice(0, TABLE_ROWS) : table.rows;
+  const alignCls = (c: number) => (table.align[c] ? ALIGN_CLS[table.align[c]] : "");
+  return (
+    <div>
+      <HScroll
+        bar
+        fadeFrom="from-canvas"
+        className={`rounded-lg border border-border ${narrow ? "w-fit min-w-[min(100%,28rem)] max-w-full" : ""}`}
+        label={`Table: ${table.head.slice(0, 3).join(", ")}`}
+      >
+        <table className={`border-collapse text-left text-sm tabular-nums ${narrow ? "w-full" : "w-max min-w-full"}`}>
+          <thead>
+            <tr className="bg-panel">
+              {table.head.map((h, c) => (
+                <th key={c} scope="col" className={`whitespace-nowrap px-3.5 py-2.5 text-xs font-medium text-secondary ${alignCls(c)}`}>
+                  {renderInline(h, `${keyPrefix}h${c}`)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, r) => (
+              <tr key={r} className="border-t border-border">
+                {table.head.map((_, c) => (
+                  <td key={c} className={`px-3.5 py-2.5 align-top text-body ${CELL_CLS[table.kinds[c]]} ${alignCls(c)}`}>
+                    {renderInline(row[c] ?? "", `${keyPrefix}r${r}c${c}`)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </HScroll>
+      {long && (
+        <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={`${textBtnCls} mt-1.5`}>
+          {all ? `Show the first ${TABLE_ROWS} rows` : `Show all ${table.rows.length} rows`}
+        </button>
+      )}
+    </div>
+  );
 }
 
 const HEADING_CLS: Record<number, string> = {
@@ -462,41 +528,7 @@ export const SafeMarkdown = memo(function SafeMarkdown({ content, lead = false }
                 </div>
               );
             case "table":
-              return (
-                <HScroll
-                  key={key}
-                  bar
-                  fadeFrom="from-canvas"
-                  className="rounded-lg border border-border"
-                  label={`Table: ${b.head.slice(0, 3).join(", ")}`}
-                >
-                  <table className="w-full border-collapse text-left text-sm tabular-nums">
-                    <thead>
-                      <tr className="bg-panel">
-                        {b.head.map((h, c) => (
-                          <th
-                            key={c}
-                            className={`whitespace-nowrap px-3.5 py-2.5 text-xs font-medium text-secondary ${b.align[c] ? ALIGN_CLS[b.align[c]] : ""}`}
-                          >
-                            {renderInline(h, `${key}h${c}`)}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {b.rows.map((row, r) => (
-                        <tr key={r} className="border-t border-border">
-                          {b.head.map((_, c) => (
-                            <td key={c} className={`px-3.5 py-2.5 align-top text-body ${b.align[c] ? ALIGN_CLS[b.align[c]] : ""}`}>
-                              {renderInline(row[c] ?? "", `${key}r${r}c${c}`)}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </HScroll>
-              );
+              return <AnswerTable key={key} table={b} keyPrefix={key} />;
             case "list": {
               const ListTag = b.ordered ? "ol" : "ul";
               return (

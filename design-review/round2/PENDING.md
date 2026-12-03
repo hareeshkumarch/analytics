@@ -1,4 +1,4 @@
-# What is still pending (after round 2, the button fix and Batch A)
+# What is still pending (after round 2, the button fix, Batch A and Batch B)
 
 This list is every open item from the six round-2 reports, minus what was fixed since. Each item names the report and finding ID, so details, screenshots and file references can be found in `01`–`06`. Severity is the reviewer's: **High** = looks broken or blocks a task, **Med** = clearly below a polished product, **Low** = polish.
 
@@ -26,7 +26,20 @@ I re-checked a sample in the current code before writing this, including: the tw
 | 24px step-editor chips; dashboard title offset | 04 N5 · 03 R7 |
 | Landing: faded answer, working wraps at 1024, wide working on tablet, "Works with" cut at 728–758px, subtitle 17px | 01 R1–R4, N1 (mostly) · 05 N5 · 06 N3 (subtitle) |
 
-Of the round-2 Highs, only one is still open: Ask's wide tables.
+**Batch B** (the biggest visible gaps):
+
+| Item | Report |
+|---|---|
+| Ask's wide answer tables: figures and dates on one line, text columns at a readable width, sideways scroll, small tables sized to content, long ones shortened | 02 #4, R8 (table width) |
+| Charts on one formatter: "1 Oct" dates, round axis steps, missing days as gaps, zeros visible, bars for few points, whole amounts, readable column names, one footer row, a menu-style tooltip; also on the Dashboard and Usage | 02 #9 · 03 L6, R13 · 04 U4 |
+| The evidence drawer: quotes the cited sentence, readable rows with currency and a total, SQL folded | 02 #11 |
+| Failures: "This data can't answer that" (neutral, with Ask differently), Quick mode for the spending limit, pill and history dot by kind, actions under the text on phones | 02 #2, R6 |
+| The docked box: waits under a working answer, "Ask differently…" after a failure, sits at the bottom of short threads; the reply box grows and is focused | 02 #3, R3, R4 |
+| Check mark only when every check passed; no Pin for answers without a figure | 02 R5 |
+| Dashboard: figure tiles and chart cards with no gaps, one solid button, alerts in the figure's currency, triggered alerts under the figure, no repeated sentence, a real empty state | 03 R3/H4, M4, M5, M6, M7, M14 |
+| Usage: Cost on screen at every width, one message for an empty window | 04 U1, U5 |
+
+No round-2 High is still open.
 
 ---
 
@@ -34,22 +47,13 @@ Of the round-2 Highs, only one is still open: Ask's wide tables.
 
 | # | Sev | What is wrong | Report |
 |---|---|---|---|
-| A1 | **High** | Wide answer tables still look broken: a 9-column table wraps names onto 4 lines and splits dates at the hyphen. Two-column tables stretch to 760px, so label and amount sit about 600px apart | 02 #4, R8 |
-| A2 | Med | Answer charts are unchanged: raw ISO dates ("2026-10-01") on the x-axis, ₹2.25K ticks, a missing day, a line drawn for 4 daily points, stacked "Show data"/"View source query" links, lowercase "fee date", "₹25.00" | 02 #9 |
-| A3 | Med | The evidence sheet (the source panel behind each [1]) is unchanged from round 1 | 02 #11 |
-| A4 | Med | An unrecognised failure ("this data can't answer that") is still a red card with **Retry question**, which can't help | 02 #2 |
-| A5 | Med | Under a working or failed answer, the docked box is still the *new-question* box, so it starts an unrelated conversation. On phones that box is 228px tall with the dataset name cut off | 02 #3, #8 |
-| A6 | Med | In short threads the docked box floats in the middle of the page (now on phones too), including the clarification reply | 02 R3 |
-| A7 | Med | The clarification reply box doesn't grow as you type: a two-sentence reply is hidden in one line. It isn't focused when the question arrives | 02 R4 |
-| A8 | Med | Composer controls: an upload icon on the dataset picker, "Prefer Balanced" with no explanation for touch users, "Enter to send" on touch tablets | 02 #12 |
+| A8 | Med | Composer controls: an upload icon on the dataset picker, "Prefer Balanced" with no explanation for touch users | 02 #12 |
 | A9 | Med | An answer is still 6–7 stacked bands, with three routes to the same evidence | 02 #10 |
 | A10 | Med | "Answered" and "Not enough data" outcomes have no badge; history dots don't follow the outcome | 02 #5 |
 | A11 | Med | Prose lines run 87–91 characters (the 68ch cap measures wider than 68 real characters) | 02 #7 · 05 M5 |
 | A12 | Med | Progress steps are named "Analyze / Reconcile / Review" | 02 #13 |
 | A13 | Med | Limitations are a 12px uppercase box under the checks, easy to miss | 02 #14 |
 | A14 | Med | In multi-question threads the History row is pushed off-screen; on phones it sits under the sticky header | 02 #15 |
-| A15 | Low | "✓ 0 of 1 checks passed": a check icon for zero passes. **Pin to Dashboard** is offered for non-answers ("not enough data", small talk) | 02 R5 |
-| A16 | Low | A setup failure has an amber card but a red "Failed" pill and a red history dot. A budget failure suggests Quick mode but only offers **Open Settings** | 02 R6 |
 | A17 | Low | History rail: the filter chips overflow with two-digit counts, and the list stops at a fixed height, leaving 84px empty | 02 R7 |
 | A18 | Low | History list: a green dot on every Done item, 68px rows, "Running 0", counts that ignore the search, "New question" on the start screen | 02 #17 |
 | A19 | Low | "1 rows" (no singular); uncited sources mixed with numbered ones | 02 #18 |
@@ -60,14 +64,7 @@ Of the round-2 Highs, only one is still open: Ask's wide tables.
 
 | # | Sev | What is wrong | Report |
 |---|---|---|---|
-| D1 | Med | Gaps between cards: a short card leaves 222px of bare canvas under it (330px with the alert form open), because a grid row is as tall as its tallest card | 03 R3 / H4 |
-| D2 | Med | It still doesn't read as a dashboard: the same card anatomy, two columns, four answers per screen, no row of key figures | 03 M7 |
-| D3 | Med | With stale pins there are 5 solid buttons on one screen, while "Re-run all" is a secondary button | 03 M5 |
-| D4 | Med | Alerts have no currency ("Alert: above 2,000" next to "₹2,600"), the alert form's Value field has none either, and a triggered alert is too quiet | 03 M6 |
-| D5 | Med | Each card says its number twice within about 40px | 03 M4 |
-| D6 | Med | The empty state is a grey slab | 03 M14 |
 | D7 | Low | The filter bar is heavy for 4 pins ("4 · 4 · 4"), and at 1280 the selects wrap to a second line | 03 L5 |
-| D8 | Low | A chart frame inside the card; ISO dates on the axis; awkward tick values (₹750, ₹2.25K) | 03 L6, R13 |
 | D9 | Low | A failed card says "failed" twice in red and gives no reason or next step | 03 L7 |
 | D10 | Low | "Newer data: v2" is jargon | 03 L8 |
 | D11 | Low | Under reduced motion, the running pin shows a frozen spinner | 05 L3 |
@@ -101,9 +98,6 @@ Of the round-2 Highs, only one is still open: Ask's wide tables.
 
 | # | Sev | What is wrong | Report |
 |---|---|---|---|
-| U1 | Med | Between 640px and about 1,047px wide (iPad and 1024 laptops) the tables push the **Cost** column off-screen, on the page about cost | 04 U1 |
-| U2 | Med | The chart's 24-hour ticks read "02:00 PM … 12:00 AM" with no date; the tooltip is Recharts' default ("Tokens : 0" in bar blue) | 04 U4 |
-| U3 | Med | An empty time window shows three grey slabs, including "No questions match these filters" when no filter is set | 04 U5 |
 | U4 | Low | "Updated 11:52:52 AM" shows seconds and has a pulsing dot | 04 U6 |
 | U5 | Low | Copy: "Of finished runs", "30 in view", "From the price table" | 04 U7 |
 | U6 | Low | The Tokens tile repeats itself ("639K / 639,000 total") | 04 U8 |
@@ -157,7 +151,7 @@ Of the round-2 Highs, only one is still open: Ask's wide tables.
 
 | # | Sev | What is wrong | Report |
 |---|---|---|---|
-| X1 | Med | 11px text remains: chart ticks, phone tab-bar labels, history meta, filter-chip counts, the "Ctrl B" key | 05 M4 |
+| X1 | Med | 11px text remains: phone tab-bar labels, history meta, filter-chip counts, the "Ctrl B" key | 05 M4 |
 | X2 | Med | Text fields have the weakest focus indicator (1.24:1, against a 2px blue ring everywhere else) | 05 M6 |
 | X3 | Med | Long lines: Settings intro 100 characters, Data and Usage subtitles 96–97, landing footnotes 101–114 | 05 M5 |
 | X4 | Low | Dark mode field borders are 2.93:1 against their fill | 05 L6 |
@@ -188,35 +182,30 @@ Of the round-2 Highs, only one is still open: Ask's wide tables.
 
 | Area | High | Med | Low |
 |---|---|---|---|
-| Ask | 1 | 13 | 7 |
-| Dashboard | 0 | 6 | 5 |
+| Ask | 0 | 7 | 5 |
+| Dashboard | 0 | 0 | 4 |
 | Data | 0 | 7 | 13 |
-| Usage | 0 | 3 | 11 |
+| Usage | 0 | 0 | 11 |
 | Settings and shell | 0 | 2 | 10 |
 | Landing | 0 | 1 | 14 |
 | Accessibility | 0 | 3 | 3 |
 | Design system and code | 0 | 2 | 11 |
-| **Total** | **1** | **37** | **74** |
+| **Total** | **0** | **22** | **71** |
 
-Round 2 found 4 High / 50 Med / 96 Low. Some of the 112 rows here group two or three findings.
+Before Batch B: 1 / 37 / 74. Round 2 found 4 High / 50 Med / 96 Low. Some rows here group two or three findings.
 
 ---
 
 ## Suggested order
 
-**Batch B: the biggest visible gaps.**
-1. Ask tables, charts and the evidence sheet, on one shared formatter for dates, ticks and tooltips. That also fixes the Dashboard and Usage charts (A1–A3, D8, U2).
-2. Dashboard layout without gaps, one primary button, currency on alerts, a real empty state (D1, D3–D6).
-3. Usage: Cost visible at tablet widths, one empty state (U1, U3).
-4. Ask's docked box: the right box for working and failed answers, pinned to the bottom, a reply box that grows and is focused; failure tones and actions (A4–A7, A15, A16).
-
 **Batch C: consistency and accessibility.**
 - One segmented control, one menu row, one icon-button scale, one disclosure, all with touch sizes (C1, C2).
-- A clearer current page in the sidebar; a 2px focus ring on fields; 12px as the smallest text; line-length caps (S1, X1–X3).
+- A clearer current page in the sidebar; a 2px focus ring on fields; 12px as the smallest text; line-length caps (S1, X1–X3, A11).
 - `twMerge` in `cx`; class strings in a server-safe module, so the 404 can set its title; line heights on the type scale (C3–C5, S6).
 - Reduced motion everywhere; unique landmark labels; deep-link focus; tests for the new patterns (A20, A21, T18, T19, D11, X6).
 
 **Batch D: copy and polish.**
-- Data copy: one name for the assistant, metric sentences that quote values, plain Columns and Details labels, a lighter add-source flow (T3, T5–T7, T15).
+- Ask: composer controls, badges for "answered" and "not enough data", fewer bands at the end of an answer, plain step names, limitations, history (A8–A10, A12–A14, A17–A19).
+- Data: re-import's way out, the definitions table at 1024–1180px, metric sentences that quote values, plain Columns and Details labels, a lighter add-source flow, one name for the assistant (T1–T7, T15).
 - Settings and Usage copy (S2, S7, S12, U4–U6, U9).
-- Landing copy and Lows (L1–L15), the remaining Data and Usage Lows, docs drift and dead code (C6–C13).
+- Landing copy and Lows (L1–L15), the remaining Data, Dashboard and Usage Lows, docs drift and dead code (C6–C13).

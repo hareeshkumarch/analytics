@@ -173,9 +173,9 @@ function ModelUsage({
       ) : shown.length === 0 ? (
         <EmptyState title="No model calls in this window" />
       ) : (
-        <DataTable label="Usage by model" minWidth="sm:min-w-[720px]" stack head={[
+        <DataTable label="Usage by model" minWidth="sm:min-w-[540px] xl:min-w-[720px]" stack head={[
             "Model",
-            { label: `Share of ${barLabel}`, srOnly: true, className: "w-[28%]" },
+            { label: `Share of ${barLabel}`, srOnly: true, className: "hidden w-[28%] xl:table-cell" },
             { label: "Calls", align: "right" },
             { label: "Tokens", align: "right" },
             { label: "Cost", align: "right" },
@@ -187,7 +187,7 @@ function ModelUsage({
                     <span className="block font-mono text-sm font-medium text-ink">{m.model_id}</span>
                     <span className="block text-xs text-secondary">{providerLabel(m.provider_id)}</span>
                   </td>
-                  <td data-stack-hide="" className="px-3.5 py-3">
+                  <td data-stack-hide="" className="hidden px-3.5 py-3 xl:table-cell">
                     <div className="h-2 overflow-hidden rounded-full bg-panel" aria-hidden="true">
                       <div className="h-full rounded-full bg-data-1" style={{ width: `${(value(m) / max) * 100}%` }} />
                     </div>
@@ -261,10 +261,15 @@ function ToolUsage({ tools, loading }: { tools: ToolUsageOut[]; loading: boolean
   );
 }
 
+/** An hour's axis tick is its hour ("2 PM"), except midnight, which names the new day; a day's is "3 Dec". */
 function formatBucketLabel(date: Date, hourly: boolean): string {
-  return hourly
-    ? date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
-    : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  if (hourly && (date.getHours() !== 0 || date.getMinutes() !== 0)) return date.toLocaleTimeString(undefined, { hour: "numeric" });
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+/** The bucket's full time for the tooltip: "Wed, Dec 3, 2 PM" or "Wed, Dec 3". */
+function formatBucketTitle(date: Date, hourly: boolean): string {
+  return date.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", ...(hourly ? { hour: "numeric" } : {}) });
 }
 
 function floorBucket(date: Date, hourly: boolean): Date {
@@ -276,12 +281,12 @@ function floorBucket(date: Date, hourly: boolean): Date {
 
 /** Fill empty hours/days inside bounded windows so sparse activity renders on a continuous timeline. */
 function fillBucketGaps(
-  points: { startMs: number; key: string; label: string; tokens: number; cost: number; runs: number }[],
+  points: { startMs: number; key: string; label: string; title: string; tokens: number; cost: number; runs: number }[],
   windowKey: WindowKey,
 ) {
   if (!points.length) return [];
   const hourly = windowKey === "24h";
-  const byStart = new Map<number, { key: string; label: string; tokens: number; cost: number; runs: number }>();
+  const byStart = new Map<number, { key: string; label: string; title: string; tokens: number; cost: number; runs: number }>();
   for (const pt of points) {
     const prev = byStart.get(pt.startMs);
     if (prev) {
@@ -289,7 +294,7 @@ function fillBucketGaps(
       prev.cost += pt.cost;
       prev.runs += pt.runs;
     } else {
-      byStart.set(pt.startMs, { key: pt.key, label: pt.label, tokens: pt.tokens, cost: pt.cost, runs: pt.runs });
+      byStart.set(pt.startMs, { key: pt.key, label: pt.label, title: pt.title, tokens: pt.tokens, cost: pt.cost, runs: pt.runs });
     }
   }
   const end = floorBucket(new Date(), hourly);
@@ -308,13 +313,14 @@ function fillBucketGaps(
   const maxStart = Math.max(end.getTime(), ...byStart.keys());
   const minStart = Math.min(cursor.getTime(), ...byStart.keys());
   cursor = floorBucket(new Date(minStart), hourly);
-  const out: { key: string; label: string; tokens: number; cost: number; runs: number }[] = [];
+  const out: { key: string; label: string; title: string; tokens: number; cost: number; runs: number }[] = [];
   for (let guard = 0; guard < 400 && cursor.getTime() <= maxStart; guard++) {
     const ms = cursor.getTime();
     out.push(
       byStart.get(ms) ?? {
         key: cursor.toISOString(),
         label: formatBucketLabel(cursor, hourly),
+        title: formatBucketTitle(cursor, hourly),
         tokens: 0,
         cost: 0,
         runs: 0,
@@ -329,7 +335,7 @@ function fillBucketGaps(
 /** Bucket runs by hour (24 h view) or by day (longer views) so the chart stays readable at any volume. */
 function bucketRuns(runs: RunUsageItem[], windowKey: WindowKey) {
   const hourly = windowKey === "24h";
-  const points: { startMs: number; key: string; label: string; tokens: number; cost: number; runs: number }[] = [];
+  const points: { startMs: number; key: string; label: string; title: string; tokens: number; cost: number; runs: number }[] = [];
   for (const r of runs) {
     const t = r.created_at ? new Date(r.created_at) : null;
     if (!t || Number.isNaN(t.getTime())) continue;
@@ -338,6 +344,7 @@ function bucketRuns(runs: RunUsageItem[], windowKey: WindowKey) {
       startMs: start.getTime(),
       key: start.toISOString(),
       label: formatBucketLabel(start, hourly),
+      title: formatBucketTitle(start, hourly),
       tokens: r.total_tokens,
       cost: Number(r.total_cost_usd) || 0,
       runs: 1,
@@ -443,6 +450,7 @@ export function UsageView() {
           startMs: start.getTime(),
           key: b.start,
           label: formatBucketLabel(start, hourly),
+          title: formatBucketTitle(start, hourly),
           tokens: b.tokens,
           cost: Number(b.cost_usd) || 0,
           runs: b.runs,
@@ -453,6 +461,8 @@ export function UsageView() {
   }, [data, runs, windowFilter]);
   const metricLabel = metric === "tokens" ? "Tokens" : metric === "cost" ? "Cost (USD)" : "Questions";
   const hasAnyRuns = (data?.run_count ?? 0) > 0;
+  const windowLabel = WINDOW_OPTIONS.find((o) => o.value === windowFilter)?.label ?? "";
+  const widerWindow = WINDOW_OPTIONS[WINDOW_OPTIONS.findIndex((o) => o.value === windowFilter) + 1];
 
   function clearFilters() {
     setStatusFilter("all");
@@ -547,16 +557,30 @@ export function UsageView() {
       )}
 
       {failed ? null : !isLoading && !error && data && !hasAnyRuns ? (
+        // One message for an empty window, in place of the chart, model and question cards: a wider window if there is
+        // one, or a first question if even "All time" is empty.
         <div className={cx(cardCls, "overflow-hidden")}>
-          <EmptyState
-            title="No usage recorded yet"
-            body="Ask your first question and what it cost shows up here."
-            action={
-              <Link href="/ask" className={btn.primary}>
-                Go to Ask
-              </Link>
-            }
-          />
+          {widerWindow ? (
+            <EmptyState
+              title={`No questions in the last ${windowLabel}`}
+              body="Usage shows up here for every question asked in the time window you pick."
+              action={
+                <button type="button" className={btn.secondary} onClick={() => setWindowFilter(widerWindow.value)}>
+                  Show {widerWindow.value === "all" ? "all time" : `the last ${widerWindow.label}`}
+                </button>
+              }
+            />
+          ) : (
+            <EmptyState
+              title="No usage recorded yet"
+              body="Ask your first question and what it cost shows up here."
+              action={
+                <Link href="/ask" className={btn.primary}>
+                  Go to Ask
+                </Link>
+              }
+            />
+          )}
         </div>
       ) : (
         <>
@@ -597,7 +621,7 @@ export function UsageView() {
             models={data?.models ?? []}
             provider={providerFilter}
             onProvider={setProviderFilter}
-            windowLabel={WINDOW_OPTIONS.find((o) => o.value === windowFilter)?.label ?? ""}
+            windowLabel={windowLabel}
             loading={isLoading}
           />
 
@@ -615,7 +639,7 @@ export function UsageView() {
               <SkeletonRows rows={5} />
             ) : runs.length === 0 ? (
               <EmptyState
-                title="No questions match these filters"
+                title={filtersActive ? "No questions match these filters" : "No questions in this time window"}
                 action={
                   filtersActive ? (
                     <button type="button" className={btn.secondary} onClick={clearFilters}>
@@ -625,12 +649,12 @@ export function UsageView() {
                 }
               />
             ) : (
-              <DataTable label="Questions asked" minWidth="sm:min-w-[720px]" stack head={[
+              <DataTable label="Questions asked" minWidth="sm:min-w-[560px] xl:min-w-[720px]" stack head={[
                   sortable("When", "when"),
                   "Question",
-                  "Mode",
+                  { label: "Mode", className: "hidden xl:table-cell" },
                   "Status",
-                  sortable("Model calls", "calls"),
+                  { ...sortable("Model calls", "calls"), className: "hidden xl:table-cell" },
                   sortable("Tokens", "tokens"),
                   sortable("Cost", "cost"),
                 ]}>
@@ -649,14 +673,14 @@ export function UsageView() {
                             </Link>
                             {r.error && <span className="mt-0.5 line-clamp-1 block text-xs text-err">Failed: see the run for details</span>}
                           </td>
-                          <td data-label="Mode" className="px-3.5 py-3 capitalize text-body">{r.mode ?? "quick"}</td>
+                          <td data-label="Mode" className="hidden px-3.5 py-3 capitalize text-body xl:table-cell">{r.mode ?? "quick"}</td>
                           <td data-label="Status" className="whitespace-nowrap px-3.5 py-3">
                             <span className="inline-flex items-center gap-1.5 capitalize text-body">
                               <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT[status] ?? "bg-secondary"}`} />
                               {status === "awaiting_input" ? "Needs input" : status.replaceAll("_", " ")}
                             </span>
                           </td>
-                          <td data-label="Model calls" className="px-3.5 py-3 text-right tabular-nums">{r.used_attempts}</td>
+                          <td data-label="Model calls" className="hidden px-3.5 py-3 text-right tabular-nums xl:table-cell">{r.used_attempts}</td>
                           <td data-label="Tokens" className="px-3.5 py-3 text-right tabular-nums">{r.total_tokens.toLocaleString()}</td>
                           <td data-label="Cost" className="px-3.5 py-3 text-right tabular-nums">
                             {r.incomplete ? (

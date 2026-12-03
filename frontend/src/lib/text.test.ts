@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { citationNumbers, excerptMarkdown, headlineFigure, parseEvidenceCitation, splitLeadSentence, stripEvidenceIds } from "./text";
+import { citationNumbers, citedSentence, excerptMarkdown, headlineFigure, parseEvidenceCitation, splitLeadSentence, stripEvidenceIds } from "./text";
 
 describe("stripEvidenceIds", () => {
   it("removes single and grouped evidence citations", () => {
@@ -105,5 +105,24 @@ describe("splitLeadSentence", () => {
     ]);
     expect(splitLeadSentence("Sales from J. Smith were high. Next.")).toEqual(["Sales from J. Smith were high.", "Next."]);
     expect(splitLeadSentence("**Total. Paid** orders were ₹10. Done.")).toEqual(["**Total. Paid** orders were ₹10.", "Done."]);
+  });
+});
+
+describe("citedSentence", () => {
+  const answer =
+    "Net sales were **₹3,000** after refunds [ev_00000000000a, ev_00000000000b].\n\nPaid orders came to ₹6,500 [ev_00000000000a] and refunds were ₹3,500 [ev_00000000000b]. Order 00102 appears twice.\n\n- Highest fee: ₹40 [ev_00000000000c]\n\n| Part | Amount |\n|---|---|\n| Paid | ₹6,500 [ev_00000000000d] |";
+
+  it("quotes the first sentence that cites the evidence, without markup", () => {
+    expect(citedSentence(answer, "ev_00000000000a")).toBe("Net sales were ₹3,000 after refunds.");
+    expect(citedSentence(answer, "ev_00000000000c")).toBe("Highest fee: ₹40");
+  });
+
+  it("finds a citation in a later sentence of a paragraph", () => {
+    expect(citedSentence("Fees were low. Refunds came to ₹3,500 [ev_0000000000ff]. Done.", "ev_0000000000ff")).toBe("Refunds came to ₹3,500.");
+  });
+
+  it("gives nothing for a table cell or an unknown id", () => {
+    expect(citedSentence(answer, "ev_00000000000d")).toBeNull();
+    expect(citedSentence(answer, "ev_00000000eeee")).toBeNull();
   });
 });

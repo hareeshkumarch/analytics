@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { friendlyError } from "./askTypes";
+import { failureLook, friendlyError } from "./askTypes";
 
 describe("friendlyError", () => {
   it("sends setup problems to the page that fixes them, without a retry", () => {
     expect(friendlyError("setup_required: no eligible model").next).toBe("settings");
-    expect(friendlyError("Run budget exhausted: cost ceiling reached").next).toBe("settings");
     expect(friendlyError("New questions are paused: maintenance").next).toBe("settings");
     expect(friendlyError("Semantic definitions are not approved for this snapshot").next).toBe("data");
   });
@@ -20,10 +19,22 @@ describe("friendlyError", () => {
     });
   });
 
-  it("shows a message it doesn't recognise in the server's own words", () => {
+  it("offers Quick mode when a question hits the spending limit", () => {
+    expect(friendlyError("Run budget exhausted: cost ceiling reached").next).toBe("quick");
+  });
+
+  it("treats a message it doesn't recognise as this data not answering, in the server's own words, with no retry", () => {
     const info = friendlyError("Query references unknown column channel");
-    expect(info.title).toBe("This question couldn't be answered");
+    expect(info.title).toBe("This data can't answer that");
     expect(info.hint).toBe("Query references unknown column channel");
+    expect(info.next).toBe("rephrase");
+  });
+
+  it("labels a failure by what it needs, keeping red for faults worth retrying", () => {
+    expect(failureLook("setup_required: no eligible model")).toEqual({ label: "Needs setup", tone: "warn" });
+    expect(failureLook("Run budget exhausted: cost ceiling reached")).toEqual({ label: "Over the limit", tone: "warn" });
+    expect(failureLook("Query references unknown column channel")).toEqual({ label: "Not answered", tone: "neutral" });
+    expect(failureLook("Provider call timed out after 60s")).toEqual({ label: "Failed", tone: "err" });
   });
 
   it("leaves a partial-answer note as it is, with no action", () => {

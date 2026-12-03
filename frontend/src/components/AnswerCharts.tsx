@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useContext, useMemo } from "react";
+import React, { useContext, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import type { ChartOut } from "@/lib/api/types";
 import { HScroll } from "@/components/HScroll";
 import { EvidenceContext } from "@/components/SafeMarkdown";
 import { Skeleton, tableHeadCls, textBtnCls } from "@/components/ui";
+import { columnTitle, dateFormats, dateUnit, fillMissingDays } from "@/lib/chart";
 import { useThemeColor } from "@/lib/theme";
 
 export type AnswerChart = ChartOut;
@@ -15,23 +16,23 @@ const ChartPlot = dynamic(() => import("@/components/ChartPlot").then((m) => m.C
   loading: () => <Skeleton className="h-full w-full" />,
 });
 
-// Three significant digits, not one decimal: the axis picks steps like 750, and one decimal printed the 2,250 tick
-// as "2.3K". "2.25K" is the value the gridline actually sits at.
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumSignificantDigits: 3 });
 const full = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
-const humanize = (field: string) => field.replace(/_/g, " ");
 
 export interface NumberFormats {
   axis: Intl.NumberFormat;
   value: Intl.NumberFormat;
 }
 
-function numberFormats(currency: string | null | undefined): NumberFormats {
+export type DateLabels = ReturnType<typeof dateFormats>;
+
+/** Amounts in the answer's currency; when every value is whole, without decimals ("₹40", not "₹40.00"). */
+function numberFormats(currency: string | null | undefined, whole: boolean): NumberFormats {
   if (!currency) return { axis: compact, value: full };
   try {
     return {
       axis: new Intl.NumberFormat(undefined, { style: "currency", currency, notation: "compact", maximumSignificantDigits: 3 }),
-      value: new Intl.NumberFormat(undefined, { style: "currency", currency }),
+      value: new Intl.NumberFormat(undefined, { style: "currency", currency, ...(whole ? { maximumFractionDigits: 0 } : {}) }),
     };
   } catch {
     return { axis: compact, value: full };
@@ -40,22 +41,31 @@ function numberFormats(currency: string | null | undefined): NumberFormats {
 
 function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boolean; showTitle: boolean }) {
   const openEvidence = useContext(EvidenceContext);
-  const formats = useMemo(() => numberFormats(chart.currency), [chart.currency]);
+  const [showData, setShowData] = useState(false);
+  const whole = chart.rows.every((row) => row.slice(1).every((v) => typeof v !== "number" || Number.isInteger(v)));
+  const formats = useMemo(() => numberFormats(chart.currency, whole), [chart.currency, whole]);
   const palette = [useThemeColor("data-1", "#257DE0"), useThemeColor("data-2", "#C2652A"), useThemeColor("data-3", "#B0407A")];
   const colorFor = (idx: number) => palette[Math.min(idx, palette.length - 1)];
   const keys = chart.y_fields.map((_, i) => `s${i}`);
-  const data = chart.rows.map((row) => {
-    const point: Record<string, string | number | null> = { label: String(row[0] ?? "") };
+  const labels = chart.rows.map((row) => String(row[0] ?? ""));
+  const unit = dateUnit(labels);
+  const dates = unit ? dateFormats(unit, labels) : null;
+  const points = chart.rows.map((row) => {
+    const point: Record<string, string | number | null> & { label: string } = { label: String(row[0] ?? "") };
     keys.forEach((key, i) => {
       point[key] = typeof row[i + 1] === "number" ? (row[i + 1] as number) : null;
     });
     return point;
   });
-  const names = Object.fromEntries(keys.map((key, i) => [key, humanize(chart.y_fields[i])]));
-  const label = `${chart.title}: ${chart.y_fields.map(humanize).join(", ")} by ${humanize(chart.x_field)}, ${chart.rows.length} points.`;
+  const data = fillMissingDays(points, (day) => ({ label: day, ...Object.fromEntries(keys.map((key) => [key, null])) }));
+  const names = Object.fromEntries(keys.map((key, i) => [key, columnTitle(chart.y_fields[i], chart.currency)]));
+  const xTitle = columnTitle(chart.x_field, chart.currency);
+  const label = `${chart.title}: ${Object.values(names).join(", ").toLowerCase()} by ${xTitle.toLowerCase()}, ${chart.rows.length} points.`;
+  const tableId = `${chart.chart_id}-data`;
 
   return (
-    <figure className="rounded-lg border border-border bg-surface p-3.5">
+    // On the Dashboard the card is the frame, so the chart doesn't draw a second one.
+    <figure className={small ? undefined : "rounded-lg border border-border bg-surface p-3.5"}>
       {(showTitle || keys.length > 1) && (
         <figcaption className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           {showTitle && <span className="text-sm font-medium text-ink">{chart.title}</span>}
@@ -72,55 +82,55 @@ function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boo
         </figcaption>
       )}
       <div className={small ? "h-36 w-full" : "h-52 w-full"} role="img" aria-label={label}>
-        <ChartPlot chart={chart} data={data} keys={keys} names={names} colors={palette} formats={formats} />
+        <ChartPlot chart={chart} data={data} keys={keys} names={names} colors={palette} formats={formats} dates={dates} points={points.length} />
       </div>
-      {!small && (
-        <details className="mt-2 text-xs text-secondary">
-          <summary className={`${textBtnCls} list-none select-none [&::-webkit-details-marker]:hidden`}>
-            <span className="[details[open]_&]:hidden">Show data</span>
-            <span className="hidden [details[open]_&]:inline">Hide data</span>
-          </summary>
-          <div className="mt-1.5 max-h-56 overflow-auto rounded-lg border border-border">
-            <HScroll bar label={`${chart.title} data`}>
-              <table className="w-full border-collapse text-left">
-                <thead>
-                  <tr className={tableHeadCls}>
-                    {[chart.x_field, ...chart.y_fields].map((h, i) => (
-                      <th key={h} scope="col" className={`whitespace-nowrap px-3 py-2 font-medium ${i > 0 ? "text-right" : ""}`}>
-                        {humanize(h)}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {chart.rows.map((row, r) => (
-                    <tr key={r} className="border-t border-border">
-                      {row.map((cell, c) => (
-                        <td key={c} className={`whitespace-nowrap px-3 py-1.5 tabular-nums text-body ${c > 0 ? "text-right" : ""}`}>
-                          {typeof cell === "number" ? (c > 0 ? formats.value : full).format(cell) : cell ?? "—"}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </HScroll>
-          </div>
-        </details>
-      )}
-      {(openEvidence || chart.truncated) && (
-        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-xs text-secondary">
+      {/* One footer row: the data behind the chart, and the query it came from. */}
+      {(!small || openEvidence || chart.truncated) && (
+        <p className="mt-2 flex flex-wrap items-center gap-x-3 text-xs text-secondary">
+          {!small && (
+            <button type="button" aria-expanded={showData} aria-controls={tableId} onClick={() => setShowData((v) => !v)} className={textBtnCls}>
+              {showData ? "Hide data" : "Show data"}
+            </button>
+          )}
           {openEvidence && (
-            <button
-              type="button"
-              onClick={() => openEvidence(chart.evidence_id)}
-              className={textBtnCls}
-            >
+            <button type="button" onClick={() => openEvidence(chart.evidence_id)} className={textBtnCls}>
               View source query
             </button>
           )}
           {chart.truncated && <span>Partial data: only the first rows are shown</span>}
         </p>
+      )}
+      {!small && showData && (
+        <div id={tableId} className="mt-1.5 max-h-56 overflow-auto rounded-lg border border-border text-xs">
+          <HScroll bar label={`${chart.title} data`}>
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className={tableHeadCls}>
+                  {[xTitle, ...Object.values(names)].map((h, i) => (
+                    <th key={h} scope="col" className={`whitespace-nowrap px-3 py-2 font-medium ${i > 0 ? "text-right" : ""}`}>
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {chart.rows.map((row, r) => (
+                  <tr key={r} className="border-t border-border">
+                    {row.map((cell, c) => (
+                      <td key={c} className={`whitespace-nowrap px-3 py-1.5 tabular-nums text-body ${c > 0 ? "text-right" : ""}`}>
+                        {c === 0 && dates
+                          ? dates.medium(String(cell))
+                          : typeof cell === "number"
+                            ? (c > 0 ? formats.value : full).format(cell)
+                            : cell ?? "—"}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </HScroll>
+        </div>
       )}
     </figure>
   );

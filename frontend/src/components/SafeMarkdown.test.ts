@@ -42,13 +42,32 @@ describe("SafeMarkdown", () => {
     const html = renderMd(
       "| Fee type | Amount (INR) | Share | Date | Note |\n|---|---|---|---|:---:|\n| gateway | **2,900.00** [ev_0123456789ab] | 70.4% | 2026-10-01 | a |\n| platform | ₹1,220.00 | — | 2026-10-02 | b |",
     );
-    expect(html).toMatch(/<th class="[^"]*text-right[^"]*">Amount \(INR\)/);
+    expect(html).toMatch(/<th [^>]*class="[^"]*text-right[^"]*">Amount \(INR\)/);
     expect(html).toMatch(/<td class="[^"]*text-right[^"]*"><strong[^>]*>2,900.00/);
     expect(html).toMatch(/<td class="[^"]*text-right[^"]*">70.4%/);
     expect(html).toMatch(/<td class="[^"]*text-center[^"]*">a</);
     expect(html).not.toMatch(/<td class="[^"]*text-right[^"]*">gateway/);
     expect(html).not.toMatch(/<td class="[^"]*text-right[^"]*">2026-10-01/);
     expect(renderMd("| a | b |\n|:--|--:|\n| x | y |")).toMatch(/<td class="[^"]*text-right[^"]*">y</);
+  });
+
+  it("keeps figures and dates on one line and lets a wide table scroll instead of squeezing", () => {
+    const html = renderMd(
+      "| Customer | Date | Amount | Status |\n|---|---|---|---|\n| C001 Acme Distribution Private Limited | 2026-10-01 | ₹3,000 | paid |",
+    );
+    expect(html).toMatch(/<table class="[^"]*w-max min-w-full/);
+    expect(html).toMatch(/<td class="[^"]*whitespace-nowrap[^"]*">2026-10-01/);
+    expect(html).toMatch(/<td class="[^"]*whitespace-nowrap[^"]*text-right[^"]*">₹3,000/);
+    expect(html).toMatch(/<td class="[^"]*min-w-\[14ch\] max-w-\[28ch\][^"]*">C001/);
+  });
+
+  it("sizes a small table to its content and shortens a long one", () => {
+    expect(renderMd("| Part | Amount |\n|---|---|\n| Paid | ₹6,500 |")).toMatch(/w-fit/);
+    const rows = Array.from({ length: 30 }, (_, i) => `| r${i} | ${i} |`).join("\n");
+    const html = renderMd(`| Row | N |\n|---|---|\n${rows}`);
+    expect(html).toContain(">r9<");
+    expect(html).not.toContain(">r10<");
+    expect(html).toContain("Show all 30 rows");
   });
 
   it("renders source chips at a readable size with a 24px tap area", () => {

@@ -43,7 +43,11 @@ export function AnswerVerification({ outcome, criteria }: { outcome: string | nu
     <section aria-label="Answer checks" className="mt-4">
       <details open={passed < checked || undefined} className="group text-sm">
         <summary className={cx("flex min-h-[32px] cursor-pointer list-none items-center gap-2 text-secondary hover:text-ink [&::-webkit-details-marker]:hidden", coarseTallCls)}>
-          <Icon name="check" className="h-3.5 w-3.5" strokeWidth={2.25} />
+          {passed === checked && checked > 0 ? (
+            <Icon name="check" className="h-3.5 w-3.5 text-ok" strokeWidth={2.25} />
+          ) : (
+            <span aria-hidden="true" className="mx-[3px] h-2 w-2 rounded-full bg-warn-dot" />
+          )}
           <span>
             {passed} of {checked} checks passed
             {unreviewed > 0 ? `, ${unreviewed} not reviewed` : ""}
