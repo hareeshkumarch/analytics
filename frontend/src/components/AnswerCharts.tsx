@@ -65,7 +65,7 @@ function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boo
 
   return (
     // On the Dashboard the card is the frame, so the chart doesn't draw a second one.
-    <figure className={small ? undefined : "rounded-lg border border-border bg-surface p-3.5"}>
+    <figure className={small ? undefined : "rounded-xl border border-border bg-surface p-3.5"}>
       {(showTitle || keys.length > 1) && (
         <figcaption className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           {showTitle && <span className="text-sm font-medium text-ink">{chart.title}</span>}

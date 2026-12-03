@@ -336,7 +336,7 @@ export function Segmented<T extends string>({
 
   return (
     <div ref={slide.ref} role="radiogroup" aria-label={label} className={cx("relative inline-flex", segmentTrackCls, className)}>
-      {slide.indicator(cx("rounded", selectedCls))}
+      {slide.indicator(cx("rounded-sm", selectedCls))}
       {options.map((o, index) => {
         const on = o.value === value;
         return (
@@ -355,13 +355,13 @@ export function Segmented<T extends string>({
             onKeyDown={(e) => onKey(e, index)}
             onClick={() => onChange(o.value)}
             className={cx(
-              "relative inline-flex min-h-[28px] items-center justify-center rounded text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+              "relative inline-flex min-h-[28px] items-center justify-center rounded-sm text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
               coarseTallCls,
               o.icon ? "w-9 [@media(pointer:coarse)]:w-11" : "px-2.5",
               on ? cx("text-ink", !slide.ready && selectedCls) : "text-secondary hover:text-ink",
             )}
           >
-            {o.icon ? <Icon name={o.icon} className="h-[15px] w-[15px]" /> : o.label}
+            {o.icon ? <Icon name={o.icon} className="h-4 w-4" /> : o.label}
           </button>
         );
       })}

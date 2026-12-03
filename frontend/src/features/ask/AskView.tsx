@@ -969,7 +969,7 @@ export function AskView() {
         )}
 
         {!active && blockers.length > 0 && !serverDown && (
-          <section aria-label="Setup" className="rounded-lg border border-border bg-surface p-3.5 sm:p-4">
+          <section aria-label="Setup" className="rounded-xl border border-border bg-surface p-3.5 sm:p-4">
             <h2 className="text-md font-semibold">Before your first question</h2>
             <ol className="mt-2.5 space-y-1.5">
               {blockers.map((b, i) => (
@@ -1148,7 +1148,7 @@ export function AskView() {
         // History button, sized like a menu, instead of spreading across the page and pushing everything down.
         <aside
           ref={historyAsideRef}
-          className="relative order-first space-y-3 xl:sticky xl:top-0 xl:-my-8 xl:-ml-8 xl:flex xl:h-[100dvh] xl:flex-col xl:border-r xl:border-border xl:px-5 xl:py-8"
+          className="relative order-first space-y-3 xl:sticky xl:top-0 xl:-my-[var(--shell-y)] xl:-ml-[var(--shell-x)] xl:flex xl:h-[100dvh] xl:flex-col xl:border-r xl:border-border xl:px-5 xl:py-[var(--shell-y)]"
         >
           <div className="flex items-center gap-2">
             <button type="button" onClick={startNew} className={cx(btn.secondary, "xl:flex-1", !active && "hidden")}>

@@ -40,7 +40,7 @@ function EvidenceChip({ id, suffix }: { id: string; suffix?: string }) {
       aria-label={`Source ${label}: show the query and rows behind this figure`}
       title="Show the query and rows behind this figure"
       // The hairline ring gives the chip an edge at rest: its soft fill alone is nearly the page colour in light theme.
-      className="relative ml-1 inline-flex h-[18px] min-w-[20px] items-center justify-center rounded-sm bg-accent-soft px-1 align-[0.15em] text-xs font-semibold leading-none text-accent transition-colors after:absolute after:-inset-[3px] after:content-[''] hover:bg-ink/[0.12] dark:hover:bg-ink/[0.2]"
+      className="relative ml-1 inline-flex h-[18px] min-w-[20px] items-center justify-center rounded-sm bg-accent-soft px-1 align-[0.15em] text-xs font-semibold leading-none text-accent transition-colors after:absolute after:-inset-[3px] after:content-[''] hover:bg-ink/[0.12] dark:hover:bg-ink/20"
     >
       {label}
     </button>

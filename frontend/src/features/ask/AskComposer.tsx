@@ -13,7 +13,7 @@ import { datasetLabel, datasetTables } from "@/lib/workspace";
 
 /** The question box's raised card, with a blue inset ring while it has focus. */
 const composerCardCls =
-  "bg-popover shadow-composer focus-within:shadow-[0_4px_20px_rgb(0_0_0/0.075),inset_0_0_0_2px_rgb(var(--focus))]";
+  "bg-popover shadow-composer focus-within:shadow-composer-focus";
 const sendBtnCls = `inline-flex h-8 w-8 ${coarseSquareCls} shrink-0 items-center justify-center rounded-md bg-brand text-on-accent transition-[background-color,color,transform] duration-100 ease-out hover:bg-brand-hover enabled:active:scale-95 disabled:cursor-not-allowed disabled:bg-ink/[0.12] disabled:text-ink/45`;
 
 interface AskComposerProps {
@@ -222,7 +222,7 @@ export function AskComposer({
               disabled={!canSend}
               className={sendBtnCls}
             >
-              {submitting ? <Spinner className="h-4 w-4" /> : <Icon name="arrow-up" className="h-[17px] w-[17px]" />}
+              {submitting ? <Spinner className="h-4 w-4" /> : <Icon name="arrow-up" className="h-4 w-4" />}
             </button>
           </div>
         </div>
@@ -285,7 +285,7 @@ export function ClarificationReply({
           Enter to send
         </span>
         <button type="submit" aria-label={submitting ? "Sending" : "Continue"} disabled={!value.trim() || submitting} className={sendBtnCls}>
-          {submitting ? <Spinner className="h-4 w-4" /> : <Icon name="arrow-up" className="h-[17px] w-[17px]" />}
+          {submitting ? <Spinner className="h-4 w-4" /> : <Icon name="arrow-up" className="h-4 w-4" />}
         </button>
       </div>
     </form>

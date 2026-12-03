@@ -12,7 +12,6 @@ const config: Config = {
     borderRadius: {
       none: "0px",
       sm: "2px",
-      DEFAULT: "2px",
       md: "3px",
       lg: "4px",
       xl: "6px",
@@ -74,6 +73,8 @@ const config: Config = {
       },
       boxShadow: {
         composer: "0 4px 20px rgb(0 0 0 / 0.075), inset 0 0 0 1px rgb(var(--ink) / 0.1)",
+        // The question box while it has focus: the same lift, with a 2px focus-blue edge drawn inside.
+        "composer-focus": "0 4px 20px rgb(0 0 0 / 0.075), inset 0 0 0 2px rgb(var(--focus))",
         pop: "0 8px 24px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.08)",
         segment: "0 1px 2px rgb(0 0 0 / 0.1), 0 1px 1px rgb(0 0 0 / 0.04)",
       },

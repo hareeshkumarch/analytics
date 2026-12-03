@@ -6,7 +6,7 @@ import { Icon } from "@/components/Icon";
 import { apiFetch, errorHint, errorMessage } from "@/lib/api/client";
 import { RichSelect, RichOption } from "@/components/RichSelect";
 import { PageHeader } from "@/components/PageHeader";
-import { Badge, Notice, Skeleton, Spinner, btn, btnSm, cardCls, coarseTallCls, cx, dangerConfirmBtnCls, iconBtnCls, iconBtnSmCls, iconBtnSmDangerCls, inputCls, menuItemCls, popoverCls, sectionTitleCls } from "@/components/ui";
+import { Badge, Notice, Skeleton, Spinner, btn, btnSm, cardCls, coarseTallCls, cx, dangerConfirmBtnCls, iconBtnCls, iconBtnSmCls, iconBtnSmDangerCls, inputCls, menuItemCls, popoverCls, readingWidthCls, sectionTitleCls } from "@/components/ui";
 import { ProviderLogo } from "@/components/ConnectorLogo";
 import { BusinessTimezone } from "@/features/settings/BusinessTimezone";
 import { IncidentControls, providerSwitchId, useOpsSwitches } from "@/features/settings/IncidentControls";
@@ -554,7 +554,7 @@ export function SettingsView() {
     // One readable column: forms this short don't gain anything from spreading across a wide screen. From 1280px the
     // section list moves beside it and stays in view, marking the section being read.
     <div className="xl:grid xl:grid-cols-[minmax(0,920px)_10rem] xl:gap-10">
-      <div className="min-w-0 space-y-6">
+      <div className={cx("min-w-0 space-y-6", readingWidthCls)}>
         <PageHeader title="Settings" description={PAGE_DESCRIPTION} />
 
         {/* Jump links, not actions: quiet text so they don't read as a row of buttons or as tabs with nothing selected. */}

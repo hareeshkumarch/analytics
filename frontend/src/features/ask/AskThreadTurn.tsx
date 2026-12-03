@@ -551,7 +551,7 @@ export function AskThreadTurn({
             {showSteps.length > 0 && (
               <div className="mt-2 max-h-64 space-y-1 overflow-y-auto">
                 {showSteps.map((evt) => (
-                  <div key={evt.event_id} className="flex gap-2.5 rounded bg-panel px-2.5 py-[7px] font-mono text-xs leading-relaxed">
+                  <div key={evt.event_id} className="flex gap-2.5 rounded-sm bg-panel px-2.5 py-[7px] font-mono text-xs leading-relaxed">
                     <span className="shrink-0 text-secondary">#{evt.sequence}</span>
                     <span className="shrink-0 text-ink">{evt.type}</span>
                     <span className="min-w-0 break-all text-secondary">

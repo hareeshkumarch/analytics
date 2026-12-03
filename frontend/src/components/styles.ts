@@ -10,7 +10,7 @@ const merge = extendTailwindMerge({
   extend: {
     classGroups: {
       "font-size": [{ text: ["2xs", "md", "figure", "title", "title-lg"] }],
-      shadow: [{ shadow: ["composer", "pop", "segment"] }],
+      shadow: [{ shadow: ["composer", "composer-focus", "pop", "segment"] }],
     },
   },
 });
@@ -42,6 +42,16 @@ export function cx(...parts: (string | false | null | undefined)[]): string {
 // out in full because Tailwind only generates classes it can read as literal text.
 const btnBase =
   "inline-flex shrink-0 select-none items-center justify-center rounded-md font-medium transition-[color,background-color,box-shadow,transform] duration-100 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:scale-100 [&:disabled:has([data-spinner])]:cursor-progress [&:disabled:has([data-spinner])]:opacity-100";
+/**
+ * The page's padding inside the app shell, kept in variables so a page that runs to the shell's edges (Ask's history
+ * rail) cancels exactly that much: `--shell-x` at each side, `--shell-y` above and below from 768px.
+ */
+export const shellPadCls =
+  "[--shell-x:1rem] sm:[--shell-x:1.25rem] md:[--shell-x:1.5rem] md:[--shell-y:2rem] lg:[--shell-x:2rem] px-[var(--shell-x)] pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:pb-6 md:py-[var(--shell-y)]";
+/** How wide a page's content runs: most pages stop at 1480px; Settings is one 920px reading column. */
+export const pageWidthCls = "max-w-[1480px]";
+export const readingWidthCls = "max-w-[920px]";
+
 /** On touch screens (a coarse pointer), makes a control at least 44px tall; mouse and trackpad sizes are unchanged. */
 export const coarseTallCls = "[@media(pointer:coarse)]:min-h-11";
 /** The same for a square icon-only control: 44 by 44 on touch screens. */
@@ -101,7 +111,7 @@ export const navActiveCls = "bg-surface text-ink shadow-segment dark:bg-ink/[0.1
 /** Hover of a navigation row that isn't current: about half the strength of the current row. */
 export const navIdleCls = "hover:bg-ink/[0.04] dark:hover:bg-ink/[0.07]";
 /** A row in a menu (More, Add model): 14px, a faint tint on hover and focus, 44px tall on touch screens. */
-const menuItemBase = `flex w-full items-center gap-2 rounded px-2 py-1.5 ${coarseTallCls} text-left text-base hover:bg-ink/[0.07] focus:bg-ink/[0.07] focus-visible:[outline-offset:-2px] dark:hover:bg-ink/[0.1] dark:focus:bg-ink/[0.1]`;
+const menuItemBase = `flex w-full items-center gap-2 rounded-sm px-2 py-1.5 ${coarseTallCls} text-left text-base hover:bg-ink/[0.07] focus:bg-ink/[0.07] focus-visible:[outline-offset:-2px] dark:hover:bg-ink/[0.1] dark:focus:bg-ink/[0.1]`;
 export const menuItemCls = `${menuItemBase} text-ink`;
 /** The menu row for an action that deletes something, in red. */
 export const menuItemDangerCls = `${menuItemBase} text-err`;
@@ -152,7 +162,7 @@ export const btnLg = {
 /** Confirms a destructive action: solid red, so it never reads as the safe choice next to Cancel. */
 export const dangerConfirmBtnCls = `${btnBase} ${btnMd} bg-err text-surface hover:bg-err/90 disabled:opacity-50 disabled:hover:bg-err`;
 
-export const inputBaseCls =
+const inputBaseCls =
   "w-full rounded-md border border-border-strong bg-surface px-2.5 text-[16px] sm:text-base text-ink placeholder:font-sans placeholder:normal-case placeholder:text-placeholder transition-shadow focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-err dark:bg-ink/[0.05]";
 
 /** Default 32px field. */

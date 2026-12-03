@@ -222,8 +222,8 @@ function ModelUsage({
                     <span className="block text-xs text-secondary">{providerLabel(m.provider_id)}</span>
                   </td>
                   <td data-stack-hide="" className="hidden px-3.5 py-3 xl:table-cell">
-                    <div className="h-2 overflow-hidden rounded-full bg-panel" aria-hidden="true">
-                      <div className="h-full rounded-full bg-data-1" style={{ width: `${(value(m) / max) * 100}%` }} />
+                    <div className="h-2 overflow-hidden rounded-sm bg-panel" aria-hidden="true">
+                      <div className="h-full rounded-sm bg-data-1" style={{ width: `${(value(m) / max) * 100}%` }} />
                     </div>
                   </td>
                   <td data-label="Calls" className="px-3.5 py-3 text-right tabular-nums">
@@ -260,6 +260,19 @@ const TOOL_LABELS: Record<string, string> = {
   run_query_ir: "Run query",
   calculate: "Calculate",
 };
+
+const QUESTION_CHARS = 160;
+
+/**
+ * A long question shortened at a word, by length rather than by a line clamp: extra text spacing (WCAG 1.4.12) then
+ * never hides more of it. The full question is in the link's title and opens with the link.
+ */
+function shortQuestion(question: string | null | undefined): string {
+  const text = question?.trim() || "Untitled question";
+  if (text.length <= QUESTION_CHARS) return text;
+  const cut = text.slice(0, QUESTION_CHARS - 1);
+  return `${cut.slice(0, cut.lastIndexOf(" ") > 100 ? cut.lastIndexOf(" ") : cut.length).replace(/[\s,;:.]+$/, "")}…`;
+}
 
 function sentenceCase(id: string): string {
   const words = id.replaceAll("_", " ");
@@ -705,9 +718,9 @@ export function UsageView() {
                           </td>
                           <td data-stack-lead="" className="max-w-[320px] px-3.5 py-3">
                             <div className="flex items-start justify-between gap-4">
-                              {/* Clamp on the text, touch area on an invisible edge: a taller clamped box would show a third-line sliver. */}
+                              {/* The touch area is an invisible edge, so the row keeps the text's own height. */}
                               <Link href={`/ask?run=${encodeURIComponent(r.run_id)}`} className="group relative block min-w-0 before:absolute before:inset-x-0 before:-inset-y-[13px] before:content-['']" title={r.question ?? undefined}>
-                                <span className="line-clamp-2 text-ink underline decoration-border underline-offset-4 group-hover:decoration-ink">{r.question || "Untitled question"}</span>
+                                <span className="text-ink underline decoration-border underline-offset-4 group-hover:decoration-ink">{shortQuestion(r.question)}</span>
                               </Link>
                               <span className="table-stack-only shrink-0 pr-2 tabular-nums text-ink">{costShown}</span>
                             </div>

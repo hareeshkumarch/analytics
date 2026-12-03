@@ -482,7 +482,7 @@ export function LandingCloud({
         </div>
       </div>
       {/* While scattered the caption no longer states the answer; a question of the reader's own is answered in the app. */}
-      <figcaption className="mt-4 text-center text-sm leading-relaxed text-body">
+      <figcaption className="mx-auto mt-4 max-w-[600px] text-center text-sm leading-relaxed text-body [text-wrap:balance]">
         {gathered ? (
           <>
             <span className="font-medium text-ink">{figure.caption}.</span> Each dot is a row of data; together they make the answer.

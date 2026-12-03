@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "@/lib/api/client";
-import type { ColumnDetailOut, ModelStatusOut, ProviderStatusOut, ProvidersOut, SnapshotOut } from "@/lib/api/types";
+import type { ColumnDetailOut, ProvidersOut, SnapshotOut } from "@/lib/api/types";
 
 export function workspacePath(workspaceId: string, path: string): string {
   return `/workspaces/${encodeURIComponent(workspaceId)}${path}`;
@@ -118,10 +118,6 @@ export function useSnapshots<T extends SnapshotSummary = SnapshotSummary>() {
     select: selectSortedSnapshots<T>,
   });
 }
-
-export type ProviderStatus = ProviderStatusOut;
-
-export type ModelStatus = ModelStatusOut;
 
 export type ProvidersResponse = ProvidersOut;
 

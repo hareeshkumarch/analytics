@@ -54,7 +54,7 @@ export function LandingAsk() {
         <label htmlFor="landing-question" className="sr-only">
           Ask a question about your data
         </label>
-        <div className="flex items-center gap-2 rounded-xl bg-popover p-2 pl-5 shadow-composer transition-shadow focus-within:shadow-[0_4px_20px_rgb(0_0_0/0.075),inset_0_0_0_2px_rgb(var(--focus))]">
+        <div className="flex items-center gap-2 rounded-xl bg-popover p-2 pl-5 shadow-composer transition-shadow focus-within:shadow-composer-focus">
           <input
             id="landing-question"
             type="text"

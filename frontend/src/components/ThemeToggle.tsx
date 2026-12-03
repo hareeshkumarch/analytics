@@ -14,7 +14,7 @@ const OPTIONS: { value: ThemePreference; label: string }[] = [
 const ICONS: Record<ThemePreference, IconName> = { system: "monitor", light: "sun", dark: "moon" };
 
 function ThemeIcon({ name }: { name: ThemePreference }) {
-  return <Icon name={ICONS[name]} className="h-[16px] w-[16px]" />;
+  return <Icon name={ICONS[name]} className="h-4 w-4" />;
 }
 
 /**
@@ -76,7 +76,7 @@ function ThemeMenu({ side, tip }: { side: "below" | "right"; tip?: (label: strin
         onClick={() => setOpen((o) => !o)}
         className={cx(iconBtnLgCls, tip && "group relative")}
       >
-        <Icon name={resolved === "dark" ? "moon" : "sun"} className="h-[16px] w-[16px]" />
+        <Icon name={resolved === "dark" ? "moon" : "sun"} className="h-4 w-4" />
         {!open && tip?.(`Theme: ${current}`)}
       </button>
       {open && (

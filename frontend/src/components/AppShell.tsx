@@ -11,7 +11,7 @@ import { HScroll } from "@/components/HScroll";
 import { LogoMark, Wordmark } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Toaster } from "@/components/Toaster";
-import { Notice, Spinner, btn, coarseTallCls, cx, navActiveCls, navIdleCls } from "@/components/ui";
+import { Notice, Spinner, btn, coarseTallCls, cx, navActiveCls, navIdleCls, pageWidthCls, shellPadCls } from "@/components/ui";
 import { useHealth, useReady, useServerDown } from "@/lib/workspace";
 
 // Order follows the user journey: ask, bring in data, keep answers, watch spend, configure.
@@ -300,11 +300,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main
           id="main"
           tabIndex={-1}
-          className="min-w-0 flex-1 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-6 focus:outline-none sm:px-5 sm:pb-6 md:px-6 md:py-8 lg:px-8"
+          className={cx("min-w-0 flex-1 focus:outline-none", shellPadCls)}
         >
           {/* Ask spans the full width so its history rail stays flush with the sidebar; other pages keep a readable cap,
               anchored to the same left edge, so the page title doesn't move between pages on a wide screen. */}
-          <div className={cx("w-full", pathname !== "/ask" && "max-w-[1480px]")}>
+          <div className={cx("w-full", pathname !== "/ask" && pageWidthCls)}>
             <ServerDownNotice />
             {/* Keyed by route so each page fades in on arrival; query-string changes within a page don't replay it. */}
             <div key={pathname} className="animate-fade-in">
@@ -329,7 +329,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }`}
               >
                 <span className={`flex h-6 w-10 items-center justify-center rounded-md ${active ? "bg-ink/[0.1] text-ink" : ""}`}>
-                  <NavIcon name={item.icon} className="h-[17px] w-[17px]" />
+                  <NavIcon name={item.icon} className="h-5 w-5" />
                 </span>
                 {item.label}
               </Link>

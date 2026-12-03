@@ -268,7 +268,7 @@ export function RichSelect({
                   onPointerEnter={() => !opt.disabled && setActiveIdx(idx)}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => choose(idx)}
-                  className={`flex cursor-pointer items-center justify-between gap-3 rounded px-2 py-1.5 text-base transition-colors ${
+                  className={`flex cursor-pointer items-center justify-between gap-3 rounded-sm px-2 py-1.5 text-base transition-colors ${
                     opt.disabled ? "cursor-not-allowed opacity-50" : ""
                   } ${isActive ? "bg-ink/[0.08] dark:bg-ink/[0.14]" : ""} text-ink`}
                 >

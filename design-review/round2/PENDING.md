@@ -1,4 +1,4 @@
-# What is still pending (after round 2, the button fix, Batches A, B and C, and parts 1–4 of Batch D)
+# What is still pending (after round 2, the button fix and Batches A to D)
 
 This list is every open item from the six round-2 reports, minus what was fixed since. Each item names the report and finding ID, so details, screenshots and file references can be found in `01`–`06`. Severity is the reviewer's: **High** = looks broken or blocks a task, **Med** = clearly below a polished product, **Low** = polish.
 
@@ -54,7 +54,7 @@ No round-2 High is still open.
 | Smooth scrolls respect reduced motion, spinners keep turning, distinct checks labels, link-opened datasets don't take focus | 05 L1–L4 |
 | Tests: WCAG 2.2 rules, no sideways scroll at 320/390px on any page, the 404 title | 05 Tests |
 
-**Batch D** (copy and polish), parts 1–4:
+**Batch D** (copy and polish), parts 1–5:
 
 | Item | Report |
 |---|---|
@@ -74,6 +74,8 @@ No round-2 High is still open.
 | Landing: the ledger's check on "Matches its 6 source rows"; stages that fade as a whole; the figure's button in its caption, which stops stating the answer when scattered; a question of your own scatters the example; short chip names on phones; a 44px hero field and footer links | 01 N1 (rest), M8, M3, N3, L4, L5 · 05 N9 |
 | Landing: a theme menu instead of a cycling icon; a dimmed page under the phone menu; even bar insets and a blurred strip; a footer with first steps instead of a repeated line | 01 M1, L8, L9, N5, R5 |
 | Landing cloud: round, jittered dots on one pitch for every example; no reseeding on resize; a resting finger lets it stop; reduced motion followed live; a calmer stream on phones; its comment matches what it does | 01 N2, N4, L7, Motion · 05 N6, L8 |
+| System: dead code removed (unused types and export, the orphaned comment, a duplicated focus shadow, now `shadow-composer-focus`); one 2px radius name; card-like boxes at `rounded-xl` and square share bars; one-off tints merged and the ladder documented; icons on a 12/14/16/20 scale with one stroke width; shell padding in variables, so the Ask rail no longer hard-codes it; named page widths; docs for skeletons, radii and the dark data colours | 06 N7, N8, N9, #4, #9–#12 |
+| Accessibility: dark field borders at 3.4:1 against their fill; Usage questions shortened by length rather than a line clamp, so extra text spacing hides nothing more | 05 L6, L7 |
 
 ---
 
@@ -103,22 +105,11 @@ Nothing open.
 
 ## 7. Accessibility across the app
 
-| # | Sev | What is wrong | Report |
-|---|---|---|---|
-| X4 | Low | Dark mode field borders are 2.93:1 against their fill | 05 L6 |
-| X5 | Low | With extra text spacing (WCAG 1.4.12), one clamped Usage question still clips on desktop | 05 L7 |
+Nothing open.
 
 ## 8. Design system and code
 
-| # | Sev | What is wrong | Report |
-|---|---|---|---|
-| C7 | Low | Docs drift: the skeleton radius, `rounded` vs `rounded-sm`, the dark data colours are undocumented | 06 N7, #4 |
-| C8 | Low | The stacked-table labels hard-code 12px and a shortened font list | 06 N8 (rest) |
-| C9 | Low | The Ask rail and the app shell depend on each other's padding | 06 N9 |
-| C10 | Low | Dead code: `ProviderStatus`/`ModelStatus`, the unused `inputBaseCls` export, an orphaned comment in `Logo.tsx`, a duplicated composer focus shadow | 06 #9 |
-| C11 | Low | Radius exceptions (pill meters, 4px card-like boxes) and 18 different ink opacities | 06 #10 |
-| C12 | Low | No named page widths; Settings is a 920px column in a 1,480px container | 06 #11 |
-| C13 | Low | Icons: connector glyphs at stroke 2.0 beside 1.75, one-off icon sizes | 06 #12 |
+Nothing open.
 
 ---
 
@@ -132,15 +123,14 @@ Nothing open.
 | Usage | 0 | 0 | 0 |
 | Settings and shell | 0 | 0 | 0 |
 | Landing | 0 | 0 | 0 |
-| Accessibility | 0 | 0 | 2 |
-| Design system and code | 0 | 0 | 7 |
-| **Total** | **0** | **0** | **9** |
+| Accessibility | 0 | 0 | 0 |
+| Design system and code | 0 | 0 | 0 |
+| **Total** | **0** | **0** | **0** |
 
-Before Batch D part 4: 0 / 1 / 23. Before Batch D part 3: 0 / 2 / 45. Before Batch D: 0 / 15 / 60. Before Batch C: 0 / 22 / 71. Before Batch B: 1 / 37 / 74. Round 2 found 4 High / 50 Med / 96 Low. Some rows here group two or three findings.
+Before Batch D part 5: 0 / 0 / 9. Before Batch D part 4: 0 / 1 / 23. Before Batch D part 3: 0 / 2 / 45. Before Batch D: 0 / 15 / 60. Before Batch C: 0 / 22 / 71. Before Batch B: 1 / 37 / 74. Round 2 found 4 High / 50 Med / 96 Low. Some rows here group two or three findings.
 
 ---
 
 ## Suggested order
 
-**Batch D: copy and polish** (what is left).
-- The design-system and accessibility leftovers (C7–C13, X4, X5).
+Nothing from round 2 is open. A third review round on the current build would be the way to find what is left.
