@@ -99,6 +99,28 @@ class TestParsersAndConnectors(unittest.TestCase):
         with self.assertRaises(SecurityPolicyError):
             validate_http_url("http://127.0.0.1:8080/api", policy)
 
+    def test_ssrf_metadata_embedded_in_ipv6_never_overridden_by_local_test_flag(self) -> None:
+        for ip in ("::a9fe:a9fe", "64:ff9b::a9fe:a9fe"):
+            with self.subTest(ip=ip), self.assertRaises(SecurityPolicyError):
+                validate_ip_address(ip, allow_private_local=True)
+
+    def test_ssrf_ipv4_embedded_in_ipv6_follows_ipv4_rules(self) -> None:
+        self.assertEqual(str(validate_ip_address("64:ff9b::808:808", allow_private_local=False)), "8.8.8.8")
+        with self.assertRaises(SecurityPolicyError):
+            validate_ip_address("64:ff9b::a00:1", allow_private_local=False)
+        self.assertEqual(str(validate_ip_address("64:ff9b::a00:1", allow_private_local=True)), "10.0.0.1")
+        self.assertEqual(str(validate_ip_address("::1", allow_private_local=True)), "::1")
+
+    def test_ssrf_local_use_nat64_prefix_never_overridden_by_local_test_flag(self) -> None:
+        for ip in (
+            "64:ff9b:1::a9fe:a9fe",
+            "64:ff9b:1:a9fe:a9:fe00::",
+            "64:ff9b:1:ffff:a9:fea9:fe00:0",
+            "64:ff9b:1::a00:5",
+        ):
+            with self.subTest(ip=ip), self.assertRaises(SecurityPolicyError):
+                validate_ip_address(ip, allow_private_local=True)
+
     def test_artifact_store_staging_publication_and_workspace_limits(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             store = LocalArtifactStore(td)
