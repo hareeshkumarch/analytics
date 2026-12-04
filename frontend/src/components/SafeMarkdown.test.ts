@@ -73,7 +73,7 @@ describe("SafeMarkdown", () => {
   it("renders source chips at a readable size with a 24px tap area", () => {
     const html = renderMd("Total was 50 [ev_0123456789ab].", true);
     expect(html).not.toContain("<sup");
-    expect(html).toMatch(/<button[^>]*class="[^"]*text-xs[^"]*after:-inset-\[3px\]/);
+    expect(html).toMatch(/<button[^>]*class="[^"]*h-4[^"]*text-xs[^"]*after:-inset-1/);
   });
 
   it("handles huge strings of unclosed delimiters in linear time", () => {

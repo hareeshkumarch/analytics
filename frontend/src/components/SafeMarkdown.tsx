@@ -27,7 +27,7 @@ function EvidenceChip({ id, suffix }: { id: string; suffix?: string }) {
   // chip is 18px tall so it doesn't stretch the line, and the ::after layer widens the tap area to 24px.
   if (!open) {
     return (
-      <span className="ml-0.5 align-[0.15em] text-xs font-medium text-secondary">
+      <span className="ml-0.5 align-[0.4em] text-xs font-medium text-secondary">
         {label}
         {suffix}
       </span>
@@ -39,8 +39,8 @@ function EvidenceChip({ id, suffix }: { id: string; suffix?: string }) {
       onClick={() => open(id)}
       aria-label={`Source ${label}: show the query and rows behind this figure`}
       title="Show the query and rows behind this figure"
-      // The hairline ring gives the chip an edge at rest: its soft fill alone is nearly the page colour in light theme.
-      className="relative ml-1 inline-flex h-[18px] min-w-[20px] items-center justify-center rounded-sm bg-accent-soft px-1 align-[0.15em] text-xs font-semibold leading-none text-accent transition-colors after:absolute after:-inset-[3px] after:content-[''] hover:bg-ink/[0.12] dark:hover:bg-ink/20"
+      // Raised like a footnote mark and small, so a sentence reads straight through it; the soft fill says it opens.
+      className="relative ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-sm bg-accent-soft px-[3px] align-[0.4em] text-xs font-semibold leading-none text-accent transition-colors after:absolute after:-inset-1 after:content-[''] hover:bg-ink/[0.12] dark:hover:bg-ink/20"
     >
       {label}
     </button>
@@ -498,7 +498,7 @@ export const SafeMarkdown = memo(function SafeMarkdown({ content, lead = false }
             case "lead":
               // 30em at 17px is the same width as the body's 34em at 15px.
               return (
-                <p key={key} className="!max-w-[30em] text-pretty text-lg leading-[1.6] text-ink [&_strong]:tabular-nums">
+                <p key={key} className="!max-w-[30em] text-pretty text-xl leading-[1.5] text-ink [&_strong]:tabular-nums">
                   {renderInline(b.text, key)}
                 </p>
               );

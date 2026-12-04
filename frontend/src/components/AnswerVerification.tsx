@@ -30,63 +30,81 @@ const STATUS_LABELS: Record<string, string> = {
   not_applicable: "Not applicable",
 };
 
-/** How far to trust a finished answer, shown beside its heading line so it is read before the answer itself. */
-export function OutcomeBadge({ outcome }: { outcome: string | null }) {
+function checkCounts(criteria: Criterion[]) {
+  // Criteria nobody reviewed (Quick mode has no evidence review) are reported apart from the checks that ran.
+  const unreviewed = criteria.filter((c) => c.status === "unreviewed").length;
+  return { passed: criteria.filter((c) => c.status === "verified").length, checked: criteria.length - unreviewed };
+}
+
+/** True when a check ran and didn't pass, so the list should be open from the start. */
+export function checksNeedALook(criteria: Criterion[]): boolean {
+  const { passed, checked } = checkCounts(criteria);
+  return passed < checked;
+}
+
+/**
+ * How far to trust a finished answer, on its heading line so it is read before the answer. When there are checks
+ * behind it, the badge is also the way to them: it opens and closes their list (`AnswerChecks`) under the heading.
+ */
+export function OutcomeBadge({
+  outcome,
+  criteria = [],
+  open = false,
+  onToggle,
+  controls,
+}: {
+  outcome: string | null;
+  criteria?: Criterion[];
+  open?: boolean;
+  onToggle?: () => void;
+  /** The id of the checks list this badge opens. */
+  controls?: string;
+}) {
   const shown = outcome ? OUTCOMES[outcome] : undefined;
   if (!shown) return null;
-  return (
+  const badge = (
     <Badge tone={shown.tone} dot>
       {shown.label}
     </Badge>
   );
+  if (!criteria.length || !onToggle) return badge;
+  const { passed, checked } = checkCounts(criteria);
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={open ? controls : undefined}
+      onClick={onToggle}
+      className={cx(
+        "-mr-1.5 inline-flex min-h-[32px] items-center gap-2 rounded-md px-1.5 text-xs text-secondary transition-colors hover:bg-ink/[0.04] hover:text-ink dark:hover:bg-ink/[0.07]",
+        coarseTallCls,
+      )}
+    >
+      {badge}
+      <span>{checked > 0 ? `${passed} of ${checked} checks` : "Not reviewed"}</span>
+      <Icon name="chevron-down" className={cx("h-3.5 w-3.5 transition-transform", open && "rotate-180")} />
+    </button>
+  );
 }
 
-/** The checks behind the answer's `OutcomeBadge`, folded under the answer; open by itself when any check didn't pass. */
-export function AnswerVerification({
-  outcome,
-  criteria,
-  label = "Answer checks",
-}: {
-  outcome: string | null;
-  criteria: Criterion[];
-  /** Names the region; give each answer in a thread its own ("Checks on answer 2"), so landmarks stay distinct. */
-  label?: string;
-}) {
-  if (!outcome || !OUTCOMES[outcome] || criteria.length === 0) return null;
-  const passed = criteria.filter((c) => c.status === "verified").length;
-  // Criteria nobody reviewed (Quick mode has no evidence review) are reported apart from the checks that ran.
-  const unreviewed = criteria.filter((c) => c.status === "unreviewed").length;
-  const checked = criteria.length - unreviewed;
+/** The checks behind an answer's badge, each with its result; opened from the badge. */
+export function AnswerChecks({ criteria, id, label }: { criteria: Criterion[]; id: string; label: string }) {
   return (
-    <section aria-label={label} className="mt-4">
-      <details open={passed < checked || undefined} className="group text-sm">
-        <summary className={cx("flex min-h-[32px] cursor-pointer list-none items-center gap-2 text-secondary hover:text-ink [&::-webkit-details-marker]:hidden", coarseTallCls)}>
-          {passed === checked && checked > 0 ? (
-            <Icon name="check" className="h-3.5 w-3.5 text-ok" strokeWidth={2.25} />
-          ) : (
-            <span aria-hidden="true" className="mx-[3px] h-2 w-2 rounded-full bg-warn-dot" />
-          )}
-          <span>
-            {passed} of {checked} checks passed
-            {unreviewed > 0 ? `, ${unreviewed} not reviewed` : ""}
-          </span>
-          <Icon name="chevron-down" className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
-        </summary>
-        <ul className="mt-1.5 animate-fade-in space-y-1">
-          {criteria.map((c) => (
-            // A fixed status column keeps every criterion starting at the same place.
-            <li key={c.criterion} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2">
-              <span className={`whitespace-nowrap ${c.status === "verified" ? "text-ok" : c.status === "failed" ? "text-err" : "text-secondary"}`}>
-                {STATUS_LABELS[c.status] ?? c.status}
-              </span>
-              <span className="text-body">
-                {c.criterion}
-                {c.detail ? <span className="text-secondary">. {c.detail}</span> : null}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </details>
+    <section id={id} aria-label={label} className="animate-fade-in rounded-lg bg-panel px-3.5 py-3 text-sm">
+      <ul className="space-y-1">
+        {criteria.map((c) => (
+          // A fixed status column keeps every criterion starting at the same place.
+          <li key={c.criterion} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2">
+            <span className={`whitespace-nowrap ${c.status === "verified" ? "text-ok" : c.status === "failed" ? "text-err" : "text-secondary"}`}>
+              {STATUS_LABELS[c.status] ?? c.status}
+            </span>
+            <span className="text-body">
+              {c.criterion}
+              {c.detail ? <span className="text-secondary">. {c.detail}</span> : null}
+            </span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

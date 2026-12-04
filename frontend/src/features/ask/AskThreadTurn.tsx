@@ -4,11 +4,11 @@ import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { AnswerCharts } from "@/components/AnswerCharts";
-import { AnswerVerification, OutcomeBadge } from "@/components/AnswerVerification";
+import { AnswerChecks, OutcomeBadge, checksNeedALook } from "@/components/AnswerVerification";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Icon } from "@/components/Icon";
 import { EvidenceContext, SafeMarkdown } from "@/components/SafeMarkdown";
-import { Badge, Details, Notice, Skeleton, Spinner, btn, btnSm, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls, textBtnLgCls } from "@/components/ui";
+import { Badge, Details, Notice, Skeleton, Spinner, btn, btnSm, cardCls, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls, textBtnLgCls } from "@/components/ui";
 import { AnswerMenu } from "@/features/ask/AnswerMenu";
 import {
   BUDGET_RESOURCES,
@@ -169,6 +169,13 @@ export function AskThreadTurn({
   const [copyError, setCopyError] = useState<string | null>(null);
   const [techOpen, setTechOpen] = useState(false);
   const techId = useId();
+  const checksId = useId();
+  // The checks open by themselves when one of them didn't pass; otherwise the badge opens them.
+  const needsLook = s.status === "completed" && checksNeedALook(s.criteria);
+  const [checksOpen, setChecksOpen] = useState(needsLook);
+  useEffect(() => {
+    if (needsLook) setChecksOpen(true);
+  }, [needsLook]);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const sourcesId = useId();
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
@@ -245,326 +252,333 @@ export function AskThreadTurn({
         aria-busy={isWorking}
         className="space-y-4"
       >
-        <div className="flex min-h-[32px] flex-wrap items-center justify-between gap-2.5">
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-secondary">
-            <span>{s.mode === "deep" ? "Deep investigation" : "Quick answer"}</span>
-            {dataset && <span>· {datasetLabel(dataset)} v{dataset.version}</span>}
-            {datasetRemoved && (
-              <>
-                <span aria-hidden="true">·</span>
-                <Badge tone="neutral">Removed dataset</Badge>
-              </>
-            )}
-            {s.createdAt && <span>· {relativeTime(s.createdAt)}</span>}
-          </span>
-          {s.status === "completed" ? (
-            <OutcomeBadge outcome={s.outcome} />
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={s.status === "failed" ? failureLook(s.error).tone : statusTone(s.status)} dot pulse={isWorking}>
-                {s.status === "failed" ? failureLook(s.error).label : statusLabel(s.status)}
-              </Badge>
-              {isBusy && s.runId && (
-                <button
-                  type="button"
-                  disabled={stopping}
-                  onClick={() => {
-                    setStopping(true);
-                    void Promise.resolve(onCancel(s)).finally(() => setStopping(false));
-                  }}
-                  className={btn.secondary}
-                >
-                  {stopping && <Spinner />}
-                  {stopping ? "Stopping…" : "Stop"}
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        {s.connectionLost && isBusy && (
-          <Notice
-            tone="warn"
-            title="Live updates stopped"
-            action={
-              <button type="button" className={btn.secondary} onClick={() => onReconnect(s)}>
-                Reconnect
-              </button>
-            }
-          >
-            The run may still be working. This page also checks its status every few seconds.
-          </Notice>
-        )}
-
-        {errorInfo && (
-          <Notice
-            tone={s.status !== "failed" ? "warn" : errorInfo.next === "retry" ? "err" : errorInfo.next === "rephrase" ? "neutral" : "warn"}
-            title={errorInfo.title}
-            action={
-              s.status !== "failed" ? undefined : errorInfo.next === "settings" ? (
-                <Link href="/settings" className={btn.secondary}>
-                  Open Settings
-                </Link>
-              ) : errorInfo.next === "data" ? (
-                <Link href="/data" className={btn.secondary}>
-                  Open Data
-                </Link>
-              ) : errorInfo.next === "quick" && canAsk && (dataset?.approved || fallbackSnapshot) ? (
+        {/* The answer is one card, from its heading line to its footer, like its pinned card on the Dashboard; the tables and the chart sit flat inside it. */}
+        <div className={cx(cardCls, "space-y-4 p-4 sm:p-5")}>
+          <div className="flex min-h-[32px] flex-wrap items-center justify-between gap-2.5">
+            <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-secondary">
+              <span>{s.mode === "deep" ? "Deep investigation" : "Quick answer"}</span>
+              {dataset && <span>· {datasetLabel(dataset)} v{dataset.version}</span>}
+              {datasetRemoved && (
                 <>
-                  <button type="button" className={btn.secondary} disabled={submitting} onClick={() => onRetry(s, "quick")}>
-                    Ask again in Quick mode
-                  </button>
-                  <Link href="/settings#answers" className={textBtnLgCls}>
-                    Spending limit
-                  </Link>
+                  <span aria-hidden="true">·</span>
+                  <Badge tone="neutral">Removed dataset</Badge>
                 </>
-              ) : errorInfo.next === "rephrase" ? (
-                <>
-                  <button type="button" className={btn.secondary} onClick={onAskDifferently}>
-                    Ask differently
-                  </button>
-                  {(dataset ?? fallbackSnapshot) && (
-                    <Link
-                      href={`/data?dataset=${encodeURIComponent((dataset ?? fallbackSnapshot)!.snapshot_id)}&tab=profile`}
-                      className={textBtnLgCls}
-                    >
-                      What&apos;s in {datasetLabel((dataset ?? fallbackSnapshot)!)}
-                    </Link>
-                  )}
-                </>
-              ) : errorInfo.next === "retry" && canAsk && (dataset?.approved || fallbackSnapshot) ? (
-                <button type="button" className={btn.secondary} disabled={submitting} onClick={() => onRetry(s)}>
-                  Retry question
-                </button>
-              ) : undefined
-            }
-          >
-            {errorInfo.hint}
-            {errorInfo.showRaw && (
-              <Details summary="What the server said" className="mt-1">
-                <p className="break-words text-xs">{s.error}</p>
-              </Details>
-            )}
-          </Notice>
-        )}
-
-        {timeLimited && (
-          <Notice tone="warn" title="Stopped at the time limit">
-            The answer may be incomplete. Try Quick mode or a narrower question.
-          </Notice>
-        )}
-        {budgetWarnings.length > 0 && (
-          <Notice tone="warn" title="This run is close to its budget">
-            {budgetWarnings
-              .map((e) => `${BUDGET_RESOURCES[String(e.payload.resource)] ?? String(e.payload.resource)}: ${Number(e.payload.used).toLocaleString()} of ${Number(e.payload.limit).toLocaleString()} used`)
-              .join(" · ")}
-            . Later steps may be skipped and the answer may be partial.
-          </Notice>
-        )}
-        {copyError && <Notice tone="err" title={copyError} />}
-
-        {isAwaitingInput && s.clarificationPrompt && (
-          <Notice tone="warn" title="A detail is needed to continue">
-            {s.clarificationPrompt} Answer in the box below.
-          </Notice>
-        )}
-
-        {isWorking && (
-          <RunProgress
-            events={s.events}
-            workspaceId={workspaceId}
-            runId={s.runId ?? null}
-            status={s.status}
-            mode={s.mode}
-            showInitial={!s.answer}
-          />
-        )}
-
-        {s.answer ? (
-          <ErrorBoundary title="This answer couldn't be formatted">
-            <EvidenceContext.Provider value={s.runId ? (evId) => onOpenEvidence(s.runId!, evId) : null}>
-              {/* While the answer streams in, a caret blinks after its last line (see .streaming-caret in globals.css). */}
-              <div className={cx(isWorking && "streaming-caret")}>
-                <SafeMarkdown content={s.answer} lead />
-              </div>
-              {/* What the answer leaves out, read with the answer rather than after the chart and checks. */}
-              {s.status === "completed" && s.limitations.length > 0 && (
-                <section aria-label="Limitations" className="mt-3 max-w-[34em] border-l-2 border-border-strong pl-3 text-base leading-relaxed text-body">
-                  <p className="font-medium text-ink">Keep in mind</p>
-                  {s.limitations.length === 1 ? (
-                    <p>{s.limitations[0]}</p>
-                  ) : (
-                    <ul className="list-disc space-y-0.5 pl-4">
-                      {s.limitations.map((lim, idx) => (
-                        <li key={idx}>{lim}</li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
               )}
-              {s.status === "completed" && <AnswerCharts charts={s.charts} />}
-            </EvidenceContext.Provider>
-            {s.status === "completed" && <AnswerVerification outcome={s.outcome} criteria={s.criteria} label={`Checks on answer ${turnIndex + 1}`} />}
-          </ErrorBoundary>
-        ) : (
-          isWorking && (
-            <div className="space-y-2.5" aria-hidden="true">
-              <Skeleton className="h-3 w-[86%]" />
-              <Skeleton className="h-3 w-[64%]" />
-              <Skeleton className="h-3 w-[72%]" />
-            </div>
-          )
-        )}
-
-        {/* One row ends every answer: its actions on the left, the technical-details toggle on the right. */}
-        {(canPin || canCopy || canDelete || hasTechDetails) && (
-          <div className="flex flex-wrap items-center gap-2">
-            <div ref={actionsRef} className="flex flex-wrap items-center gap-2">
-              {canPin &&
-                (pinnedRunIds.has(s.runId!) ? (
-                  <Link href="/dashboard" className={btn.secondary}>
-                    <Icon name="check" className="h-3.5 w-3.5 text-ok" strokeWidth={2.25} />
-                    Pinned · open Dashboard
-                  </Link>
-                ) : (
-                  <button type="button" onClick={() => onPin(s)} disabled={pinningRunId === s.runId} className={btn.secondary}>
-                    <Icon name="grid" className="h-3.5 w-3.5" />
-                    {pinningRunId === s.runId ? "Pinning…" : "Pin to Dashboard"}
-                  </button>
-                ))}
-              {confirmOpen ? (
-                <>
-                  <button type="button" onClick={() => onConfirmDelete(s)} className={dangerConfirmBtnCls}>
-                    Confirm delete
-                  </button>
+              {s.createdAt && <span>· {relativeTime(s.createdAt)}</span>}
+            </span>
+            {s.status === "completed" ? (
+              <OutcomeBadge outcome={s.outcome} criteria={s.criteria} open={checksOpen} onToggle={() => setChecksOpen((o) => !o)} controls={checksId} />
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone={s.status === "failed" ? failureLook(s.error).tone : statusTone(s.status)} dot pulse={isWorking}>
+                  {s.status === "failed" ? failureLook(s.error).label : statusLabel(s.status)}
+                </Badge>
+                {isBusy && s.runId && (
                   <button
-                    ref={cancelDeleteRef}
                     type="button"
+                    disabled={stopping}
                     onClick={() => {
-                      onCancelDelete();
-                      requestAnimationFrame(() => actionsRef.current?.querySelector<HTMLButtonElement>("[aria-haspopup='menu']")?.focus());
+                      setStopping(true);
+                      void Promise.resolve(onCancel(s)).finally(() => setStopping(false));
                     }}
                     className={btn.secondary}
                   >
-                    Keep it
+                    {stopping && <Spinner />}
+                    {stopping ? "Stopping…" : "Stop"}
                   </button>
-                </>
-              ) : (
-                (canCopy || canDelete) && (
-                  <AnswerMenu
-                    workspaceId={workspaceId}
-                    runId={canCopy ? s.runId : null}
-                    question={s.question}
-                    copied={copied}
-                    onCopy={canCopy ? () => void copyAnswer() : undefined}
-                    onDelete={canDelete ? () => onRequestDelete(s) : undefined}
-                  />
-                )
-              )}
-            </div>
-            {/* The sources and the technical details fold away on the right; the [n] chips in the text already open each source. */}
-            <div className="ml-auto flex flex-wrap items-center gap-x-3">
-              {sources.length > 0 && (
-                <button
-                  type="button"
-                  aria-expanded={sourcesOpen}
-                  aria-controls={sourcesOpen ? sourcesId : undefined}
-                  onClick={() => setSourcesOpen((open) => !open)}
-                  className={toggleCls}
-                >
-                  Sources ({sources.length})
-                  <Icon name="chevron-down" className={cx("h-3.5 w-3.5 transition-transform", sourcesOpen && "rotate-180")} />
-                </button>
-              )}
-              {hasTechDetails && (
-                <button
-                  type="button"
-                  aria-expanded={techOpen}
-                  aria-controls={techOpen ? techId : undefined}
-                  onClick={() => setTechOpen((open) => !open)}
-                  className={toggleCls}
-                >
-                  Technical details
-                  <Icon name="chevron-down" className={cx("h-3.5 w-3.5 transition-transform", techOpen && "rotate-180")} />
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {sourcesOpen && sources.length > 0 && (
-          <ul id={sourcesId} aria-label="Sources" className="flex animate-fade-in flex-wrap gap-1.5">
-            {sources.map((evt) => {
-              const p = evt.payload;
-              const evId = typeof p.evidence_id === "string" ? p.evidence_id : null;
-              const purpose = typeof p.purpose === "string" ? p.purpose.trim().replace(/\.$/, "") : "";
-              const cited = evId ? sourceNumbers.get(evId) : undefined;
-              const rows = p.row_count !== undefined ? Number(p.row_count) : null;
-              const label = `${cited ? `${cited}. ` : ""}${purpose || (OPERATION_LABELS[String(p.operation ?? "")] ?? "Query")}${
-                rows !== null ? ` · ${rows.toLocaleString()} row${rows === 1 ? "" : "s"}` : ""
-              }`;
-              return (
-                <li key={evt.event_id}>
-                  {evId && s.runId ? (
-                    <button type="button" onClick={() => onOpenEvidence(s.runId!, evId)} className={cx(btnSm.secondary, "font-normal")}>
-                      <span className="h-1.5 w-1.5 rounded-full bg-ok-dot" aria-hidden="true" />
-                      {label}
-                    </button>
-                  ) : (
-                    <span className="inline-flex min-h-[28px] items-center gap-1.5 rounded-md bg-panel px-2.5 text-sm text-secondary">
-                      <span className={cx("h-1.5 w-1.5 rounded-full", p.ok ? "bg-secondary" : "bg-err-dot")} aria-hidden="true" />
-                      {p.ok ? label : `${label} · failed (retried)`}
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-
-        {hasTechDetails && techOpen && (
-          <div id={techId} className="animate-fade-in">
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
-              {s.runId && (
-                <>
-                  <dt className="text-secondary">Run</dt>
-                  <dd className="break-all font-mono text-body">{s.runId}</dd>
-                </>
-              )}
-              {models.length > 0 && (
-                <>
-                  <dt className="text-secondary">Models</dt>
-                  <dd className="text-body">{models.join(", ")}</dd>
-                </>
-              )}
-              {route && (
-                <>
-                  <dt className="text-secondary">Path</dt>
-                  <dd className="text-body" title={typeof planEvent?.payload.route_reason === "string" ? planEvent.payload.route_reason : undefined}>
-                    {ROUTE_LABELS[route] ?? route}
-                  </dd>
-                </>
-              )}
-              <dt className="text-secondary">Events</dt>
-              <dd className="text-body">{s.events.length}</dd>
-            </dl>
-            {showSteps.length > 0 && (
-              <div className="mt-2 max-h-64 space-y-1 overflow-y-auto">
-                {showSteps.map((evt) => (
-                  <div key={evt.event_id} className="flex gap-2.5 rounded-sm bg-panel px-2.5 py-[7px] font-mono text-xs leading-relaxed">
-                    <span className="shrink-0 text-secondary">#{evt.sequence}</span>
-                    <span className="shrink-0 text-ink">{evt.type}</span>
-                    <span className="min-w-0 break-all text-secondary">
-                      {typeof evt.payload.task_id === "string" ? `${taskName(evt.payload.task_id)} ` : ""}
-                      {eventSummary(evt.payload)}
-                    </span>
-                  </div>
-                ))}
+                )}
               </div>
             )}
           </div>
-        )}
 
+          {s.status === "completed" && checksOpen && s.criteria.length > 0 && (
+            <AnswerChecks criteria={s.criteria} id={checksId} label={`Checks on answer ${turnIndex + 1}`} />
+          )}
+
+          {s.connectionLost && isBusy && (
+            <Notice
+              tone="warn"
+              title="Live updates stopped"
+              action={
+                <button type="button" className={btn.secondary} onClick={() => onReconnect(s)}>
+                  Reconnect
+                </button>
+              }
+            >
+              The run may still be working. This page also checks its status every few seconds.
+            </Notice>
+          )}
+
+          {errorInfo && (
+            <Notice
+              tone={s.status !== "failed" ? "warn" : errorInfo.next === "retry" ? "err" : errorInfo.next === "rephrase" ? "neutral" : "warn"}
+              title={errorInfo.title}
+              action={
+                s.status !== "failed" ? undefined : errorInfo.next === "settings" ? (
+                  <Link href="/settings" className={btn.secondary}>
+                    Open Settings
+                  </Link>
+                ) : errorInfo.next === "data" ? (
+                  <Link href="/data" className={btn.secondary}>
+                    Open Data
+                  </Link>
+                ) : errorInfo.next === "quick" && canAsk && (dataset?.approved || fallbackSnapshot) ? (
+                  <>
+                    <button type="button" className={btn.secondary} disabled={submitting} onClick={() => onRetry(s, "quick")}>
+                      Ask again in Quick mode
+                    </button>
+                    <Link href="/settings#answers" className={textBtnLgCls}>
+                      Spending limit
+                    </Link>
+                  </>
+                ) : errorInfo.next === "rephrase" ? (
+                  <>
+                    <button type="button" className={btn.secondary} onClick={onAskDifferently}>
+                      Ask differently
+                    </button>
+                    {(dataset ?? fallbackSnapshot) && (
+                      <Link
+                        href={`/data?dataset=${encodeURIComponent((dataset ?? fallbackSnapshot)!.snapshot_id)}&tab=profile`}
+                        className={textBtnLgCls}
+                      >
+                        What&apos;s in {datasetLabel((dataset ?? fallbackSnapshot)!)}
+                      </Link>
+                    )}
+                  </>
+                ) : errorInfo.next === "retry" && canAsk && (dataset?.approved || fallbackSnapshot) ? (
+                  <button type="button" className={btn.secondary} disabled={submitting} onClick={() => onRetry(s)}>
+                    Retry question
+                  </button>
+                ) : undefined
+              }
+            >
+              {errorInfo.hint}
+              {errorInfo.showRaw && (
+                <Details summary="What the server said" className="mt-1">
+                  <p className="break-words text-xs">{s.error}</p>
+                </Details>
+              )}
+            </Notice>
+          )}
+
+          {timeLimited && (
+            <Notice tone="warn" title="Stopped at the time limit">
+              The answer may be incomplete. Try Quick mode or a narrower question.
+            </Notice>
+          )}
+          {budgetWarnings.length > 0 && (
+            <Notice tone="warn" title="This run is close to its budget">
+              {budgetWarnings
+                .map((e) => `${BUDGET_RESOURCES[String(e.payload.resource)] ?? String(e.payload.resource)}: ${Number(e.payload.used).toLocaleString()} of ${Number(e.payload.limit).toLocaleString()} used`)
+                .join(" · ")}
+              . Later steps may be skipped and the answer may be partial.
+            </Notice>
+          )}
+          {copyError && <Notice tone="err" title={copyError} />}
+
+          {isAwaitingInput && s.clarificationPrompt && (
+            <Notice tone="warn" title="A detail is needed to continue">
+              {s.clarificationPrompt} Answer in the box below.
+            </Notice>
+          )}
+
+          {isWorking && (
+            <RunProgress
+              events={s.events}
+              workspaceId={workspaceId}
+              runId={s.runId ?? null}
+              status={s.status}
+              mode={s.mode}
+              showInitial={!s.answer}
+            />
+          )}
+
+          {s.answer ? (
+            <ErrorBoundary title="This answer couldn't be formatted">
+              <EvidenceContext.Provider value={s.runId ? (evId) => onOpenEvidence(s.runId!, evId) : null}>
+                {/* While the answer streams in, a caret blinks after its last line (see .streaming-caret in globals.css). */}
+                <div className={cx(isWorking && "streaming-caret")}>
+                  <SafeMarkdown content={s.answer} lead />
+                </div>
+                {/* What the answer leaves out, read with the answer rather than after the chart and checks. */}
+                {s.status === "completed" && s.limitations.length > 0 && (
+                  <section aria-label="Limitations" className="mt-3 max-w-[34em] border-l-2 border-border-strong pl-3 text-base leading-relaxed text-body">
+                    <p className="font-medium text-ink">Keep in mind</p>
+                    {s.limitations.length === 1 ? (
+                      <p>{s.limitations[0]}</p>
+                    ) : (
+                      <ul className="list-disc space-y-0.5 pl-4">
+                        {s.limitations.map((lim, idx) => (
+                          <li key={idx}>{lim}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                )}
+                {s.status === "completed" && <AnswerCharts charts={s.charts} />}
+              </EvidenceContext.Provider>
+            </ErrorBoundary>
+          ) : (
+            isWorking && (
+              <div className="space-y-2.5" aria-hidden="true">
+                <Skeleton className="h-3 w-[86%]" />
+                <Skeleton className="h-3 w-[64%]" />
+                <Skeleton className="h-3 w-[72%]" />
+              </div>
+            )
+          )}
+
+          {/* One row ends every answer: its actions on the left, the technical-details toggle on the right. */}
+          {(canPin || canCopy || canDelete || hasTechDetails) && (
+            <div className="flex flex-wrap items-center gap-2">
+              <div ref={actionsRef} className="flex flex-wrap items-center gap-2">
+                {canPin &&
+                  (pinnedRunIds.has(s.runId!) ? (
+                    <Link href="/dashboard" className={btn.secondary}>
+                      <Icon name="check" className="h-3.5 w-3.5 text-ok" strokeWidth={2.25} />
+                      Pinned · open Dashboard
+                    </Link>
+                  ) : (
+                    <button type="button" onClick={() => onPin(s)} disabled={pinningRunId === s.runId} className={btn.secondary}>
+                      <Icon name="grid" className="h-3.5 w-3.5" />
+                      {pinningRunId === s.runId ? "Pinning…" : "Pin to Dashboard"}
+                    </button>
+                  ))}
+                {confirmOpen ? (
+                  <>
+                    <button type="button" onClick={() => onConfirmDelete(s)} className={dangerConfirmBtnCls}>
+                      Confirm delete
+                    </button>
+                    <button
+                      ref={cancelDeleteRef}
+                      type="button"
+                      onClick={() => {
+                        onCancelDelete();
+                        requestAnimationFrame(() => actionsRef.current?.querySelector<HTMLButtonElement>("[aria-haspopup='menu']")?.focus());
+                      }}
+                      className={btn.secondary}
+                    >
+                      Keep it
+                    </button>
+                  </>
+                ) : (
+                  (canCopy || canDelete) && (
+                    <AnswerMenu
+                      workspaceId={workspaceId}
+                      runId={canCopy ? s.runId : null}
+                      question={s.question}
+                      copied={copied}
+                      onCopy={canCopy ? () => void copyAnswer() : undefined}
+                      onDelete={canDelete ? () => onRequestDelete(s) : undefined}
+                    />
+                  )
+                )}
+              </div>
+              {/* The sources and the technical details fold away on the right; the [n] chips in the text already open each source. */}
+              <div className="ml-auto flex flex-wrap items-center gap-x-3">
+                {sources.length > 0 && (
+                  <button
+                    type="button"
+                    aria-expanded={sourcesOpen}
+                    aria-controls={sourcesOpen ? sourcesId : undefined}
+                    onClick={() => setSourcesOpen((open) => !open)}
+                    className={toggleCls}
+                  >
+                    Sources ({sources.length})
+                    <Icon name="chevron-down" className={cx("h-3.5 w-3.5 transition-transform", sourcesOpen && "rotate-180")} />
+                  </button>
+                )}
+                {hasTechDetails && (
+                  <button
+                    type="button"
+                    aria-expanded={techOpen}
+                    aria-controls={techOpen ? techId : undefined}
+                    onClick={() => setTechOpen((open) => !open)}
+                    className={toggleCls}
+                  >
+                    Technical details
+                    <Icon name="chevron-down" className={cx("h-3.5 w-3.5 transition-transform", techOpen && "rotate-180")} />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {sourcesOpen && sources.length > 0 && (
+            <ul id={sourcesId} aria-label="Sources" className="flex animate-fade-in flex-wrap gap-1.5">
+              {sources.map((evt) => {
+                const p = evt.payload;
+                const evId = typeof p.evidence_id === "string" ? p.evidence_id : null;
+                const purpose = typeof p.purpose === "string" ? p.purpose.trim().replace(/\.$/, "") : "";
+                const cited = evId ? sourceNumbers.get(evId) : undefined;
+                const rows = p.row_count !== undefined ? Number(p.row_count) : null;
+                const label = `${cited ? `${cited}. ` : ""}${purpose || (OPERATION_LABELS[String(p.operation ?? "")] ?? "Query")}${
+                  rows !== null ? ` · ${rows.toLocaleString()} row${rows === 1 ? "" : "s"}` : ""
+                }`;
+                return (
+                  <li key={evt.event_id}>
+                    {evId && s.runId ? (
+                      <button type="button" onClick={() => onOpenEvidence(s.runId!, evId)} className={cx(btnSm.secondary, "font-normal")}>
+                        <span className="h-1.5 w-1.5 rounded-full bg-ok-dot" aria-hidden="true" />
+                        {label}
+                      </button>
+                    ) : (
+                      <span className="inline-flex min-h-[28px] items-center gap-1.5 rounded-md bg-panel px-2.5 text-sm text-secondary">
+                        <span className={cx("h-1.5 w-1.5 rounded-full", p.ok ? "bg-secondary" : "bg-err-dot")} aria-hidden="true" />
+                        {p.ok ? label : `${label} · failed (retried)`}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {hasTechDetails && techOpen && (
+            <div id={techId} className="animate-fade-in">
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+                {s.runId && (
+                  <>
+                    <dt className="text-secondary">Run</dt>
+                    <dd className="break-all font-mono text-body">{s.runId}</dd>
+                  </>
+                )}
+                {models.length > 0 && (
+                  <>
+                    <dt className="text-secondary">Models</dt>
+                    <dd className="text-body">{models.join(", ")}</dd>
+                  </>
+                )}
+                {route && (
+                  <>
+                    <dt className="text-secondary">Path</dt>
+                    <dd className="text-body" title={typeof planEvent?.payload.route_reason === "string" ? planEvent.payload.route_reason : undefined}>
+                      {ROUTE_LABELS[route] ?? route}
+                    </dd>
+                  </>
+                )}
+                <dt className="text-secondary">Events</dt>
+                <dd className="text-body">{s.events.length}</dd>
+              </dl>
+              {showSteps.length > 0 && (
+                <div className="mt-2 max-h-64 space-y-1 overflow-y-auto">
+                  {showSteps.map((evt) => (
+                    <div key={evt.event_id} className="flex gap-2.5 rounded-sm bg-panel px-2.5 py-[7px] font-mono text-xs leading-relaxed">
+                      <span className="shrink-0 text-secondary">#{evt.sequence}</span>
+                      <span className="shrink-0 text-ink">{evt.type}</span>
+                      <span className="min-w-0 break-all text-secondary">
+                        {typeof evt.payload.task_id === "string" ? `${taskName(evt.payload.task_id)} ` : ""}
+                        {eventSummary(evt.payload)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+
+        </div>
         {isLatestTurn && s.status === "completed" && s.runId && !datasetRemoved && s.followUps.length > 0 && (
           <section aria-label="Suggested follow-up questions" className="space-y-2 border-t border-border pt-4">
             <p className="text-xs text-secondary">Ask next</p>

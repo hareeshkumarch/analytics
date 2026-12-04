@@ -67,8 +67,8 @@ function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boo
   const tableId = `${chart.chart_id}-data`;
 
   return (
-    // On the Dashboard the card is the frame, so the chart doesn't draw a second one.
-    <figure className={small ? undefined : "rounded-xl border border-border bg-surface p-3.5"}>
+    // The answer's card (in Ask) or the pin's card (on the Dashboard) is the frame, so the chart doesn't draw a second one.
+    <figure>
       {(showTitle || keys.length > 1) && (
         <figcaption className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           {showTitle && <span className="text-sm font-medium text-ink">{chart.title}</span>}
@@ -149,7 +149,7 @@ export function AnswerCharts({ charts, small = false, contextTitle }: { charts?:
   if (!charts?.length) return null;
   const shown = small ? charts.slice(0, 1) : charts;
   return (
-    <div className={small ? undefined : shown.length > 1 ? "mt-4 grid gap-3 lg:grid-cols-2" : "mt-4"}>
+    <div className={small ? undefined : shown.length > 1 ? "mt-5 grid gap-6 lg:grid-cols-2" : "mt-5"}>
       {shown.map((chart) => (
         <ChartCard key={chart.chart_id} chart={chart} small={small} showTitle={!contextTitle || !sameTitle(chart.title, contextTitle)} />
       ))}

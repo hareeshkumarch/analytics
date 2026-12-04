@@ -12,7 +12,7 @@ Partly fixed. Postgres repositories are used for run records and answers, ordere
 - Idempotency keys and live event subscriber queues are process-local. Multiple API workers can accept duplicate requests; worker SSE uses polling of the shared event log.
 - API state dictionaries remain the source for some active lookups and fallback paths, which makes database and memory behavior diverge on partial persistence failures.
 - Provider credentials are encrypted in Postgres and loaded at startup, but are copied into the routing service's process-local key dictionary. Credential access remains coupled to private routing-service state.
-- Data now stores a hashed source descriptor-to-`source_id` mapping in `sessionStorage`, preserving versions across page reloads in the same browser session. Starting a new browser session can still create a new source instead of another version.
+- (Fixed) Importing the same source again, from any browser session, adds a version: the server derives the source id from the source's settings without secrets or the one-off upload id (`tests/test_reimport_versions.py`). Nothing is kept in the browser for it.
 
 ## Fix
 
