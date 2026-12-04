@@ -96,9 +96,6 @@ def _is_temporal(schema: TableSchema, field_id: str) -> bool:
 
 
 def validate_sql_ast(sql: str) -> None:
-    if ";" in sql.strip().rstrip(";"):
-        raise SecurityPolicyError("Multi-statement SQL is forbidden")
-
     try:
         import sqlglot
         from sqlglot import exp

@@ -78,6 +78,7 @@ class TestQueryIrAndAst(unittest.TestCase):
     def test_forbidden_sql_ast_nodes_rejected(self) -> None:
         bad_queries = [
             "SELECT * FROM orders; DROP TABLE orders",
+            "SELECT 1; DROP TABLE x",
             "ATTACH '/tmp/x.db' AS x",
             "COPY orders TO '/tmp/out.csv'",
             "SELECT * FROM read_csv_auto('/etc/passwd')",
