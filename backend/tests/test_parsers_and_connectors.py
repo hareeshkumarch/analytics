@@ -1,18 +1,29 @@
 import io
 import json
+import socket
 import sqlite3
+import ssl
+import struct
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock, patch
 
 import openpyxl
+import psycopg
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pymysql
+from psycopg.conninfo import conninfo_to_dict
+from pymysql.constants import CLIENT
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.adapters.connectors.destination_policy import DestinationPolicy, validate_http_url, validate_ip_address
+from app.adapters.connectors.mysql_connector import MySqlConnector
+from app.adapters.connectors.postgres_connector import PostgresConnector
 from app.adapters.connectors.sqlite_connector import UploadedSqliteConnector
 from app.adapters.parsers.csv_parser import CsvFileParser
 from app.adapters.parsers.json_parser import JsonFileParser
@@ -23,6 +34,35 @@ from app.application.ports.clock import SystemClock
 from app.application.ports.connectors import ExtractionRequest
 from app.domain.errors import SecurityPolicyError, ValidationError
 from app.domain.limits import DEFAULT_DATA_LIMITS
+
+
+class _RebindingResolver:
+    def __init__(self, first: tuple[str, ...], later: tuple[str, ...]) -> None:
+        self._answers = (first, later)
+        self.lookups: list[str] = []
+
+    def __call__(self, host: str, port: Any, *args: Any, **kwargs: Any) -> list[tuple[Any, ...]]:
+        answer = self._answers[min(len(self.lookups), 1)]
+        self.lookups.append(host)
+        return [
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", (ip, port, 0, 0))
+            if ":" in ip
+            else (socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port))
+            for ip in answer
+        ]
+
+
+def _mysql_greeting_offering_tls() -> bytes:
+    capabilities = CLIENT.PROTOCOL_41 | CLIENT.SECURE_CONNECTION | CLIENT.SSL
+    payload = (
+        b"\x0a8.0.36\x00"
+        + struct.pack("<I", 1)
+        + b"salt-one\x00"
+        + struct.pack("<HBHHB", capabilities, 45, 2, 0, 21)
+        + bytes(10)
+        + b"salt-two-xyz\x00"
+    )
+    return len(payload).to_bytes(3, "little") + b"\x00" + payload
 
 
 class TestParsersAndConnectors(unittest.TestCase):
@@ -86,6 +126,61 @@ class TestParsersAndConnectors(unittest.TestCase):
             conn2.close()
             with self.assertRaises(SecurityPolicyError):
                 connector.probe({"file_path": str(db_path)}, {})
+
+    def test_postgres_connects_only_to_the_addresses_the_policy_validated(self) -> None:
+        resolver = _RebindingResolver(first=("::ffff:93.184.216.34", "93.184.216.35"), later=("169.254.169.254",))
+        attempts: list[dict[str, Any]] = []
+
+        def stop_before_libpq(conninfo, **kwargs):
+            attempts.append(conninfo_to_dict(conninfo))
+            raise psycopg.OperationalError("stopped before connecting")
+
+        config = {"host": "db.example.com", "port": 5432, "database": "shop", "sslmode": "verify-full"}
+        with (
+            patch("socket.getaddrinfo", side_effect=resolver),
+            patch.object(psycopg.Connection, "_connect_gen", side_effect=stop_before_libpq),
+            self.assertRaises(psycopg.OperationalError),
+        ):
+            PostgresConnector(SystemClock())._connect(config, {"username": "u", "password": "p"})
+        self.assertEqual(
+            [(attempt["host"], attempt["hostaddr"]) for attempt in attempts],
+            [("db.example.com", "::ffff:93.184.216.34"), ("db.example.com", "93.184.216.35")],
+        )
+        self.assertEqual(resolver.lookups, ["db.example.com"])
+
+    def test_mysql_connects_only_to_the_addresses_the_policy_validated(self) -> None:
+        resolver = _RebindingResolver(first=("::ffff:93.184.216.34", "93.184.216.35"), later=("169.254.169.254",))
+        opened: list[tuple[str, int]] = []
+
+        def refuse_first_address(address, *args):
+            opened.append(address)
+            if len(opened) == 1:
+                raise ConnectionRefusedError(111, "Connection refused")
+            sock = MagicMock()
+            sock.makefile.return_value = io.BytesIO(_mysql_greeting_offering_tls())
+            return sock
+
+        config = {"host": "db.example.com", "port": 3306, "database": "shop", "tls_mode": "verify-full"}
+        with (
+            patch("socket.getaddrinfo", side_effect=resolver),
+            patch("socket.create_connection", side_effect=refuse_first_address),
+            patch.object(ssl.SSLContext, "wrap_socket", side_effect=ssl.SSLError("stopped before the TLS handshake")) as wrap_socket,
+            self.assertRaises(pymysql.err.OperationalError),
+        ):
+            MySqlConnector(SystemClock())._connect(config, {"username": "u", "password": "p"})
+        self.assertEqual(opened, [("::ffff:93.184.216.34", 3306), ("93.184.216.35", 3306)])
+        self.assertEqual(wrap_socket.call_args.kwargs["server_hostname"], "db.example.com")
+        self.assertEqual(resolver.lookups, ["db.example.com"])
+
+    def test_mysql_names_the_host_when_no_validated_address_answers(self) -> None:
+        resolver = _RebindingResolver(first=("93.184.216.34",), later=("169.254.169.254",))
+        config = {"host": "db.example.com", "port": 3306, "database": "shop"}
+        with (
+            patch("socket.getaddrinfo", side_effect=resolver),
+            patch("socket.create_connection", side_effect=ConnectionRefusedError(111, "Connection refused")),
+            self.assertRaisesRegex(pymysql.err.OperationalError, "Can't connect to MySQL server on 'db.example.com'"),
+        ):
+            MySqlConnector(SystemClock())._connect(config, {"username": "u", "password": "p"})
 
     def test_ssrf_metadata_never_overridden_by_local_test_flag(self) -> None:
         with self.assertRaises(SecurityPolicyError):

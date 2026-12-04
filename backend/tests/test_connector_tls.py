@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
+from app.adapters.connectors.destination_policy import ResolvedHost
 from app.adapters.connectors.mysql_connector import _tls_context
 from app.adapters.connectors.postgres_connector import PostgresConnector
 from app.adapters.connectors.tls import ca_pem_from
@@ -83,7 +84,8 @@ class TestPostgresRootCertificate(unittest.TestCase):
         self.assertFalse(os.path.exists(pinned["sslrootcert"]))
 
     def test_public_hosts_get_tls_by_default_and_refuse_plaintext(self) -> None:
-        with patch("app.adapters.connectors.postgres_connector.validate_and_resolve_host", return_value="93.184.216.34"):
+        public = ResolvedHost(addresses=("93.184.216.34",), effective_ip="93.184.216.34")
+        with patch("app.adapters.connectors.postgres_connector.validate_and_resolve_host", return_value=public):
             self.assertEqual(self._connect_kwargs("", host="db.example.com")["sslmode"], "require")
             for mode in ("disable", "allow", "prefer"):
                 with self.assertRaises(ValidationError):

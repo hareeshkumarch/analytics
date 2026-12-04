@@ -47,11 +47,17 @@ def validate_ip_address(ip_str: str, *, allow_private_local: bool) -> ipaddress.
     return ip
 
 
+@dataclass(frozen=True, slots=True)
+class ResolvedHost:
+    addresses: tuple[str, ...]
+    effective_ip: str
+
+
 def validate_and_resolve_host(
     host: str,
     port: int,
     policy: DestinationPolicy,
-) -> str:
+) -> ResolvedHost:
     if not host:
         raise SecurityPolicyError("Destination host cannot be empty")
     if policy.allowed_hosts and host.lower() not in {h.lower() for h in policy.allowed_hosts}:
@@ -72,7 +78,7 @@ def validate_and_resolve_host(
         addr = info[4][0]
         ip_obj = validate_ip_address(addr, allow_private_local=policy.allow_private_local_for_tests)
         validated_ips.append(str(ip_obj))
-    return validated_ips[0]
+    return ResolvedHost(addresses=tuple(info[4][0] for info in infos), effective_ip=validated_ips[0])
 
 
 def validate_http_url(url: str, policy: DestinationPolicy) -> tuple[str, str, int, str]:
@@ -84,6 +90,6 @@ def validate_http_url(url: str, policy: DestinationPolicy) -> tuple[str, str, in
         raise SecurityPolicyError(f"Unsupported URL scheme: {scheme!r}")
     host = parsed.hostname or ""
     port = parsed.port or (443 if scheme == "https" else 80)
-    resolved_ip = validate_and_resolve_host(host, port, policy)
+    resolved_ip = validate_and_resolve_host(host, port, policy).effective_ip
     origin = f"{scheme}://{host}:{port}"
     return origin, host, port, resolved_ip
