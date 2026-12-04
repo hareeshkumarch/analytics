@@ -45,7 +45,8 @@ class TestWorkerDiesAfterAStepSucceeded(unittest.TestCase):
         sf = sessionmaker(bind=engine)
         runs, events = PgRunRepository(sf), PgEventLog(sf)
         run_id = f"run_{uuid.uuid4().hex[:12]}"
-        runs.create_run(run_id=run_id, workspace_id="ws_crash", conversation_id=f"c_{run_id}", mode="quick", status="queued", question="Fees?")
+        # Deep, so the run has several steps and ends with the composer: the worker dies there, after steps succeeded.
+        runs.create_run(run_id=run_id, workspace_id="ws_crash", conversation_id=f"c_{run_id}", mode="deep", status="queued", question="Fees?")
         artifacts = tempfile.TemporaryDirectory()
         self.addCleanup(artifacts.cleanup)
 
