@@ -8,7 +8,7 @@ import { AnswerChecks, OutcomeBadge, checksNeedALook } from "@/components/Answer
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Icon } from "@/components/Icon";
 import { EvidenceContext, SafeMarkdown } from "@/components/SafeMarkdown";
-import { Badge, Details, Notice, Skeleton, Spinner, btn, btnSm, cardCls, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls, textBtnLgCls } from "@/components/ui";
+import { Badge, Details, Notice, Skeleton, Spinner, btn, btnSm, busyDotCls, cardCls, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls, textBtnLgCls } from "@/components/ui";
 import { AnswerMenu } from "@/features/ask/AnswerMenu";
 import {
   BUDGET_RESOURCES,
@@ -60,7 +60,7 @@ export function RunProgress({
     if (!showInitial) return null;
     return (
       <p className="flex items-center gap-2.5 text-sm text-secondary">
-        <span aria-hidden="true" className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-warn-dot" />
+        <span aria-hidden="true" className={cx("h-2 w-2 shrink-0 rounded-full", busyDotCls)} />
         <span>{status === "queued" ? "Queued…" : mode === "deep" ? "Planning the investigation…" : "Preparing query…"}</span>
       </p>
     );
@@ -79,7 +79,7 @@ export function RunProgress({
               aria-hidden="true"
               className={cx(
                 "mx-[3px] h-2 w-2 shrink-0 rounded-full",
-                st === "failed" ? "bg-err-dot" : st === "running" ? "animate-pulse bg-warn-dot" : "bg-border-strong",
+                st === "failed" ? "bg-err-dot" : st === "running" ? busyDotCls : "bg-border-strong",
               )}
             />
           )}
@@ -116,6 +116,7 @@ interface AskThreadTurnProps {
   isLatestTurn: boolean;
   snapshotsLoading: boolean;
   snapshotById: Map<string, SnapshotOut>;
+  threadSnapshotId: string | null;
   fallbackSnapshot: SnapshotOut | undefined;
   workspaceId: string;
   canAsk: boolean;
@@ -146,6 +147,7 @@ export function AskThreadTurn({
   isLatestTurn,
   snapshotsLoading,
   snapshotById,
+  threadSnapshotId,
   fallbackSnapshot,
   workspaceId,
   canAsk,
@@ -188,6 +190,8 @@ export function AskThreadTurn({
 
   const dataset = s.snapshotId ? snapshotById.get(s.snapshotId) : undefined;
   const datasetRemoved = Boolean(s.snapshotId) && !snapshotsLoading && !dataset;
+  // The thread header already names its dataset; a turn names one only when it differs.
+  const namesDataset = s.snapshotId !== threadSnapshotId;
   const isBusy = !isTerminal(s.status);
   const [stopping, setStopping] = useState(false);
   const isAwaitingInput = s.status === "awaiting_input";
@@ -257,8 +261,8 @@ export function AskThreadTurn({
           <div className="flex min-h-[32px] flex-wrap items-center justify-between gap-2.5">
             <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-secondary">
               <span>{s.mode === "deep" ? "Deep investigation" : "Quick answer"}</span>
-              {dataset && <span>· {datasetLabel(dataset)} v{dataset.version}</span>}
-              {datasetRemoved && (
+              {namesDataset && dataset && <span>· {datasetLabel(dataset)} v{dataset.version}</span>}
+              {namesDataset && datasetRemoved && (
                 <>
                   <span aria-hidden="true">·</span>
                   <Badge tone="neutral">Removed dataset</Badge>

@@ -202,11 +202,12 @@ export function failureLook(error: string | null): { label: string; tone: "err" 
   return { label: "Failed", tone: "err" };
 }
 
-export function statusTone(status: string): "ok" | "err" | "neutral" | "warn" {
+export function statusTone(status: string): "ok" | "err" | "neutral" | "warn" | "info" {
   if (status === "completed") return "ok";
   if (status === "failed") return "err";
   if (status === "cancelled") return "neutral";
-  return "warn";
+  if (status === "awaiting_input") return "warn";
+  return "info";
 }
 
 export function statusLabel(status: string): string {

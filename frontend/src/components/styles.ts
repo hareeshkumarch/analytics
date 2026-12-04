@@ -52,6 +52,9 @@ export const shellPadCls =
 export const pageWidthCls = "max-w-[1480px]";
 export const readingWidthCls = "max-w-[920px]";
 
+/** The dot of anything still in progress (queued, working, updating): grey and pulsing; amber is kept for "needs a look". */
+export const busyDotCls = "animate-pulse bg-secondary";
+
 /** On touch screens (a coarse pointer), makes a control at least 44px tall; mouse and trackpad sizes are unchanged. */
 export const coarseTallCls = "[@media(pointer:coarse)]:min-h-11";
 /** The same for a square icon-only control: 44 by 44 on touch screens. */

@@ -151,8 +151,9 @@ export function AskComposer({
           )}
         />
 
-        <div className="flex items-end justify-between gap-2.5">
-          <div className={cx("flex min-w-0 flex-1 flex-wrap items-center gap-2", setupPending && "hidden")}>
+        {/* On phones the controls and the send button share one wrapping row, so the dataset picker can run to the edge. */}
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:flex-nowrap sm:items-end sm:gap-2.5">
+          <div className={cx("flex min-w-0 flex-1 flex-wrap items-center gap-2", setupPending ? "hidden" : "max-sm:contents")}>
             <Segmented
               label="Run mode"
               value={runMode}

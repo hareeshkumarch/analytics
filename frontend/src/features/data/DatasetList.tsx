@@ -108,9 +108,15 @@ export function DatasetList({
                         {s.unavailable_tables?.length ? "Files missing" : "Needs approval"}
                       </span>
                     )}
-                    <span className="mt-0.5 block truncate text-xs text-secondary">
-                      {s.display_name ? `${datasetTables(s)} · ` : ""}v{s.version} · {s.total_rows.toLocaleString()} rows ·{" "}
-                      {relativeTime(s.created_at)}
+                    {/* Wraps to a second line between facts, never inside one, so the import's age is never cut off. */}
+                    <span className="mt-0.5 line-clamp-2 break-words text-xs text-secondary">
+                      {s.display_name ? `${datasetTables(s)} · ` : ""}
+                      {[`v${s.version}`, `${s.total_rows.toLocaleString()} rows`, relativeTime(s.created_at)].map((fact, i) => (
+                        <React.Fragment key={i}>
+                          {i > 0 && " · "}
+                          <span className="whitespace-nowrap">{fact}</span>
+                        </React.Fragment>
+                      ))}
                     </span>
                   </span>
                 </button>

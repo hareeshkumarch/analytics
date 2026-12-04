@@ -12,7 +12,7 @@ import { type RoutingPreset, useRoutingPolicy } from "@/lib/routing";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { EvidencePanel } from "@/features/ask/EvidencePanel";
 import { Icon } from "@/components/Icon";
-import { Badge, FilterChips, Notice, SearchInput, SkeletonRows, btn, btnSm, chipBtnCls, cx, navActiveCls, navIdleCls, pageTitleCls, popoverCls } from "@/components/ui";
+import { Badge, FilterChips, Notice, SearchInput, SkeletonRows, btn, btnSm, busyDotCls, chipBtnCls, cx, navActiveCls, navIdleCls, pageTitleCls, popoverCls } from "@/components/ui";
 import {
   datasetLabel,
   relativeTime,
@@ -83,7 +83,9 @@ const HistoryItem = React.memo(function HistoryItem({
         ? FAILURE_DOT[failureLook(error).tone]
         : isTerminal(status)
           ? null
-          : "animate-pulse bg-warn-dot";
+          : status === "awaiting_input"
+            ? "bg-warn-dot"
+            : busyDotCls;
   return (
     <button
       type="button"
@@ -853,7 +855,7 @@ export function AskView() {
               { value: "done", label: "Done", count: historyCounts.done },
               // "Running 0" is noise: the chip shows only while something is running, or while it is the filter.
               ...(historyCounts.running > 0 || historyFilter === "running" ? [{ value: "running" as const, label: "Running", count: historyCounts.running }] : []),
-              { value: "failed", label: "Failed", count: historyCounts.failed },
+              { value: "failed", label: "No answer", count: historyCounts.failed },
             ]}
           />
         </>
@@ -1055,6 +1057,7 @@ export function AskView() {
                   isLatestTurn={idx === activeThread.length - 1}
                   snapshotsLoading={snapshotsQuery.isLoading}
                   snapshotById={snapshotById}
+                  threadSnapshotId={active.snapshotId ?? null}
                   fallbackSnapshot={snapshot ?? undefined}
                   workspaceId={workspaceId}
                   canAsk={canAsk}

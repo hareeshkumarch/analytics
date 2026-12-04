@@ -76,6 +76,12 @@ describe("SafeMarkdown", () => {
     expect(html).toMatch(/<button[^>]*class="[^"]*h-4[^"]*text-xs[^"]*after:-inset-1/);
   });
 
+  it("keeps neighbouring source chips far enough apart that their tap areas don't overlap", () => {
+    const html = renderMd("Total was 50 [ev_0123456789ab, ev_0123456789ac][ev_0123456789ad] and 20 [ev_0123456789ae].", true);
+    const margins = [...html.matchAll(/<button[^>]*class="[^"]*\b(ml-[\w.]+)/g)].map((m) => m[1]);
+    expect(margins).toEqual(["ml-0.5", "ml-2", "ml-2", "ml-0.5"]);
+  });
+
   it("handles huge strings of unclosed delimiters in linear time", () => {
     const hostile = `${"[".repeat(20_000)} ${"*".repeat(20_000)} ${"`".repeat(20_000)}`;
     const start = performance.now();

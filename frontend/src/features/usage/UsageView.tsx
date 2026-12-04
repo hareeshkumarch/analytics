@@ -9,7 +9,7 @@ import { apiFetch, errorMessage } from "@/lib/api/client";
 import { RichSelect, RichOption } from "@/components/RichSelect";
 import { PageHeader } from "@/components/PageHeader";
 import { DataTable, SortDir } from "@/features/data/DataTable";
-import { Details, EmptyState, FilterChips, Notice, SearchInput, Skeleton, SkeletonRows, btn, btnSm, cardCls, cx, figureCls, sectionTitleCls } from "@/components/ui";
+import { Details, EmptyState, FilterChips, Notice, SearchInput, Skeleton, SkeletonRows, btn, btnSm, busyDotCls, cardCls, cx, figureCls, sectionTitleCls } from "@/components/ui";
 import { providerLabel, relativeTime, useServerDown, useWorkspace } from "@/lib/workspace";
 import { useWorkspaceSettings, zoneName, zoneOffsetMinutes } from "@/lib/workspaceSettings";
 import type { ModelUsageOut, RunUsageOut, ToolUsageOut, UsageOut } from "@/lib/api/types";
@@ -46,9 +46,9 @@ const statusDot = (tone: string) => <span aria-hidden="true" className={`h-2 w-2
 const STATUS_OPTIONS: RichOption[] = [
   { value: "all", label: "All statuses", sublabel: "Every question in the time window" },
   { value: "completed", label: "Completed", sublabel: "Finished with an answer", icon: statusDot("bg-ok-dot") },
-  { value: "running", label: "Running", sublabel: "Being answered now", icon: statusDot("bg-warn-dot") },
+  { value: "running", label: "Running", sublabel: "Being answered now", icon: statusDot("bg-secondary") },
   { value: "awaiting_input", label: "Needs input", sublabel: "Waiting for your clarification", icon: statusDot("bg-warn-dot") },
-  { value: "queued", label: "Queued", sublabel: "Waiting for a free slot", icon: statusDot("bg-warn-dot") },
+  { value: "queued", label: "Queued", sublabel: "Waiting for a free slot", icon: statusDot("bg-secondary") },
   { value: "failed", label: "Failed", sublabel: "Stopped with an error", icon: statusDot("bg-err-dot") },
   { value: "cancelled", label: "Cancelled", sublabel: "Stopped by someone", icon: statusDot("bg-secondary") },
 ];
@@ -67,9 +67,9 @@ const isMetric = (value: string): value is Metric => value === "tokens" || value
 const STATUS_DOT: Record<string, string> = {
   completed: "bg-ok-dot",
   failed: "bg-err-dot",
-  running: "bg-warn-dot",
+  running: busyDotCls,
   awaiting_input: "bg-warn-dot",
-  queued: "bg-warn-dot",
+  queued: busyDotCls,
   cancelled: "bg-secondary",
 };
 

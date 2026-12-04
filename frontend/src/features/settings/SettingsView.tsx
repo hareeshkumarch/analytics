@@ -862,17 +862,14 @@ export function SettingsView() {
               </div>
             )}
 
-            {/* Save and Discard appear once something here changes. The row keeps its height either way, so nothing below
-                it moves. */}
+            {/* Save stays in place, turned off until something here changes; Discard appears beside it then. */}
             {routing.data && (
-              <div className={cx("border-t pt-4", dirty || routing.updating ? "border-border" : "border-transparent")}>
+              <div className="border-t border-border pt-4">
                 <div className={cx("flex min-h-[32px] flex-wrap items-center gap-x-3 gap-y-2", coarseTallCls)}>
-                  {(dirty || routing.updating) && (
-                    <button type="submit" className={btn.primary} disabled={!canSaveRouting}>
-                      {routing.updating && <Spinner />}
-                      Save
-                    </button>
-                  )}
+                  <button type="submit" className={btn.primary} disabled={!canSaveRouting}>
+                    {routing.updating && <Spinner />}
+                    Save
+                  </button>
                   {dirty && (
                     <button
                       type="button"

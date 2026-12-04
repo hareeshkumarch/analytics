@@ -2,7 +2,7 @@
 
 import React, { createContext, memo, useContext, useMemo, useState } from "react";
 import { HScroll } from "@/components/HScroll";
-import { textBtnCls } from "@/components/ui";
+import { cx, textBtnCls } from "@/components/ui";
 import { citationNumbers, parseEvidenceCitation, splitLeadSentence } from "@/lib/text";
 
 const SAFE_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
@@ -19,12 +19,13 @@ function safeHref(href: string): string | null {
 export const EvidenceContext = createContext<((evidenceId: string) => void) | null>(null);
 const CitationNumbers = createContext<Map<string, number>>(new Map());
 
-function EvidenceChip({ id, suffix }: { id: string; suffix?: string }) {
+function EvidenceChip({ id, suffix, afterChip = false }: { id: string; suffix?: string; afterChip?: boolean }) {
   const open = useContext(EvidenceContext);
   const number = useContext(CitationNumbers).get(id) ?? 0;
   const label = number ? String(number) : "•";
   // Fixed 12px text rather than a <sup> scaled by em: a superscript of a scaled font came out near 7.5px. The
-  // chip is 18px tall so it doesn't stretch the line, and the ::after layer widens the tap area to 24px.
+  // chip is 16px tall so it doesn't stretch the line, and the ::after layer widens the tap area to 24px; a chip right
+  // after another starts 8px away, so the two tap areas meet without overlapping.
   if (!open) {
     return (
       <span className="ml-0.5 align-[0.4em] text-xs font-medium text-secondary">
@@ -40,7 +41,10 @@ function EvidenceChip({ id, suffix }: { id: string; suffix?: string }) {
       aria-label={`Source ${label}: show the query and rows behind this figure`}
       title="Show the query and rows behind this figure"
       // Raised like a footnote mark and small, so a sentence reads straight through it; the soft fill says it opens.
-      className="relative ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-sm bg-accent-soft px-[3px] align-[0.4em] text-xs font-semibold leading-none text-accent transition-colors after:absolute after:-inset-1 after:content-[''] hover:bg-ink/[0.12] dark:hover:bg-ink/20"
+      className={cx(
+        "relative inline-flex h-4 min-w-[16px] items-center justify-center rounded-sm bg-accent-soft px-[3px] align-[0.4em] text-xs font-semibold leading-none text-accent transition-colors after:absolute after:-inset-1 after:content-[''] hover:bg-ink/[0.12] dark:hover:bg-ink/20",
+        afterChip ? "ml-2" : "ml-0.5",
+      )}
     >
       {label}
     </button>
@@ -122,8 +126,11 @@ function renderInline(text: string, keyPrefix: string, depth = 0): React.ReactNo
       if (citation) {
         flushPlain(pos);
         const key = `${keyPrefix}-${seq++}`;
+        const followsChip = React.isValidElement(out.at(-1)) && (out.at(-1) as React.ReactElement).type === EvidenceChip;
         citation.ids.forEach((id, n) =>
-          out.push(<EvidenceChip key={`${key}-${n}`} id={id} suffix={n < citation.ids.length - 1 ? "," : undefined} />)
+          out.push(
+            <EvidenceChip key={`${key}-${n}`} id={id} suffix={n < citation.ids.length - 1 ? "," : undefined} afterChip={n > 0 || followsChip} />,
+          )
         );
         pos = citation.end;
         plainStart = pos;
