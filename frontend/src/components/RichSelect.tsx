@@ -19,6 +19,8 @@ interface RichSelectProps {
   hint?: string;
   ariaLabel?: string;
   searchable?: boolean;
+  /** Called as the list opens, so a long list can be built only then (the options until then need the selected one). */
+  onOpen?: () => void;
 }
 
 export function RichSelect({
@@ -33,6 +35,7 @@ export function RichSelect({
   hint,
   ariaLabel,
   searchable = false,
+  onOpen,
 }: RichSelectProps) {
   const id = useId();
   const nameText = label ?? ariaLabel;
@@ -74,10 +77,16 @@ export function RichSelect({
 
   function openList() {
     if (disabled || options.length === 0) return;
+    onOpen?.();
     setQuery("");
     setActiveIdx(selectedIdx >= 0 ? selectedIdx : firstEnabled(options, -1, 1));
     setOpen(true);
   }
+
+  // When the options grow as the list opens (onOpen), the selected one has moved: start from it again.
+  useEffect(() => {
+    if (open && !query && selectedIdx >= 0) setActiveIdx(selectedIdx);
+  }, [open, query, selectedIdx]);
 
   function search(next: string) {
     setQuery(next);

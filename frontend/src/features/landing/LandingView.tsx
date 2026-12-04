@@ -97,7 +97,7 @@ const QUESTIONS = [
   },
   {
     q: "What does a question cost?",
-    a: "You pay your AI provider directly, at their prices. Deep questions make more model calls than Quick ones, so they cost more; set a cost cap per question in Settings and a question stops before it would go over.",
+    a: "You pay your AI provider directly, at their prices. Deep questions add a cross-check and a review step, so they make more model calls and cost more; set a cost cap per question in Settings and a question stops before it would go over.",
   },
   {
     q: "What kinds of questions can I ask?",

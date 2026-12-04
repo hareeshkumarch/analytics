@@ -3,8 +3,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import dynamic from "next/dynamic";
 import { anyText, useUrlState } from "@/lib/url";
+import { lazyModule } from "@/lib/lazyModule";
 import { apiFetch, errorMessage } from "@/lib/api/client";
 import { RichSelect, RichOption } from "@/components/RichSelect";
 import { PageHeader } from "@/components/PageHeader";
@@ -23,10 +23,7 @@ type Metric = "tokens" | "cost" | "runs";
 type RunSortKey = "when" | "calls" | "tokens" | "cost";
 
 
-const UsageBarChart = dynamic(() => import("@/features/usage/UsageBarChart").then((m) => m.UsageBarChart), {
-  ssr: false,
-  loading: () => <Skeleton className="h-full w-full" />,
-});
+const usageBarChart = lazyModule(() => import("@/features/usage/UsageBarChart"));
 const REFRESH_MS = 15000;
 
 const WINDOW_OPTIONS: { value: WindowKey; label: string }[] = [
@@ -383,6 +380,7 @@ function bucketRuns(runs: RunUsageItem[], windowKey: WindowKey, offset: number) 
 }
 
 export function UsageView() {
+  const UsageBarChart = usageBarChart.useModule()?.UsageBarChart;
   const ws = useWorkspace();
   const serverDown = useServerDown();
   const settings = useWorkspaceSettings(ws.id);
@@ -641,13 +639,17 @@ export function UsageView() {
                 <div className="flex h-56 items-center justify-center rounded-lg bg-panel text-base text-secondary">No questions in this time window.</div>
               ) : (
                 <div className="h-56 w-full" role="img" aria-label={`${metricLabel} per ${windowFilter === "24h" ? "hour" : "day"}; the table below lists every run.`}>
-                  <UsageBarChart
-                    data={chartData}
-                    dataKey={metric}
-                    seriesLabel={metricLabel}
-                    formatAxis={(v) => (metric === "cost" ? formatAxisCost(v) : compact.format(v))}
-                    formatValue={(v) => (metric === "cost" ? formatCost(v) : v.toLocaleString())}
-                  />
+                  {UsageBarChart ? (
+                    <UsageBarChart
+                      data={chartData}
+                      dataKey={metric}
+                      seriesLabel={metricLabel}
+                      formatAxis={(v) => (metric === "cost" ? formatAxisCost(v) : compact.format(v))}
+                      formatValue={(v) => (metric === "cost" ? formatCost(v) : v.toLocaleString())}
+                    />
+                  ) : (
+                    <Skeleton className="h-full w-full" />
+                  )}
                 </div>
               )}
             </section>

@@ -7,9 +7,9 @@ import { RichSelect } from "@/components/RichSelect";
 import { toast } from "@/lib/toast";
 import { deviceTimeZone, timeZoneOptions, useWorkspaceSettings, zoneName } from "@/lib/workspaceSettings";
 
-function zoneOptions(current: string | undefined) {
+function zoneOptions(zones: string[]) {
   const device = deviceTimeZone();
-  return timeZoneOptions(current).map((zone) => ({
+  return zones.map((zone) => ({
     value: zone,
     ...zoneName(zone),
     badge: zone === device && zone !== "UTC" ? "Your time zone" : undefined,
@@ -21,7 +21,12 @@ export function BusinessTimezone({ workspaceId }: { workspaceId: string }) {
   const [error, setError] = useState<string | null>(null);
   const id = useId();
   const current = settings.data?.business_timezone;
-  const options = useMemo(() => (settings.data ? zoneOptions(current) : []), [settings.data, current]);
+  // Naming all ~400 zones takes a noticeable moment, so until the list is opened it holds only the zone in use.
+  const [listed, setListed] = useState(false);
+  const options = useMemo(
+    () => (!settings.data ? [] : zoneOptions(listed || !current ? timeZoneOptions(current) : [current])),
+    [settings.data, current, listed],
+  );
   return (
     <section aria-labelledby={`${id}-title`} className={cx(cardCls, "space-y-4 p-5 sm:p-6")}>
       <div className="flex items-start justify-between gap-3">
@@ -43,6 +48,7 @@ export function BusinessTimezone({ workspaceId }: { workspaceId: string }) {
         placeholder={settings.isLoading ? "Loading…" : "Unavailable"}
         disabled={!settings.data || settings.saving}
         options={options}
+        onOpen={() => setListed(true)}
         onChange={(zone) => {
           setError(null);
           settings.save(

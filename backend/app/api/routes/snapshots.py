@@ -1,6 +1,8 @@
 import asyncio
 import logging
+import threading
 import uuid
+from collections import OrderedDict
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
@@ -15,6 +17,7 @@ from app.api.schemas import (
     UpdateSemanticsRequest,
 )
 from app.application.services.profiling import detect_currency, profile_arrow_table
+from app.domain.models import ColumnProfile
 from app.application.services.semantic_metrics import new_metric_id, readable_expression
 from app.domain.query_ir import (
     AggregateFunction,
@@ -94,6 +97,9 @@ def _table_or_first(snap: dict[str, Any], table: str | None) -> str:
     return str(tables[0])
 
 
+PROFILE_CACHE_TABLES = 64
+
+
 def register(ctx: ApiContext) -> APIRouter:
     router = APIRouter()
     app = ctx.app
@@ -123,12 +129,26 @@ def register(ctx: ApiContext) -> APIRouter:
         items.sort(key=lambda s: str(s.get("created_at") or ""), reverse=True)
         return {"snapshots": items}
 
+    # A snapshot never changes, so a table's column figures are worked out once and kept (the most recent few).
+    profile_cache: OrderedDict[tuple[str, str, bool], tuple[ColumnProfile, ...]] = OrderedDict()
+    profile_lock = threading.Lock()
+
     @router.get("/api/v1/workspaces/{workspace_id}/snapshots/{snapshot_id}/profile")
     def profile_snapshot(workspace_id: str, snapshot_id: str, table: str | None = None) -> dict[str, Any]:
         snap = _get_workspace_snapshot(workspace_id, snapshot_id)
         table = _table_or_first(snap, table)
-        arrow_table = _get_query_engine().load_table(snap, table)
-        profiles = profile_arrow_table(arrow_table, is_sampled=bool(snap.get("is_sampled", False)))
+        key = (snapshot_id, table, bool(snap.get("is_sampled", False)))
+        with profile_lock:
+            profiles = profile_cache.get(key)
+            if profiles is not None:
+                profile_cache.move_to_end(key)
+        if profiles is None:
+            arrow_table = _get_query_engine().load_table(snap, table)
+            profiles = profile_arrow_table(arrow_table, is_sampled=key[2])
+            with profile_lock:
+                profile_cache[key] = profiles
+                while len(profile_cache) > PROFILE_CACHE_TABLES:
+                    profile_cache.popitem(last=False)
         return {
             "snapshot_id": snapshot_id,
             "table": table,
@@ -307,6 +327,9 @@ def register(ctx: ApiContext) -> APIRouter:
         app.state.snapshots.pop(snapshot_id, None)
         app.state.semantics.pop(snapshot_id, None)
         _get_query_engine().forget_snapshot(snapshot_id)
+        with profile_lock:
+            for key in [k for k in profile_cache if k[0] == snapshot_id]:
+                del profile_cache[key]
         return {"snapshot_id": snapshot_id, "deleted": True}
 
     ctx.approve_semantics = approve_semantics

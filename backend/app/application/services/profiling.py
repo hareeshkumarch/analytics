@@ -2,6 +2,7 @@ import json
 import re
 
 import pyarrow as pa
+import pyarrow.compute as pc
 
 from app.domain.models import ColumnProfile, ColumnSchema, MetricDefinition, TableSchema
 
@@ -84,25 +85,46 @@ def _profile_key(value: object) -> object:
         return repr(value)
 
 
+def _profile_values(column: pa.ChunkedArray) -> tuple[int, int, str | None, str | None]:
+    """Null count, distinct count and range, value by value: for nested values Arrow can't compare."""
+    values = column.to_pylist()
+    non_null = [v for v in values if v is not None]
+    distinct_count = len({_profile_key(value) for value in non_null})
+    try:
+        min_value = str(min(non_null)) if non_null else None
+        max_value = str(max(non_null)) if non_null else None
+    except TypeError:
+        ordered_values = sorted(str(value) for value in non_null)
+        min_value = ordered_values[0] if ordered_values else None
+        max_value = ordered_values[-1] if ordered_values else None
+    return len(values) - len(non_null), distinct_count, min_value, max_value
+
+
+def _profile_arrow(column: pa.ChunkedArray) -> tuple[int, int, str | None, str | None]:
+    """The same figures computed inside Arrow, without turning every value into a Python object."""
+    distinct_count = int(pc.count_distinct(column, mode="only_valid").as_py())
+    extremes = pc.min_max(column)
+    low, high = extremes["min"].as_py(), extremes["max"].as_py()
+    return column.null_count, distinct_count, None if low is None else str(low), None if high is None else str(high)
+
+
 def profile_arrow_table(table: pa.Table, is_sampled: bool = False) -> tuple[ColumnProfile, ...]:
     profiles: list[ColumnProfile] = []
     for col_name in table.column_names:
-        values = table[col_name].to_pylist()
-        non_null = [v for v in values if v is not None]
-        distinct_count = len({_profile_key(value) for value in non_null})
+        column = table[col_name]
+        plain = not (pa.types.is_nested(column.type) or pa.types.is_dictionary(column.type) or pa.types.is_null(column.type))
         try:
-            min_value = str(min(non_null)) if non_null else None
-            max_value = str(max(non_null)) if non_null else None
-        except TypeError:
-            ordered_values = sorted(str(value) for value in non_null)
-            min_value = ordered_values[0] if ordered_values else None
-            max_value = ordered_values[-1] if ordered_values else None
+            null_count, distinct_count, min_value, max_value = (
+                _profile_arrow(column) if plain else _profile_values(column)
+            )
+        except (pa.ArrowNotImplementedError, pa.ArrowInvalid, pa.ArrowTypeError):
+            null_count, distinct_count, min_value, max_value = _profile_values(column)
         profiles.append(
             ColumnProfile(
                 column_name=col_name,
-                null_count=len(values) - len(non_null),
+                null_count=null_count,
                 distinct_count=distinct_count,
-                duplicate_count=max(0, len(non_null) - distinct_count),
+                duplicate_count=max(0, len(column) - null_count - distinct_count),
                 min_value=min_value,
                 max_value=max_value,
                 is_sampled=is_sampled,

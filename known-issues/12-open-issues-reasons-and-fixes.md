@@ -172,9 +172,10 @@ The **UX** tag marks items that users directly notice.
 - **Reason:** Several `async def` endpoints make synchronous SQLAlchemy calls, and events are persisted under the global lock with no `lock_timeout`.
 - **How to fix:** Use plain `def` endpoints or `asyncio.to_thread`, persist events outside the lock, and set `lock_timeout` and `statement_timeout`.
 
-### #25 Any localhost app can call the API (authentication)
-- **Reason:** `allow_origin_regex` accepts every `localhost` / `127.0.0.1` port.
-- **How to fix:** Allow exact origins only, and require a per-install token header on mutating routes.
+### #25 Any localhost app can call the API (authentication) (fixed for browsers)
+- **Status (2026-12-04):** CORS allows an exact list of origins (`CORS_ALLOW_ORIGINS`, default the app's own four addresses); a pattern applies only if `CORS_ALLOW_ORIGIN_REGEX` is set. Writes (`POST`/`PUT`/`PATCH`/`DELETE`) from any other origin, another localhost port included, get `403 forbidden_origin`; a non-local `Host` header gets `forbidden_host` (DNS rebinding); a request from an internet address gets `forbidden_client`. Tests: `test_audit_fixes.py` (`TestCrossSiteWritesAreRefused`), `test_api_and_infra.py`.
+- **Accepted, not built:** a per-install token on writes. It would only stop other programs running as the same user on the same machine, which can read a token file as easily as the app can, and it would need passing through Caddy and the frontend. Revisit with multi-user or remote access (the same work as #26's per-workspace keys).
+- **Reason:** `allow_origin_regex` accepted every `localhost` / `127.0.0.1` port.
 
 ### #26 Provider key handling (partly fixed)
 - **Status (2026-11-25):** `APP_MASTER_KEY` accepts a comma-separated list (newest first, read by `MultiFernet`), `make rotate-keys` (`python -m app.jobs.rotate_credentials`) re-encrypts saved keys with the newest one, and a saved key that can't be decrypted is reported as `key_status: needs_key` ("Needs a key" in Settings) instead of Ready. Still open: per-workspace key lookup, which belongs with the multi-workspace/authentication work.

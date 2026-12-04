@@ -1,20 +1,22 @@
 "use client";
 
 import React, { useContext, useMemo, useState } from "react";
-import dynamic from "next/dynamic";
 import type { ChartOut } from "@/lib/api/types";
 import { HScroll } from "@/components/HScroll";
 import { EvidenceContext } from "@/components/SafeMarkdown";
 import { Skeleton, tableHeadCls, textBtnCls } from "@/components/ui";
 import { columnTitle, dateFormats, dateUnit, fillMissingDays } from "@/lib/chart";
+import { lazyModule } from "@/lib/lazyModule";
 import { useThemeColor } from "@/lib/theme";
 
 export type AnswerChart = ChartOut;
 
-const ChartPlot = dynamic(() => import("@/components/ChartPlot").then((m) => m.ChartPlot), {
-  ssr: false,
-  loading: () => <Skeleton className="h-full w-full" />,
-});
+const chartPlot = lazyModule(() => import("@/components/ChartPlot"));
+
+/** Starts downloading the chart code now, for a page whose charts would otherwise wait for its data first. */
+export function preloadCharts() {
+  void chartPlot.preload();
+}
 
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumSignificantDigits: 3 });
 const full = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
@@ -40,6 +42,7 @@ function numberFormats(currency: string | null | undefined, whole: boolean): Num
 }
 
 function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boolean; showTitle: boolean }) {
+  const ChartPlot = chartPlot.useModule()?.ChartPlot;
   const openEvidence = useContext(EvidenceContext);
   const [showData, setShowData] = useState(false);
   const whole = chart.rows.every((row) => row.slice(1).every((v) => typeof v !== "number" || Number.isInteger(v)));
@@ -82,7 +85,11 @@ function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boo
         </figcaption>
       )}
       <div className={small ? "h-36 w-full" : "h-52 w-full"} role="img" aria-label={label}>
-        <ChartPlot chart={chart} data={data} keys={keys} names={names} colors={palette} formats={formats} dates={dates} points={points.length} />
+        {ChartPlot ? (
+          <ChartPlot chart={chart} data={data} keys={keys} names={names} colors={palette} formats={formats} dates={dates} points={points.length} />
+        ) : (
+          <Skeleton className="h-full w-full" />
+        )}
       </div>
       {/* One footer row: the data behind the chart, and the query it came from. */}
       {(!small || openEvidence || chart.truncated) && (

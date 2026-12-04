@@ -65,6 +65,11 @@ class TestCrossSiteWritesAreRefused(unittest.TestCase):
         # Sandboxed frames and file:// pages send the literal origin "null".
         self.assertEqual(self._upload("null"), 403)
 
+    def test_a_page_from_another_app_on_this_machine_cannot_write(self) -> None:
+        for origin in ("http://localhost:5173", "http://127.0.0.1:3001", "http://[::1]:8080"):
+            with self.subTest(origin=origin):
+                self.assertEqual(self._upload(origin), 403)
+
     def test_the_app_itself_scripts_and_reads_still_work(self) -> None:
         self.assertEqual(self._upload("http://127.0.0.1:3000"), 201)
         self.assertEqual(self._upload("http://localhost:8080/"), 201)

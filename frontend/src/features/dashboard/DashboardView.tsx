@@ -8,7 +8,7 @@ import { apiFetch, errorMessage } from "@/lib/api/client";
 import { EXPORT_FORMATS, downloadAnswerExport, type ExportFormat } from "@/lib/exportAnswer";
 import { anyText, useUrlState } from "@/lib/url";
 import { ActionMenu } from "@/components/ActionMenu";
-import { AnswerCharts } from "@/components/AnswerCharts";
+import { AnswerCharts, preloadCharts } from "@/components/AnswerCharts";
 import { ConnectorLogo, logoIdForFamily } from "@/components/ConnectorLogo";
 import { Icon } from "@/components/Icon";
 import { PageHeader } from "@/components/PageHeader";
@@ -116,6 +116,7 @@ const SORT_OPTIONS: RichOption[] = [
 ];
 
 export function DashboardView() {
+  useEffect(preloadCharts, []);
   const ws = useWorkspace();
   const qc = useQueryClient();
   const health = useHealth();
