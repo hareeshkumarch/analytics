@@ -166,6 +166,7 @@ def _default_plan(
     snapshot_id: str,
     semantic_version_id: str,
     revision: int = 1,
+    table_count: int = 2,
 ) -> PlanDAG:
     tasks = [
         TaskNode(
@@ -182,8 +183,9 @@ def _default_plan(
         )
     ]
     if mode == RunMode.DEEP:
-        tasks.extend(
-            [
+        # Reconciliation matches two tables or sources against each other, so a one-table dataset has nothing for it.
+        if table_count > 1:
+            tasks.append(
                 TaskNode(
                     task_id="t1_reconcile",
                     kind="reconciliation_specialist",
@@ -195,20 +197,22 @@ def _default_plan(
                     result_schema="reconciliation_result_v1",
                     priority=2,
                     acceptance_criteria=_DEFAULT_ACCEPTANCE["reconciliation_specialist"],
-                ),
-                TaskNode(
-                    task_id="t2_review",
-                    kind="evidence_reviewer",
-                    objective="Review the earlier findings: check units, currencies and conflicting figures, re-query anything doubtful, and state what is reliable.",
-                    dependencies=("t1_analyze", "t1_reconcile"),
-                    snapshot_id=snapshot_id,
-                    semantic_version_id=semantic_version_id,
-                    required_inputs=("t1_analyze", "t1_reconcile"),
-                    result_schema="review_result_v1",
-                    priority=1,
-                    acceptance_criteria=_DEFAULT_ACCEPTANCE["evidence_reviewer"],
-                ),
-            ]
+                )
+            )
+        analytical = tuple(task.task_id for task in tasks)
+        tasks.append(
+            TaskNode(
+                task_id="t2_review",
+                kind="evidence_reviewer",
+                objective="Review the earlier findings: check units, currencies and conflicting figures, re-query anything doubtful, and state what is reliable.",
+                dependencies=analytical,
+                snapshot_id=snapshot_id,
+                semantic_version_id=semantic_version_id,
+                required_inputs=analytical,
+                result_schema="review_result_v1",
+                priority=1,
+                acceptance_criteria=_DEFAULT_ACCEPTANCE["evidence_reviewer"],
+            )
         )
     return PlanDAG(
         revision=revision,
@@ -302,6 +306,7 @@ def _plan_from_agent(
     revision: int,
     max_tasks: int,
     clarification_answered: bool,
+    table_count: int = 2,
 ) -> tuple[PlanDAG, bool, list[str]]:
     try:
         draft = _parse_json_object(text)
@@ -383,7 +388,7 @@ def _plan_from_agent(
     except ClarificationRequired:
         raise
     except (TypeError, ValueError, json.JSONDecodeError):
-        return _default_plan(question, mode, snapshot_id, semantic_version_id, revision), True, []
+        return _default_plan(question, mode, snapshot_id, semantic_version_id, revision, table_count), True, []
 
 
 def _remediation_from_draft(draft: dict[str, Any]) -> tuple[str, str] | str | None:
@@ -427,13 +432,14 @@ class InvestigationOrchestrator:
         on_tool: Callable[[dict[str, Any], dict[str, Any] | None], None] | None = None,
         should_cancel: Callable[[], bool] | None = None,
         token_budget: int | None = None,
+        answers_user: bool = False,
     ) -> SpecialistOutcome:
         role = role_for_kind(task.kind)
         tools = toolbox.definitions if toolbox.available else ()
         bridge = GatewayChatModelBridge(self._container.routing_service, policy, run_id, role)
 
         clean_task_obj = _clean_objective(task.objective)
-        template = prompts.SPECIALIST if tools else prompts.SPECIALIST_NO_DATA
+        template = (prompts.SPECIALIST_ANSWER if answers_user else prompts.SPECIALIST) if tools else prompts.SPECIALIST_NO_DATA
         harness = build_restricted_deep_agent_config(
             role=role,
             allowed_tools=tools,
@@ -661,6 +667,7 @@ class InvestigationOrchestrator:
         evidence_lookup: Callable[[str], dict[str, Any] | None] | None = None,
         task_history_loader: Callable[[str], tuple[list[dict[str, Any]], list[dict[str, Any]]]] | None = None,
         token_budget: int | None = None,
+        answers_user: bool = False,
     ) -> SpecialistOutcome:
         if agent_runtime() == AgentRuntime.LEGACY:
             return self._run_specialist_task_legacy(
@@ -677,6 +684,7 @@ class InvestigationOrchestrator:
                 on_tool=on_tool,
                 should_cancel=should_cancel,
                 token_budget=token_budget,
+                answers_user=answers_user,
             )
         return self._deep_agent_runner.run(
             task=task,
@@ -694,6 +702,7 @@ class InvestigationOrchestrator:
             task_history_loader=task_history_loader,
             token_budget=token_budget,
             max_model_attempts=max_model_attempts,
+            answers_user=answers_user,
         )
 
     def _record_tool_execution(
@@ -877,6 +886,8 @@ class InvestigationOrchestrator:
             )
             return small_talk
         direct = route.route == ExecutionRoute.DIRECT_QUERY
+        # Unknown table details keep the full standard plan.
+        table_count = len((snapshot or {}).get("table_details") or []) or 2
         attempt_reserve = COMPOSER_ATTEMPT_RESERVE if use_deep_agents and not direct else 0
 
         def _remaining_attempts() -> int:
@@ -934,6 +945,7 @@ class InvestigationOrchestrator:
                     "revision": 1,
                     "max_tasks": planner_task_limit,
                     "clarification_answered": bool(clarification_answer),
+                    "table_count": table_count,
                 }
                 plan, plan_fell_back, plan_notes = _plan_from_agent(planner_text, **plan_kwargs)
                 if plan_fell_back and not planner_failed and _remaining_attempts() > attempt_reserve + MIN_ATTEMPTS_PER_TASK:
@@ -955,11 +967,14 @@ class InvestigationOrchestrator:
                     except Exception:  # noqa: BLE001
                         logger.warning("Plan repair failed for run %s", run_id, exc_info=True)
             else:
-                plan = _default_plan(question, mode, snapshot_id, semantic_version_id)
+                plan = _default_plan(question, mode, snapshot_id, semantic_version_id, table_count=table_count)
         plan_limitations.extend(plan_notes)
         if plan_fell_back:
             plan_limitations.append("The planner's reply couldn't be used, so the standard plan ran instead.")
         plan.validate_dag()
+        # One analysis step and nothing after it: its finding is the answer, so the analyst writes it for the user and no
+        # answer writer runs to rephrase a single finding.
+        sole_step = mode != RunMode.DEEP and len(plan.tasks) == 1 and plan.tasks[0].kind == TaskKind.DATA_SPECIALIST
         if on_plan is not None:
             on_plan({**_serialize_plan(plan), "route": route.route.value, "route_reason": route.reason})
         supervisor.accept_plan(plan)
@@ -1122,6 +1137,7 @@ class InvestigationOrchestrator:
                         should_cancel=_cancelled,
                         evidence_lookup=evidence_lookup,
                         task_history_loader=task_history_loader,
+                        answers_user=sole_step,
                     )
                     for task in ready_batch
                 ]
@@ -1393,7 +1409,7 @@ class InvestigationOrchestrator:
             and not final_review_verdict.approved
         ):
             answer_limitations.append("The review found unresolved gaps after the available remediation steps.")
-        if use_deep_agents and summary_parts and not cancelled and not direct:
+        if use_deep_agents and summary_parts and not cancelled and not sole_step:
             composer_context = composer_findings(
                 [_clean_text(text, strip=False) for text in summary_parts], review_indexes=frozenset(review_part_indexes)
             )

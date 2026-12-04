@@ -126,8 +126,10 @@ class TestComposerStreaming(unittest.TestCase):
             c.providers.register(gateway)
             c.routing_service._api_keys[ProviderId.OPENAI] = "test-key"
             events: list = []
+            # A multi-step (deep) run: its answer is written, and streamed, by the composer. A one-step run is answered
+            # by its analyst and has no composer to stream.
             answer = InvestigationOrchestrator(c).execute_local(
-                run_id="run_stream", workspace_id="ws1", question="Total?", mode=RunMode.QUICK, emit_event=events.append,
+                run_id="run_stream", workspace_id="ws1", question="Total?", mode=RunMode.DEEP, emit_event=events.append,
             )
         tail = [e for e in events if e.type.value in ("answer.reset", "answer.delta") and e.payload.get("draft_id", "final_answer") == "final_answer"]
         return answer, tail

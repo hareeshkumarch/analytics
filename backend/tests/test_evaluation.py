@@ -133,7 +133,8 @@ class TestEvaluationRun(unittest.TestCase):
         self.assertIsNone(report["delta"])
         by_id = {r["question_id"]: r for r in report["results"]}
         self.assertTrue(by_id["q02_total_fees"]["passed"], by_id["q02_total_fees"])
-        self.assertEqual(by_id["q02_total_fees"]["route"], "standard")
+        # "Total fees" names one table of the four-table sample, so it is answered by one analysis step.
+        self.assertEqual(by_id["q02_total_fees"]["route"], "direct_query")
         self.assertGreater(by_id["q02_total_fees"]["model_calls"], 0)
         self.assertGreater(by_id["q02_total_fees"]["tokens"], 0)
         self.assertTrue(by_id["q12_profit"]["passed"], by_id["q12_profit"])

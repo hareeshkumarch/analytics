@@ -14,8 +14,22 @@ Deep mode: a fixed reply that points the user to their data, recorded as a compl
 `answered` and no plan, tool or model calls. The check (`small_talk.py`) is deterministic and narrow:
 every word must belong to a known phrase or a short filler list, so "hi, how many rows?", digits, other
 scripts and bare acknowledgements such as "ok" or "yes" stay on the normal path. Small-talk turns are left
-out of a follow-up's previous turns. Otherwise a short, single-step English Quick question on a single-table
-dataset with no earlier turns takes `direct_query`, other Quick questions `standard`, and Deep mode `deep`.
+out of a follow-up's previous turns. Otherwise a short, single-step English Quick question with no earlier turns
+takes `direct_query` when it is about one table: the dataset has only one, or the question names exactly one of
+them (by its words, singular or plural; "order items" names `order_items`, not also `orders`). The analyst can
+still read any table it needs. Other Quick questions take `standard`, and Deep mode `deep`.
+
+Only the agents a question needs run:
+
+| Route | Agents (model calls) |
+|---|---|
+| `small_talk` | none |
+| `direct_query` | one analyst, who writes the answer (`SPECIALIST_ANSWER`), about 2 calls |
+| `standard` | the planner, then the steps it plans; a reconciliation step only when two tables must be matched. A one-step plan is answered by its analyst with no composer; several steps go to the composer. Follow-up suggestions after the answer |
+| `deep` | the planner, its steps and always one evidence reviewer, remediation only if the review rejects, then the composer and follow-up suggestions |
+
+The standard plan used when the planner's reply can't be used reconciles only when the dataset has more than one
+table.
 
 The default path uses Deep Agents for planning, each specialist step, and final answer composition.
 The planner can inspect the bound schema and returns a validated, bounded `PlanDAG`; the supervisor
@@ -31,7 +45,7 @@ planner sees the gaps, contradictions and findings and decides the next step: on
 (a data or reconciliation specialist with its own objective) followed by an automatic re-review, or
 stopping with a reason that becomes an answer limitation. An unusable planner reply falls back to a
 data-specialist remediation, and any planner fallback is flagged in `plan.updated` (`fallback`) and in
-the answer's limitations. The replan decision uses the provider's native structured output (`REPLAN_SCHEMA`). The planner and reviewer keep their tool-using Deep Agents turn, because most models can't combine tools with structured output; when that reply isn't valid JSON, one structured repair call converts it with `PLAN_SCHEMA` or `REVIEW_SCHEMA` before the run falls back. The planner repair runs only when model calls remain for at least one task. A deterministic evidence check still blocks a step that states figures without citing query evidence; a step that reports no figures (read with the same figure rules as the answer's grounding check) is not sent back for remediation. The answer composer streams: OpenAI, xAI, Anthropic, Groq, Kimi and NVIDIA NIM adapters implement `stream()` (Gemini uses the non-streaming call), the router streams text-only requests to streaming-capable models and calls `on_reset` before a fallback model if a stream failed part-way, and the orchestrator sends `answer.delta` events in batches of about 120 characters or 0.25 s, then replaces the text with the final version if citation filtering changed it. A provider that answers a streaming request with a normal JSON body is retried without streaming. The answer
+the answer's limitations. The replan decision uses the provider's native structured output (`REPLAN_SCHEMA`). The planner and reviewer keep their tool-using Deep Agents turn, because most models can't combine tools with structured output; when that reply isn't valid JSON, one structured repair call converts it with `PLAN_SCHEMA` or `REVIEW_SCHEMA` before the run falls back. The planner repair runs only when model calls remain for at least one task. A deterministic evidence check still blocks a step that states figures without citing query evidence; a step that reports no figures (read with the same figure rules as the answer's grounding check) is not sent back for remediation. The answer composer (multi-step runs only) streams: OpenAI, xAI, Anthropic, Groq, Kimi and NVIDIA NIM adapters implement `stream()` (Gemini uses the non-streaming call), the router streams text-only requests to streaming-capable models and calls `on_reset` before a fallback model if a stream failed part-way, and the orchestrator sends `answer.delta` events in batches of about 120 characters or 0.25 s, then replaces the text with the final version if citation filtering changed it. A provider that answers a streaming request with a normal JSON body is retried without streaming. The answer
 composer receives only specialist findings and validated claims, and cannot access dataset tools.
 Set `AGENT_RUNTIME=legacy` to use the previous hand-written specialist loop with the bounded default
 plan and summary assembly.

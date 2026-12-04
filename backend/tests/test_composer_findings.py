@@ -44,9 +44,12 @@ class TestComposerFindings(unittest.TestCase):
             gateway = LongFindingsGateway(finding_chars)
             c.providers.register(gateway)
             c.routing_service._api_keys[ProviderId.OPENAI] = "test-key"
+            snapshot = {**_publish_orders(c), "snapshot_id": f"snap_long_{finding_chars}"}
+            # Two tables, so the standard deep plan includes a reconciliation step whose finding is long too.
+            snapshot["table_details"] = [*snapshot["table_details"], {"name": "refunds", "columns": []}]
             answer = InvestigationOrchestrator(c).execute_local(
                 run_id="run_long", workspace_id="ws1", question="Which region sells most?", mode=RunMode.DEEP,
-                snapshot_id="snap1", snapshot={**_publish_orders(c), "snapshot_id": f"snap_long_{finding_chars}"},
+                snapshot_id="snap1", snapshot=snapshot,
             )
             return answer, gateway.composer_inputs
 

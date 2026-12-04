@@ -119,6 +119,8 @@ class TestDurableTasks(unittest.TestCase):
         self.c = build_container(artifact_root=self._td.name)
         self.c.routing_service._api_keys[ProviderId.OPENAI] = "test-key"
         self.snapshot = {**_publish_orders(self.c), "snapshot_id": "snap_tasks"}
+        # Two tables, so the standard deep plan reconciles them and these runs have parallel steps to resume.
+        self.snapshot["table_details"] = [*self.snapshot["table_details"], {"name": "refunds", "columns": []}]
         self.plans: list[dict] = []
 
     def tearDown(self) -> None:

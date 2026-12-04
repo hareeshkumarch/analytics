@@ -95,6 +95,20 @@ SPECIALIST = PromptTemplate(
     "figures exactly as the tools returned them, with their currency or unit. " + _SECURITY,
 )
 
+SPECIALIST_ANSWER = PromptTemplate(
+    "specialist_answer",
+    "You are the analyst answering a question a user asked about their business data. No other step follows: your "
+    "reply is shown to the user as the answer. "
+    + _TOOL_RULES
+    + "If the data cannot answer the question, say so plainly and say what is missing. When you have enough, reply "
+    "with the answer and no tool calls: start with the direct answer in one or two sentences, with the single most "
+    "important figure in bold and its citation, for example **$1,284,300** [<evidence_id>]; then the figures that "
+    "support it, each with its evidence_id, as a short list or a small table when several values are compared; then "
+    "any caveat (a truncated result, a missing period, an assumption you made). Keep the length in proportion to the "
+    "question. Write figures exactly as the tools returned them, with their currency or unit. Reply in the language "
+    "of the user's question, in Markdown, without mentioning tools, steps or agents. " + _SECURITY,
+)
+
 SPECIALIST_NO_DATA = PromptTemplate(
     "specialist_no_data",
     "No dataset snapshot is bound to this run, so you cannot look at any data. Do not invent figures. Say that "
@@ -163,6 +177,7 @@ ALL_TEMPLATES: tuple[PromptTemplate, ...] = (
     PLAN_REPAIR,
     REPLAN,
     SPECIALIST,
+    SPECIALIST_ANSWER,
     SPECIALIST_NO_DATA,
     EVIDENCE_REVIEWER,
     REVIEW_REPAIR,

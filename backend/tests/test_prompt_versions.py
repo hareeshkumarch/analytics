@@ -64,9 +64,10 @@ class TestEveryModelCallRecordsItsTemplate(unittest.TestCase):
             return c.budget_ledger.list_run_attempts(run_id), gateway.systems
 
     def test_quick_direct_standard_and_deep_runs(self) -> None:
+        # A one-step answer (direct, or a one-task plan) is written by its analyst; only multi-step runs compose.
         for question, mode, expected in (
-            ("Which region has the most sales?", RunMode.QUICK, {"specialist"}),
-            ("Compare north and south sales", RunMode.QUICK, {"planner", "specialist", "composer"}),
+            ("Which region has the most sales?", RunMode.QUICK, {"specialist_answer"}),
+            ("Compare north and south sales", RunMode.QUICK, {"planner", "specialist_answer"}),
             ("Total sales", RunMode.DEEP, {"planner", "specialist", "evidence_reviewer", "composer"}),
         ):
             with self.subTest(mode=mode.value, question=question):
@@ -77,7 +78,8 @@ class TestEveryModelCallRecordsItsTemplate(unittest.TestCase):
                     self.assertEqual(attempt.prompt_version, KNOWN[attempt.prompt_id])
                 self.assertTrue(expected <= {a.prompt_id for a in attempts}, {a.prompt_id for a in attempts})
                 specialist_systems = [s for role, s in systems if role == "data_specialist"]
-                self.assertTrue(all(s.startswith(prompts.SPECIALIST.text) for s in specialist_systems))
+                analyst = prompts.SPECIALIST if mode == RunMode.DEEP else prompts.SPECIALIST_ANSWER
+                self.assertTrue(all(s.startswith(analyst.text) for s in specialist_systems))
                 # The planner's objective is shaped by data, so it stays out of the system prompt.
                 self.assertTrue(specialist_systems)
                 for system in specialist_systems:

@@ -9,7 +9,7 @@ Checked 2026-11-25 against `main` @ `da9b4a9`; updated 2026-11-27 @ `3c7d267`. T
 | § | Topic | Status | Evidence in code / issue |
 |---|---|---|---|
 | 1 | Deterministic code for computation, LLM for reasoning | Met | Typed query IR compiled and executed by DuckDB; `calculate` tool does Decimal math; charts built from evidence. |
-| 2 | Router → fast/deep path | Met | Deterministic router: single short questions on one table skip the planner and composer (2 model calls); Deep always plans. |
+| 2 | Router → fast/deep path | Met | Deterministic router: single short questions about one table (the only one, or the one the question names) skip the planner and composer (2 model calls); a one-step plan is answered by its analyst with no composer; reconciliation runs only when tables must be matched; Deep always plans and reviews. |
 | 3 | Query pushdown, validation, parameters, limits, offload | Met | `sqlglot_compiler.py`, bound parameters, row caps with truncation flags, evidence stored outside the prompt. Result cache with single-flight keyed by snapshot, definitions, time zone and compiled query. |
 | 3 | Snapshot consistency | Met | Runs are bound to an immutable snapshot + semantic version. |
 | 4 | Tool contracts, typed args/results, dedup, circuit breakers, cancellation | Met | Typed args, one result envelope with statuses and error codes, identical failed calls rejected, single-flight result cache, circuit breakers, cancellation, durable tool_executions ledger. |

@@ -373,6 +373,7 @@ class DeepAgentTaskRunner:
         task_history_loader: Callable[[str], tuple[list[dict[str, Any]], list[dict[str, Any]]]] | None = None,
         token_budget: int | None = None,
         max_model_attempts: int | None = None,
+        answers_user: bool = False,
     ) -> SpecialistOutcome:
         role = role_for_kind(task.kind)
         profile = DEFAULT_HARNESS_PROFILES.get(role)
@@ -389,7 +390,7 @@ class DeepAgentTaskRunner:
         elif role == AgentRole.EVIDENCE_REVIEWER:
             template = prompts.EVIDENCE_REVIEWER
         else:
-            template = prompts.SPECIALIST
+            template = prompts.SPECIALIST_ANSWER if answers_user else prompts.SPECIALIST
         harness = build_restricted_deep_agent_config(
             role=role,
             allowed_tools=definitions,

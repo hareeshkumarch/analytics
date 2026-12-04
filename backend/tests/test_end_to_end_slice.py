@@ -130,7 +130,8 @@ class TestEndToEndSlice(unittest.TestCase):
                     self.assertEqual(gateway.planner_calls, 2)
                     event_types = [event.type.value for event in app.state.repo_events.list_after(run_id, 0)]
                     self.assertIn("clarification.required", event_types)
-                    self.assertIn("answer.reset", event_types)
+                    # A one-step plan is answered by its analyst: the answer arrives as text, with no composer draft to reset.
+                    self.assertIn("answer.delta", event_types)
                     self.assertEqual(event_types[-1], "run.finished", event_types)
 
     def test_full_workspace_vertical_slice(self) -> None:
