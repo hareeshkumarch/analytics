@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useId, useMemo, useState } from "react";
-import { Segmented, btn, btnSm, coarseTallCls, cx, inputCls } from "@/components/ui";
+import { Segmented, btn, btnSm, cx, inputCls } from "@/components/ui";
 import {
   ConnectorDef,
   DetectedFormat,

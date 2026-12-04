@@ -1,11 +1,10 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import Link from "next/link";
 import { ConnectorLogo, logoIdForFamily } from "@/components/ConnectorLogo";
 import { Icon } from "@/components/Icon";
 import { RichSelect } from "@/components/RichSelect";
-import { Badge, Segmented, Spinner, btn, coarseSquareCls, coarseTallCls, cx } from "@/components/ui";
+import { Badge, Segmented, Spinner, coarseSquareCls, coarseTallCls, cx } from "@/components/ui";
 import type { SnapshotOut } from "@/lib/api/types";
 import { PRESET_OPTIONS, type RoutingPreset } from "@/lib/routing";
 import type { RunMode } from "@/lib/types";

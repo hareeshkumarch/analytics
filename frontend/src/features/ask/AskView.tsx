@@ -474,7 +474,7 @@ export function AskView() {
     const finished = activeStatus !== null && isTerminal(activeStatus);
     const wasRunning = previous.status !== null && !isTerminal(previous.status);
     if (finished && wasRunning) setLiveMessage(FINISHED_MESSAGES[activeStatus] ?? "");
-  }, [activeKey, activeStatus, activeThread.length]);
+  }, [activeKey, activeStatus, activeThread]);
 
   // Opening a conversation loads traces and single-run details (such as limitations) for its turns.
   useEffect(() => {

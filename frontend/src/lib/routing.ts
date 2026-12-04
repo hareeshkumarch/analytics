@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api/client";
 import { workspacePath } from "@/lib/workspace";
 import type { RichOption } from "@/components/RichSelect";
-import type { RoutingPolicyOut, RoutingPreset, UpdateRoutingRequest } from "@/lib/api/types";
+import type { RoutingPolicyOut, UpdateRoutingRequest } from "@/lib/api/types";
 
 export type { RoutingPreset } from "@/lib/api/types";
 export type RoutingPolicy = RoutingPolicyOut;

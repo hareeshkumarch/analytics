@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 test("navigates the main views in journey order", async ({ page }) => {
   await page.goto("/ask");
@@ -16,8 +16,19 @@ test("navigates the main views in journey order", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
 });
 
+/** A server that is up, with nothing in it yet: these tests check the pages, not the API. */
+async function emptyServer(page: Page) {
+  await page.route("**/api/v1/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/health") || path.endsWith("/ready")) return route.fulfill({ json: { status: "ok" } });
+    if (path.endsWith("/snapshots")) return route.fulfill({ json: { snapshots: [] } });
+    if (path.endsWith("/usage")) return route.fulfill({ json: { runs: [], run_count: 0, matched_count: 0, models: [], tools: [], buckets: [] } });
+    return route.fulfill({ status: 404, json: { detail: "not mocked" } });
+  });
+}
+
 test("connector catalog search, category filter and selection", async ({ page }) => {
-  await page.route("**/api/v1/workspaces/*/snapshots", (route) => route.fulfill({ json: { snapshots: [] } }));
+  await emptyServer(page);
   await page.goto("/data");
   // The main ways in come first; every other source waits under "More sources".
   const main = page.getByRole("list", { name: "Main ways to add data" });
@@ -57,6 +68,7 @@ test("unknown pages show a way back", async ({ page }) => {
 });
 
 test("usage filters survive a reload through the URL", async ({ page }) => {
+  await emptyServer(page);
   await page.goto("/usage");
   const windows = page.getByRole("group", { name: "Time window" });
   await windows.getByRole("button", { name: "30 days" }).click();
