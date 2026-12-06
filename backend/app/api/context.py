@@ -10,8 +10,7 @@ from fastapi import FastAPI, HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.domain.events import EventType, RunEvent
-from app.adapters.query.snapshot_engine import SnapshotQueryEngine
-from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
+from app.adapters.query.live_engine import LivePostgresQueryEngine, build_query_engine
 from app.application.services.routing_service import routing_policy_from_saved
 from app.domain.errors import (
     PersistenceUnavailableError,
@@ -91,10 +90,14 @@ class ApiContext:
             evidence = [item for item in evidence_records if item.get("task_id") == task_id]
             return trace, evidence
 
-        def _get_query_engine() -> SnapshotQueryEngine:
+        def _get_query_engine() -> LivePostgresQueryEngine:
             engine = getattr(app.state, "query_engine", None)
             if engine is None:
-                engine = SnapshotQueryEngine(app.state.container.artifacts, SqlGlotQueryCompiler())
+                engine = build_query_engine(
+                    app.state.container.artifacts,
+                    repo_live=getattr(app.state, "repo_live", None),
+                    session_factory=getattr(app.state, "session_factory", None),
+                )
                 app.state.query_engine = engine
             return engine
 

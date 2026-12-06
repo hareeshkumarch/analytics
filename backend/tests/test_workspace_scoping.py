@@ -57,6 +57,7 @@ class TestObjectsStayInTheirWorkspace(unittest.TestCase):
 BODIES = {
     ("post", "/clarify"): {"revision": 0, "answer": "October"},
     ("post", "/approve"): {"expected_version": 1},
+    ("post", "/live"): {"config": {"host": "db.example.com", "database": "shop"}, "credentials": {"username": "u", "password": "p"}},
     ("patch", "/semantics/{snapshot_id}"): {"expected_version": 1, "metrics": []},
     ("patch", "/pins/{pin_id}"): {"auto_refresh": True},
     ("post", "/notes"): {"text": "Revenue means paid orders only."},

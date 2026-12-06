@@ -72,10 +72,41 @@ def _hash_ir(ir: QueryIR) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
-_NUMERIC_TYPE = re.compile(r"^(u?int(8|16|32|64)?|halffloat|float(16|32|64)?|double|decimal(32|64|128|256)?|numeric|real)\b")
+_NUMERIC_TYPE = re.compile(
+    r"^(u?int(8|16|32|64)?|int2|int4|int8|smallint|integer|bigint|serial|bigserial|halffloat|float(16|32|64)?|float4|float8|double( precision)?|decimal(32|64|128|256)?|numeric|real|money)\b"
+)
 
 
-_TEMPORAL_TYPE = re.compile(r"^(date(32|64)?|timestamp)\b")
+_TEMPORAL_TYPE = re.compile(
+    r"^(date(32|64)?|timestamp( without time zone| with time zone)?|time( without time zone| with time zone)?)\b"
+)
+
+
+def _table_sql(table_id: str, dialect: str) -> str:
+    """The table reference for a compiled query.
+
+    DuckDB snapshots register each table under its full ``schema.table`` name, so
+    one quoted identifier is correct there. A live Postgres query needs a
+    schema-qualified reference instead: ``"public"."orders"``.
+    """
+    if dialect == "postgres" and "." in table_id:
+        return ".".join(_quote_ident(part) for part in table_id.split("."))
+    return _quote_ident(table_id)
+
+
+def _temporal_cast(col_sql: str, dialect: str) -> str:
+    """A timestamp expression for a date column that may be stored as text.
+
+    DuckDB has TRY_CAST. Postgres does not, so a text value is only cast when it
+    looks like an ISO date/datetime; anything else becomes NULL instead of
+    failing the whole query.
+    """
+    if dialect == "postgres":
+        return (
+            f"CASE WHEN {col_sql} ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}([T ][0-9]{{2}}:[0-9]{{2}}(:[0-9]{{2}})?)?$' "
+            f"THEN {col_sql}::timestamp ELSE NULL END"
+        )
+    return f"TRY_CAST({col_sql} AS TIMESTAMP)"
 
 
 def _arrow_type(schema: TableSchema, field_id: str) -> str:
@@ -95,14 +126,27 @@ def _is_temporal(schema: TableSchema, field_id: str) -> bool:
     return bool(_TEMPORAL_TYPE.match(_arrow_type(schema, field_id)))
 
 
-def validate_sql_ast(sql: str) -> None:
+def validate_sql_ast(sql: str, dialect: str = "duckdb") -> None:
     try:
         import sqlglot
         from sqlglot import exp
     except ImportError as exc:
         raise SecurityPolicyError("SQL AST validator unavailable: sqlglot is required") from exc
 
-    parsed = sqlglot.parse(sql, read="duckdb")
+    check_sql = sql
+    if dialect == "postgres":
+        # psycopg uses %s placeholders, which sqlglot cannot parse as parameters.
+        # Rewrite them as Postgres positional parameters ($1, $2, ...) for the
+        # validation parse only; the executed SQL keeps %s.
+        counter = [0]
+
+        def _positional(_: Any) -> str:
+            counter[0] += 1
+            return f"${counter[0]}"
+
+        check_sql = re.sub(r"%s", _positional, sql)
+
+    parsed = sqlglot.parse(check_sql, read=dialect)
     if len(parsed) != 1 or parsed[0] is None:
         raise SecurityPolicyError("SQL must parse to exactly one statement")
     root = parsed[0]
@@ -200,6 +244,7 @@ class SqlGlotQueryCompiler:
         filters: tuple[FilterPredicate, ...],
         schemas: dict[str, TableSchema],
         params: list[Any],
+        ph: str = "?",
     ) -> str:
         if not filters:
             return ""
@@ -216,7 +261,7 @@ class SqlGlotQueryCompiler:
                         f"Filter on {f.field_id!r} with 'in' needs a non-empty list value",
                         failed_fields=("filters", f.field_id),
                     )
-                placeholders = ", ".join("?" for _ in f.value)
+                placeholders = ", ".join(ph for _ in f.value)
                 params.extend(f.value)
                 clauses.append(f"{col_sql} IN ({placeholders})")
             else:
@@ -239,7 +284,7 @@ class SqlGlotQueryCompiler:
                     params.append(_as_timestamp(_parse_bound(f.value, f.field_id)))
                 else:
                     params.append(f.value)
-                clauses.append(f"{col_sql} {sql_op} ?")
+                clauses.append(f"{col_sql} {sql_op} {ph}")
         return " WHERE " + " AND ".join(clauses)
 
     @staticmethod
@@ -284,7 +329,14 @@ class SqlGlotQueryCompiler:
         ir: QueryIR,
         schemas: dict[str, TableSchema],
         max_rows: int = MAX_QUERY_ROWS,
+        dialect: str = "duckdb",
     ) -> CompiledQuery:
+        if dialect not in ("duckdb", "postgres"):
+            raise QueryValidationError(f"Unsupported query dialect: {dialect!r}", failed_fields=("dialect",))
+        # psycopg uses %s placeholders; DuckDB uses ?. Everything else in the
+        # generated SQL is identical in structure, so one placeholder variable
+        # threads through the whole compile.
+        ph = "%s" if dialect == "postgres" else "?"
         params: list[Any] = []
         row_limit = min(max(1, getattr(ir, "limit", max_rows)), max_rows)
         limit = row_limit + 1
@@ -293,12 +345,12 @@ class SqlGlotQueryCompiler:
         if isinstance(ir, AggregateQueryIR):
             if not ir.metrics:
                 raise QueryValidationError("AggregateQueryIR requires at least one metric", failed_fields=("metrics",))
-            tbl_sql = _quote_ident(ir.table_id)
+            tbl_sql = _table_sql(ir.table_id, dialect)
             select_parts = [self._validate_field(ir.table_id, g, schemas) for g in ir.group_by]
             for m in ir.metrics:
                 col_sql = self._metric_sql(ir.table_id, m, schemas, "metrics")
                 select_parts.append(self._compile_agg_expr(m.func, col_sql, m.alias))
-            where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params)
+            where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params, ph)
             group_sql = (
                 " GROUP BY " + ", ".join(self._validate_field(ir.table_id, g, schemas) for g in ir.group_by)
                 if ir.group_by
@@ -322,9 +374,9 @@ class SqlGlotQueryCompiler:
         elif isinstance(ir, DetailQueryIR):
             if not ir.select_fields:
                 raise QueryValidationError("DetailQueryIR requires select_fields", failed_fields=("select_fields",))
-            tbl_sql = _quote_ident(ir.table_id)
+            tbl_sql = _table_sql(ir.table_id, dialect)
             cols_sql = ", ".join(self._validate_field(ir.table_id, c, schemas) for c in ir.select_fields)
-            where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params)
+            where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params, ph)
             order_sql = ""
             if ir.order_by:
                 order_items = [
@@ -336,10 +388,10 @@ class SqlGlotQueryCompiler:
             template_name = "detail_v1"
 
         elif isinstance(ir, ComparePeriodsQueryIR):
-            tbl_sql = _quote_ident(ir.table_id)
+            tbl_sql = _table_sql(ir.table_id, dialect)
             date_sql = self._validate_field(ir.table_id, ir.date_field, schemas)
             if not _is_temporal(schemas[ir.table_id], ir.date_field):
-                date_sql = f"TRY_CAST({date_sql} AS TIMESTAMP)"
+                date_sql = _temporal_cast(date_sql, dialect)
             metric_col = self._metric_sql(ir.table_id, ir.metric, schemas, "metric")
             agg_fn = ir.metric.func.value.upper()
             if ir.metric.func == AggregateFunction.COUNT_DISTINCT:
@@ -353,21 +405,21 @@ class SqlGlotQueryCompiler:
             group_cols = [self._validate_field(ir.table_id, g, schemas) for g in ir.group_by]
             group_prefix = (", ".join(group_cols) + ", ") if group_cols else ""
             group_clause = (" GROUP BY " + ", ".join(group_cols)) if group_cols else ""
-            where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params)
+            where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params, ph)
             sql = (
                 f"SELECT {group_prefix}"
-                f"{agg_fn}(CASE WHEN {date_sql} >= ? AND {date_sql} {current_op} ? THEN {metric_col} ELSE NULL END) AS current_value, "
-                f"{agg_fn}(CASE WHEN {date_sql} >= ? AND {date_sql} {previous_op} ? THEN {metric_col} ELSE NULL END) AS previous_value "
+                f"{agg_fn}(CASE WHEN {date_sql} >= {ph} AND {date_sql} {current_op} {ph} THEN {metric_col} ELSE NULL END) AS current_value, "
+                f"{agg_fn}(CASE WHEN {date_sql} >= {ph} AND {date_sql} {previous_op} {ph} THEN {metric_col} ELSE NULL END) AS previous_value "
                 f"FROM {tbl_sql}{where_sql}{group_clause} LIMIT {limit}"
             )
-            template_name = "compare_periods_v1"
+            template_name = "compare_periods_pg_v1" if dialect == "postgres" else "compare_periods_v1"
 
         elif isinstance(ir, ContributionBreakdownQueryIR):
-            tbl_sql = _quote_ident(ir.table_id)
+            tbl_sql = _table_sql(ir.table_id, dialect)
             dim_sql = self._validate_field(ir.table_id, ir.dimension_field, schemas)
             metric_col = self._metric_sql(ir.table_id, ir.metric, schemas, "metric")
             agg_sql = self._compile_agg_expr(ir.metric.func, metric_col, ir.metric.alias)
-            where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params)
+            where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params, ph)
             sql = (
                 f"SELECT {dim_sql}, {agg_sql} FROM {tbl_sql}{where_sql} "
                 f"GROUP BY {dim_sql} ORDER BY {_quote_ident(ir.metric.alias)} DESC LIMIT {limit}"
@@ -375,22 +427,26 @@ class SqlGlotQueryCompiler:
             template_name = "contribution_breakdown_v1"
 
         elif isinstance(ir, DistributionQueryIR):
-            tbl_sql = _quote_ident(ir.table_id)
+            tbl_sql = _table_sql(ir.table_id, dialect)
             col_sql = self._validate_field(ir.table_id, ir.field_id, schemas)
-            where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params)
+            where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params, ph)
             if _is_numeric(schemas[ir.table_id], ir.field_id):
                 k = max(1, min(int(ir.buckets), MAX_BUCKETS))
                 base_where = f"{where_sql} AND {col_sql} IS NOT NULL" if where_sql else f" WHERE {col_sql} IS NOT NULL"
+                # Postgres has no DOUBLE (only DOUBLE PRECISION) and no ANY_VALUE;
+                # the stats CTE has exactly one row, so MIN() over it is equivalent.
+                cast_type = "DOUBLE PRECISION" if dialect == "postgres" else "DOUBLE"
+                any_value = "MIN" if dialect == "postgres" else "ANY_VALUE"
                 sql = (
-                    f"WITH __dist_base AS (SELECT CAST({col_sql} AS DOUBLE) AS v FROM {tbl_sql}{base_where}), "
+                    f"WITH __dist_base AS (SELECT CAST({col_sql} AS {cast_type}) AS v FROM {tbl_sql}{base_where}), "
                     f"__dist_stats AS (SELECT MIN(v) AS mn, MAX(v) AS mx, AVG(v) AS av, COUNT(v) AS n FROM __dist_base) "
                     f"SELECT LEAST({k}, COALESCE(CAST(FLOOR((b.v - s.mn) / NULLIF(s.mx - s.mn, 0) * {k}) AS INTEGER), 0) + 1) AS bucket, "
                     f"MIN(b.v) AS bucket_min, MAX(b.v) AS bucket_max, COUNT(*) AS row_count, "
-                    f"ANY_VALUE(s.mn) AS min_val, ANY_VALUE(s.mx) AS max_val, ANY_VALUE(s.av) AS avg_val, "
-                    f"ANY_VALUE(s.n) AS non_null_count "
+                    f"{any_value}(s.mn) AS min_val, {any_value}(s.mx) AS max_val, {any_value}(s.av) AS avg_val, "
+                    f"{any_value}(s.n) AS non_null_count "
                     f"FROM __dist_base AS b CROSS JOIN __dist_stats AS s GROUP BY 1 ORDER BY 1 LIMIT {limit}"
                 )
-                template_name = "distribution_histogram_v2"
+                template_name = "distribution_histogram_pg_v2" if dialect == "postgres" else "distribution_histogram_v2"
             else:
                 sql = (
                     f"SELECT MIN({col_sql}) AS min_val, MAX({col_sql}) AS max_val, "
@@ -410,8 +466,8 @@ class SqlGlotQueryCompiler:
                     "Unknown table in reconciliation_lookup",
                     failed_fields=missing_tables,
                 )
-            l_tbl = _quote_ident(ir.left_table_id)
-            r_tbl = _quote_ident(ir.right_table_id)
+            l_tbl = _table_sql(ir.left_table_id, dialect)
+            r_tbl = _table_sql(ir.right_table_id, dialect)
             l_key = self._validate_field(ir.left_table_id, ir.left_key, schemas, table_arg="left_table_id")
             r_key = self._validate_field(ir.right_table_id, ir.right_key, schemas, table_arg="right_table_id")
             l_amt = self._validate_field(ir.left_table_id, ir.left_amount_field, schemas, table_arg="left_table_id")
@@ -425,10 +481,10 @@ class SqlGlotQueryCompiler:
                     failed_fields=("filters", *unknown),
                 )
             l_where = self._compile_filters(
-                ir.left_table_id, tuple(f for f in ir.filters if f.field_id in left_cols), schemas, params
+                ir.left_table_id, tuple(f for f in ir.filters if f.field_id in left_cols), schemas, params, ph
             )
             r_where = self._compile_filters(
-                ir.right_table_id, tuple(f for f in ir.filters if f.field_id in right_cols), schemas, params
+                ir.right_table_id, tuple(f for f in ir.filters if f.field_id in right_cols), schemas, params, ph
             )
             sql = (
                 f"SELECT COALESCE(l.{l_key}, r.{r_key}) AS match_key, "
@@ -443,18 +499,18 @@ class SqlGlotQueryCompiler:
 
         elif isinstance(ir, TrendQueryIR):
             schema = schemas.get(ir.table_id)
-            tbl_sql = _quote_ident(ir.table_id)
+            tbl_sql = _table_sql(ir.table_id, dialect)
             date_sql = self._validate_field(ir.table_id, ir.date_field, schemas)
             assert schema is not None
             if not _is_temporal(schema, ir.date_field):
-                date_sql = f"TRY_CAST({date_sql} AS TIMESTAMP)"
+                date_sql = _temporal_cast(date_sql, dialect)
             metric_col = self._metric_sql(ir.table_id, ir.metric, schemas, "metric")
             agg = (
                 f"COUNT(DISTINCT {metric_col})"
                 if ir.metric.func == AggregateFunction.COUNT_DISTINCT
                 else f"{ir.metric.func.value.upper()}({metric_col})"
             )
-            where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params)
+            where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params, ph)
             dated = f"{where_sql} AND {date_sql} IS NOT NULL" if where_sql else f" WHERE {date_sql} IS NOT NULL"
             alias = _quote_ident(ir.metric.alias)
             previous = "LAG(v) OVER (ORDER BY period)"
@@ -467,11 +523,11 @@ class SqlGlotQueryCompiler:
                 f"(v - {previous}) / NULLIF({previous}, 0) AS growth "
                 f"FROM __trend ORDER BY period LIMIT {limit}"
             )
-            template_name = "trend_v1"
+            template_name = "trend_pg_v1" if dialect == "postgres" else "trend_v1"
 
         elif isinstance(ir, PercentilesQueryIR):
             schema = schemas.get(ir.table_id)
-            tbl_sql = _quote_ident(ir.table_id)
+            tbl_sql = _table_sql(ir.table_id, dialect)
             col_sql = self._validate_field(ir.table_id, ir.field_id, schemas)
             assert schema is not None
             if not _is_numeric(schema, ir.field_id):
@@ -480,19 +536,25 @@ class SqlGlotQueryCompiler:
                     failed_fields=("field_id",),
                 )
             group_cols = [self._validate_field(ir.table_id, g, schemas) for g in ir.group_by]
-            where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params)
-            cuts = ", ".join(
-                f"QUANTILE_CONT(CAST({col_sql} AS DOUBLE), {p}) AS {_quote_ident('p' + format(p * 100, 'g').replace('.', '_'))}"
-                for p in ir.percentiles
-            )
+            where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params, ph)
+            if dialect == "postgres":
+                cuts = ", ".join(
+                    f"PERCENTILE_CONT({p}) WITHIN GROUP (ORDER BY CAST({col_sql} AS DOUBLE PRECISION)) AS {_quote_ident('p' + format(p * 100, 'g').replace('.', '_'))}"
+                    for p in ir.percentiles
+                )
+            else:
+                cuts = ", ".join(
+                    f"QUANTILE_CONT(CAST({col_sql} AS DOUBLE), {p}) AS {_quote_ident('p' + format(p * 100, 'g').replace('.', '_'))}"
+                    for p in ir.percentiles
+                )
             prefix = (", ".join(group_cols) + ", ") if group_cols else ""
             grouping = (" GROUP BY " + ", ".join(group_cols) + " ORDER BY " + ", ".join(group_cols)) if group_cols else ""
             sql = f"SELECT {prefix}{cuts}, COUNT({col_sql}) AS value_count FROM {tbl_sql}{where_sql}{grouping} LIMIT {limit}"
-            template_name = "percentiles_v1"
+            template_name = "percentiles_pg_v1" if dialect == "postgres" else "percentiles_v1"
 
         elif isinstance(ir, OutliersQueryIR):
             schema = schemas.get(ir.table_id)
-            tbl_sql = _quote_ident(ir.table_id)
+            tbl_sql = _table_sql(ir.table_id, dialect)
             col_sql = self._validate_field(ir.table_id, ir.field_id, schemas)
             assert schema is not None
             if not _is_numeric(schema, ir.field_id):
@@ -503,25 +565,37 @@ class SqlGlotQueryCompiler:
             if len(ir.group_by) > 1:
                 raise QueryValidationError("outliers accepts at most one group_by column", failed_fields=("group_by",))
             group_sql = self._validate_field(ir.table_id, ir.group_by[0], schemas) if ir.group_by else "NULL"
-            where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params)
+            where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params, ph)
             valued = f"{where_sql} AND {col_sql} IS NOT NULL" if where_sql else f" WHERE {col_sql} IS NOT NULL"
             lower, upper = "b.q1 - 1.5 * (b.q3 - b.q1)", "b.q3 + 1.5 * (b.q3 - b.q1)"
             group_select = "o.grp AS group_value, " if ir.group_by else ""
+            if dialect == "postgres":
+                bounds_sql = (
+                    f"WITH __vals AS (SELECT {group_sql} AS grp, CAST({col_sql} AS DOUBLE PRECISION) AS v FROM {tbl_sql}{valued}), "
+                    f"__bounds AS (SELECT grp, PERCENTILE_CONT(0.25) WITHIN GROUP (ORDER BY v) AS q1, "
+                    f"PERCENTILE_CONT(0.75) WITHIN GROUP (ORDER BY v) AS q3 FROM __vals GROUP BY grp) "
+                )
+                any_value = "MIN"
+            else:
+                bounds_sql = (
+                    f"WITH __vals AS (SELECT {group_sql} AS grp, CAST({col_sql} AS DOUBLE) AS v FROM {tbl_sql}{valued}), "
+                    f"__bounds AS (SELECT grp, QUANTILE_CONT(v, 0.25) AS q1, QUANTILE_CONT(v, 0.75) AS q3 FROM __vals GROUP BY grp) "
+                )
+                any_value = "ANY_VALUE"
             sql = (
-                f"WITH __vals AS (SELECT {group_sql} AS grp, CAST({col_sql} AS DOUBLE) AS v FROM {tbl_sql}{valued}), "
-                f"__bounds AS (SELECT grp, QUANTILE_CONT(v, 0.25) AS q1, QUANTILE_CONT(v, 0.75) AS q3 FROM __vals GROUP BY grp) "
-                f"SELECT {group_select}ANY_VALUE(b.q1) AS q1, ANY_VALUE(b.q3) AS q3, "
-                f"ANY_VALUE({lower}) AS lower_bound, ANY_VALUE({upper}) AS upper_bound, "
+                bounds_sql
+                + f"SELECT {group_select}{any_value}(b.q1) AS q1, {any_value}(b.q3) AS q3, "
+                f"{any_value}({lower}) AS lower_bound, {any_value}({upper}) AS upper_bound, "
                 f"COUNT(*) FILTER (WHERE o.v < {lower} OR o.v > {upper}) AS outlier_count, COUNT(*) AS value_count, "
                 f"MIN(o.v) AS min_value, MAX(o.v) AS max_value "
                 f"FROM __vals o JOIN __bounds b ON o.grp IS NOT DISTINCT FROM b.grp "
                 f"GROUP BY o.grp ORDER BY outlier_count DESC LIMIT {limit}"
             )
-            template_name = "outliers_v1"
+            template_name = "outliers_pg_v1" if dialect == "postgres" else "outliers_v1"
         else:
             raise QueryValidationError(f"Unsupported QueryIR type: {type(ir).__name__}")
 
-        validate_sql_ast(sql)
+        validate_sql_ast(sql, dialect=dialect)
         return CompiledQuery(
             sql=sql,
             parameters=tuple(params),
@@ -530,4 +604,5 @@ class SqlGlotQueryCompiler:
             operation=ir.operation,
             template_name=template_name,
             row_limit=row_limit,
+            dialect=dialect,
         )

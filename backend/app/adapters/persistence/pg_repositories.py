@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.adapters.persistence.database import ensure_conversation, ensure_workspace
 from app.adapters.persistence.orm_models import (
     DatasetNoteRow,
+    LiveSourceRow,
     BudgetReservationRow,
     CredentialRefRow,
     ExportArtifactRow,
@@ -942,6 +943,21 @@ class PgSnapshotRepository:
             )
             return res
 
+    def set_live_flag(self, snapshot_id: str, enabled: bool) -> bool:
+        """Mark a snapshot's manifest as live-query backed (or back to snapshot).
+
+        The flag rides inside ``manifest_json`` so ``get_snapshot`` returns
+        it with no extra query. Reassigning the dict (not mutating it in
+        place) is what makes SQLAlchemy persist the JSON change.
+        """
+        with self._sf() as db:
+            with db.begin():
+                snap = db.get(SnapshotManifestRow, snapshot_id)
+                if not snap:
+                    return False
+                snap.manifest_json = {**snap.manifest_json, "live_query": bool(enabled)}
+                return True
+
     def list_dataset_notes(self, workspace_id: str, source_id: str) -> list[dict[str, Any]]:
         with self._sf() as db:
             rows = db.scalars(
@@ -1153,6 +1169,83 @@ class PgSnapshotRepository:
                     }
         except IntegrityError as exc:
             raise VersionConflictError("Semantic version conflict") from exc
+
+
+class PgLiveSourceRepository:
+    """Persistence for live-query sources (one row per source, see LiveSourceRow)."""
+
+    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+        self._sf = session_factory
+
+    def enable(
+        self,
+        workspace_id: str,
+        source_id: str,
+        family: str,
+        config: dict[str, Any],
+        encrypted_credentials: str,
+        snapshot_id: str | None,
+    ) -> dict[str, Any]:
+        with self._sf() as db:
+            with db.begin():
+                ensure_workspace(db, workspace_id)
+                row = db.get(LiveSourceRow, source_id)
+                now = datetime.now(timezone.utc)
+                if row is None or row.workspace_id != workspace_id:
+                    if row is not None:
+                        raise ValidationError("Source belongs to a different workspace.")
+                    row = LiveSourceRow(
+                        source_id=source_id,
+                        workspace_id=workspace_id,
+                        family=family,
+                        config_json=config,
+                        encrypted_credentials=encrypted_credentials,
+                        snapshot_id=snapshot_id,
+                        enabled=True,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                    db.add(row)
+                else:
+                    row.family = family
+                    row.config_json = config
+                    row.encrypted_credentials = encrypted_credentials
+                    row.snapshot_id = snapshot_id
+                    row.enabled = True
+                    row.updated_at = now
+                db.flush()
+                return self._to_dict(row)
+
+    def get(self, workspace_id: str, source_id: str) -> dict[str, Any] | None:
+        with self._sf() as db:
+            row = db.get(LiveSourceRow, source_id)
+            if not row or row.workspace_id != workspace_id or not row.enabled:
+                return None
+            return self._to_dict(row)
+
+    def disable(self, workspace_id: str, source_id: str) -> bool:
+        """Delete the live row. The encrypted credentials go with it."""
+        with self._sf() as db:
+            with db.begin():
+                row = db.get(LiveSourceRow, source_id)
+                if not row or row.workspace_id != workspace_id:
+                    return False
+                db.delete(row)
+                return True
+
+    @staticmethod
+    def _to_dict(row: LiveSourceRow) -> dict[str, Any]:
+        return {
+            "source_id": row.source_id,
+            "workspace_id": row.workspace_id,
+            "family": row.family,
+            "config": dict(row.config_json),
+            "encrypted_credentials": row.encrypted_credentials,
+            "snapshot_id": row.snapshot_id,
+            "enabled": row.enabled,
+            "created_at": row.created_at.isoformat(),
+            "updated_at": row.updated_at.isoformat(),
+        }
 
 
 class PgPinRepository:

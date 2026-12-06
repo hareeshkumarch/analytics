@@ -35,9 +35,22 @@ Overlaps by design: Google Sheets appears twice (a public "shared link" import o
 
 Not offered on purpose: connections that need a port other than 5432/3306 (Supabase transaction pooler 6543, Redshift 5439, TiDB 4000, CockroachDB 26257), APIs that need POST queries (Notion, GraphQL APIs), and APIs that need a non-bearer auth header (Shopify). Adding them means widening the destination policy or the REST connector, which should be a deliberate security decision.
 
-Credentials are submitted for connection checks and extraction and are not written into the source configuration or snapshot manifest. Uploaded file bytes and URL query strings are removed before the source configuration is stored (migration 0002 also cleans existing rows). The connectors only perform read operations.
+Credentials are submitted for connection checks and extraction and are not written into the source configuration or snapshot manifest. The one exception is live Postgres queries (below): enabling them stores the database credentials Fernet-encrypted in `live_sources`, and disabling them deletes that row. Uploaded file bytes and URL query strings are removed before the source configuration is stored (migration 0002 also cleans existing rows). The connectors only perform read operations.
 
 Setup references: [Airtable personal access tokens](https://support.airtable.com/articles/9934989703-creating-personal-access-tokens), [Airtable Web API](https://support.airtable.com/articles/6292134965-getting-started-with-airtable-s-web-api), and [BigQuery IAM roles](https://docs.cloud.google.com/bigquery/docs/control-access-to-resources-iam).
+
+## Live Postgres queries
+
+A snapshot imported from PostgreSQL can be switched to live queries, so Ask answers from the current database instead of the imported copy, with no re-import.
+
+1. Import the Postgres tables as usual (snapshot + approved metrics).
+2. Enable live queries for the snapshot: `POST /api/v1/workspaces/{workspace_id}/snapshots/{snapshot_id}/live` with the connection (`host`, `port`, `database`, `schema`, `sslmode`) and a read-only database user (`username`, `password`, optional `ca_pem`). The connection is probe-tested first; a bad host or wrong password fails at enable time, not inside a run.
+3. Ask runs the same compiled `QueryIR` against the live database. The compiler emits a Postgres-dialect query (`%s` parameters, schema-qualified tables, `PERCENTILE_CONT`, `DOUBLE PRECISION`); the model still never writes SQL.
+4. Disable live queries (`DELETE .../live`) to go back to the snapshot copy. Disabling deletes the stored credentials.
+
+Safety, in the same shape as the rest of the backend: the stored credentials are encrypted with `CredentialCipher` / `APP_MASTER_KEY` (the same as provider keys); execution is read-only (`conn.read_only = True`, read-only transaction, `statement_timeout` + `lock_timeout`); rows are capped the same way as snapshot queries; and live results are never cached, because the data can change between runs. If a snapshot is marked live but its stored connection is missing or undecryptable, the run fails closed instead of silently answering from the stale snapshot. Deleting the snapshot deletes its live connection too.
+
+Limits in v1: Postgres only; no scheduled or incremental refresh (that is still a manual re-import for other families); profile and preview still read the imported snapshot copy, which is the schema the metrics were approved against.
 
 ## Import and analysis flow
 
@@ -51,6 +64,6 @@ Each extraction creates one snapshot. Imports from different sources remain sepa
 
 ## Current maturity
 
-The system supports read-only batch ingestion, schema discovery, table selection, source version history, and snapshot-pinned analysis. PostgreSQL and MySQL use repeatable-read transactions; uploads and links are static exports; Sheets, REST, Airtable and BigQuery use a best-effort extraction window. No adapter supports incremental extraction yet.
+The system supports read-only batch ingestion, schema discovery, table selection, source version history, and snapshot-pinned analysis. PostgreSQL and MySQL use repeatable-read transactions; uploads and links are static exports; Sheets, REST, Airtable and BigQuery use a best-effort extraction window. No adapter supports incremental extraction yet. Postgres snapshots can additionally run live queries against the source database (see above); that is the only live path so far.
 
-This is a controlled snapshot workflow, not a live-sync or CDC product. Refreshes are manual. The local app has no user login, so workspace scoping is logical organization and is not a multi-user security boundary.
+This is a controlled snapshot workflow, not a live-sync or CDC product. Refreshes are manual, except for a Postgres snapshot with live queries enabled, which always reads current data. The local app has no user login, so workspace scoping is logical organization and is not a multi-user security boundary.

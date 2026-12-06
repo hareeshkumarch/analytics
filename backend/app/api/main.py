@@ -20,6 +20,7 @@ from app.adapters.persistence.crypto import CredentialCipher
 from app.adapters.persistence.database import create_session_factory
 from app.adapters.persistence.pg_repositories import (
     PgCredentialRepository,
+    PgLiveSourceRepository,
     PgArtifactRepository,
     PgOpsMetrics,
     PgOpsSwitches,
@@ -59,7 +60,7 @@ from app.api.support import (
     MAX_RUN_LOCKS,
     workspace_daily_quota,
 )
-from app.api.routes import connectors, exports, pins, runs, settings, snapshots, system, usage
+from app.api.routes import connectors, exports, live, pins, runs, settings, snapshots, system, usage
 
 ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "testserver", "api", "edge"})
 DEFAULT_CORS_ORIGINS = "http://127.0.0.1:3000,http://localhost:3000,http://127.0.0.1:8080,http://localhost:8080"
@@ -142,6 +143,7 @@ def create_app(
     app.state.repo_creds = PgCredentialRepository(sf)
     app.state.repo_routing = PgRoutingRepository(sf)
     app.state.repo_snapshots = PgSnapshotRepository(sf)
+    app.state.repo_live = PgLiveSourceRepository(sf)
     app.state.repo_pins = PgPinRepository(sf)
     app.state.repo_quota = PgWorkspaceQuota(sf)
     app.state.repo_workspace_settings = PgWorkspaceSettings(sf)
@@ -303,6 +305,6 @@ def create_app(
     ctx = ApiContext(app)
     app.state.api_context = ctx
     run_service.register(ctx)
-    for area in (system, connectors, snapshots, settings, runs, pins, exports, usage):
+    for area in (system, connectors, snapshots, live, settings, runs, pins, exports, usage):
         app.include_router(area.register(ctx))
     return app

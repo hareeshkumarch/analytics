@@ -238,6 +238,19 @@ class ConnectorExtractRequest(StrictApiModel):
     display_name: str | None = Field(default=None, max_length=DISPLAY_NAME_CHARS)
 
 
+class LivePostgresEnableRequest(StrictApiModel):
+    """Enable live Postgres queries for a snapshot.
+
+    ``config`` is the connection (host, port, database, schema, sslmode);
+    ``credentials`` is the read-only database user (username, password,
+    optional ca_pem). Both are validated by a probe before anything is
+    stored, and the credentials are stored Fernet-encrypted.
+    """
+
+    config: dict[str, Any] = Field(default_factory=dict)
+    credentials: dict[str, str] = Field(default_factory=dict)
+
+
 class ApproveSemanticsRequest(StrictApiModel):
     expected_version: int = Field(..., ge=1)
 

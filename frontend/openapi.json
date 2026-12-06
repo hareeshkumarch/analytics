@@ -613,6 +613,26 @@
         "title": "ImportForm",
         "type": "object"
       },
+      "LivePostgresEnableRequest": {
+        "additionalProperties": false,
+        "description": "Enable live Postgres queries for a snapshot.\n\n``config`` is the connection (host, port, database, schema, sslmode);\n``credentials`` is the read-only database user (username, password,\noptional ca_pem). Both are validated by a probe before anything is\nstored, and the credentials are stored Fernet-encrypted.",
+        "properties": {
+          "config": {
+            "additionalProperties": true,
+            "title": "Config",
+            "type": "object"
+          },
+          "credentials": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Credentials",
+            "type": "object"
+          }
+        },
+        "title": "LivePostgresEnableRequest",
+        "type": "object"
+      },
       "MetricDefinitionEdit": {
         "additionalProperties": false,
         "properties": {
@@ -5056,6 +5076,162 @@
           }
         },
         "summary": "Snapshot Diagnostics"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/snapshots/{snapshot_id}/live": {
+      "delete": {
+        "operationId": "disable_live_api_v1_workspaces__workspace_id__snapshots__snapshot_id__live_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Disable Live Api V1 Workspaces  Workspace Id  Snapshots  Snapshot Id  Live Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disable Live"
+      },
+      "get": {
+        "operationId": "live_status_api_v1_workspaces__workspace_id__snapshots__snapshot_id__live_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Live Status Api V1 Workspaces  Workspace Id  Snapshots  Snapshot Id  Live Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Live Status"
+      },
+      "post": {
+        "operationId": "enable_live_api_v1_workspaces__workspace_id__snapshots__snapshot_id__live_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LivePostgresEnableRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Enable Live Api V1 Workspaces  Workspace Id  Snapshots  Snapshot Id  Live Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enable Live"
       }
     },
     "/api/v1/workspaces/{workspace_id}/snapshots/{snapshot_id}/notes": {

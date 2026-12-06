@@ -867,6 +867,7 @@ class AnalyticsToolbox:
             "row_count": result.row_count,
             "truncated": result.truncated,
             "snapshot_id": result.snapshot_id,
+            "source": result.source,
             "execution_ms": result.execution_ms,
             "semantic_version_id": semantic_version_id or None,
             "metric_ids": matched_metric_ids(ir, self.semantics),

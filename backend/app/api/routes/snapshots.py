@@ -307,6 +307,13 @@ def register(ctx: ApiContext) -> APIRouter:
         app.state.snapshots.pop(snapshot_id, None)
         app.state.semantics.pop(snapshot_id, None)
         _get_query_engine().forget_snapshot(snapshot_id)
+        # A deleted dataset takes its live connection with it: the stored
+        # credentials must not outlive the snapshot they were enabled for.
+        if hasattr(app.state, "repo_live"):
+            try:
+                app.state.repo_live.disable(workspace_id, str(existing.get("source_id") or ""))
+            except SQLAlchemyError:
+                logger.exception("Failed to disable live queries for deleted snapshot %s", snapshot_id)
         return {"snapshot_id": snapshot_id, "deleted": True}
 
     ctx.approve_semantics = approve_semantics

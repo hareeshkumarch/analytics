@@ -14,6 +14,7 @@ class CompiledQuery:
     operation: str
     template_name: str
     row_limit: int
+    dialect: str = "duckdb"
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +31,9 @@ class QueryResult:
     artifact_id: str | None = None
     units: dict[str, str] = field(default_factory=dict)
     cache_hit: bool = False
+    # Where the rows came from: "snapshot" (DuckDB over an imported snapshot)
+    # or "live_postgres" (a read-only query against the live database).
+    source: str = "snapshot"
 
 
 class QueryCompiler(Protocol):
@@ -38,6 +42,7 @@ class QueryCompiler(Protocol):
         ir: QueryIR,
         schemas: dict[str, TableSchema],
         max_rows: int,
+        dialect: str = "duckdb",
     ) -> CompiledQuery: ...
 
 

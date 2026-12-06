@@ -26,8 +26,7 @@ from app.adapters.persistence.pg_repositories import (
     PgSnapshotRepository,
     PgTaskRepository,
 )
-from app.adapters.query.snapshot_engine import SnapshotQueryEngine
-from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
+from app.adapters.query.live_engine import build_query_engine
 from app.application.services.ops_controls import OpsSwitches
 from app.application.services.orchestration_service import PRIOR_TURNS, InvestigationOrchestrator, context_turns_for
 from app.application.services.routing_service import routing_policy_from_saved
@@ -224,7 +223,7 @@ def _execute_persisted_run(run_id: str) -> dict[str, str]:
 
     orchestrator = InvestigationOrchestrator(
         container,
-        query_engine=SnapshotQueryEngine(container.artifacts, SqlGlotQueryCompiler()),
+        query_engine=build_query_engine(container.artifacts, session_factory=session_factory),
     )
     orchestration_state = runs.get_orchestration_state(run_id)
     try:

@@ -75,6 +75,30 @@ class SnapshotManifestRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
 
+class LiveSourceRow(Base):
+    """A source whose queries run live against the database instead of a snapshot.
+
+    One row per source. ``config_json`` holds only the redacted connection
+    settings (host, port, database, schema, sslmode) — never secrets.
+    ``encrypted_credentials`` is the Fernet-encrypted JSON of the
+    credentials (username, password, optional CA PEM), encrypted with the
+    same ``CredentialCipher`` / ``APP_MASTER_KEY`` as provider keys.
+    Deleting the row deletes the credentials: disabling live queries
+    leaves nothing behind to decrypt later.
+    """
+
+    __tablename__ = "live_sources"
+    source_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.workspace_id"), nullable=False)
+    family: Mapped[str] = mapped_column(String(32), nullable=False)
+    config_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    encrypted_credentials: Mapped[str] = mapped_column(Text, nullable=False)
+    snapshot_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
 class SemanticVersionRow(Base):
     __tablename__ = "semantic_versions"
     __table_args__ = (UniqueConstraint("snapshot_id", "version", name="uq_semantic_versions_snapshot_version"),)

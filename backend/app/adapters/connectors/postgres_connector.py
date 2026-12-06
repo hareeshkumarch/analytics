@@ -49,7 +49,15 @@ class PostgresConnector:
             supports_incremental=False,
         )
 
-    def _connect(self, config: dict[str, Any], credentials: dict[str, str]) -> Any:
+    def connect(self, config: dict[str, Any], credentials: dict[str, str]) -> Any:
+        """Open a connection to the configured PostgreSQL server.
+
+        The connection is pinned to the addresses the destination policy
+        validated (hostaddr), so the driver never re-resolves the name.
+        Callers that run queries must set ``read_only = True`` and a
+        statement timeout before executing anything; see
+        ``PostgresLiveQueryExecutor``.
+        """
         import psycopg
 
         host = str(config.get("host", ""))
@@ -83,6 +91,9 @@ class PostgresConnector:
         if sslmode == "verify-full":
             settings["sslrootcert"] = "system"
         return psycopg.connect(**settings)
+
+    def _connect(self, config: dict[str, Any], credentials: dict[str, str]) -> Any:
+        return self.connect(config, credentials)
 
     def probe(self, config: dict[str, Any], credentials: dict[str, str]) -> ProbeResult:
         with self._connect(config, credentials) as conn:
