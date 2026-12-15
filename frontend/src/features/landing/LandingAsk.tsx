@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/Icon";
 import { btnLg, coarseTallCls, cx } from "@/components/ui";
+import { Handles } from "@/features/landing/Frame";
 import { useProviders } from "@/lib/workspace";
 
 /**
@@ -29,7 +30,8 @@ export function LandingAsk() {
         <label htmlFor="landing-question" className="sr-only">
           Ask a question about your data
         </label>
-        <div className="flex items-center gap-2 rounded-xl bg-popover p-2 pl-4 shadow-composer transition-shadow focus-within:shadow-composer-focus">
+        <div className="relative flex items-center gap-2 rounded-md bg-popover p-2 pl-4 shadow-composer transition-shadow focus-within:shadow-composer-focus">
+            <Handles />
           <Icon name="search" className="h-4 w-4 shrink-0 text-secondary" />
           <input
             id="landing-question"

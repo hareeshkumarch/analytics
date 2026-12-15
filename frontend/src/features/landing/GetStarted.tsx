@@ -9,7 +9,7 @@ import { useProviders, useSnapshots } from "@/lib/workspace";
 
 function Step({ n, done, title, body, children }: { n: number; done: boolean | null; title: string; body: string; children: React.ReactNode }) {
   return (
-    <li className={cx("flex flex-col rounded-xl border bg-surface p-6", done ? "border-ok/30" : "border-border")}>
+    <li className={cx("flex flex-col bg-canvas p-6 sm:p-7", done && "shadow-[inset_0_2px_0_rgb(var(--ok))]")}>
       <div className="flex items-center justify-between">
         <span
           aria-hidden="true"
@@ -44,7 +44,7 @@ export function GetStarted() {
   const ready = hasKey === true && hasData === true;
 
   return (
-    <ol className="mt-10 grid gap-4 md:grid-cols-3">
+    <ol className="mt-12 grid gap-px border border-border bg-border md:grid-cols-3">
       <Step n={1} done={hasKey} title="Add an AI key" body="Paste a key from OpenAI, Anthropic, Gemini, Groq, xAI, Kimi or NVIDIA NIM. You pay them directly.">
         <Link href="/settings#providers" className={hasKey ? btn.secondary : btn.primary}>
           {hasKey ? "Manage keys" : "Add a key"}
