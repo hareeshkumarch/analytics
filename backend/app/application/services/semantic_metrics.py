@@ -101,7 +101,11 @@ def definition_filters(definition: dict[str, Any]) -> tuple[FilterPredicate, ...
             op = FilterOperator(item.get("op"))
         except ValueError as exc:
             raise MetricDefinitionError(f"unknown filter operator {item.get('op')!r}") from exc
-        out.append(FilterPredicate(field_id=item["field_id"], op=op, value=item.get("value")))
+        value = item.get("value")
+        values = value if isinstance(value, list) else [value]
+        if not all(v is None or isinstance(v, (str, int, float, bool)) for v in values):
+            raise MetricDefinitionError(f"filter on {item['field_id']!r} has a value that is not text, a number or a list")
+        out.append(FilterPredicate(field_id=item["field_id"], op=op, value=value))
     return tuple(out)
 
 
@@ -126,7 +130,7 @@ def readable_expression(func: AggregateFunction, field_id: str, filters: Sequenc
         op = _OP_TEXT[f.op]
         if f.op in (FilterOperator.IS_NULL, FilterOperator.IS_NOT_NULL):
             conditions.append(f"{f.field_id} {op}")
-        elif f.op == FilterOperator.IN and isinstance(f.value, list):
+        elif f.op == FilterOperator.IN and isinstance(f.value, tuple):
             conditions.append(f"{f.field_id} IN ({', '.join(_quote(v) for v in f.value)})")
         else:
             conditions.append(f"{f.field_id} {op} {_quote(f.value)}")

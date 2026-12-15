@@ -35,7 +35,12 @@ class AggregateFunction(str, Enum):
 class FilterPredicate:
     field_id: str
     op: FilterOperator
-    value: str | int | float | bool | list[str | int | float] | None = None
+    value: str | int | float | bool | list[str | int | float] | tuple[str | int | float, ...] | None = None
+
+    def __post_init__(self) -> None:
+        # Predicates are compared as sets when queries are matched to approved metrics, so lists become tuples.
+        if isinstance(self.value, list):
+            object.__setattr__(self, "value", tuple(self.value))
 
 
 @dataclass(frozen=True, slots=True)
