@@ -74,7 +74,7 @@ const quiet = `text-ink ${quietFill}`;
 
 /** A suggested question or other tappable chip whose label may wrap: filled like a secondary button. */
 export const chipBtnCls = `${tonalCls} inline-flex min-h-[32px] ${coarseTallCls} items-center rounded-md px-2.5 py-1.5 text-left text-base text-ink transition-[color,background-color,box-shadow,transform] duration-100 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:scale-100`;
-/** The pressed chip in a row of `chipBtnCls` chips (the landing page's example questions): inverted, so the one in force is unmistakable. */
+/** The pressed chip in a row of `chipBtnCls` chips (the landing page's example answers): inverted, so the one in force is unmistakable. */
 export const chipBtnOnCls = "!bg-ink !text-canvas";
 /**
  * Icon-only buttons with no edge (dismiss, clear, move), in three sizes: 24px inside a chip, 28px beside a field or in

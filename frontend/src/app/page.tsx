@@ -1,28 +1,19 @@
 import type { Metadata } from "next";
-import localFont from "next/font/local";
 import { LandingView } from "@/features/landing/LandingView";
 
-export const metadata: Metadata = {
-  title: { absolute: "Stitch: ask your data, check every number" },
-  description:
-    "Stitch answers questions about your business data in plain language and shows the working behind every figure. It runs on your own machine.",
-};
+const title = "Stitch: ask your data, check every number";
+const description =
+  "Stitch answers questions about your business data in plain language and links every figure to the rows it came from. It runs on your own machine.";
 
-// The display face's italic, for the second line of the landing headline only. Declared here rather than in the root
-// layout so the app's own pages don't download it.
-const displayItalic = localFont({
-  src: "../../node_modules/@fontsource-variable/newsreader/files/newsreader-latin-wght-italic.woff2",
-  weight: "200 800",
-  style: "italic",
-  variable: "--font-display-italic",
-  display: "swap",
-});
+export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
+  title: { absolute: title },
+  description,
+  openGraph: { type: "website", siteName: "Stitch", title, description },
+  twitter: { card: "summary_large_image", title, description },
+};
 
 /** The landing page. The app itself starts at /ask. */
 export default function HomePage() {
-  return (
-    <div className={displayItalic.variable}>
-      <LandingView />
-    </div>
-  );
+  return <LandingView />;
 }

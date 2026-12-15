@@ -1,32 +1,22 @@
 "use client";
 
-import React, { useCallback, useState } from "react";
+import React, { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/Icon";
-import { btnLg, chipBtnCls, chipBtnOnCls, coarseTallCls, cx } from "@/components/ui";
-import { FIGURES, type FigureId } from "@/features/landing/figures";
-import { LandingCloud } from "@/features/landing/LandingCloud";
+import { btnLg, coarseTallCls, cx } from "@/components/ui";
+import { Handles } from "@/features/landing/Frame";
+import { useProviders } from "@/lib/workspace";
 
 /**
- * The hero's working part: the app's own question box, the example questions, and the dot cloud they drive.
- *
- * You start by typing, as you would in the app. Enter (or the button) opens Ask with the question filled in, never
- * sent on its own (`/ask?q=…`). While you type the cloud stirs, and a question of your own scatters the example's
- * answer back into rows, since the page can't answer it; an example question fills the box and gathers its answer. The placeholder stays the same: a rotating example would often name a different question from
- * the figure the dots are showing. The box looks like the app's composer, so the page and the product match.
+ * The hero's question box: the app's own composer. Enter (or the button) opens Ask with the question filled in, never
+ * sent on its own (`/ask?q=…`). Under it, what a first answer needs, so a question never meets a missing key unwarned.
  */
 export function LandingAsk() {
   const router = useRouter();
   const [question, setQuestion] = useState("");
-  const [figureId, setFigureId] = useState<FigureId>(FIGURES[0].id);
-  const [gathered, setGathered] = useState(false);
-  const [stir, setStir] = useState(0);
-  // Said to screen readers only after something the reader did, never for the cloud gathering by itself.
-  const [said, setSaid] = useState("");
-  const figure = FIGURES.find((f) => f.id === figureId) ?? FIGURES[0];
-  const ownQuestion = question.trim() !== "" && !FIGURES.some((f) => f.question === question);
-
-  const onFirstSeen = useCallback(() => setGathered(true), []);
+  const providers = useProviders();
+  const hasKey = providers.data?.providers.some((p) => p.configured) ?? false;
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -34,41 +24,24 @@ export function LandingAsk() {
     router.push(asked ? `/ask?q=${encodeURIComponent(asked)}` : "/ask");
   };
 
-  const pick = (id: FigureId) => {
-    const next = FIGURES.find((f) => f.id === id) ?? FIGURES[0];
-    setQuestion(next.question);
-    setFigureId(next.id);
-    setGathered(true);
-    setSaid(`${next.caption}: ${next.text}.`);
-  };
-
-  const toggle = () => {
-    const next = !gathered;
-    setGathered(next);
-    setSaid(next ? `${figure.caption}: ${figure.text}.` : "The answer is scattered back into rows.");
-  };
-
   return (
-    <>
-      <form onSubmit={submit} className="mx-auto mt-8 w-full max-w-[680px]">
+    <div className="w-full max-w-[560px]">
+      <form onSubmit={submit}>
         <label htmlFor="landing-question" className="sr-only">
           Ask a question about your data
         </label>
-        <div className="flex items-center gap-2 rounded-xl bg-popover p-2 pl-5 shadow-composer transition-shadow focus-within:shadow-composer-focus">
+        <div className="relative flex items-center gap-2 rounded-md bg-popover p-2 pl-4 shadow-composer transition-shadow focus-within:shadow-composer-focus">
+            <Handles />
+          <Icon name="search" className="h-4 w-4 shrink-0 text-secondary" />
           <input
             id="landing-question"
             type="text"
             value={question}
-            onChange={(e) => {
-              setQuestion(e.target.value);
-              setStir((n) => n + 1);
-              if (gathered && e.target.value !== figure.question) setGathered(false);
-            }}
-            placeholder="Ask about your data"
+            onChange={(e) => setQuestion(e.target.value)}
+            placeholder="Which customers refunded the most?"
             autoComplete="off"
             enterKeyHint="go"
             maxLength={1000}
-            // 16px from phones up so iOS doesn't zoom into the field on focus.
             className={cx("min-w-0 flex-1 bg-transparent py-2 text-[16px] text-ink placeholder:text-placeholder focus:outline-none", coarseTallCls)}
           />
           <button type="submit" className={cx(btnLg.primary, "shrink-0")}>
@@ -77,32 +50,24 @@ export function LandingAsk() {
           </button>
         </div>
       </form>
-
-      {/* Short labels keep the row inside the box's width; each puts its full question in the box. */}
-      <div role="group" aria-label="Example questions" className="mx-auto mt-3 flex max-w-[680px] flex-wrap items-center justify-center gap-2">
-        <span aria-hidden="true" className="text-xs text-secondary">
-          Try
-        </span>
-        {FIGURES.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            aria-pressed={f.id === figure.id && question === f.question}
-            onClick={() => pick(f.id)}
-            className={cx(chipBtnCls, f.id === figure.id && question === f.question && chipBtnOnCls)}
-          >
-            <span className="sm:hidden">{f.short}</span>
-            <span className="max-sm:hidden">{f.label}</span>
-          </button>
-        ))}
-      </div>
-
-      <div className="mt-8">
-        <LandingCloud figure={figure} gathered={gathered} ownQuestion={ownQuestion} stir={stir} onToggle={toggle} onFirstSeen={onFirstSeen} />
-      </div>
-      <p role="status" className="sr-only">
-        {said}
+      <p className="mt-3 flex items-start gap-2 text-sm leading-relaxed text-secondary">
+        {hasKey ? (
+          <>
+            <Icon name="check" className="mt-0.5 h-4 w-4 shrink-0 text-ok" />
+            <span>Your AI key is set. Ask about any dataset you have approved.</span>
+          </>
+        ) : (
+          <>
+            <Icon name="sliders" className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              Answers need a key from OpenAI, Anthropic, Gemini or another provider.{" "}
+              <Link href="/settings#providers" className="font-medium text-ink underline decoration-ink/30 underline-offset-4 hover:decoration-ink">
+                Add your key
+              </Link>
+            </span>
+          </>
+        )}
       </p>
-    </>
+    </div>
   );
 }
