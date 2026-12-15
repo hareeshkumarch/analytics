@@ -9,6 +9,7 @@ import { AnswerPreview } from "@/features/landing/AnswerPreview";
 import { APP_LINKS, CONNECTOR_PICKS, PROVIDERS, QUESTIONS, REPO_URL, SECTIONS, container } from "@/features/landing/content";
 import { EXAMPLES } from "@/features/landing/figures";
 import { GetStarted } from "@/features/landing/GetStarted";
+import { HeroTrace } from "@/features/landing/HeroTrace";
 import { LandingAsk } from "@/features/landing/LandingAsk";
 import { LandingNav } from "@/features/landing/LandingNav";
 import { CONNECTORS } from "@/lib/connectors";
@@ -169,14 +170,18 @@ export function LandingView() {
                 <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-ok-dot" />
                 Early release · runs on your own machine
               </p>
-              <h1 className="mt-6 text-[clamp(2.25rem,8vw,5rem)] font-[680] leading-[1] tracking-[-0.045em] text-ink">
-                <span className="block">Ask your data.</span>
-                <span className="block text-secondary">Check every number.</span>
+              <h1 className="mt-6 text-[clamp(2rem,5.2vw,3.75rem)] font-[680] leading-[1.02] tracking-[-0.04em] text-ink">
+                Ask your data. <span className="text-secondary">Check every number.</span>
               </h1>
-              <p className="mt-6 max-w-[580px] text-md leading-relaxed text-body [text-wrap:balance] sm:text-lg">
+            </div>
+            <div className="mt-8 w-full sm:mt-10">
+              <HeroTrace />
+            </div>
+            <div className="mt-12 flex w-full animate-rise flex-col items-center [animation-delay:500ms]">
+              <p className="max-w-[580px] text-md leading-relaxed text-body [text-wrap:balance] sm:text-lg">
                 Stitch answers questions about your business data in plain language, and links every figure to the rows it came from.
               </p>
-              <div className="mt-8 flex w-full justify-center text-left">
+              <div className="mt-7 flex w-full justify-center text-left">
                 <LandingAsk />
               </div>
               <ul className="mt-6 flex flex-wrap justify-center gap-x-5 gap-y-2">
@@ -184,9 +189,6 @@ export function LandingView() {
                 <Check tone="muted">Your data stays local</Check>
                 <Check tone="muted">Bring your own AI key</Check>
               </ul>
-            </div>
-            <div className="mt-14 w-full max-w-[1040px] animate-rise text-left [animation-delay:120ms] [animation-duration:600ms] sm:mt-16">
-              <AnswerPreview />
             </div>
           </div>
         </section>
@@ -200,6 +202,20 @@ export function LandingView() {
                 {c.label}
               </span>
             ))}
+          </div>
+        </section>
+
+        <section aria-labelledby="try-title" className={sectionCls}>
+          <div className={container}>
+            <SectionHead
+              id="try-title"
+              kicker="Try it"
+              title="Press any line to see the rows behind it"
+              lead="Switch between the examples, or press a line of the working to light up the rows it adds up."
+            />
+            <div className="mt-12">
+              <AnswerPreview />
+            </div>
           </div>
         </section>
 

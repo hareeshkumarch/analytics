@@ -9,6 +9,9 @@ test("the landing page explains the product without the app shell and leads into
   // It stands on its own: the app's sidebar is not drawn around it.
   await expect(page.getByRole("complementary", { name: "Sidebar" })).toHaveCount(0);
 
+  // The hero's figure is the sample data's checked answer, described in full for screen readers.
+  await expect(page.getByRole("figure", { name: /Net sales in October, after refunds: ₹3,000, from 4 paid orders and 2 refunds/ })).toBeAttached();
+
   // The page explains figures in plain words and never shows a query.
   await expect(page.getByText(/\bSELECT\b/)).toHaveCount(0);
 

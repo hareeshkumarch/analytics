@@ -101,6 +101,7 @@ const config: Config = {
         shimmer: { from: { backgroundPosition: "150% 0" }, to: { backgroundPosition: "-50% 0" } },
         // Landing page only: a longer, softer entrance than the app's.
         rise: { from: { opacity: "0", translate: "0 14px" }, to: { opacity: "1", translate: "0 0" } },
+        trace: { from: { strokeDashoffset: "1" }, to: { strokeDashoffset: "0" } },
       },
       animation: {
         "fade-in": "fade-in 180ms cubic-bezier(0.2, 0, 0, 1) backwards",
@@ -116,6 +117,7 @@ const config: Config = {
         "check-in": "check-in 220ms cubic-bezier(0.2, 0, 0, 1) backwards",
         shimmer: "shimmer 1.6s ease-in-out infinite",
         rise: "rise 700ms cubic-bezier(0.16, 1, 0.3, 1) backwards",
+        trace: "trace 900ms cubic-bezier(0.65, 0, 0.35, 1) backwards",
       },
     },
   },
