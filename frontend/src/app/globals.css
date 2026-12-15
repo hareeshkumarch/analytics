@@ -285,18 +285,6 @@ td {
   animation: wipe-right 700ms cubic-bezier(0.2, 0, 0, 1) backwards;
 }
 
-/* Scroll reveal (Reveal in features/landing/motion.tsx). An element is only hidden once the script knows it is
-   below the fold and motion is allowed, so the page reads fine without JavaScript and for reduced motion. */
-.reveal[data-reveal="hidden"] {
-  opacity: 0;
-  translate: 0 18px;
-}
-.reveal[data-reveal="shown"] {
-  transition:
-    opacity 700ms cubic-bezier(0.16, 1, 0.3, 1),
-    translate 700ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
 .overflow-x-auto:focus-visible,
 .overflow-x-auto :focus-visible,
 .overflow-y-auto:focus-visible,

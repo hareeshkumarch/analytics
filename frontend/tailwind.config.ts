@@ -99,10 +99,8 @@ const config: Config = {
         "toast-out": { from: { opacity: "1", scale: "1" }, to: { opacity: "0", scale: "0.98", translate: "0 -4px" } },
         "check-in": { from: { opacity: "0", scale: "0.5" }, to: { opacity: "1", scale: "1" } },
         shimmer: { from: { backgroundPosition: "150% 0" }, to: { backgroundPosition: "-50% 0" } },
-        // Landing page only: a longer, softer entrance than the app's, and a headline line that slides up from
-        // behind its own baseline (its parent clips it).
+        // Landing page only: a longer, softer entrance than the app's.
         rise: { from: { opacity: "0", translate: "0 14px" }, to: { opacity: "1", translate: "0 0" } },
-        "line-up": { from: { translate: "0 110%" }, to: { translate: "0 0" } },
       },
       animation: {
         "fade-in": "fade-in 180ms cubic-bezier(0.2, 0, 0, 1) backwards",
@@ -118,7 +116,6 @@ const config: Config = {
         "check-in": "check-in 220ms cubic-bezier(0.2, 0, 0, 1) backwards",
         shimmer: "shimmer 1.6s ease-in-out infinite",
         rise: "rise 700ms cubic-bezier(0.16, 1, 0.3, 1) backwards",
-        "line-up": "line-up 900ms cubic-bezier(0.16, 1, 0.3, 1) backwards",
       },
     },
   },
