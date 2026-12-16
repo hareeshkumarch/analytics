@@ -651,11 +651,12 @@ class PgRunRepository:
                 for row in rows
             }
 
-    def run_ids_since(self, workspace_id: str, since: datetime) -> list[str]:
+    def run_ids_since(self, workspace_id: str | None, since: datetime) -> list[str]:
+        query = select(RunRow.run_id).where(RunRow.created_at >= since)
+        if workspace_id is not None:
+            query = query.where(RunRow.workspace_id == workspace_id)
         with self._sf() as db:
-            return list(
-                db.scalars(select(RunRow.run_id).where(RunRow.workspace_id == workspace_id, RunRow.created_at >= since)).all()
-            )
+            return list(db.scalars(query).all())
 
     def count_queued_runs(self) -> int:
         with self._sf() as db:

@@ -28,6 +28,11 @@ class TestUngroundedFigures(unittest.TestCase):
         self.assertEqual(ungrounded_figures("We had 2000 orders.", EVIDENCE), ["2000"])
         self.assertEqual(ungrounded_figures(f"We had 2 regions [{EV}].", EVIDENCE), [])
 
+    def test_a_row_count_does_not_ground_a_percentage(self) -> None:
+        self.assertEqual(ungrounded_figures("Churn rose to 2% this month.", EVIDENCE), ["2%"])
+        self.assertEqual(ungrounded_figures(f"Churn rose to 2% [{EV}].", EVIDENCE), ["2%"])
+        self.assertEqual(ungrounded_figures(f"Margin was 12.3% [{EV}].", EVIDENCE), [])
+
     def test_years_ordinals_and_structural_numbers_are_not_figures(self) -> None:
         evidence = [{"evidence_id": EV, "rows": [["2026-10-01", 3000]]}]
         for text in (

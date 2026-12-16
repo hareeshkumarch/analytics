@@ -213,6 +213,14 @@ def workspace_daily_quota() -> tuple[int | None, Decimal | None]:
     )
 
 
+def all_workspaces_daily_quota() -> tuple[int | None, Decimal | None]:
+    runs, cost = workspace_daily_quota()
+    return (
+        _daily_limit("GLOBAL_DAILY_RUN_LIMIT", runs, int),
+        _daily_limit("GLOBAL_DAILY_COST_LIMIT_USD", cost, Decimal),
+    )
+
+
 def start_of_business_day(business_timezone: str) -> datetime:
     local = datetime.now(ZoneInfo(business_timezone))
     return local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)

@@ -53,6 +53,21 @@ class TestApiAndInfra(unittest.TestCase):
                 opened = create_app(build_container(artifact_root=td))
             self.assertEqual(TestClient(opened, client=("8.8.8.8", 5000)).get("/api/v1/health").status_code, 200)
 
+    def test_a_proxy_hop_cannot_carry_a_foreign_host_past_the_host_check(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            client = TestClient(create_app(build_container(artifact_root=td)), client=("172.18.0.5", 5000))
+            for forwarded in (None, "localhost:8080", "127.0.0.1:3000"):
+                headers = {"Host": "api:8000", **({"X-Forwarded-Host": forwarded} if forwarded else {})}
+                self.assertEqual(client.get("/api/v1/health", headers=headers).status_code, 200, forwarded)
+            for headers in (
+                {"Host": "evil.example:3000"},
+                {"Host": "api:8000", "X-Forwarded-Host": "evil.example:3000"},
+                {"Host": "api:8000", "X-Forwarded-Host": "localhost, evil.example"},
+            ):
+                refused = client.get("/api/v1/workspaces/default/runs", headers=headers)
+                self.assertEqual(refused.status_code, 403, headers)
+                self.assertEqual(refused.json()["code"], "forbidden_host")
+
     def test_fastapi_health_providers_and_run_idempotency(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             container = build_container(artifact_root=td)

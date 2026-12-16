@@ -58,7 +58,7 @@ from app.api.support import (
     MAX_CACHED_EVENT_LOGS,
     MAX_CACHED_RUNS,
     MAX_RUN_LOCKS,
-    workspace_daily_quota,
+    all_workspaces_daily_quota,
 )
 from app.api.routes import connectors, exports, pins, runs, settings, snapshots, system, usage
 
@@ -116,7 +116,7 @@ def create_app(
     session_factory: sessionmaker[Session] | None = None,
 ) -> FastAPI:
     configure_logging()
-    workspace_daily_quota()  # a typo in WORKSPACE_DAILY_* stops startup instead of failing every question
+    all_workspaces_daily_quota()  # a typo in WORKSPACE_DAILY_* or GLOBAL_DAILY_* stops startup instead of failing every question
     app = FastAPI(
         title="Agentic Analytics Workspace API",
         version="0.1.0",
@@ -230,8 +230,10 @@ def create_app(
 
     @app.middleware("http")
     async def host_header_guard(request: Request, call_next: Any) -> Any:
-        host_header = (request.headers.get("host") or "").split(":")[0].lower()
-        if host_header and host_header not in ALLOWED_LOCAL_HOSTS:
+        # A proxy hop (the web server's /api rewrite) sets Host to "api" and passes the browser's Host as X-Forwarded-Host.
+        forwarded = [part for value in request.headers.getlist("x-forwarded-host") for part in value.split(",")]
+        names = [host.strip().split(":")[0].lower() for host in (request.headers.get("host") or "", *forwarded)]
+        if any(name and name not in ALLOWED_LOCAL_HOSTS for name in names):
             return JSONResponse(
                 status_code=403,
                 content={"code": "forbidden_host", "message": "Non-local Host header rejected"},

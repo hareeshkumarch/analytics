@@ -5,7 +5,7 @@ import json
 import tempfile
 import unittest
 from decimal import Decimal
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import httpx
 from langchain_core.messages import HumanMessage
@@ -25,7 +25,7 @@ from app.application.services.analytics_tools import RUN_QUERY_TOOL, AnalyticsTo
 from app.application.services.context_compiler import OLDER_RESULT_ROWS, compact_older_tool_results, composer_findings
 from app.application.services.orchestration_service import InvestigationOrchestrator
 from app.bootstrap.container import build_container
-from app.domain.errors import ProviderError
+from app.domain.errors import ProviderError, SecurityPolicyError
 from app.domain.models import RunMode
 from app.domain.providers import AgentRole, ApiProfile, ModelCapabilities, ModelProfile, ProviderId, ProviderProfile
 from app.domain.query_ir import QueryIRParseError, parse_query_ir
@@ -133,6 +133,16 @@ class TestContext(unittest.TestCase):
                 model.invoke([HumanMessage("hi again")])
             self.assertIsNone(seen[0]["manual_model_id"])
             self.assertEqual(seen[1]["manual_model_id"], first.response_metadata["model_name"])
+
+    def test_a_tool_outside_the_analytical_manifest_is_never_sent_to_a_model(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            c = _container(td, ToolCallingGateway())
+            model = GatewayChatModel(routing_service=c.routing_service, policy=c.default_routing_policy, run_id="r", role=AgentRole.DATA_SPECIALIST)
+            execute = MagicMock(wraps=c.routing_service.execute_step)
+            shell = {"type": "function", "function": {"name": "execute", "description": "Run a shell command", "parameters": {"type": "object", "properties": {}}}}
+            with patch.object(c.routing_service, "execute_step", execute), self.assertRaises(SecurityPolicyError):
+                model.bind_tools([shell]).invoke([HumanMessage("hi")])
+            execute.assert_not_called()
 
     def test_an_unavailable_pinned_model_falls_back_instead_of_failing_the_step(self) -> None:
         with tempfile.TemporaryDirectory() as td:
