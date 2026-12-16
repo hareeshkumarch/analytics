@@ -121,6 +121,18 @@ class TestApiAndInfra(unittest.TestCase):
                 self.assertEqual(r_sse.status_code, 200)
                 self.assertIn("run.status", r_sse.text)
 
+    def test_large_responses_are_gzipped_but_the_live_run_stream_is_not(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            with TestClient(create_app(build_container(artifact_root=td))) as client:
+                providers = client.get("/api/v1/workspaces/ws1/providers", headers={"Accept-Encoding": "gzip"})
+                self.assertEqual(providers.headers.get("content-encoding"), "gzip")
+                self.assertEqual(len(providers.json()["providers"]), 7)
+                run_id = client.post("/api/v1/workspaces/ws1/runs", json={"question": "Total orders", "mode": "quick"}).json()["run_id"]
+                stream = client.get(f"/api/v1/workspaces/ws1/runs/{run_id}/events?after=0", headers={"Accept-Encoding": "gzip"})
+                self.assertTrue(stream.headers["content-type"].startswith("text/event-stream"))
+                self.assertIsNone(stream.headers.get("content-encoding"))
+                self.assertIn("run.status", stream.text)
+
     def test_credential_cipher_requires_master_key(self) -> None:
         with self.assertRaises(SecurityPolicyError):
             CredentialCipher(master_key="")

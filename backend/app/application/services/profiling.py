@@ -1,7 +1,9 @@
 import json
 import re
+from typing import Any
 
 import pyarrow as pa
+import pyarrow.compute as pc
 
 from app.domain.models import ColumnProfile, ColumnSchema, MetricDefinition, TableSchema
 
@@ -84,25 +86,43 @@ def _profile_key(value: object) -> object:
         return repr(value)
 
 
+def _python_column_stats(values: list[Any]) -> tuple[int, str | None, str | None]:
+    non_null = [v for v in values if v is not None]
+    distinct_count = len({_profile_key(value) for value in non_null})
+    try:
+        min_value = str(min(non_null)) if non_null else None
+        max_value = str(max(non_null)) if non_null else None
+    except TypeError:
+        ordered_values = sorted(str(value) for value in non_null)
+        min_value = ordered_values[0] if ordered_values else None
+        max_value = ordered_values[-1] if ordered_values else None
+    return distinct_count, min_value, max_value
+
+
+def _column_stats(column: pa.ChunkedArray) -> tuple[int, str | None, str | None]:
+    try:
+        bounds = pc.min_max(column)
+        distinct_count = pc.count_distinct(column, mode="only_valid").as_py()
+    except pa.ArrowNotImplementedError:
+        return _python_column_stats(column.to_pylist())
+    low, high = bounds["min"].as_py(), bounds["max"].as_py()
+    return distinct_count, None if low is None else str(low), None if high is None else str(high)
+
+
 def profile_arrow_table(table: pa.Table, is_sampled: bool = False) -> tuple[ColumnProfile, ...]:
     profiles: list[ColumnProfile] = []
     for col_name in table.column_names:
-        values = table[col_name].to_pylist()
-        non_null = [v for v in values if v is not None]
-        distinct_count = len({_profile_key(value) for value in non_null})
-        try:
-            min_value = str(min(non_null)) if non_null else None
-            max_value = str(max(non_null)) if non_null else None
-        except TypeError:
-            ordered_values = sorted(str(value) for value in non_null)
-            min_value = ordered_values[0] if ordered_values else None
-            max_value = ordered_values[-1] if ordered_values else None
+        column = table[col_name]
+        if pa.types.is_dictionary(column.type):
+            column = column.cast(column.type.value_type)
+        distinct_count, min_value, max_value = _column_stats(column)
+        non_null = len(column) - column.null_count
         profiles.append(
             ColumnProfile(
                 column_name=col_name,
-                null_count=len(values) - len(non_null),
+                null_count=column.null_count,
                 distinct_count=distinct_count,
-                duplicate_count=max(0, len(non_null) - distinct_count),
+                duplicate_count=max(0, non_null - distinct_count),
                 min_value=min_value,
                 max_value=max_value,
                 is_sampled=is_sampled,
