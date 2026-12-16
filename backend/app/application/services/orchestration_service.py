@@ -507,6 +507,7 @@ class InvestigationOrchestrator:
                     "max_output_tokens": STEP_MAX_OUTPUT_TOKENS if offer else None,
                     "timeout_seconds": _call_timeout(deadline, final_round) if offer else None,
                     "tool_choice": "none" if (offer and final_round) else None,
+                    "deadline": deadline,
                 }
                 try:
                     with using_prompt(template):

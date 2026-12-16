@@ -51,6 +51,9 @@ breakers and the latency figures the speed preset sorts by carry over from run t
 saved keys are replaced on every run, so a key removed in Settings stops being used. When every eligible
 model's provider is at its concurrency limit, the router waits briefly before trying the next model
 (longer for the last one) and then fails with `provider_busy` rather than `circuit_open`.
+A step's first model call keeps the timeout its caller chose; retries, rate-limit waits, schema repairs,
+fallback models and the pinned-model fallback only run while the run's deadline has time left, and each
+gets no more than that time, so a step overruns the budget by at most one call's minimum timeout.
 The worker persists status, events, evidence, and answers; SSE replays and polls the
 shared PostgreSQL event log. Celery acknowledges tasks after completion and rejects tasks whose
 worker process is lost, allowing an interrupted run to restart from saved specialist checkpoints.

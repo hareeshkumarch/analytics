@@ -79,16 +79,20 @@ class _FlakyGateway:
         self.failures = failures
         self.retry_after = retry_after
         self.calls = 0
+        self.timeouts: list[int] = []
 
     def invoke(self, request: ModelRequest, provider_profile: ProviderProfile, model_profile: ModelProfile, api_key: str) -> ModelResponse:
         self.calls += 1
+        self.timeouts.append(request.timeout_seconds)
         if self.calls <= self.failures:
             raise classify_http_error(429, "slow down", "OpenAI", self.retry_after)
         return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text="ok", input_tokens=5, output_tokens=2)
 
 
 class TestRateLimitRetry(unittest.TestCase):
-    def _step(self, gateway, *, fallback: bool) -> tuple[ModelResponse | None, list[float], Exception | None]:
+    def _step(
+        self, gateway, *, fallback: bool, seconds_left: float | None = None
+    ) -> tuple[ModelResponse | None, list[float], Exception | None]:
         with tempfile.TemporaryDirectory() as td:
             c = _container(td, gateway)
             waits: list[float] = []
@@ -96,10 +100,12 @@ class TestRateLimitRetry(unittest.TestCase):
             policy = dataclasses.replace(c.default_routing_policy, fallback_enabled=fallback)
             request = ModelRequest(
                 request_id="req1", run_id="run_retry", role=AgentRole.DATA_SPECIALIST, model_id="",
-                messages=({"role": "user", "content": "hi"},),
+                messages=({"role": "user", "content": "hi"},), timeout_seconds=30,
             )
+            deadline = None if seconds_left is None else time.monotonic() + seconds_left
             try:
-                return c.routing_service.execute_step(request=request, policy=policy, estimated_input_tokens=10), waits, None
+                response = c.routing_service.execute_step(request=request, policy=policy, estimated_input_tokens=10, deadline=deadline)
+                return response, waits, None
             except Exception as exc:  # noqa: BLE001
                 return None, waits, exc
 
@@ -123,6 +129,36 @@ class TestRateLimitRetry(unittest.TestCase):
         self.assertIsNone(response)
         self.assertIsInstance(error, ProviderError)
         self.assertEqual((gateway.calls, len(waits)), (3, 2))
+
+    def test_no_wait_or_retry_runs_past_the_step_deadline(self) -> None:
+        gateway = _FlakyGateway(failures=99, retry_after="7")
+        response, waits, error = self._step(gateway, fallback=False, seconds_left=5)
+        self.assertIsNone(response)
+        self.assertIsInstance(error, ProviderError)
+        self.assertEqual((gateway.calls, waits), (1, []))
+
+    def test_a_retry_only_gets_the_time_the_step_has_left(self) -> None:
+        gateway = _FlakyGateway(failures=1, retry_after="1")
+        response, waits, error = self._step(gateway, fallback=False, seconds_left=4)
+        self.assertIsNone(error)
+        self.assertEqual(waits, [1.0])
+        self.assertEqual(gateway.timeouts[0], 30)
+        self.assertLessEqual(gateway.timeouts[1], 4)
+
+    def test_the_pinned_model_fallback_is_skipped_once_the_deadline_has_passed(self) -> None:
+        from langchain_core.messages import HumanMessage
+
+        gateway = _FlakyGateway(failures=0, retry_after=None)
+        with tempfile.TemporaryDirectory() as td:
+            c = _container(td, gateway)
+            model = GatewayChatModel(
+                routing_service=c.routing_service, policy=c.default_routing_policy, run_id="r", role=AgentRole.DATA_SPECIALIST,
+                deadline=time.monotonic() - 1,
+            )
+            model._pinned_model = "a-model-that-is-not-configured"
+            with self.assertRaises(ProviderError):
+                model._generate([HumanMessage(content="hi")])
+        self.assertEqual(gateway.calls, 0)
 
     def test_retry_after_is_carried_on_the_error(self) -> None:
         self.assertEqual(classify_http_error(429, "", "OpenAI", "12").retry_after, 12.0)

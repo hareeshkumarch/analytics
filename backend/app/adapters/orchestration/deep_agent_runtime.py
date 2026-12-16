@@ -223,6 +223,7 @@ class DeepAgentTaskRunner:
             ),
             policy=policy,
             estimated_input_tokens=estimate_input_tokens(messages),
+            deadline=deadline,
         )
         data = response.structured_output if isinstance(response.structured_output, dict) else parse_strict_json(response.text, schema)
         return data, response.provider_id.value, response.model_id
@@ -258,6 +259,7 @@ class DeepAgentTaskRunner:
             estimated_input_tokens=estimate_input_tokens(messages),
             on_delta=on_delta,
             on_reset=on_reset,
+            deadline=deadline,
         )
         return response.text, response.provider_id.value, response.model_id
 
@@ -328,6 +330,7 @@ class DeepAgentTaskRunner:
             should_cancel=should_cancel,
             timeout_provider=timeout_provider,
             response_observer=observe,
+            deadline=deadline,
         )
         agent = create_deep_agent(
             model=model,
@@ -456,6 +459,7 @@ class DeepAgentTaskRunner:
             should_cancel=should_cancel,
             timeout_provider=timeout_provider,
             response_observer=observe,
+            deadline=deadline,
             token_budget=token_budget,
             attempts_left=(
                 (lambda: max_model_attempts - self._routing.attempts_used(run_id)) if max_model_attempts is not None else None

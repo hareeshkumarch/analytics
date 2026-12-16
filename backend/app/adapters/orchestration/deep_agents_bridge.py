@@ -144,6 +144,7 @@ class GatewayChatModelBridge:
         max_output_tokens: int | None = None,
         timeout_seconds: int | None = None,
         tool_choice: str | None = None,
+        deadline: float | None = None,
     ) -> ModelResponse:
         effective_tools = tools
         verify_restricted_tool_manifest([t.name for t in effective_tools])
@@ -169,6 +170,7 @@ class GatewayChatModelBridge:
             policy=self._policy,
             estimated_input_tokens=est_tokens,
             manual_model_id=manual_model_id,
+            deadline=deadline,
         )
 
 
