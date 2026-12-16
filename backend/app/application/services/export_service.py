@@ -3,19 +3,29 @@ import html
 import io
 import os
 import re
+import unicodedata
+from decimal import Decimal
 from pathlib import Path
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 from docx import Document
 from fpdf import FPDF, XPos, YPos
+from fpdf.fonts import TTFFont
 
 from app.domain.errors import LimitExceededError, ValidationError
 from app.domain.limits import DataLimits, DEFAULT_DATA_LIMITS
 from app.domain.models import Answer, ChartSpec
 
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+_PLAIN_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
+_XML_INVALID = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 _UNICODE_FONT_FAMILY = "AnalyticsUnicode"
+_FALLBACK_FONT_CANDIDATES = (
+    Path("/usr/share/fonts/truetype/freefont/FreeSans.ttf"),
+    Path("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"),
+    Path("/usr/share/fonts/opentype/unifont/unifont_upper.otf"),
+)
 
 
 def _unicode_font_path(*, bold: bool = False) -> Path:
@@ -33,6 +43,37 @@ def _unicode_font_path(*, bold: bool = False) -> Path:
     )
 
 
+def _fallback_font_paths() -> list[Path]:
+    configured = [Path(p) for p in os.environ.get("APP_UNICODE_FALLBACK_FONTS", "").split(os.pathsep) if p]
+    return [p for p in dict.fromkeys([*configured, *_FALLBACK_FONT_CANDIDATES]) if p.is_file()]
+
+
+def _printable(text: str) -> str:
+    return _XML_INVALID.sub("", text)
+
+
+def _missing_glyphs(pdf: FPDF, texts: Iterable[str]) -> list[str]:
+    cmaps = [font.cmap for font in pdf.fonts.values() if isinstance(font, TTFFont)]
+    return list(
+        dict.fromkeys(
+            ch
+            for text in texts
+            for ch in text
+            if not ch.isspace()
+            and unicodedata.category(ch) not in ("Cc", "Cf")
+            and not "\ufe00" <= ch <= "\ufe0f"
+            and not any(ord(ch) in cmap for cmap in cmaps)
+        )
+    )
+
+
+def _claim_line(claim: Any) -> str:
+    return (
+        f"[{claim.label}] {claim.statement} (Value: {claim.value} {claim.currency or claim.unit or ''}; "
+        f"Evidence: {', '.join(claim.evidence_ids)})"
+    )
+
+
 def _chart_header(chart: ChartSpec) -> list[str]:
     return [chart.x_field, *chart.y_fields]
 
@@ -47,6 +88,8 @@ def neutralize_csv_cell(value: Any) -> str:
     if value is None:
         return ""
     s = str(value)
+    if isinstance(value, (int, float, Decimal)) or _PLAIN_NUMBER.fullmatch(s):
+        return s
     if s and s[0] in _FORMULA_PREFIXES:
         return "'" + s
     return s
@@ -303,56 +346,90 @@ class ExportService:
         bold_font = _unicode_font_path(bold=True)
         pdf.add_font(_UNICODE_FONT_FAMILY, "", str(regular_font))
         pdf.add_font(_UNICODE_FONT_FAMILY, "B", str(bold_font))
+        scope_line = _printable(f"Scope: {scope_label} | Snapshot: {answer.snapshot_id} | Semantic: {answer.semantic_version_id}")
+        summary = _printable(answer.summary_markdown)
+        claim_lines = [_printable(_claim_line(c)) for c in answer.claims]
+        charts = [
+            (
+                _printable(ch.title),
+                [_printable(" | ".join(_chart_header(ch))), *(_printable(" | ".join(_cell(v) for v in row)) for row in ch.rows)],
+            )
+            for ch in answer.charts
+        ]
+        verification_lines = [_printable(line) for line in _verification_lines(answer)]
+        source_lines = [_printable(line) for line in _source_lines(evidence)]
+        limitation_lines = [_printable(lim) for lim in answer.limitations]
+        texts = [
+            scope_line,
+            summary,
+            *claim_lines,
+            *(text for title, lines in charts for text in (title, *lines)),
+            *verification_lines,
+            *source_lines,
+            *limitation_lines,
+        ]
+        if _missing_glyphs(pdf, texts):
+            fallbacks = []
+            for index, path in enumerate(_fallback_font_paths()):
+                family = f"{_UNICODE_FONT_FAMILY}Fallback{index}"
+                pdf.add_font(family, "", str(path))
+                fallbacks.append(family)
+            if fallbacks:
+                pdf.set_fallback_fonts(fallbacks, exact_match=False)
+        missing = _missing_glyphs(pdf, texts)
         pdf.set_auto_page_break(auto=True, margin=15)
         pdf.add_page()
         pdf.set_font(_UNICODE_FONT_FAMILY, "B", 14)
         pdf.cell(0, 10, "Agentic Analytics Workspace - Investigation Export", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         pdf.set_font(_UNICODE_FONT_FAMILY, "", 10)
-        pdf.cell(
-            0,
-            6,
-            f"Scope: {scope_label} | Snapshot: {answer.snapshot_id} | Semantic: {answer.semantic_version_id}",
-            new_x=XPos.LMARGIN, new_y=YPos.NEXT,
-        )
+        pdf.cell(0, 6, scope_line, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        if missing:
+            codes = ", ".join(f"U+{ord(ch):04X}" for ch in missing[:8]) + (", ..." if len(missing) > 8 else "")
+            pdf.multi_cell(
+                0,
+                5,
+                f"Some characters ({codes}) can't be drawn with the fonts on this server and are left blank. "
+                "The DOCX and HTML exports show them.",
+                new_x="LMARGIN",
+                new_y="NEXT",
+            )
         pdf.ln(4)
         pdf.set_font(_UNICODE_FONT_FAMILY, "", 11)
-        pdf.multi_cell(0, 6, answer.summary_markdown, new_x="LMARGIN", new_y="NEXT")
+        pdf.multi_cell(0, 6, summary, new_x="LMARGIN", new_y="NEXT")
         pdf.ln(4)
         pdf.set_font(_UNICODE_FONT_FAMILY, "B", 12)
         pdf.cell(0, 8, "Validated Claims", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         pdf.set_font(_UNICODE_FONT_FAMILY, "", 10)
-        for c in answer.claims:
-            line = f"[{c.label}] {c.statement} (Value: {c.value} {c.currency or c.unit or ''}; Evidence: {', '.join(c.evidence_ids)})"
+        for line in claim_lines:
             pdf.multi_cell(0, 5, line, new_x="LMARGIN", new_y="NEXT")
-        for ch in answer.charts:
+        for title, lines in charts:
             pdf.ln(3)
             pdf.set_font(_UNICODE_FONT_FAMILY, "B", 11)
-            pdf.multi_cell(0, 6, ch.title, new_x="LMARGIN", new_y="NEXT")
+            pdf.multi_cell(0, 6, title, new_x="LMARGIN", new_y="NEXT")
             pdf.set_font(_UNICODE_FONT_FAMILY, "", 9)
-            pdf.multi_cell(0, 5, " | ".join(_chart_header(ch)), new_x="LMARGIN", new_y="NEXT")
-            for row in ch.rows:
-                pdf.multi_cell(0, 5, " | ".join(_cell(v) for v in row), new_x="LMARGIN", new_y="NEXT")
-        if answer.criteria:
+            for line in lines:
+                pdf.multi_cell(0, 5, line, new_x="LMARGIN", new_y="NEXT")
+        if verification_lines:
             pdf.ln(3)
             pdf.set_font(_UNICODE_FONT_FAMILY, "B", 12)
             pdf.cell(0, 8, "Verification", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
             pdf.set_font(_UNICODE_FONT_FAMILY, "", 10)
-            for line in _verification_lines(answer):
+            for line in verification_lines:
                 pdf.multi_cell(0, 5, f"- {line}", new_x="LMARGIN", new_y="NEXT")
-        if evidence:
+        if source_lines:
             pdf.ln(3)
             pdf.set_font(_UNICODE_FONT_FAMILY, "B", 12)
             pdf.cell(0, 8, "Sources", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
             pdf.set_font(_UNICODE_FONT_FAMILY, "", 9)
-            for line in _source_lines(evidence):
+            for line in source_lines:
                 pdf.multi_cell(0, 5, f"- {line}", new_x="LMARGIN", new_y="NEXT")
-        if answer.limitations:
+        if limitation_lines:
             pdf.ln(3)
             pdf.set_font(_UNICODE_FONT_FAMILY, "B", 12)
             pdf.cell(0, 8, "Limitations", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
             pdf.set_font(_UNICODE_FONT_FAMILY, "", 10)
-            for lim in answer.limitations:
-                pdf.multi_cell(0, 5, f"- {lim}", new_x="LMARGIN", new_y="NEXT")
+            for line in limitation_lines:
+                pdf.multi_cell(0, 5, f"- {line}", new_x="LMARGIN", new_y="NEXT")
         out = bytes(pdf.output())
         return self._check_size(out, "pdf")
 
@@ -362,36 +439,33 @@ class ExportService:
         doc = Document()
         doc.add_heading("Agentic Analytics Workspace - Investigation Export", level=1)
         doc.add_paragraph(
-            f"Scope: {scope_label} | Snapshot: {answer.snapshot_id} | Semantic: {answer.semantic_version_id}"
+            _printable(f"Scope: {scope_label} | Snapshot: {answer.snapshot_id} | Semantic: {answer.semantic_version_id}")
         )
-        doc.add_paragraph(answer.summary_markdown)
+        doc.add_paragraph(_printable(answer.summary_markdown))
         doc.add_heading("Validated Claims", level=2)
         for c in answer.claims:
-            doc.add_paragraph(
-                f"[{c.label}] {c.statement} (Value: {c.value} {c.currency or c.unit or ''}; Evidence: {', '.join(c.evidence_ids)})",
-                style="List Bullet",
-            )
+            doc.add_paragraph(_printable(_claim_line(c)), style="List Bullet")
         for ch in answer.charts:
-            doc.add_heading(ch.title, level=3)
+            doc.add_heading(_printable(ch.title), level=3)
             header = _chart_header(ch)
             table = doc.add_table(rows=1, cols=len(header))
             for cell, name in zip(table.rows[0].cells, header):
-                cell.text = name
+                cell.text = _printable(name)
             for row in ch.rows:
                 for cell, value in zip(table.add_row().cells, row):
-                    cell.text = _cell(value)
+                    cell.text = _printable(_cell(value))
         if answer.criteria:
             doc.add_heading("Verification", level=2)
             for line in _verification_lines(answer):
-                doc.add_paragraph(line, style="List Bullet")
+                doc.add_paragraph(_printable(line), style="List Bullet")
         if evidence:
             doc.add_heading("Sources", level=2)
             for line in _source_lines(evidence):
-                doc.add_paragraph(line, style="List Bullet")
+                doc.add_paragraph(_printable(line), style="List Bullet")
         if answer.limitations:
             doc.add_heading("Limitations", level=2)
             for lim in answer.limitations:
-                doc.add_paragraph(lim, style="List Bullet")
+                doc.add_paragraph(_printable(lim), style="List Bullet")
         buf = io.BytesIO()
         doc.save(buf)
         return self._check_size(buf.getvalue(), "docx")
