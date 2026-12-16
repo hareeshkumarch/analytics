@@ -6,12 +6,12 @@ import { Icon } from "@/components/Icon";
 import { apiFetch, errorHint, errorMessage } from "@/lib/api/client";
 import { RichSelect, RichOption } from "@/components/RichSelect";
 import { PageHeader } from "@/components/PageHeader";
-import { Badge, Notice, Skeleton, Spinner, btn, btnSm, cardCls, coarseTallCls, cx, dangerConfirmBtnCls, iconBtnCls, iconBtnSmCls, iconBtnSmDangerCls, inputCls, menuItemCls, popoverCls, readingWidthCls, sectionTitleCls } from "@/components/ui";
+import { Badge, Notice, SkeletonRows, Spinner, btn, btnSm, cardCls, coarseTallCls, cx, dangerConfirmBtnCls, iconBtnCls, iconBtnSmCls, iconBtnSmDangerCls, inputCls, menuItemCls, popoverCls, readingWidthCls, sectionTitleCls } from "@/components/ui";
 import { ProviderLogo } from "@/components/ConnectorLogo";
 import { BusinessTimezone } from "@/features/settings/BusinessTimezone";
 import { IncidentControls, providerSwitchId, useOpsSwitches } from "@/features/settings/IncidentControls";
 import { PRESET_OPTIONS, RoutingPreset, useRoutingPolicy } from "@/lib/routing";
-import { humanize, providerLabel, useProviders, useServerDown, useWorkspace } from "@/lib/workspace";
+import { KNOWN_PROVIDER_COUNT, humanize, providerLabel, useProviders, useServerDown, useWorkspace } from "@/lib/workspace";
 import type { SaveProviderKeyRequest } from "@/lib/api/types";
 
 const FALLBACK_OPTIONS: RichOption[] = [
@@ -591,7 +591,8 @@ export function SettingsView() {
               </span>
             )}
           </div>
-          {isLoading && <Skeleton className="h-80" />}
+          {/* One placeholder per provider row at its real height, so the sections below don't move when the list arrives. */}
+          {isLoading && <SkeletonRows rows={KNOWN_PROVIDER_COUNT} rowClassName="h-[101px] sm:h-[50px]" />}
           {error && <Notice tone="err" title="Couldn't load providers">{errorMessage(error)}</Notice>}
           {data && data.providers.length > 0 && (
             <ul aria-label="Providers" className="divide-y divide-border rounded-lg border border-border text-sm">

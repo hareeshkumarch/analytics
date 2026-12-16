@@ -35,13 +35,24 @@ class TestToolEnvelope(unittest.TestCase):
         self.assertEqual(ok["coverage"], {"rows_returned": 2, "total_rows_known": True, "truncated": False})
         empty = self._call("run_query_ir", {**QUERY, "filters": [{"field_id": "region", "op": "eq", "value": "west"}]})
         self.assertEqual((empty["status"], empty["row_count"]), ("empty", 0))
-        partial = self._call("run_query_ir", {**QUERY, "limit": 1})
+        with patch("app.application.services.analytics_tools.MAX_QUERY_ROWS", 1):
+            partial = self._call("run_query_ir", QUERY)
         self.assertEqual(partial["status"], "partial")
         self.assertTrue(partial["coverage"]["truncated"])
+        self.assertIn("only the first 1 were returned", partial["note"])
         self.assertEqual(self._call("inspect_schema", {})["status"], "success")
         calc = self._call("calculate", {"operation": "sum", "purpose": "t", "values": [{"evidence_id": ok["evidence_id"], "row": 0, "column": "total"}]})
         self.assertEqual(calc["status"], "success")
         self.assertEqual(calc["evidence_refs"], [calc["evidence_id"], ok["evidence_id"]])
+
+    def test_a_requested_top_n_is_complete_and_says_more_rows_matched(self) -> None:
+        outcome = self.box.execute(ToolCallResult("c", "run_query_ir", {**QUERY, "limit": 1}))
+        top = json.loads(outcome.content)
+        self.assertEqual((top["status"], top["row_count"], top["truncated"]), ("success", 1, False))
+        self.assertEqual(top["coverage"], {"rows_returned": 1, "total_rows_known": False, "truncated": False})
+        self.assertIn("rows the query's limit asked for; more rows matched", top["note"])
+        assert outcome.evidence is not None
+        self.assertFalse(outcome.evidence["truncated"])
 
     def test_error_classes(self) -> None:
         def code(name: str, args: dict) -> tuple[str, str]:

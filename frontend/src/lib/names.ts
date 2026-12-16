@@ -12,6 +12,8 @@ const PROVIDER_LABELS: Record<string, string> = {
   nvidia_nim: "NVIDIA NIM",
 };
 
+export const KNOWN_PROVIDER_COUNT = Object.keys(PROVIDER_LABELS).length;
+
 export function providerLabel(id: string): string {
   return PROVIDER_LABELS[id] ?? humanize(id);
 }

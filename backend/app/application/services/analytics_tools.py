@@ -878,6 +878,8 @@ class AnalyticsToolbox:
         except Exception as exc:  # noqa: BLE001
             return self._error(RUN_QUERY_TOOL.name, f"Query failed: {exc}"[:PUBLIC_ERROR_CHARS], ToolErrorCode.INTERNAL)
         evidence_id = "ev_" + hashlib.sha256(f"{result.query_ir_hash}:{result.result_hash}".encode("utf-8")).hexdigest()[:12]
+        is_trend = isinstance(ir, TrendQueryIR)
+        requested_cut = result.truncated and not is_trend and "limit" in arguments and result.row_count == getattr(ir, "limit", None)
         evidence = {
             "evidence_id": evidence_id,
             "operation": ir.operation,
@@ -887,7 +889,7 @@ class AnalyticsToolbox:
             "result_hash": result.result_hash,
             "sql": sql,
             "row_count": result.row_count,
-            "truncated": result.truncated,
+            "truncated": result.truncated and not requested_cut,
             "snapshot_id": result.snapshot_id,
             "execution_ms": result.execution_ms,
             "semantic_version_id": semantic_version_id or None,
@@ -896,7 +898,6 @@ class AnalyticsToolbox:
             "cache_hit": result.cache_hit,
         }
         cap = min(self.max_rows_to_model, spec.max_inline_rows)
-        is_trend = isinstance(ir, TrendQueryIR)
         shown = result.rows[-cap:] if is_trend else result.rows[:cap]
         evidence["columns"] = list(result.columns)
         evidence["rows"] = json.loads(json.dumps([[json_number(v) for v in r] for r in shown], default=str))
@@ -905,7 +906,7 @@ class AnalyticsToolbox:
         if not withheld:
             self._calculable[evidence_id] = {"columns": evidence["columns"], "rows": evidence["rows"]}
         rows_shown = 0 if withheld else len(shown)
-        truncated = result.truncated or len(shown) < result.row_count
+        truncated = (result.truncated and not requested_cut) or len(shown) < result.row_count
         status = "empty" if result.row_count == 0 else "partial" if truncated else "success"
         payload = _success(
             f"{result.row_count} row(s) from {ir.operation}" + (" (truncated)" if truncated else ""),
@@ -933,6 +934,11 @@ class AnalyticsToolbox:
         if is_trend and truncated:
             notes.append(
                 f"These are the most recent {len(shown)} periods. For earlier ones use a coarser grain or a date filter."
+            )
+        elif requested_cut:
+            notes.append(
+                f"These are the {result.row_count} rows the query's limit asked for; more rows matched. "
+                "Report them as a top or first list, not as a total."
             )
         elif result.truncated:
             notes.append(

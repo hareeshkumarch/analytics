@@ -6,6 +6,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.adapters.query.result_cache import SingleFlightCache
 from app.adapters.query.snapshot_engine import table_schemas
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.api.schemas import (
@@ -41,6 +42,7 @@ logger = logging.getLogger(__name__)
 
 # Notes are handed to the agents with the schema, so a dataset keeps only a short, curated list.
 MAX_DATASET_NOTES = 20
+MAX_CACHED_PROFILES = 64
 
 
 _COUNTING = (AggregateFunction.COUNT, AggregateFunction.COUNT_DISTINCT)
@@ -101,6 +103,7 @@ def register(ctx: ApiContext) -> APIRouter:
     _db_unavailable = ctx.db_unavailable
     _get_query_engine = ctx.get_query_engine
     _get_workspace_snapshot = ctx.get_workspace_snapshot
+    column_profiles: SingleFlightCache[list[dict[str, Any]]] = SingleFlightCache(MAX_CACHED_PROFILES)
 
     @router.get("/api/v1/workspaces/{workspace_id}/snapshots", response_model=SnapshotListOut, response_model_exclude_unset=True)
     def list_snapshots(workspace_id: str) -> dict[str, Any]:
@@ -128,12 +131,10 @@ def register(ctx: ApiContext) -> APIRouter:
     def profile_snapshot(workspace_id: str, snapshot_id: str, table: str | None = None) -> dict[str, Any]:
         snap = _get_workspace_snapshot(workspace_id, snapshot_id)
         table = _table_or_first(snap, table)
-        arrow_table = _get_query_engine().load_table(snap, table)
-        profiles = profile_arrow_table(arrow_table, is_sampled=bool(snap.get("is_sampled", False)))
-        return {
-            "snapshot_id": snapshot_id,
-            "table": table,
-            "columns": [
+
+        def compute() -> list[dict[str, Any]]:
+            arrow_table = _get_query_engine().load_table(snap, table)
+            return [
                 {
                     "column_name": profile.column_name,
                     "null_count": profile.null_count,
@@ -143,9 +144,11 @@ def register(ctx: ApiContext) -> APIRouter:
                     "max_value": profile.max_value,
                     "is_sampled": profile.is_sampled,
                 }
-                for profile in profiles
-            ],
-        }
+                for profile in profile_arrow_table(arrow_table, is_sampled=bool(snap.get("is_sampled", False)))
+            ]
+
+        columns, _ = column_profiles.get_or_compute((snapshot_id, table), compute)
+        return {"snapshot_id": snapshot_id, "table": table, "columns": columns}
 
     @router.get("/api/v1/workspaces/{workspace_id}/snapshots/{snapshot_id}/preview")
     def preview_snapshot(
@@ -309,6 +312,7 @@ def register(ctx: ApiContext) -> APIRouter:
         app.state.snapshots.pop(snapshot_id, None)
         app.state.semantics.pop(snapshot_id, None)
         _get_query_engine().forget_snapshot(snapshot_id)
+        column_profiles.invalidate(lambda key: isinstance(key, tuple) and key[0] == snapshot_id)
         return {"snapshot_id": snapshot_id, "deleted": True}
 
     ctx.approve_semantics = approve_semantics

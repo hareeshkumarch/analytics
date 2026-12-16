@@ -43,6 +43,19 @@ class TestUploads(unittest.TestCase):
         self.assertEqual(extracted.json()["snapshot"]["total_rows"], 2)
         self.assertEqual(self._post("extract", upload_id).status_code, 404)
 
+    def test_discover_then_extract_parses_the_upload_once(self) -> None:
+        upload_id = self._upload().json()["upload_id"]
+        parser = self.client.app.state.container.parsers.get("csv")
+        with patch.object(parser, "parse", wraps=parser.parse) as parse:
+            self.assertEqual(self._post("discover", upload_id).status_code, 200)
+            extracted = self._post("extract", upload_id)
+        self.assertEqual(extracted.status_code, 201, extracted.text)
+        self.assertEqual(extracted.json()["snapshot"]["total_rows"], 2)
+        self.assertEqual(parse.call_count, 1)
+        with patch.object(parser, "parse", wraps=parser.parse) as parse:
+            self._post("extract", self._upload().json()["upload_id"])
+        self.assertEqual(parse.call_count, 1)
+
     def test_reuploading_a_dataset_creates_its_next_version(self) -> None:
         first = self._post("extract", self._upload().json()["upload_id"]).json()["snapshot"]
         second = self._post("extract", self._upload().json()["upload_id"]).json()["snapshot"]
