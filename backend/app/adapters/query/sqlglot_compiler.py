@@ -209,6 +209,34 @@ def _checked_select(ctes: list[str], columns: list[str], source: str, keep: str,
     return f"WITH {', '.join(ctes)} SELECT {', '.join(columns)} FROM {source} WHERE {keep}{tail}"
 
 
+def _check_in_values(field_id: str, values: tuple[Any, ...]) -> None:
+    failed = ("filters", field_id)
+    if any(v is None for v in values):
+        raise QueryValidationError(
+            f"Filter on {field_id!r} with 'in' can't match missing values; "
+            "remove null from the list, or use is_null to find missing values",
+            failed_fields=failed,
+        )
+    kinds: set[str] = set()
+    for v in values:
+        if isinstance(v, bool):
+            kinds.add("boolean")
+        elif isinstance(v, (int, float)):
+            kinds.add("number")
+        elif isinstance(v, str):
+            kinds.add("text")
+        else:
+            raise QueryValidationError(
+                f"Filter on {field_id!r} with 'in' takes a list of text, numbers or booleans",
+                failed_fields=failed,
+            )
+    if len(kinds) > 1:
+        raise QueryValidationError(
+            f"Filter on {field_id!r} with 'in' needs values of one kind, got {' and '.join(sorted(kinds))}",
+            failed_fields=failed,
+        )
+
+
 def _period_bounds(start: str, end: str, period: str) -> tuple[datetime, str, datetime]:
     start_value = _parse_bound(start, f"{period}_start")
     end_value = _parse_bound(end, f"{period}_end")
@@ -258,11 +286,12 @@ class SqlGlotQueryCompiler:
             elif f.op == FilterOperator.IS_NOT_NULL:
                 clauses.append(f"{col_sql} IS NOT NULL")
             elif f.op == FilterOperator.IN:
-                if not isinstance(f.value, list) or not f.value:
+                if not isinstance(f.value, tuple) or not f.value:
                     raise QueryValidationError(
                         f"Filter on {f.field_id!r} with 'in' needs a non-empty list value",
                         failed_fields=("filters", f.field_id),
                     )
+                _check_in_values(f.field_id, f.value)
                 placeholders = ", ".join("?" for _ in f.value)
                 params.extend(f.value)
                 clauses.append(f"{col_sql} IN ({placeholders})")
@@ -275,7 +304,7 @@ class SqlGlotQueryCompiler:
                     FilterOperator.LT: "<",
                     FilterOperator.LTE: "<=",
                 }
-                if f.value is None or isinstance(f.value, (list, dict)):
+                if f.value is None or isinstance(f.value, (tuple, dict)):
                     raise QueryValidationError(
                         f"Filter on {f.field_id!r} with {f.op.value!r} needs a single value; "
                         "use is_null or is_not_null to test for missing values",
