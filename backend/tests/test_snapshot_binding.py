@@ -10,6 +10,7 @@ from app.bootstrap.container import build_container
 from app.domain.providers import ProviderId
 from app.jobs import runner
 from tests.test_tool_loop import ToolCallingGateway
+from tests.support import hold_runs_in_queue
 
 
 def _csv(rows: str) -> str:
@@ -20,6 +21,7 @@ class TestRunStaysOnItsSnapshot(unittest.TestCase):
     def test_reimport_after_the_run_was_created_does_not_change_its_data(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             app = create_app(build_container(artifact_root=td))
+            hold_runs_in_queue(app)
             client = TestClient(app)
 
             def import_version(rows: str) -> str:
@@ -32,7 +34,7 @@ class TestRunStaysOnItsSnapshot(unittest.TestCase):
                 return sid
 
             v1 = import_version("north,10\nsouth,5\n")
-            run = client.post("/api/v1/workspaces/ws1/runs", json={"question": "Sales by region?", "mode": "quick", "background_async": False}).json()
+            run = client.post("/api/v1/workspaces/ws1/runs", json={"question": "Sales by region?", "mode": "quick"}).json()
             v2 = import_version("north,999\nsouth,888\n")
             self.assertNotEqual(v1, v2)
 

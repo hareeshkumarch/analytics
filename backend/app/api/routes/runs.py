@@ -144,7 +144,7 @@ def register(ctx: ApiContext) -> APIRouter:
                 question=payload.question,
                 snapshot_id=snapshot_id or None,
                 semantic_version_id=semantic_version_id or None,
-                enqueue=execution_mode == ExecutionMode.CELERY and payload.background_async and not payload.execute_inline,
+                enqueue=execution_mode == ExecutionMode.CELERY and not payload.execute_inline,
                 context_turns=context_turns,
             )
         except SQLAlchemyError as exc:
@@ -172,11 +172,10 @@ def register(ctx: ApiContext) -> APIRouter:
 
         if payload.execute_inline:
             await _execute_bounded_run()
-        elif payload.background_async:
-            if execution_mode == ExecutionMode.CELERY:
-                await asyncio.to_thread(dispatch_pending, app.state.repo_runs)
-            else:
-                app.state.bg_tasks[run_id] = asyncio.create_task(_execute_bounded_run())
+        elif execution_mode == ExecutionMode.CELERY:
+            await asyncio.to_thread(dispatch_pending, app.state.repo_runs)
+        else:
+            app.state.bg_tasks[run_id] = asyncio.create_task(_execute_bounded_run())
 
         resp_body = {
             "run_id": run_id,

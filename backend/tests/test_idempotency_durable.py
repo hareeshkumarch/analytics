@@ -7,8 +7,9 @@ from fastapi.testclient import TestClient
 
 from app.api.main import create_app
 from app.bootstrap.container import build_container
+from tests.support import hold_runs_in_queue
 
-BODY = {"question": "q", "background_async": False}
+BODY = {"question": "q"}
 
 
 class TestDurableIdempotency(unittest.TestCase):
@@ -17,10 +18,10 @@ class TestDurableIdempotency(unittest.TestCase):
             env = patch.dict(os.environ, {"TESTING": "0", "DATABASE_URL": f"sqlite:///{td}/app.db"})
             env.start()
             self.addCleanup(env.stop)
-            first = TestClient(create_app(build_container(artifact_root=td)))
+            first = TestClient(hold_runs_in_queue(create_app(build_container(artifact_root=td))))
             run_id = first.post("/api/v1/workspaces/ws1/runs", headers={"Idempotency-Key": "k"}, json=BODY).json()["run_id"]
 
-            restarted = TestClient(create_app(build_container(artifact_root=td)))
+            restarted = TestClient(hold_runs_in_queue(create_app(build_container(artifact_root=td))))
             again = restarted.post("/api/v1/workspaces/ws1/runs", headers={"Idempotency-Key": "k"}, json=BODY)
             self.assertEqual(again.json()["run_id"], run_id)
             conflict = restarted.post(

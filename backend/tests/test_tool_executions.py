@@ -17,6 +17,7 @@ from app.domain.errors import QueryTimeoutError
 from app.domain.models import RunMode
 from app.domain.providers import ModelProfile, ProviderId, ProviderProfile
 from tests.test_tool_loop import QUERY, ToolCallingGateway, _publish_orders
+from tests.support import hold_runs_in_queue
 
 BAD = {"operation": "aggregate", "purpose": "broken"}
 
@@ -108,8 +109,9 @@ class TestToolExecutionLedger(unittest.TestCase):
     def test_durable_ledger_endpoint_and_usage_summary(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             app = create_app(build_container(artifact_root=td))
+            hold_runs_in_queue(app)
             client = TestClient(app)
-            run_id = client.post("/api/v1/workspaces/ws1/runs", json={"question": "q", "background_async": False}).json()["run_id"]
+            run_id = client.post("/api/v1/workspaces/ws1/runs", json={"question": "q"}).json()["run_id"]
             c = app.state.container
             c.providers.register(MixedGateway())
             c.routing_service._api_keys[ProviderId.OPENAI] = "test-key"

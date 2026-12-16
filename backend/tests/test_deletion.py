@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from app.api.main import create_app
 from app.bootstrap.container import build_container
 from app.domain.models import RunStatus, TaskRecord
+from tests.support import hold_runs_in_queue
 
 CSV = b"order_id,amount_inr\n001,100.00\n002,250.00\n"
 B = "/api/v1/workspaces/ws1"
@@ -16,6 +17,7 @@ class TestDeletion(unittest.TestCase):
         self._td = tempfile.TemporaryDirectory()
         self.container = build_container(artifact_root=self._td.name)
         self.app = create_app(self.container)
+        hold_runs_in_queue(self.app)
         self.client = TestClient(self.app)
         upload = self.client.post(f"{B}/uploads", content=CSV, headers={"Content-Type": "application/octet-stream"}).json()
         extracted = self.client.post(f"{B}/connectors/extract", json={
@@ -30,7 +32,7 @@ class TestDeletion(unittest.TestCase):
         self._td.cleanup()
 
     def _run(self, status: RunStatus) -> str:
-        run_id = self.client.post(f"{B}/runs", json={"question": "q", "snapshot_id": self.snapshot["snapshot_id"], "background_async": False}).json()["run_id"]
+        run_id = self.client.post(f"{B}/runs", json={"question": "q", "snapshot_id": self.snapshot["snapshot_id"]}).json()["run_id"]
         self.app.state.repo_runs.update_status(run_id, status)
         self.app.state.runs.pop(run_id, None)
         return run_id
