@@ -236,6 +236,80 @@ class TestToolRunsApprovedMetrics(unittest.TestCase):
             self.assertEqual(listed["net_sales"]["table"], "orders")
 
 
+SETTLED_FILTER = {"field_id": "status", "op": "in", "value": ["paid", "refunded"]}
+SETTLED = {"metric_id": "settled", "display_name": "Settled", "grain": "orders", "func": "sum", "field_id": "amount", "filters": [SETTLED_FILTER]}
+SETTLED_SEMANTICS = {**SEMANTICS, "metrics": [*SEMANTICS["metrics"], SETTLED]}
+
+
+class TestInFilters(unittest.TestCase):
+    def test_in_filter_query_runs(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            box = _toolbox(td)
+            for value, expected in ((["north", "south"], 390.0), (["south"], 250.0)):
+                out, payload = _run(
+                    box,
+                    {"operation": "aggregate", "metrics": [{"alias": "x", "func": "sum", "field_id": "amount"}],
+                     "filters": [{"field_id": "region", "op": "in", "value": value}]},
+                )
+                self.assertFalse(out.is_error, payload)
+                self.assertEqual(payload["rows"], [[expected]])
+
+    def test_an_approved_in_metric_leaves_other_queries_on_its_table_working(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            box = _toolbox(td, SETTLED_SEMANTICS)
+            out, payload = _run(box, {"operation": "aggregate", "metrics": [{"alias": "n", "func": "count", "field_id": "*"}]})
+            self.assertFalse(out.is_error, payload)
+            self.assertEqual(payload["rows"], [[4]])
+            out, payload = _run(box, {"operation": "aggregate", "metrics": [{"alias": "s", "metric_id": "settled"}]})
+            self.assertFalse(out.is_error, payload)
+            self.assertEqual(payload["rows"], [[390.0]])
+            self.assertIn("settled", out.evidence["metric_ids"])
+
+    def test_a_malformed_stored_metric_only_fails_itself(self) -> None:
+        broken = {**SETTLED, "metric_id": "broken", "filters": [{"field_id": "status", "op": "in", "value": [["paid"]]}]}
+        with tempfile.TemporaryDirectory() as td:
+            box = _toolbox(td, {**SEMANTICS, "metrics": [*SEMANTICS["metrics"], broken]})
+            out, payload = _run(box, {"operation": "aggregate", "metrics": [{"alias": "x", "func": "sum", "field_id": "amount"}]})
+            self.assertFalse(out.is_error, payload)
+            self.assertEqual(payload["rows"], [[390.0]])
+            out, payload = _run(box, {"operation": "aggregate", "metrics": [{"alias": "b", "metric_id": "broken"}]})
+            self.assertTrue(out.is_error)
+            self.assertIn("can't be computed", payload["safe_message"])
+
+    def test_a_query_with_the_same_in_filter_is_matched_to_the_metric(self) -> None:
+        ir = parse_query_ir({"operation": "aggregate", "table_id": "orders", "metrics": [{"alias": "x", "func": "sum", "field_id": "amount"}], "filters": [SETTLED_FILTER]})
+        assert matched_metric_ids(ir, SETTLED_SEMANTICS) == ["settled"]
+
+    def test_in_values_are_bound_as_parameters(self) -> None:
+        compiled = _compile_status_in(["paid", "x'); DROP TABLE orders; --"])
+        self.assertIn("IN (?, ?)", compiled.sql)
+        self.assertNotIn("DROP", compiled.sql)
+        self.assertEqual(list(compiled.parameters), ["paid", "x'); DROP TABLE orders; --"])
+
+    def test_bad_in_values_are_refused_with_the_fix(self) -> None:
+        for value, message in (
+            ([], "non-empty list"),
+            ("paid", "non-empty list"),
+            (["paid", None], "is_null"),
+            (["paid", ["refunded"]], "text, numbers or booleans"),
+            (["paid", 1], "one kind"),
+        ):
+            with self.subTest(value=value), self.assertRaisesRegex(QueryValidationError, message):
+                _compile_status_in(value)
+
+
+def _compile_status_in(value: object):
+    from app.adapters.query.snapshot_engine import table_schemas
+
+    schemas = table_schemas({"table_details": [{"name": "orders", "row_count": 1, "columns": [{"name": "status", "type": "string"}]}]})
+    ir = AggregateQueryIR(
+        table_id="orders",
+        metrics=(AggregateMetricSpec("n", F.COUNT, "*"),),
+        filters=(FilterPredicate("status", FilterOperator.IN, value),),
+    )
+    return SqlGlotQueryCompiler().compile(ir, schemas)
+
+
 def _tables(**tables: list[str]) -> list[dict]:
     return [{"name": name, "columns": [{"name": c} for c in cols]} for name, cols in tables.items()]
 
