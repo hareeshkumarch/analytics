@@ -34,6 +34,12 @@ describe("describeColumns", () => {
     expect(revenue.format("1234567.50")).toBe(new Intl.NumberFormat(undefined, { style: "currency", currency: "INR" }).format(1234567.5));
   });
 
+  it("shows ids beyond JavaScript's safe integers exactly", () => {
+    const [account, total] = describeColumns({ ...evidence([["9007199254740993", 3], ["12", 7]]), columns: ["account_id", "total"] });
+    expect(account.format("9007199254740993")).toBe("9007199254740993");
+    expect(total.numeric).toBe(true);
+  });
+
   it("leaves text that only starts with digits alone", () => {
     const [, revenue] = describeColumns(evidence([["North", "12 units"], ["South", "7"]]));
     expect(revenue.numeric).toBe(false);

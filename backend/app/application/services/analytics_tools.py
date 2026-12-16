@@ -397,9 +397,14 @@ def _number(value: Any) -> Decimal | None:
     return number if number.is_finite() else None
 
 
-def _json_number(value: Any) -> Any:
-    if isinstance(value, Decimal) and value.is_finite() and Decimal(repr(float(value))) == value:
-        return float(value)
+_JS_SAFE_INTEGER = 2**53 - 1
+
+
+def json_number(value: Any) -> Any:
+    if isinstance(value, int) and not isinstance(value, bool) and abs(value) > _JS_SAFE_INTEGER:
+        return str(value)
+    if isinstance(value, Decimal):
+        return float(value) if value.is_finite() and Decimal(repr(float(value))) == value else str(value)
     return value
 
 
@@ -894,7 +899,7 @@ class AnalyticsToolbox:
         is_trend = isinstance(ir, TrendQueryIR)
         shown = result.rows[-cap:] if is_trend else result.rows[:cap]
         evidence["columns"] = list(result.columns)
-        evidence["rows"] = json.loads(json.dumps([[_json_number(v) for v in r] for r in shown], default=str))
+        evidence["rows"] = json.loads(json.dumps([[json_number(v) for v in r] for r in shown], default=str))
         withheld_reason = "" if self.raw_record_egress else self._row_level_reason(ir, semantic_version_id, spec.timeout_seconds)
         withheld = bool(withheld_reason)
         if not withheld:

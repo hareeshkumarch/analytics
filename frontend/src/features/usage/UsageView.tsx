@@ -324,6 +324,15 @@ function floorBucket(date: Date, hourly: boolean, offset: number): Date {
   return new Date(Math.floor((date.getTime() + shift) / unit) * unit - shift);
 }
 
+/** The start of the window's first whole bucket: 24 hours or N days, the current one included. */
+export function windowStart(windowKey: WindowKey, now: Date, offset: number): Date | null {
+  const hours = WINDOW_HOURS[windowKey];
+  if (hours === null) return null;
+  const hourly = windowKey === "24h";
+  const unit = hourly ? HOUR_MS : DAY_MS;
+  return new Date(floorBucket(now, hourly, offset).getTime() - ((hours * HOUR_MS) / unit - 1) * unit);
+}
+
 /** An hour's axis tick is its hour ("2 PM"), except midnight, which names the new day; a day's is "Dec 3". */
 function formatBucketLabel(start: Date, hourly: boolean, offset: number): string {
   const wall = new Date(start.getTime() + offset * 60_000);
@@ -358,11 +367,12 @@ function fillBucketGaps(points: BucketPoint[], windowKey: WindowKey, offset: num
       byStart.set(pt.startMs, { ...pt });
     }
   }
-  const days = windowKey === "7d" ? 7 : windowKey === "30d" ? 30 : windowKey === "90d" ? 90 : null;
-  if (!hourly && days === null) return Array.from(byStart.values()).sort((a, b) => a.startMs - b.startMs);
+  const now = new Date();
+  const start = windowStart(windowKey, now, offset);
+  if (start === null) return Array.from(byStart.values()).sort((a, b) => a.startMs - b.startMs);
   const unit = hourly ? HOUR_MS : DAY_MS;
-  const end = floorBucket(new Date(), hourly, offset).getTime();
-  const first = end - (hourly ? 23 : days! - 1) * unit;
+  const end = floorBucket(now, hourly, offset).getTime();
+  const first = start.getTime();
   const maxStart = Math.max(end, ...byStart.keys());
   const out: BucketPoint[] = [];
   for (let ms = Math.min(first, ...byStart.keys()), guard = 0; guard < 400 && ms <= maxStart; ms += unit, guard++) {
@@ -407,9 +417,7 @@ export function UsageView() {
     return () => window.clearTimeout(id);
   }, [search]);
 
-  const windowHours = WINDOW_HOURS[windowFilter];
-  const since =
-    windowHours === null ? null : new Date((Math.floor(Date.now() / HOUR_MS) - windowHours) * HOUR_MS).toISOString();
+  const since = windowStart(windowFilter, new Date(), offset)?.toISOString() ?? null;
   // The server filters, sorts and pages over every question in the window, and totals the chart.
   const params = new URLSearchParams({
     sort: sort.key,

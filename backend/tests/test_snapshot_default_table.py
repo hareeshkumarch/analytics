@@ -25,5 +25,18 @@ class TestProfileAndPreviewDefaultToFirstTable(unittest.TestCase):
             self.assertEqual((preview.status_code, preview.json()["table"]), (200, "orders"))
 
 
+class TestPreviewKeepsLongIdsExact(unittest.TestCase):
+    def test_integers_beyond_javascripts_safe_range_are_sent_as_text(self) -> None:
+        csv = base64.b64encode(b"account_id,amount\n9007199254740993,100\n12,50\n").decode("ascii")
+        with tempfile.TemporaryDirectory() as td:
+            client = TestClient(create_app(build_container(artifact_root=td)))
+            sid = client.post(
+                "/api/v1/workspaces/ws1/connectors/extract",
+                json={"family": "uploaded_file", "config": {"format": "csv", "table_name": "accounts", "raw_base64": csv}, "selected_tables": ["accounts"]},
+            ).json()["snapshot"]["snapshot_id"]
+            rows = client.get(f"/api/v1/workspaces/ws1/snapshots/{sid}/preview").json()["rows"]
+            self.assertEqual([(r["account_id"], r["amount"]) for r in rows], [("9007199254740993", 100), (12, 50)])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -36,7 +36,9 @@ const NUMERIC_TEXT = /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i;
 
 function asNumber(value: unknown): number | null {
   if (typeof value === "number") return value;
-  return typeof value === "string" && NUMERIC_TEXT.test(value) ? Number(value) : null;
+  if (typeof value !== "string" || !NUMERIC_TEXT.test(value)) return null;
+  const number = Number(value);
+  return /^-?\d+$/.test(value) && !Number.isSafeInteger(number) ? null : number;
 }
 
 const NOT_SUMMED = /(?:^|_)(?:avg|average|mean|median|min|max|rate|pct|percent|share|ratio|cumulative|running|balance)(?:_|$)/i;

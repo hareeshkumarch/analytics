@@ -95,6 +95,21 @@ class TestEvidenceNumbers(unittest.TestCase):
             self.assertEqual(out.evidence["rows"], [["north", 1234567.75], ["south", 10.25]])
             self.assertEqual(out.evidence["currencies"], {"revenue": "INR"})
 
+    def test_ids_beyond_javascripts_safe_integers_reach_evidence_as_text(self) -> None:
+        ids = pa.array([9007199254740993, 9007199254740993, 12, 12], pa.int64())
+        with tempfile.TemporaryDirectory() as td:
+            box = _box(td, {"sales": pa.table({"account_id": ids, "amount": [1.0, 2.0, 3.0, 4.0]})}, raw_record_egress=True)
+            out, _ = _run(
+                box,
+                {
+                    "operation": "aggregate",
+                    "metrics": [{"alias": "total", "func": "sum", "field_id": "amount"}],
+                    "group_by": ["account_id"],
+                    "order_by": [{"field_id": "total", "direction": "asc"}],
+                },
+            )
+            self.assertEqual(out.evidence["rows"], [["9007199254740993", 3.0], [12, 7.0]])
+
 
 class TestTrend(unittest.TestCase):
     QUERY = {"operation": "trend", "date_field": "sold_on", "metric": {"alias": "revenue", "func": "sum", "field_id": "amount"}, "grain": "month", "window": 2}
