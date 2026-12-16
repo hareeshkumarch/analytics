@@ -4,7 +4,7 @@
 
 | Family | Authentication and setup | Consistency | Safeguards and limits |
 | --- | --- | --- | --- |
-| uploaded_file | No credentials; CSV, TSV, XLSX, JSON, NDJSON, Parquet, Arrow IPC / Feather v2 | static_export | 40 MB upload and Arrow IPC caps; leading-zero IDs preserved; nested JSON array mapping required; nested Arrow columns rejected |
+| uploaded_file | No credentials; CSV, TSV, XLSX, JSON, NDJSON, Parquet, Arrow IPC / Feather v2 | static_export | 40 MB upload and Arrow IPC caps; leading-zero IDs preserved; nested JSON array mapping required; JSON is UTF-8 (a BOM is fine), keeps number and true/false fields typed, reads text fields like CSV, and keeps fields with mixed types or integers beyond 64 bits as text with a column note; nested Arrow columns rejected |
 | uploaded_sqlite | No credentials; upload a standalone SQLite file | static_export | WAL/journal sidecar rejection; read-only immutable quarantine; SQLite authorizer; ordinary tables only |
 | uploaded_duckdb | No credentials; upload a DuckDB database file (saved by DuckDB 0.10 or newer) | static_export | Read-only quarantine copy; opened with external access, extension install/autoload and config changes disabled; base tables only (views ignored); list/struct/map/enum/UUID/interval/blob columns imported as text |
 | remote_file | HTTPS link; optional bearer token | static_export | HTTPS only; private, loopback and metadata addresses blocked; connections pinned to the validated IP; up to 5 redirects, each re-validated; the token is never sent after a redirect to another origin; 40 MB streaming cap; only the host is stored, never the URL query (pre-signed signatures) |

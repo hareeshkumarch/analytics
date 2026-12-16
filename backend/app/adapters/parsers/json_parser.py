@@ -3,10 +3,82 @@ from typing import Any
 
 import pyarrow as pa
 
+from app.adapters.parsers.inference import infer_column
 from app.adapters.parsers.registry import ParsedTable, serialize_arrow_ipc_checked
 from app.domain.errors import LimitExceededError, ValidationError
 from app.domain.limits import DataLimits
 from app.domain.models import ColumnSchema
+
+_INT64 = (-(2**63), 2**63 - 1)
+MIXED_TYPES_NOTE = "Values in this field have different JSON types (for example numbers and text), so it was kept as text."
+LARGE_INTEGER_NOTE = "Some whole numbers are too large for a 64-bit integer, so this column was kept as text."
+
+
+def _json_kind(value: Any) -> str:
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, int):
+        return "int"
+    if isinstance(value, float):
+        return "float"
+    return "text"
+
+
+def _as_text(value: Any) -> str | None:
+    if value is None or isinstance(value, str):
+        return value
+    return json.dumps(value, separators=(",", ":"))
+
+
+def _column(name: str, values: list[Any]) -> tuple[pa.Array, ColumnSchema]:
+    kinds = {_json_kind(v) for v in values if v is not None}
+    if kinds == {"bool"}:
+        return pa.array(values, type=pa.bool_()), ColumnSchema(name=name, arrow_type="bool")
+    if kinds and kinds <= {"int", "float"}:
+        if "float" in kinds:
+            return pa.array(values, type=pa.float64()), ColumnSchema(name=name, arrow_type="double")
+        if all(_INT64[0] <= v <= _INT64[1] for v in values if v is not None):
+            return pa.array(values, type=pa.int64()), ColumnSchema(name=name, arrow_type="int64")
+        texts = [_as_text(v) for v in values]
+        return pa.array(texts, type=pa.string()), ColumnSchema(name=name, arrow_type="string", note=LARGE_INTEGER_NOTE)
+    if kinds == {"text"} or not kinds:
+        return infer_column(name, [_as_text(v) for v in values])
+    texts = [_as_text(v) for v in values]
+    return pa.array(texts, type=pa.string()), ColumnSchema(name=name, arrow_type="string", note=MIXED_TYPES_NOTE)
+
+
+def _table(columns: dict[str, list[Any]]) -> tuple[pa.Table, tuple[ColumnSchema, ...]]:
+    built = [_column(name, values) for name, values in columns.items()]
+    return pa.table({schema.name: array for array, schema in built}), tuple(schema for _, schema in built)
+
+
+def _loads(text: str, where: str) -> Any:
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValidationError(f"{where} is not valid JSON: {exc.msg} at line {exc.lineno}, column {exc.colno}") from exc
+    except RecursionError as exc:
+        raise ValidationError(f"{where} is nested too deeply to read") from exc
+
+
+def _ndjson_records(text: str) -> list[dict[str, Any]]:
+    records = []
+    for idx, line in enumerate(text.splitlines()):
+        line = line.strip()
+        if not line:
+            continue
+        obj = _loads(line, f"NDJSON line {idx + 1}")
+        if not isinstance(obj, dict):
+            raise ValidationError(f"NDJSON line {idx + 1} must be a JSON object")
+        records.append(obj)
+    return records
+
+
+def _first_line_is_a_document(text: str) -> bool:
+    try:
+        return isinstance(json.loads(text.split("\n", 1)[0]), dict)
+    except (json.JSONDecodeError, RecursionError):
+        return False
 
 
 class JsonFileParser:
@@ -26,23 +98,26 @@ class JsonFileParser:
         opts = options or {}
         array_mappings: dict[str, str] = opts.get("array_mappings", {})
 
-        text = raw_bytes.decode("utf-8").strip()
+        try:
+            text = raw_bytes.decode("utf-8-sig").strip()
+        except UnicodeDecodeError as exc:
+            raise ValidationError(
+                f"JSON must be UTF-8 text, but byte {exc.start} is not valid UTF-8",
+                remediation="Save the file as UTF-8 and upload it again.",
+            ) from exc
         if not text:
             raise ValidationError("JSON file is empty")
 
         records: list[dict[str, Any]]
-        if opts.get("ndjson") or (not text.startswith("[") and "\n" in text):
-            records = []
-            for idx, line in enumerate(text.splitlines()):
-                line = line.strip()
-                if not line:
-                    continue
-                obj = json.loads(line)
-                if not isinstance(obj, dict):
-                    raise ValidationError(f"NDJSON line {idx + 1} must be a JSON object")
-                records.append(obj)
+        if opts.get("ndjson"):
+            records = _ndjson_records(text)
         else:
-            parsed = json.loads(text)
+            try:
+                parsed = _loads(text, "The file")
+            except ValidationError:
+                if "\n" not in text or not _first_line_is_a_document(text):
+                    raise
+                parsed = _ndjson_records(text)
             if isinstance(parsed, dict):
                 collection_path = opts.get("collection_path")
                 if collection_path:
@@ -91,22 +166,13 @@ class JsonFileParser:
             for k in scalar_keys:
                 val = rec.get(k)
                 if isinstance(val, dict):
-                    s = json.dumps(val, separators=(",", ":"))
-                    if len(s) > limits.max_chars_per_cell:
-                        raise LimitExceededError(f"JSON cell in field {k!r} exceeds max_chars_per_cell")
-                    columns_data[k].append(s)
-                else:
-                    if val is not None and len(str(val)) > limits.max_chars_per_cell:
-                        raise LimitExceededError(f"JSON cell in field {k!r} exceeds max_chars_per_cell")
-                    columns_data[k].append(None if val is None else str(val) if isinstance(val, bool) is False and not isinstance(val, (int, float)) else val)
+                    val = json.dumps(val, separators=(",", ":"))
+                if val is not None and len(str(val)) > limits.max_chars_per_cell:
+                    raise LimitExceededError(f"JSON cell in field {k!r} exceeds max_chars_per_cell")
+                columns_data[k].append(val)
 
-        arrays = {k: pa.array(v) for k, v in columns_data.items()}
-        main_table = pa.table(arrays)
+        main_table, col_schemas = _table(columns_data)
         main_ipc = serialize_arrow_ipc_checked(main_table, limits)
-        col_schemas = tuple(
-            ColumnSchema(name=field.name, arrow_type=str(field.type), nullable=True)
-            for field in main_table.schema
-        )
         results = [
             ParsedTable(
                 table_name=table_name,
@@ -135,13 +201,9 @@ class JsonFileParser:
                         child_rows.append({"_parent_row_index": idx, "_item_index": item_idx, "value": item})
             if child_rows:
                 child_keys = list(dict.fromkeys(k for r in child_rows for k in r.keys()))
-                child_table = pa.table({k: pa.array([r.get(k) for r in child_rows]) for k in child_keys})
+                child_table, child_schemas = _table({k: [r.get(k) for r in child_rows] for k in child_keys})
                 child_ipc = serialize_arrow_ipc_checked(child_table, limits, cumulative_bytes)
                 cumulative_bytes += len(child_ipc)
-                child_schemas = tuple(
-                    ColumnSchema(name=f.name, arrow_type=str(f.type), nullable=True)
-                    for f in child_table.schema
-                )
                 results.append(
                     ParsedTable(
                         table_name=f"{table_name}__{arr_field}",
