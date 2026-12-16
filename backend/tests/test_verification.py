@@ -55,6 +55,38 @@ class TestUngroundedFigures(unittest.TestCase):
         self.assertEqual(ungrounded_figures("Total was 1,234.5 overall.", EVIDENCE), [])
         self.assertEqual(ungrounded_figures("Total was 4,321.0 overall.", EVIDENCE), ["4,321.0"])
 
+    def test_figures_rounded_half_up_or_half_even_both_match(self) -> None:
+        evidence = [{"evidence_id": EV, "rows": [[1_250_000, 0.0125, 2.5]]}]
+        for text in ("1.3M", "1.2M", "1.3%", "1.2%", "3 units", "2 units"):
+            self.assertEqual(ungrounded_figures(f"It was {text} [{EV}].", evidence), [], text)
+        self.assertEqual(ungrounded_figures(f"It was 1.4M [{EV}].", evidence), ["1.4M"])
+
+    def test_a_figure_stated_with_the_wrong_sign_or_direction_is_not_grounded(self) -> None:
+        gain = [{"evidence_id": EV, "rows": [[1_250_000, 0.0125]]}]
+        loss = [{"evidence_id": EV, "rows": [[-1_250_000, -0.0125]]}]
+        for text in ("Profit was −₹1,250,000", "Profit was -₹1,250,000", "Revenue fell 1.25%", "Revenue was down by about 1.25%"):
+            self.assertEqual(len(ungrounded_figures(f"{text} [{EV}].", gain)), 1, text)
+            self.assertEqual(ungrounded_figures(f"{text} [{EV}].", loss), [], text)
+        for text in ("Revenue rose 1.25%", "Revenue grew by 1.25%", "Revenue was up 1.25%"):
+            self.assertEqual(ungrounded_figures(f"{text} [{EV}].", gain), [], text)
+            self.assertEqual(len(ungrounded_figures(f"{text} [{EV}].", loss)), 1, text)
+        for text in ("The loss was ₹1,250,000", "A 1.25% change", "Revenue fell to 1.25% of sales"):
+            self.assertEqual(ungrounded_figures(f"{text} [{EV}].", gain), [], text)
+            self.assertEqual(ungrounded_figures(f"{text} [{EV}].", loss), [], text)
+
+    def test_days_of_the_month_and_durations_are_not_figures(self) -> None:
+        evidence = [{"evidence_id": EV, "rows": [[3000]]}]
+        for text in (
+            "In the quarter ended March 31 sales were ₹3,000",
+            "By 31 March sales were ₹3,000",
+            "Over the past 6 months sales were ₹3,000",
+            "A 12-month run of ₹3,000",
+            "Over 2 years sales were ₹3,000",
+        ):
+            self.assertEqual(ungrounded_figures(f"{text} [{EV}].", evidence), [], text)
+        self.assertEqual(ungrounded_figures(f"Sales were ₹3,000 from 31 stores [{EV}].", evidence), ["31"])
+        self.assertEqual(ungrounded_figures(f"March had 31 orders [{EV}].", evidence), ["31"])
+
     def test_cited_figure_must_come_from_the_cited_evidence(self) -> None:
         other = {"evidence_id": "ev_ba9876543210", "rows": [[777.5]]}
         self.assertEqual(ungrounded_figures("It was 777.5 [ev_0123456789ab].", [*EVIDENCE, other]), ["777.5"])

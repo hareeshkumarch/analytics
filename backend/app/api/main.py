@@ -14,6 +14,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.adapters.persistence.crypto import CredentialCipher
@@ -49,7 +50,7 @@ from app.domain.limits import (
 from app.domain.providers import ProviderId
 
 from app.api.bounded_store import BoundedRunStore
-from app.api.context import ApiContext
+from app.api.context import ApiContext, persistence_error
 from app.api import run_service
 from app.api.support import (
     EXECUTING_RUN_STATUSES,
@@ -66,6 +67,8 @@ DEFAULT_CORS_ORIGINS = "http://127.0.0.1:3000,http://localhost:3000,http://127.0
 # Methods that change something. A page on another site can make the browser send these without any CORS approval
 # (a form post, or fetch with mode "no-cors"), so they are checked against the request's Origin.
 STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+WORKSPACE_PATH = re.compile(r"^/api/v1/workspaces/([^/]*)")
+WORKSPACE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 logger = logging.getLogger(__name__)
 access_logger = logging.getLogger("stitch.access")
 
@@ -254,6 +257,23 @@ def create_app(
         return await call_next(request)
 
     @app.middleware("http")
+    async def workspace_id_guard(request: Request, call_next: Any) -> Any:
+        match = WORKSPACE_PATH.match(request.scope.get("path", ""))
+        if match and not WORKSPACE_ID.fullmatch(match.group(1)):
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "code": "validation_error",
+                    "message": "The workspace id is not valid",
+                    "request_id": request_id_var.get() or "",
+                    "retryable": False,
+                    "field_errors": {"path.workspace_id": "Use 1-64 letters, digits, '_', '.' or '-', starting with a letter or digit."},
+                    "remediation": "Use a workspace id such as 'default'.",
+                },
+            )
+        return await call_next(request)
+
+    @app.middleware("http")
     async def request_context(request: Request, call_next: Any) -> Any:
         req_id = clean_request_id(request.headers.get("x-request-id")) or uuid.uuid4().hex[:12]
         token = request_id_var.set(req_id)
@@ -279,6 +299,12 @@ def create_app(
     async def domain_error_handler(request: Request, exc: DomainError) -> JSONResponse:
         req_id = _request_id()
         return JSONResponse(status_code=exc.http_status, content=exc.to_envelope(req_id).to_dict())
+
+    @app.exception_handler(SQLAlchemyError)
+    async def database_error_handler(request: Request, exc: SQLAlchemyError) -> JSONResponse:
+        logger.error("%s %s failed in the database", request.method, request.url.path, exc_info=exc)
+        error = persistence_error("finish the request", exc)
+        return JSONResponse(status_code=error.http_status, content=error.to_envelope(_request_id()).to_dict())
 
     @app.exception_handler(RequestValidationError)
     async def pydantic_validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:

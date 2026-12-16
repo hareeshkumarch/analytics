@@ -46,6 +46,34 @@ class TestFencedWrites(unittest.TestCase):
         self.assertIsNone(self.runs.claim_run("run_f"))
 
 
+class TestCancelDoesNotOverwriteAFinishedRun(unittest.TestCase):
+    def test_a_run_completed_during_cancel_stays_completed(self) -> None:
+        from fastapi.testclient import TestClient
+
+        from app.api.main import create_app
+        from tests.support import hold_runs_in_queue
+
+        with tempfile.TemporaryDirectory() as td:
+            app = hold_runs_in_queue(create_app(build_container(artifact_root=td)))
+            client = TestClient(app)
+            run_id = client.post("/api/v1/workspaces/ws1/runs", json={"question": "q"}).json()["run_id"]
+            repo = app.state.repo_runs
+            real_get = repo.get_run
+            reads: list[str] = []
+
+            def worker_finishes_after_second_read(rid: str):
+                record = real_get(rid)
+                reads.append(rid)
+                if len(reads) == 2:
+                    repo.update_status(rid, RunStatus.COMPLETED, outcome="answered")
+                return record
+
+            with patch.object(repo, "get_run", worker_finishes_after_second_read):
+                response = client.post(f"/api/v1/workspaces/ws1/runs/{run_id}/cancel")
+            self.assertEqual(response.json()["status"], "completed")
+            self.assertEqual(real_get(run_id)["status"], "completed")
+
+
 class _Gateway:
     provider_id = ProviderId.OPENAI
 

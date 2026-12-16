@@ -95,6 +95,48 @@ class TestBusinessTimezone(unittest.TestCase):
         self.assertEqual(self._run("UTC", ir)[0]["rows"][0], [105.0])
         self.assertEqual(self._run("Asia/Kolkata", ir)[0]["rows"][0], [110.0])
 
+    def test_a_date_only_filter_on_a_timestamp_covers_the_whole_day(self) -> None:
+        def total(tz: str, op: str, value: str):
+            ir = {
+                "operation": "aggregate",
+                "purpose": "Total",
+                "table_id": "sales",
+                "metrics": [{"alias": "total", "func": "sum", "field_id": "amount"}],
+                "filters": [{"field_id": "sold_at", "op": op, "value": value}],
+            }
+            return self._run(tz, ir)[0]["rows"][0][0]
+
+        self.assertEqual(total("UTC", "lte", "2024-10-31"), 115.0)
+        self.assertEqual(total("UTC", "eq", "2024-10-31"), 5.0)
+        self.assertEqual(total("UTC", "gt", "2024-10-15"), 5.0)
+        self.assertEqual(total("UTC", "neq", "2024-10-15"), 15.0)
+        self.assertEqual(total("UTC", "lt", "2024-10-15"), 10.0)
+        self.assertEqual(total("UTC", "gte", "2024-10-15"), 105.0)
+        self.assertEqual(total("UTC", "lte", "2024-10-31T00:00:00"), 110.0)
+        self.assertEqual(total("Asia/Kolkata", "eq", "2024-10-01"), 10.0)
+        self.assertEqual(total("Asia/Kolkata", "eq", "2024-11-01"), 5.0)
+
+    def test_the_last_representable_day_is_refused_by_name(self) -> None:
+        box = AnalyticsToolbox(
+            engine=SnapshotQueryEngine(self.container.artifacts, SqlGlotQueryCompiler()),
+            snapshot=self.snapshot,
+            semantics=None,
+            budget=ToolBudget(10, 10),
+        )
+        ir = {
+            "operation": "aggregate",
+            "purpose": "Total",
+            "table_id": "sales",
+            "metrics": [{"alias": "total", "func": "sum", "field_id": "amount"}],
+            "filters": [{"field_id": "sold_at", "op": "lte", "value": "9999-12-31"}],
+        }
+        out = box.execute(ToolCallResult("c", "run_query_ir", ir))
+        self.assertTrue(out.is_error)
+        self.assertEqual(json.loads(out.content)["failed_fields"], ["sold_at"])
+        out = box.execute(ToolCallResult("c", "run_query_ir", {**OCTOBER, "current_end": "9999-12-31"}))
+        self.assertTrue(out.is_error)
+        self.assertEqual(json.loads(out.content)["failed_fields"], ["current_end"])
+
     def test_evidence_records_metric_lineage(self) -> None:
         _, evidence = self._run("UTC", OCTOBER)
         self.assertEqual(evidence["semantic_version_id"], "sem_1")

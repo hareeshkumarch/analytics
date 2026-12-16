@@ -3870,7 +3870,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "format": "date-time",
+                  "maxLength": 200,
                   "type": "string"
                 },
                 {

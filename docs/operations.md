@@ -11,7 +11,7 @@
 4. Run `make smoke` to verify `/api/v1/health`. `/api/v1/ready` also checks the database and Redis; incident steps, metrics and the operator switches are in [`runbook.md`](runbook.md).
 
 ## Evaluation
-`make eval` runs every corpus in `backend/app/evaluation/corpus/` against its sample dataset in an isolated in-process app: `inr_v1.json` (15 questions on shop payments in INR) and `saas_v1.json` (12 questions on SaaS subscriptions in USD). Each corpus gets its own report and baseline. It uses the provider keys in the environment (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, ...). Each question is scored from its answer and evidence rows: expected figures must appear in the answer and in a cited evidence row, and the run must not need review. Ambiguous, unanswerable and prompt-injection questions have their own checks.
+`make eval` runs every corpus in `backend/app/evaluation/corpus/` against its sample dataset in an isolated in-process app: `inr_v1.json` (21 questions on shop payments in INR) and `saas_v1.json` (18 questions on SaaS subscriptions in USD). Each corpus gets its own report and baseline. It uses the provider keys in the environment (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, ...). Each question is scored from its answer and evidence rows: expected figures must appear in the answer and in a cited evidence row, and the run must not need review. Ambiguous, unanswerable and prompt-injection questions have their own checks.
 
 The JSON and Markdown report goes to `backend/eval/reports/` with per-question pass/fail, route, tokens, cached tokens, cost, model calls and latency, plus totals and deltas against `backend/eval/baselines/<corpus>_v<version>.json`. The command exits non-zero when the pass rate drops by more than `--pass-margin` (default 0.1) or cost per verified completion rises by more than `--cost-margin` (default 0.25).
 
@@ -24,6 +24,12 @@ The `Evaluation` workflow runs the corpus nightly, on demand, and on pull reques
 
 ## Dependency security
 The `Security` workflow runs on every push and pull request and weekly. It fails when `pip-audit` finds a known vulnerability in `backend/requirements.lock` or `requirements-dev.lock`, or `npm audit` finds a high or critical one in the frontend's production dependencies, and uploads CycloneDX SBOMs for both as the `sbom` artifact. To fix a finding, raise the pin in `backend/pyproject.toml` or `frontend/package.json` and run `make lock`.
+
+A finding that has no fixed release yet can be accepted with `--ignore-vuln` in the workflow, only with its reason and a date to look again recorded here. The frontend's `npm ci` is its own step, so one failing audit doesn't stop the other audit or the SBOMs.
+
+| Advisory | Package | Why it is accepted | Review by |
+|---|---|---|---|
+| PYSEC-2026-4403, -4404, -4405, -4406 | orjson 3.13.0 (no fixed release as of 2026-12-16) | A required dependency of langsmith, langgraph-sdk and langgraph-checkpoint-postgres; the app never imports it. The `PostgresSaver` checkpointer and its serializer don't call it, the LangGraph Postgres store that does is unused, and langsmith only calls it to send traces, which needs LangSmith tracing turned on: keep `LANGSMITH_TRACING` and `LANGCHAIN_TRACING_V2` unset. A run of the whole backend test suite made no orjson call. | 2027-01-15, or as soon as orjson publishes a fix: then raise the pin, run `make lock` and drop the ignores |
 
 ## Backup & Restore
 - Backup PostgreSQL + published artifacts: `make backup-dev`

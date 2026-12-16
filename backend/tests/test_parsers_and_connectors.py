@@ -94,6 +94,36 @@ class TestParsersAndConnectors(unittest.TestCase):
         self.assertEqual(len(parsed), 2)
         self.assertEqual(parsed[1].table_name, "orders__items")
 
+    def test_json_files_people_actually_have_import(self) -> None:
+        def parse(raw: bytes, **options):
+            table = JsonFileParser().parse(raw, "t", DEFAULT_DATA_LIMITS, options or None)[0]
+            return {c.name: c for c in table.columns}, table.arrow_table.to_pylist()
+
+        columns, rows = parse(b'{\n  "data": [\n    {"id": 1, "amount": 2.5},\n    {"id": 2, "amount": 3}\n  ]\n}', collection_path="data")
+        self.assertEqual(rows, [{"id": 1, "amount": 2.5}, {"id": 2, "amount": 3.0}])
+        self.assertEqual((columns["id"].arrow_type, columns["amount"].arrow_type), ("int64", "double"))
+        self.assertEqual(parse(b'{\n  "id": 1,\n  "ok": true\n}')[1], [{"id": 1, "ok": True}])
+        self.assertEqual(parse('﻿[{"name": "Café"}]'.encode("utf-8"))[1], [{"name": "Café"}])
+        self.assertEqual(parse(b'{"id": 1}\n\n{"id": 2, "on": "2026-01-31"}\n')[1][1]["on"].isoformat(), "2026-01-31")
+
+        columns, rows = parse(b'[{"id": 1}, {"id": "A-2"}, {"id": true}]')
+        self.assertEqual([r["id"] for r in rows], ["1", "A-2", "true"])
+        self.assertIn("different JSON types", columns["id"].note)
+        columns, rows = parse(b'[{"id": 99999999999999999999}, {"id": 7}]')
+        self.assertEqual([r["id"] for r in rows], ["99999999999999999999", "7"])
+        self.assertIn("too large", columns["id"].note)
+
+    def test_unreadable_json_is_a_validation_error_that_says_where(self) -> None:
+        for raw, expected in (
+            (b'[{"a": "caf\xe9"}]', "UTF-8"),
+            (b'[{"a": 1}, {"a": ', "line 1, column 17"),
+            (b'{"a": 1}\n{"a": ', "NDJSON line 2"),
+            (b"[" * 100_000, "nested too deeply"),
+        ):
+            with self.subTest(expected=expected), self.assertRaises(ValidationError) as ctx:
+                JsonFileParser().parse(raw, "t", DEFAULT_DATA_LIMITS)
+            self.assertIn(expected, str(ctx.exception))
+
     def test_parquet_preserves_decimal_metadata(self) -> None:
         from decimal import Decimal
         tbl = pa.table({"amount": pa.array([Decimal("123.45")], type=pa.decimal128(10, 2))})

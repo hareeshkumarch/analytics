@@ -1,7 +1,7 @@
 FROM python:3.13-slim
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && apt-get install -y --no-install-recommends fonts-dejavu-core fonts-freefont-ttf fonts-wqy-zenhei fonts-unifont \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --create-home --shell /bin/bash appuser
@@ -10,7 +10,7 @@ WORKDIR /app
 COPY backend/requirements.lock /app/requirements.lock
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 COPY backend /app
-COPY fixtures/inr_acceptance /app/samples/inr_acceptance
+COPY fixtures /app/samples
 RUN pip install --no-cache-dir --no-deps . && pip check
 
 ENV PYTHONPATH=/app

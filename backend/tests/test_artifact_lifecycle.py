@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from app.api.main import create_app
 from app.application.services.artifact_lifecycle import sweep_artifacts
 from app.bootstrap.container import build_container
+from tests.support import hold_runs_in_queue
 
 CSV = base64.b64encode(b"region,amount\nnorth,10\n").decode("ascii")
 
@@ -20,9 +21,9 @@ class TestArtifactLifecycle(unittest.TestCase):
     def setUp(self) -> None:
         self._td = tempfile.TemporaryDirectory()
         self.root = Path(self._td.name)
-        self.app = create_app(build_container(artifact_root=self.root))
+        self.app = hold_runs_in_queue(create_app(build_container(artifact_root=self.root)))
         self.client = TestClient(self.app)
-        self.run_id = self.client.post("/api/v1/workspaces/ws1/runs", json={"question": "q", "background_async": False}).json()["run_id"]
+        self.run_id = self.client.post("/api/v1/workspaces/ws1/runs", json={"question": "q"}).json()["run_id"]
 
     def tearDown(self) -> None:
         self._td.cleanup()

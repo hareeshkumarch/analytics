@@ -1,4 +1,10 @@
 :8080 {
+    header {
+        X-Frame-Options "DENY"
+        Content-Security-Policy "frame-ancestors 'none'"
+        defer
+    }
+
     handle /api/v1/metrics {
         respond 404
     }

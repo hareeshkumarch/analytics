@@ -1,6 +1,6 @@
 import re
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Iterable
 
 from app.application.services.text_utils import CITATION_GROUP_RE as _CITATION, EVIDENCE_ID_RE as _EVIDENCE_ID
@@ -39,6 +39,19 @@ _STRUCTURAL_BEFORE = re.compile(
     re.IGNORECASE,
 )
 _ORDINAL_AFTER = re.compile(r"^(?:st|nd|rd|th)\b", re.IGNORECASE)
+_MONTH_BEFORE = re.compile(rf"\b{_MONTHS}\.?\s+$", re.IGNORECASE)
+_DURATION_AFTER = re.compile(r"^[\s-]*(?:days?|weeks?|months?|quarters?|years?|yrs?|hours?|hrs?|minutes?|mins?)\b", re.IGNORECASE)
+_DIRECTION_TAIL = r"(?:\s+by)?(?:\s+(?:about|around|nearly|almost|roughly|over|just|some))?\s*$"
+_FALL_BEFORE = re.compile(
+    r"\b(?:fell|falls?|falling|dropped|drops|declined|declines|declining|decreased|decreases|shrank|shrunk|slipped|slid|down|lower)"
+    + _DIRECTION_TAIL,
+    re.IGNORECASE,
+)
+_RISE_BEFORE = re.compile(
+    r"\b(?:rose|rises?|rising|grew|grows|growing|increased|increases|climbed|jumped|up|higher)" + _DIRECTION_TAIL,
+    re.IGNORECASE,
+)
+_ROUNDINGS = (ROUND_HALF_UP, ROUND_HALF_EVEN)
 _LEADING_YEAR = re.compile(r"^(\d{4})-\d{2}")
 _SCALE = {
     "k": Decimal(1_000),
@@ -70,6 +83,7 @@ class _Figure:
     decimals: int
     scale: Decimal
     percent: bool
+    sign: int = 0
 
 
 def _plain_integer(symbol: str, suffix: str, digits: str) -> bool:
@@ -87,6 +101,19 @@ def _is_year(value: Decimal, before: str, after: str) -> bool:
     )
 
 
+def _is_date_or_duration(value: Decimal, before: str, after: str) -> bool:
+    day = 1 <= value <= 31 and bool(_MONTH_BEFORE.search(before) or _MONTH_AFTER.match(after))
+    return day or bool(_DURATION_AFTER.match(after))
+
+
+def _stated_sign(negative: bool, percent: bool, before: str) -> int:
+    if negative:
+        return -1
+    if not percent:
+        return 0
+    return -1 if _FALL_BEFORE.search(before) else 1 if _RISE_BEFORE.search(before) else 0
+
+
 def _figures(segment: str) -> list[_Figure]:
     figures: list[_Figure] = []
     for match in _NUMBER.finditer(segment):
@@ -98,14 +125,22 @@ def _figures(segment: str) -> list[_Figure]:
             continue
         mantissa = Decimal(digits.replace(",", ""))
         # "-₹1,200", "−4.5%" and the accounting "(₹300)" are negative; a percent in brackets is just an aside.
-        if sign or (symbol and before.endswith("(") and after.startswith(")")):
+        negative = bool(sign or (symbol and before.endswith("(") and after.startswith(")")))
+        if negative:
             mantissa = -mantissa
         decimals = len(digits.split(".")[1]) if "." in digits else 0
         if _plain_integer(symbol, suffix, digits) and (
-            _is_identifier(digits) or _is_year(mantissa, before, after) or _STRUCTURAL_BEFORE.search(before) or _YEAR_RANGE_BEFORE.search(before)
+            _is_identifier(digits)
+            or _is_year(mantissa, before, after)
+            or _is_date_or_duration(mantissa, before, after)
+            or _STRUCTURAL_BEFORE.search(before)
+            or _YEAR_RANGE_BEFORE.search(before)
         ):
             continue
-        figures.append(_Figure(match.group(0).strip(), mantissa, decimals, _scale_of(suffix), suffix == "%"))
+        percent = suffix == "%"
+        figures.append(
+            _Figure(match.group(0).strip(), mantissa, decimals, _scale_of(suffix), percent, _stated_sign(negative, percent, before))
+        )
     return figures
 
 
@@ -135,10 +170,13 @@ def _evidence_values(item: dict[str, Any]) -> list[Decimal]:
 
 def _matches(figure: _Figure, value: Decimal) -> bool:
     quantum = Decimal(1).scaleb(-figure.decimals)
+    stated = abs(figure.mantissa)
     candidates = [value, value * 100] if figure.percent else [value]
     for candidate in candidates:
+        if figure.sign * candidate < 0:
+            continue
         scaled = abs(candidate) / figure.scale
-        if scaled.quantize(quantum) == abs(figure.mantissa).quantize(quantum):
+        if any(scaled.quantize(quantum, rounding=rounding) == stated for rounding in _ROUNDINGS):
             return True
     return False
 

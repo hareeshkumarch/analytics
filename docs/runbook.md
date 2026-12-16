@@ -63,7 +63,7 @@ Alert `StitchQueueBacklog`, or `stitch_queue_depth` keeps rising.
 
 1. Check `docker compose ps`. The worker must be running, and `redis` and `api` must be healthy.
 2. If `stitch_outbox_pending` is rising, the API cannot reach Redis. Look at `/api/v1/ready` and restart `redis`. The outbox re-dispatches when it is back.
-3. If the worker is up but idle, restart it with `docker compose restart worker`. Queued runs are kept in PostgreSQL and redelivered.
+3. If the worker is up but idle, restart it with `docker compose restart worker`. A restart doesn't redeliver anything by itself: the API queues a run again when its job reached Redis but no worker took it within 10 minutes (Redis can lose recent messages in a crash), or when the worker that took it stopped renewing its 2-minute lease. It checks every 30 seconds, logs "Queued ... again", and after 3 tries marks the run failed. A run that was already stuck before this check has no lease: cancel it from the Ask page and ask again.
 4. To shed load while you recover, pause `runs`.
 
 ## A run is stuck
@@ -72,7 +72,7 @@ Alert `StitchStuckRuns`.
 
 1. Find the run: `docker compose exec postgres psql -U postgres analytics_poc -c "select run_id, created_at from runs where status='running'"`.
 2. Read its events (`GET /api/v1/workspaces/{ws}/runs/{run_id}/events`) and the worker logs filtered by `run_id`.
-3. Cancel it from the Ask page, or restart the worker. Redelivery is fenced, so a stale worker cannot finish a run that a newer one owns.
+3. Cancel it from the Ask page, or restart the worker. If the worker died, the run is queued again about 2 minutes later (see above). Redelivery is fenced, so a stale worker cannot finish a run that a newer one owns.
 
 ## Runs are slow
 

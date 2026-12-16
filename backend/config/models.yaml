@@ -13,6 +13,7 @@ models:
       reasoning_tokens: false
     input_price_per_1m: "2.50"
     output_price_per_1m: "10.00"
+    cached_input_price_per_1m: "1.25"
     verification_date: "2026-11-17"
 
   - model_id: gpt-6-astra
@@ -147,6 +148,8 @@ models:
       reasoning_tokens: true
     input_price_per_1m: "3.00"
     output_price_per_1m: "15.00"
+    cached_input_price_per_1m: "0.30"
+    cache_write_price_per_1m: "3.75"
     verification_date: "2026-11-17"
 
   - model_id: claude-opus-5-5
@@ -165,6 +168,8 @@ models:
       refusal_fallback: true
     input_price_per_1m: "4.00"
     output_price_per_1m: "20.00"
+    cached_input_price_per_1m: "0.40"
+    cache_write_price_per_1m: "5.00"
     verification_date: "2026-11-17"
 
   - model_id: claude-sonnet-5-5
@@ -183,6 +188,8 @@ models:
       refusal_fallback: true
     input_price_per_1m: "2.00"
     output_price_per_1m: "10.00"
+    cached_input_price_per_1m: "0.20"
+    cache_write_price_per_1m: "2.50"
     verification_date: "2026-11-17"
 
   - model_id: claude-haiku-5-5
@@ -200,6 +207,8 @@ models:
       sampling_params: false
     input_price_per_1m: "0.10"
     output_price_per_1m: "0.50"
+    cached_input_price_per_1m: "0.01"
+    cache_write_price_per_1m: "0.125"
     verification_date: "2026-11-17"
 
   - model_id: gemini-2.5-pro

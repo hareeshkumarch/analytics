@@ -507,6 +507,7 @@ class InvestigationOrchestrator:
                     "max_output_tokens": STEP_MAX_OUTPUT_TOKENS if offer else None,
                     "timeout_seconds": _call_timeout(deadline, final_round) if offer else None,
                     "tool_choice": "none" if (offer and final_round) else None,
+                    "deadline": deadline,
                 }
                 try:
                     with using_prompt(template):
@@ -1454,7 +1455,9 @@ class InvestigationOrchestrator:
                         should_cancel=_cancelled,
                     )
                 _flush_stream()
-                known_ids = {evidence_id for claim in collected_claims for evidence_id in claim.evidence_ids}
+                with emit_lock:
+                    known_ids = {str(item["evidence_id"]) for item in run_evidence if item.get("evidence_id")}
+                known_ids.update(evidence_id for claim in collected_claims for evidence_id in claim.evidence_ids)
                 composed, _ = _strip_unknown_citations(composed, known_ids)
                 if composed.strip():
                     answer_markdown = composed.strip()

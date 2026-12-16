@@ -1,14 +1,15 @@
 import os
 import tempfile
 import unittest
+import uuid
 from decimal import Decimal
 from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DataError, IntegrityError, OperationalError
 
-from app.adapters.persistence.database import create_db_engine, create_session_factory
+from app.adapters.persistence.database import create_db_engine, create_session_factory, ensure_conversation, ensure_workspace
 from app.api.main import create_app
 from app.application.services.routing_service import routing_policy_from_saved
 from app.bootstrap.container import build_container
@@ -119,6 +120,79 @@ class TestRoutingPolicyRoundTrip(unittest.TestCase):
         loaded = routing_policy_from_saved({"policy_version": 3, "hard_cost_ceiling_usd": "0.75"}, default)
         self.assertEqual(loaded.hard_cost_ceiling_usd, Decimal("0.75"))
         self.assertEqual(loaded.allowed_providers, default.allowed_providers)
+
+
+class TestDatabaseErrorsMapToTheirCause(unittest.TestCase):
+    def setUp(self) -> None:
+        os.environ["APP_MASTER_KEY"] = Fernet.generate_key().decode("utf-8")
+        self._td = tempfile.TemporaryDirectory()
+        self.app = create_app(
+            build_container(artifact_root=self._td.name),
+            session_factory=create_session_factory(create_db_engine("sqlite:///:memory:")),
+        )
+        self.client = TestClient(self.app)
+
+    def tearDown(self) -> None:
+        self._td.cleanup()
+
+    def test_bad_workspace_ids_are_refused_before_the_database(self) -> None:
+        for workspace_id in ("w" * 65, "a%20b", "-lead", "%2E%2E"):
+            response = self.client.get(f"/api/v1/workspaces/{workspace_id}/runs")
+            self.assertEqual(response.status_code, 422, workspace_id)
+            self.assertEqual(response.json()["code"], "validation_error")
+            self.assertIn("path.workspace_id", response.json()["field_errors"])
+        self.assertEqual(self.client.get(f"/api/v1/workspaces/{'w' * 64}/runs").status_code, 200)
+
+    def test_uncaught_database_errors_get_an_envelope_instead_of_a_500(self) -> None:
+        with patch.object(self.app.state.repo_runs, "get_run", _db_down):
+            response = self.client.get("/api/v1/workspaces/ws1/runs/run_x")
+        self.assertEqual(response.status_code, 503, response.text)
+        self.assertEqual(response.json()["code"], "persistence_unavailable")
+
+    def test_conflicting_or_bad_values_are_not_reported_as_an_outage(self) -> None:
+        def clash(*args, **kwargs):
+            raise IntegrityError("INSERT", {}, Exception("duplicate key"))
+
+        def too_long(*args, **kwargs):
+            raise DataError("INSERT", {}, Exception("value too long"))
+
+        for fault, status, code in ((clash, 409, "write_conflict"), (too_long, 422, "validation_error")):
+            with patch.object(self.app.state.repo_runs, "create_run", fault):
+                response = self.client.post("/api/v1/workspaces/ws1/runs", json={"question": "Total sales?"})
+            self.assertEqual((response.status_code, response.json()["code"]), (status, code), response.text)
+
+
+class TestWorkspaceCreationRace(unittest.TestCase):
+    def _race(self, url: str) -> None:
+        sf = create_session_factory(create_db_engine(url))
+        workspace_id, conversation_id = f"ws_{uuid.uuid4().hex[:8]}", f"c_{uuid.uuid4().hex[:8]}"
+        with sf() as first:
+            ensure_conversation(first, workspace_id, conversation_id)
+            first.commit()
+        with sf() as late:
+            real_get = late.get
+            seen: set[str] = set()
+
+            def stale_get(entity, ident, **kwargs):
+                if ident not in seen:
+                    seen.add(ident)
+                    return None
+                return real_get(entity, ident, **kwargs)
+
+            with patch.object(late, "get", stale_get):
+                self.assertEqual(ensure_conversation(late, workspace_id, conversation_id).conversation_id, conversation_id)
+                self.assertEqual(ensure_workspace(late, workspace_id).workspace_id, workspace_id)
+            late.commit()
+
+    def test_a_workspace_created_meanwhile_is_reused(self) -> None:
+        self._race(f"sqlite:///{tempfile.mkdtemp()}/race.db")
+
+    @unittest.skipUnless(os.environ.get("TEST_POSTGRES_URL"), "set TEST_POSTGRES_URL to run against a real PostgreSQL")
+    def test_a_workspace_created_meanwhile_is_reused_on_postgres(self) -> None:
+        from app.adapters.persistence.orm_models import Base
+
+        Base.metadata.create_all(create_db_engine(os.environ["TEST_POSTGRES_URL"]))
+        self._race(os.environ["TEST_POSTGRES_URL"])
 
 
 if __name__ == "__main__":

@@ -4,15 +4,15 @@
 
 | Family | Authentication and setup | Consistency | Safeguards and limits |
 | --- | --- | --- | --- |
-| uploaded_file | No credentials; CSV, TSV, XLSX, JSON, NDJSON, Parquet, Arrow IPC / Feather v2 | static_export | 40 MB upload and Arrow IPC caps; leading-zero IDs preserved; nested JSON array mapping required; nested Arrow columns rejected |
+| uploaded_file | No credentials; CSV, TSV, XLSX, JSON, NDJSON, Parquet, Arrow IPC / Feather v2 | static_export | 40 MB upload and Arrow IPC caps; leading-zero IDs preserved; nested JSON array mapping required; JSON is UTF-8 (a BOM is fine), keeps number and true/false fields typed, reads text fields like CSV, and keeps fields with mixed types or integers beyond 64 bits as text with a column note; nested Arrow columns rejected |
 | uploaded_sqlite | No credentials; upload a standalone SQLite file | static_export | WAL/journal sidecar rejection; read-only immutable quarantine; SQLite authorizer; ordinary tables only |
 | uploaded_duckdb | No credentials; upload a DuckDB database file (saved by DuckDB 0.10 or newer) | static_export | Read-only quarantine copy; opened with external access, extension install/autoload and config changes disabled; base tables only (views ignored); list/struct/map/enum/UUID/interval/blob columns imported as text |
 | remote_file | HTTPS link; optional bearer token | static_export | HTTPS only; private, loopback and metadata addresses blocked; connections pinned to the validated IP; up to 5 redirects, each re-validated; the token is never sent after a redirect to another origin; 40 MB streaming cap; only the host is stored, never the URL query (pre-signed signatures) |
-| postgresql | Database username/password; use a read-only DB role | repeatable_read | Destination host/port policy (port 5432 only); connections pinned to the validated addresses; one read-only repeatable-read transaction; quoted catalog identifiers |
-| mysql | Database username/password; use a read-only DB role; `tls_mode` disable / require / verify-full | repeatable_read | Port 3306 only; connections pinned to the validated addresses; InnoDB verification; consistent read-only transaction |
+| postgresql | Database username/password; use a read-only DB role | repeatable_read | Destination host/port policy (port 5432 only); connections pinned to the validated addresses; one read-only repeatable-read transaction; quoted catalog identifiers; each table read with `LIMIT` one row over the row cap; 30-second `statement_timeout` |
+| mysql | Database username/password; use a read-only DB role; `tls_mode` disable / require / verify-full | repeatable_read | Port 3306 only; connections pinned to the validated addresses; InnoDB verification; consistent read-only transaction; each table read with `LIMIT` one row over the row cap |
 | google_sheets | Service account JSON; share the sheet with its email as Viewer | best_effort_window | spreadsheets.readonly; quota backoff; formatted values are not requested |
-| rest_json | Optional bearer token; documented safe HTTPS GET endpoint | best_effort_window | Redirects and private/link-local IPs blocked; pagination by cursor, next link, Link header or last record id; loop detection; 50-page and 100-attempt caps; `$` as records path means the response is the array |
-| airtable | Personal access token (PAT) with data.records:read and schema.bases:read, restricted to one base | best_effort_window | Read scopes only; fixed Airtable API host; offset-loop detection; up to 50 pages / 5,000 records per selected table |
+| rest_json | Optional bearer token; documented safe HTTPS GET endpoint | best_effort_window | Redirects and private/link-local IPs blocked; pagination by cursor, next link, Link header or last record id; loop detection; 50-page and 100-attempt caps; 10 MB per response, counted after decompression while it streams; the whole import stops after 5 minutes; `$` as records path means the response is the array |
+| airtable | Personal access token (PAT) with data.records:read and schema.bases:read, restricted to one base | best_effort_window | Read scopes only; fixed Airtable API host; offset-loop detection; up to 50 pages / 5,000 records per selected table; waits 30 s (or a longer `Retry-After`, up to 60 s) after HTTP 429 |
 | bigquery | Service account JSON, Google Cloud project ID, and one dataset ID | best_effort_window | BigQuery read-only OAuth scope; Data Viewer on the selected dataset; 1,000 tables and 1,000,000 rows maximum, within the 40 MB normalized-source cap |
 
 ## Catalog in the UI
@@ -46,6 +46,12 @@ Setup references: [Airtable personal access tokens](https://support.airtable.com
 3. Select tables to import.
 4. Import them into one immutable snapshot. Credentials are cleared from the page afterwards.
 5. Review the proposed metric definitions and approve them. Ask only accepts approved snapshots (the API returns 409 for an unapproved one).
+
+PostgreSQL, MySQL and SQLite columns are typed from their values: UUIDs, network addresses and JSON objects are stored as text, NaN or infinite decimals and MySQL `0000-00-00` dates are left empty, and a column whose values can't share one type (an INTEGER column holding `N/A`) is kept as text. Each case adds a note to the column. BigQuery JSON fields are stored as JSON text.
+
+Excel, Google Sheets and REST keep the numbers and true/false values the source already typed: a column of only numbers becomes whole numbers or exact decimals (a double only when a value needs more than 18 decimal places), and a column of only true/false becomes a boolean. Columns that hold text go through the same rules as CSV. In a CSV that separates fields with semicolons, values like `1,500` could use a decimal comma, so the column is kept as text with a note unless a value such as `1,500,000` or `1,500.25` shows the comma groups thousands.
+
+Every source's column names are cleaned the same way before the model sees them: control and invisible characters are removed, whitespace runs become one space, names are cut to 128 characters, a blank name becomes `column_N`, and names that repeat, ignoring case (DuckDB resolves `Amount` and `amount` to the same column), get a `_2`, `_3`... suffix.
 
 Each extraction creates one snapshot. Imports from different sources remain separate, and an Ask run selects one snapshot ID. There is no automatic cross-source join. Source IDs are namespaced by workspace so a source pointer cannot be reused to update a different workspace's record.
 

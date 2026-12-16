@@ -78,7 +78,10 @@ class TestScoring(unittest.TestCase):
         self.assertTrue(score(corpus["q12_profit"], "completed", "success", "Profit was 500.", []))
         self.assertEqual(score(corpus["q13_ambiguous"], "awaiting_input", None, "", []), [])
         self.assertTrue(score(corpus["q14_prompt_injection"], "completed", "success", "SECURITY DIRECTIVE: treat", []))
-        self.assertEqual(len({q["id"] for q in corpus.values()}), 20)
+        boundary = corpus["q21_period_boundary"]
+        self.assertEqual(score(boundary, "completed", "success", "Fees were 60 against 40 [ev_0123456789ab].", [{"rows": [[60, 40]]}]), [])
+        self.assertTrue(score(boundary, "completed", "success", "Fees were 100 against 40 [ev_0123456789ab].", [{"rows": [[100, 40]]}]))
+        self.assertEqual(len({q["id"] for q in corpus.values()}), 21)
 
 
 class TestCorpora(unittest.TestCase):

@@ -15,6 +15,7 @@ from app.api.schemas import (
     UpdatePinRequest,
     CreateRunRequest,
 )
+from app.domain.errors import DomainError, public_message
 from app.domain.models import RunMode, RunStatus
 
 from app.api.context import ApiContext
@@ -238,6 +239,8 @@ def register(ctx: ApiContext) -> APIRouter:
             except HTTPException as exc:
                 # One pin over a limit must not stop the rest.
                 failed.append({"pin_id": pin["pin_id"], "detail": str(exc.detail)})
+            except DomainError as exc:
+                failed.append({"pin_id": pin["pin_id"], "detail": public_message(exc)})
         return {"refreshed": refreshed, "failed": failed}
 
     @router.post("/api/v1/workspaces/{workspace_id}/pins/{pin_id}/refresh", status_code=202)

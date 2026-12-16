@@ -15,9 +15,10 @@ from app.application.ports.providers import ModelRequest, ModelResponse, ToolCal
 from app.application.services.orchestration_service import InvestigationOrchestrator
 from app.bootstrap.container import build_container
 from app.domain.limits import DEEP_BUDGET_LIMITS, QUICK_BUDGET_LIMITS
-from app.domain.models import RunMode
+from app.domain.models import RunMode, RunStatus
 from app.domain.providers import ModelProfile, ProviderId, ProviderProfile
 from tests.test_tool_loop import QUERY, _publish_orders
+from tests.support import hold_runs_in_queue
 
 
 class HeavyAnalystGateway:
@@ -75,13 +76,40 @@ class TestTokenCeiling(unittest.TestCase):
 class TestWorkspaceDailyQuota(unittest.TestCase):
     def test_runs_beyond_the_daily_limit_are_refused(self) -> None:
         with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"WORKSPACE_DAILY_RUN_LIMIT": "2"}):
-            client = TestClient(create_app(build_container(artifact_root=td)))
-            body = {"question": "q", "background_async": False}
+            client = TestClient(hold_runs_in_queue(create_app(build_container(artifact_root=td))))
+            body = {"question": "q"}
             self.assertEqual([client.post("/api/v1/workspaces/ws1/runs", json=body).status_code for _ in range(2)], [202, 202])
             refused = client.post("/api/v1/workspaces/ws1/runs", json=body)
             self.assertEqual(refused.status_code, 429)
             self.assertIn("daily limit of 2", refused.text)
             self.assertEqual(client.post("/api/v1/workspaces/ws2/runs", json=body).status_code, 202)
+
+    def test_deleting_runs_gives_back_neither_their_spend_nor_their_count(self) -> None:
+        runs = "/api/v1/workspaces/ws1/runs"
+        for limits, refusal in (
+            ({"WORKSPACE_DAILY_RUN_LIMIT": "5", "WORKSPACE_DAILY_COST_LIMIT_USD": "1"}, "daily spending limit of $1"),
+            ({"WORKSPACE_DAILY_RUN_LIMIT": "1", "WORKSPACE_DAILY_COST_LIMIT_USD": "off"}, "daily limit of 1 questions"),
+        ):
+            with self.subTest(refusal=refusal), tempfile.TemporaryDirectory() as td, patch.dict(os.environ, limits):
+                app = hold_runs_in_queue(create_app(build_container(artifact_root=td)))
+                client = TestClient(app)
+                run_id = client.post(runs, json={"question": "q"}).json()["run_id"]
+                ledger = app.state.container.budget_ledger
+                ledger.settle(ledger.reserve(run_id, "op", "a1", 1000, Decimal("5"), False, None).reservation_id, 1000, Decimal("5"))
+                app.state.repo_runs.update_status(run_id, RunStatus.COMPLETED)
+                app.state.runs.pop(run_id, None)
+                self.assertIn(refusal, client.post(runs, json={"question": "q"}).text)
+                self.assertEqual(client.delete(f"{runs}/{run_id}").status_code, 200)
+                self.assertEqual(client.get(f"{runs}/{run_id}").status_code, 404)
+                self.assertEqual(client.get(runs).json()["runs"], [])
+                refused = client.post(runs, json={"question": "q"})
+                self.assertEqual(refused.status_code, 429)
+                self.assertIn(refusal, refused.text)
+                usage = client.get("/api/v1/workspaces/ws1/usage").json()
+                self.assertEqual(
+                    [(r["run_id"], r["status"], r["question"], Decimal(r["total_cost_usd"])) for r in usage["runs"]],
+                    [(run_id, "deleted", "", Decimal(5))],
+                )
 
     def test_limits_are_on_by_default_and_off_removes_them(self) -> None:
         with patch.dict(os.environ, {}, clear=False):
@@ -90,9 +118,9 @@ class TestWorkspaceDailyQuota(unittest.TestCase):
             self.assertEqual(workspace_daily_quota(), (200, Decimal("25")))
         with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"WORKSPACE_DAILY_RUN_LIMIT": "off", "WORKSPACE_DAILY_COST_LIMIT_USD": "Off"}):
             self.assertEqual(workspace_daily_quota(), (None, None))
-            client = TestClient(create_app(build_container(artifact_root=td)))
+            client = TestClient(hold_runs_in_queue(create_app(build_container(artifact_root=td))))
             for _ in range(3):
-                self.assertEqual(client.post("/api/v1/workspaces/ws1/runs", json={"question": "q", "background_async": False}).status_code, 202)
+                self.assertEqual(client.post("/api/v1/workspaces/ws1/runs", json={"question": "q"}).status_code, 202)
 
     def test_a_bad_limit_fails_loudly_instead_of_meaning_unlimited(self) -> None:
         for name, raw in (("WORKSPACE_DAILY_RUN_LIMIT", "0"), ("WORKSPACE_DAILY_RUN_LIMIT", "2OO"), ("WORKSPACE_DAILY_COST_LIMIT_USD", "-5"), ("WORKSPACE_DAILY_COST_LIMIT_USD", "NaN")):
@@ -100,7 +128,7 @@ class TestWorkspaceDailyQuota(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     workspace_daily_quota()
                 with tempfile.TemporaryDirectory() as td, self.assertRaises(ValueError):
-                    create_app(build_container(artifact_root=td))  # checked at startup, not on the first question
+                    hold_runs_in_queue(create_app(build_container(artifact_root=td)))  # checked at startup, not on the first question
 
 
 if __name__ == "__main__":

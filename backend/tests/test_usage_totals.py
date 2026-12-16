@@ -9,18 +9,19 @@ from app.adapters.persistence.pg_repositories import PgBudgetLedger
 from app.application.services.budget_service import AtomicBudgetLedger
 from app.api.main import create_app
 from app.bootstrap.container import build_container
+from tests.support import hold_runs_in_queue
 
 
 class TestUsageTotals(unittest.TestCase):
     def test_batched_totals_match_per_run_totals_and_since_filters(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             container = build_container(artifact_root=td)
-            app = create_app(container)
+            app = hold_runs_in_queue(create_app(container))
             ledger = PgBudgetLedger(app.state.session_factory)
             container.budget_ledger = ledger
             client = TestClient(app)
             ids = [
-                client.post("/api/v1/workspaces/ws1/runs", json={"question": f"q{i}", "background_async": False}).json()["run_id"]
+                client.post("/api/v1/workspaces/ws1/runs", json={"question": f"q{i}"}).json()["run_id"]
                 for i in range(3)
             ]
             first = ledger.reserve(ids[0], "op1", "a1", 1000, Decimal("0.01"), False, None)
@@ -72,12 +73,12 @@ class TestUsageByModel(unittest.TestCase):
         self.assertEqual(memory.get_model_usage(["other"]), [])
         with tempfile.TemporaryDirectory() as td:
             container = build_container(artifact_root=td)
-            app = create_app(container)
+            app = hold_runs_in_queue(create_app(container))
             ledger = PgBudgetLedger(app.state.session_factory)
             container.budget_ledger = ledger
             client = TestClient(app)
             ids = [
-                client.post("/api/v1/workspaces/ws1/runs", json={"question": f"q{i}", "background_async": False}).json()["run_id"]
+                client.post("/api/v1/workspaces/ws1/runs", json={"question": f"q{i}"}).json()["run_id"]
                 for i in range(2)
             ]
             self._record(ledger, ids)
@@ -90,9 +91,9 @@ class TestDatabaseLedgerTokenCeiling(unittest.TestCase):
         from app.domain.limits import QUICK_BUDGET_LIMITS
 
         with tempfile.TemporaryDirectory() as td:
-            app = create_app(build_container(artifact_root=td))
+            app = hold_runs_in_queue(create_app(build_container(artifact_root=td)))
             ledger = PgBudgetLedger(app.state.session_factory)
-            run_id = TestClient(app).post("/api/v1/workspaces/ws1/runs", json={"question": "q", "background_async": False}).json()["run_id"]
+            run_id = TestClient(app).post("/api/v1/workspaces/ws1/runs", json={"question": "q"}).json()["run_id"]
             limit = QUICK_BUDGET_LIMITS.total_tokens - QUICK_BUDGET_LIMITS.finalization_reserve_tokens
             first = ledger.reserve(run_id, "op1", "a1", limit - 1000, None, False, None)
             with self.assertRaises(BudgetExhaustedError):
@@ -121,8 +122,8 @@ class TestUnresolvedReservationsAreReleased(unittest.TestCase):
 
     def test_database_ledger(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            app = create_app(build_container(artifact_root=td))
-            run_id = TestClient(app).post("/api/v1/workspaces/ws1/runs", json={"question": "q", "background_async": False}).json()["run_id"]
+            app = hold_runs_in_queue(create_app(build_container(artifact_root=td)))
+            run_id = TestClient(app).post("/api/v1/workspaces/ws1/runs", json={"question": "q"}).json()["run_id"]
             ledger = PgBudgetLedger(app.state.session_factory)
             self._check(ledger, run_id)
             self.assertEqual(Decimal(str(ledger.get_runs_totals([run_id])[run_id]["total_cost_usd"])), Decimal("1.50"))
@@ -148,13 +149,13 @@ class TestUsageIsTotalledByTheDatabase(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             container = build_container(artifact_root=td)
-            app = create_app(container)
+            app = hold_runs_in_queue(create_app(container))
             ledger = PgBudgetLedger(app.state.session_factory)
             container.budget_ledger = ledger
             client = TestClient(app)
 
             def ask(workspace: str, question: str) -> str:
-                return client.post(f"/api/v1/workspaces/{workspace}/runs", json={"question": question, "background_async": False}).json()["run_id"]
+                return client.post(f"/api/v1/workspaces/{workspace}/runs", json={"question": question}).json()["run_id"]
 
             mine = [ask("ws1", "refund totals"), ask("ws1", "fees by month")]
             theirs = ask("ws2", "someone else's question")
@@ -192,8 +193,8 @@ class TestUsageIsTotalledByTheDatabase(unittest.TestCase):
         from app.adapters.persistence.orm_models import RunRow
 
         with tempfile.TemporaryDirectory() as td:
-            app = create_app(build_container(artifact_root=td))
+            app = hold_runs_in_queue(create_app(build_container(artifact_root=td)))
             client = TestClient(app)
-            run_id = client.post("/api/v1/workspaces/ws1/runs", json={"question": "Net sales?", "background_async": False}).json()["run_id"]
+            run_id = client.post("/api/v1/workspaces/ws1/runs", json={"question": "Net sales?"}).json()["run_id"]
             with app.state.session_factory() as db:
                 self.assertEqual(db.scalar(select(RunRow.question).where(RunRow.run_id == run_id)), "Net sales?")

@@ -4,6 +4,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from app.adapters.parsers.inference import with_clean_names
 from app.adapters.parsers.registry import ParsedTable, serialize_arrow_ipc_checked
 from app.domain.errors import LimitExceededError, ValidationError
 from app.domain.limits import DataLimits
@@ -69,12 +70,13 @@ class ParquetFileParser:
                 )
             )
 
+        table, columns = with_clean_names(table, col_schemas)
         ipc_bytes = serialize_arrow_ipc_checked(table, limits)
         return [
             ParsedTable(
                 table_name=table_name,
                 arrow_table=table,
-                columns=tuple(col_schemas),
+                columns=columns,
                 ipc_bytes=ipc_bytes,
             )
         ]

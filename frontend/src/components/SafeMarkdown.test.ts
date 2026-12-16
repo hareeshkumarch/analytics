@@ -84,4 +84,15 @@ describe("SafeMarkdown", () => {
     expect(html.length).toBeGreaterThan(60_000);
     expect(elapsedMs).toBeLessThan(1000);
   });
+
+  it("keeps a numbered list together across blank lines and starts where the model started", () => {
+    const spaced = renderMd("Top stores:\n\n1. North\n\n2. South\n\n3. East");
+    expect(spaced.match(/<ol/g)).toHaveLength(1);
+    expect(spaced.match(/<li/g)).toHaveLength(3);
+    expect(spaced).not.toContain("start=");
+    expect(renderMd("3. Third")).toContain('start="3"');
+    const split = renderMd("1. First\n\nA paragraph.\n\n2. Second");
+    expect(split.match(/<ol/g)).toHaveLength(2);
+    expect(split).toContain('start="2"');
+  });
 });

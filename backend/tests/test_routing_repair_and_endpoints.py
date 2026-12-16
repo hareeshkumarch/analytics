@@ -1,4 +1,3 @@
-import asyncio
 from decimal import Decimal
 import sys
 import tempfile
@@ -29,6 +28,7 @@ from app.domain.providers import (
     RoutingPolicy,
     RoutingPreset,
 )
+from tests.support import hold_runs_in_queue
 
 
 class TestRoutingRepairAndEndpoints(unittest.TestCase):
@@ -160,8 +160,7 @@ class TestRoutingRepairAndEndpoints(unittest.TestCase):
     def test_provider_test_routing_version_and_clarify_endpoints(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             c = build_container(artifact_root=td)
-            app = create_app(c)
-            app.state.active_run_semaphore = asyncio.Semaphore(0)
+            app = hold_runs_in_queue(create_app(c))
             client = TestClient(app)
 
             r_test = client.post("/api/v1/workspaces/ws1/providers/openai/test")
@@ -182,7 +181,7 @@ class TestRoutingRepairAndEndpoints(unittest.TestCase):
 
             r_run = client.post(
                 "/api/v1/workspaces/ws1/runs",
-                json={"question": "q", "mode": "quick", "background_async": False},
+                json={"question": "q", "mode": "quick"},
             )
             run_id = r_run.json()["run_id"]
             r_early_clarification = client.post(

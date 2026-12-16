@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 import threading
+import time
 import uuid
 from typing import Any
 
@@ -109,6 +110,7 @@ class GatewayChatModel(BaseChatModel):
     # Model calls the run has left, and seconds until its deadline. Either one running low ends tool use early.
     attempts_left: Callable[[], int] | None = Field(default=None, exclude=True)
     seconds_left: Callable[[], float | None] | None = Field(default=None, exclude=True)
+    deadline: float | None = Field(default=None, exclude=True)
     _tool_rounds: int = PrivateAttr(default=0)
     _pinned_model: str | None = PrivateAttr(default=None)
     _tokens_used: int = PrivateAttr(default=0)
@@ -215,9 +217,10 @@ class GatewayChatModel(BaseChatModel):
                 policy=self.policy,
                 estimated_input_tokens=estimated_input_tokens,
                 manual_model_id=self._pinned_model,
+                deadline=self.deadline,
             )
         except ProviderError:
-            if self._pinned_model is None:
+            if self._pinned_model is None or (self.deadline is not None and time.monotonic() >= self.deadline):
                 raise
             # The pinned model is unavailable; finishing on another one beats losing the step.
             self._pinned_model = None
@@ -225,6 +228,7 @@ class GatewayChatModel(BaseChatModel):
                 request=request,
                 policy=self.policy,
                 estimated_input_tokens=estimated_input_tokens,
+                deadline=self.deadline,
             )
         self._pinned_model = response.model_id or None
         if response.tool_calls and tools:

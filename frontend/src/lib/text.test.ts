@@ -52,6 +52,16 @@ describe("headlineFigure", () => {
     expect(headlineFigure("**-Rs 300** net")).toBe("-Rs 300");
   });
 
+  it("keeps the scale word the alert value is read with, in any case", () => {
+    expect(headlineFigure("**₹1.2 Cr**")).toBe("₹1.2 Cr");
+    expect(headlineFigure("**₹3.4 Lakh**")).toBe("₹3.4 Lakh");
+    expect(headlineFigure("**₹4.5 lacs**")).toBe("₹4.5 lacs");
+    expect(headlineFigure("**1.5 mn**")).toBe("1.5 mn");
+    expect(headlineFigure("**₹2 Crores** in Q1")).toBe("₹2 Crores");
+    expect(headlineFigure("**RS. 7 LAKHS**")).toBe("RS. 7 LAKHS");
+    expect(headlineFigure("**3 mnemonics**")).toBe("3");
+  });
+
   it("ignores bold text without a number", () => {
     expect(headlineFigure("**Note:** no figures here.")).toBeNull();
   });

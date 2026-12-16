@@ -83,6 +83,8 @@ class AnthropicMessagesAdapter:
             text=text,
             finish_reason=str(state["finish_reason"]),
             input_tokens=int(state["input_tokens"]),
+            cached_input_tokens=int(state.get("cached_input_tokens", 0)),
+            cache_write_input_tokens=int(state.get("cache_write_input_tokens", 0)),
             output_tokens=int(state["output_tokens"]),
         )
 
@@ -145,6 +147,7 @@ class AnthropicMessagesAdapter:
             refusal_reason=refusal,
             input_tokens=anthropic_input_tokens(usage),
             cached_input_tokens=int(usage.get("cache_read_input_tokens") or 0),
+            cache_write_input_tokens=int(usage.get("cache_creation_input_tokens") or 0),
             output_tokens=int(usage.get("output_tokens", 0)),
             continuation_state={"content": data.get("content", [])} if tool_calls else None,
         )

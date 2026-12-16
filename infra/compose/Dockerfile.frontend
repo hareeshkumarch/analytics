@@ -12,7 +12,7 @@ ENV API_PROXY_ORIGIN=$API_PROXY_ORIGIN
 COPY frontend/package.json frontend/package-lock.json /app/
 RUN npm ci
 COPY frontend /app
-RUN npm run build
+RUN npm run build && chown -R node:node /app/.next
 
 USER node
 EXPOSE 3000

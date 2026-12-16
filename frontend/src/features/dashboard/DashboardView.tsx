@@ -254,7 +254,7 @@ export function DashboardView() {
     setActionError(null);
     try {
       const res = await apiFetch<PinRefreshBatch>(ws.path("/pins/refresh"), { method: "POST", body: JSON.stringify({}) });
-      if (res.failed.length > 0) setActionError(`Couldn't re-run ${res.failed.length} of ${res.refreshed.length + res.failed.length} pinned answers.`);
+      if (res.failed.length > 0) setActionError(`Couldn't re-run ${res.failed.length} of ${res.refreshed.length + res.failed.length} pinned answers: ${res.failed[0].detail}`);
       else toast(`Re-running ${res.refreshed.length} pinned answer${res.refreshed.length === 1 ? "" : "s"} on the newest data.`);
     } catch (err) {
       setActionError(errorMessage(err, "Couldn't re-run the pinned answers."));

@@ -79,10 +79,18 @@ services:
       # Checked when a run starts (scheduled pin re-runs included). Empty keeps the defaults, 200 runs and $25 a day.
       WORKSPACE_DAILY_RUN_LIMIT: ${WORKSPACE_DAILY_RUN_LIMIT:-}
       WORKSPACE_DAILY_COST_LIMIT_USD: ${WORKSPACE_DAILY_COST_LIMIT_USD:-}
+      RUN_REDELIVERY_SECONDS: ${RUN_REDELIVERY_SECONDS:-}
+      EXPORT_RETENTION_DAYS: ${EXPORT_RETENTION_DAYS:-}
+      APP_UNICODE_FONT: ${APP_UNICODE_FONT:-}
+      APP_UNICODE_FONT_BOLD: ${APP_UNICODE_FONT_BOLD:-}
+      APP_UNICODE_FALLBACK_FONTS: ${APP_UNICODE_FALLBACK_FONTS:-}
+      LOG_LEVEL: ${LOG_LEVEL:-}
       LOG_FORMAT: ${LOG_FORMAT:-json}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-}
       REDIS_URL: redis://redis:6379/0
-      CORS_ALLOW_ORIGINS: "http://127.0.0.1:3000,http://localhost:3000,http://127.0.0.1:8080,http://localhost:8080"
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://127.0.0.1:3000,http://localhost:3000,http://127.0.0.1:8080,http://localhost:8080}
+      CORS_ALLOW_ORIGIN_REGEX: ${CORS_ALLOW_ORIGIN_REGEX:-}
     volumes:
       - artifact_data:/data/artifacts
     healthcheck:
@@ -106,7 +114,8 @@ services:
     build:
       context: .
       dockerfile: infra/compose/Dockerfile.backend
-    command: ["celery", "-A", "app.jobs.celery_app", "worker", "--concurrency=1", "--loglevel=info"]
+    # Concurrency follows MAX_ACTIVE_RUNS (default 1) through the Celery app's worker_concurrency.
+    command: ["celery", "-A", "app.jobs.celery_app", "worker", "--loglevel=info"]
     environment:
       <<: *provider_keys
       PYTHONPATH: /app
@@ -116,6 +125,9 @@ services:
       ARTIFACT_ROOT: /data/artifacts
       AGENT_RUNTIME: ${AGENT_RUNTIME:-deepagents}
       RUN_EXECUTION_MODE: celery
+      MAX_ACTIVE_RUNS: ${MAX_ACTIVE_RUNS:-}
+      RUN_REDELIVERY_SECONDS: ${RUN_REDELIVERY_SECONDS:-}
+      LOG_LEVEL: ${LOG_LEVEL:-}
       LOG_FORMAT: ${LOG_FORMAT:-json}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     volumes:

@@ -54,6 +54,7 @@ const STATUS_OPTIONS: RichOption[] = [
   { value: "queued", label: "Queued", sublabel: "Waiting for a free slot", icon: statusDot("bg-warn-dot") },
   { value: "failed", label: "Failed", sublabel: "Stopped with an error", icon: statusDot("bg-err-dot") },
   { value: "cancelled", label: "Cancelled", sublabel: "Stopped by someone", icon: statusDot("bg-secondary") },
+  { value: "deleted", label: "Deleted", sublabel: "Removed, but its cost still counts", icon: statusDot("bg-secondary") },
 ];
 
 const MODE_OPTIONS: RichOption[] = [
@@ -323,6 +324,15 @@ function floorBucket(date: Date, hourly: boolean, offset: number): Date {
   return new Date(Math.floor((date.getTime() + shift) / unit) * unit - shift);
 }
 
+/** The start of the window's first whole bucket: 24 hours or N days, the current one included. */
+export function windowStart(windowKey: WindowKey, now: Date, offset: number): Date | null {
+  const hours = WINDOW_HOURS[windowKey];
+  if (hours === null) return null;
+  const hourly = windowKey === "24h";
+  const unit = hourly ? HOUR_MS : DAY_MS;
+  return new Date(floorBucket(now, hourly, offset).getTime() - ((hours * HOUR_MS) / unit - 1) * unit);
+}
+
 /** An hour's axis tick is its hour ("2 PM"), except midnight, which names the new day; a day's is "Dec 3". */
 function formatBucketLabel(start: Date, hourly: boolean, offset: number): string {
   const wall = new Date(start.getTime() + offset * 60_000);
@@ -357,11 +367,12 @@ function fillBucketGaps(points: BucketPoint[], windowKey: WindowKey, offset: num
       byStart.set(pt.startMs, { ...pt });
     }
   }
-  const days = windowKey === "7d" ? 7 : windowKey === "30d" ? 30 : windowKey === "90d" ? 90 : null;
-  if (!hourly && days === null) return Array.from(byStart.values()).sort((a, b) => a.startMs - b.startMs);
+  const now = new Date();
+  const start = windowStart(windowKey, now, offset);
+  if (start === null) return Array.from(byStart.values()).sort((a, b) => a.startMs - b.startMs);
   const unit = hourly ? HOUR_MS : DAY_MS;
-  const end = floorBucket(new Date(), hourly, offset).getTime();
-  const first = end - (hourly ? 23 : days! - 1) * unit;
+  const end = floorBucket(now, hourly, offset).getTime();
+  const first = start.getTime();
   const maxStart = Math.max(end, ...byStart.keys());
   const out: BucketPoint[] = [];
   for (let ms = Math.min(first, ...byStart.keys()), guard = 0; guard < 400 && ms <= maxStart; ms += unit, guard++) {
@@ -406,9 +417,7 @@ export function UsageView() {
     return () => window.clearTimeout(id);
   }, [search]);
 
-  const windowHours = WINDOW_HOURS[windowFilter];
-  const since =
-    windowHours === null ? null : new Date((Math.floor(Date.now() / HOUR_MS) - windowHours) * HOUR_MS).toISOString();
+  const since = windowStart(windowFilter, new Date(), offset)?.toISOString() ?? null;
   // The server filters, sorts and pages over every question in the window, and totals the chart.
   const params = new URLSearchParams({
     sort: sort.key,
@@ -719,9 +728,13 @@ export function UsageView() {
                           <td data-stack-lead="" className="max-w-[320px] px-3.5 py-3">
                             <div className="flex items-start justify-between gap-4">
                               {/* The touch area is an invisible edge, so the row keeps the text's own height. */}
-                              <Link href={`/ask?run=${encodeURIComponent(r.run_id)}`} className="group relative block min-w-0 before:absolute before:inset-x-0 before:-inset-y-[13px] before:content-['']" title={r.question ?? undefined}>
-                                <span className="text-ink underline decoration-border underline-offset-4 group-hover:decoration-ink">{shortQuestion(r.question)}</span>
-                              </Link>
+                              {status === "deleted" ? (
+                                <span className="min-w-0 text-secondary">Deleted question</span>
+                              ) : (
+                                <Link href={`/ask?run=${encodeURIComponent(r.run_id)}`} className="group relative block min-w-0 before:absolute before:inset-x-0 before:-inset-y-[13px] before:content-['']" title={r.question ?? undefined}>
+                                  <span className="text-ink underline decoration-border underline-offset-4 group-hover:decoration-ink">{shortQuestion(r.question)}</span>
+                                </Link>
+                              )}
                               <span className="table-stack-only shrink-0 pr-2 tabular-nums text-ink">{costShown}</span>
                             </div>
                             {r.error && <span className="mt-0.5 line-clamp-1 block text-xs text-err">Failed: see the run for details</span>}

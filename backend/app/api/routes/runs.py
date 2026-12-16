@@ -21,6 +21,8 @@ from app.api.schemas import (
 )
 from app.domain.errors import (
     BudgetExhaustedError,
+    IdempotencyKeyTaken,
+    ValidationError,
 )
 from app.domain.limits import (
     DEFAULT_GLOBAL_LIMITS,
@@ -37,6 +39,20 @@ from app.api.responses import CreateRunOut, RunOut, RunPageOut
 logger = logging.getLogger(__name__)
 
 
+def _run_cursor(run: dict[str, Any]) -> str:
+    return f"{run['created_at']}|{run['run_id']}"
+
+
+def _parse_run_cursor(cursor: str) -> tuple[datetime, str | None]:
+    stamp, _, run_id = cursor.partition("|")
+    try:
+        return datetime.fromisoformat(stamp), run_id or None
+    except ValueError as exc:
+        raise ValidationError(
+            "The 'before' cursor is not valid", field_errors={"query.before": "Pass next_before from the previous page."}
+        ) from exc
+
+
 def register(ctx: ApiContext) -> APIRouter:
     router = APIRouter()
     app = ctx.app
@@ -46,6 +62,12 @@ def register(ctx: ApiContext) -> APIRouter:
     _publish_api_event = ctx.publish_api_event
     _broadcast_persisted_event = ctx.broadcast_persisted_event
     _resolve_binding = ctx.resolve_binding
+
+    def _replay(previous: tuple[str, int, dict[str, Any]], payload_hash: str) -> JSONResponse:
+        prev_hash, prev_code, prev_resp = previous
+        if prev_hash != payload_hash:
+            raise HTTPException(status_code=409, detail="Idempotency-Key reused with different payload")
+        return JSONResponse(status_code=prev_code, content=prev_resp)
 
     @router.post("/api/v1/workspaces/{workspace_id}/runs", status_code=202, response_model=CreateRunOut, response_model_exclude_unset=True)
     async def create_run(
@@ -77,10 +99,7 @@ def register(ctx: ApiContext) -> APIRouter:
                 logger.exception("Could not read idempotency key")
                 raise _db_unavailable("check the Idempotency-Key") from exc
         if previous:
-            prev_hash, prev_code, prev_resp = previous
-            if prev_hash != payload_hash:
-                raise HTTPException(status_code=409, detail="Idempotency-Key reused with different payload")
-            return JSONResponse(status_code=prev_code, content=prev_resp)
+            return _replay(previous, payload_hash)
 
         execution_mode = execution_mode_setting()
         if execution_mode == ExecutionMode.CELERY and app.state.database_dialect != "postgresql":
@@ -133,6 +152,12 @@ def register(ctx: ApiContext) -> APIRouter:
         run_id = f"run_{uuid.uuid4().hex[:12]}"
         now = datetime.now(timezone.utc).isoformat()
         conv_id = str(parent["conversation_id"]) if parent else f"conv_{run_id.removeprefix('run_')}"
+        resp_body = {
+            "run_id": run_id,
+            "status": RunStatus.QUEUED.value,
+            "status_url": f"/api/v1/workspaces/{workspace_id}/runs/{run_id}",
+            "events_url": f"/api/v1/workspaces/{workspace_id}/runs/{run_id}/events",
+        }
         try:
             run_rec = await asyncio.to_thread(
                 app.state.repo_runs.create_run,
@@ -144,9 +169,24 @@ def register(ctx: ApiContext) -> APIRouter:
                 question=payload.question,
                 snapshot_id=snapshot_id or None,
                 semantic_version_id=semantic_version_id or None,
-                enqueue=execution_mode == ExecutionMode.CELERY and payload.background_async and not payload.execute_inline,
+                enqueue=execution_mode == ExecutionMode.CELERY and not payload.execute_inline,
                 context_turns=context_turns,
+                idempotency_key=idem_key,
+                payload_hash=payload_hash,
+                response=resp_body,
+                idempotency_max_age_hours=DEFAULT_GLOBAL_LIMITS.idempotency_key_retention_hours,
             )
+        except IdempotencyKeyTaken:
+            try:
+                previous = await asyncio.to_thread(
+                    app.state.repo_runs.get_idempotent_response, idem_key, DEFAULT_GLOBAL_LIMITS.idempotency_key_retention_hours
+                )
+            except SQLAlchemyError as exc:
+                logger.exception("Could not read idempotency key")
+                raise _db_unavailable("check the Idempotency-Key") from exc
+            if not previous:
+                raise HTTPException(status_code=409, detail="A request with this Idempotency-Key is still being processed")
+            return _replay(previous, payload_hash)
         except SQLAlchemyError as exc:
             logger.exception("Failed to create run in DB")
             raise _db_unavailable("start the run") from exc
@@ -172,45 +212,40 @@ def register(ctx: ApiContext) -> APIRouter:
 
         if payload.execute_inline:
             await _execute_bounded_run()
-        elif payload.background_async:
-            if execution_mode == ExecutionMode.CELERY:
-                await asyncio.to_thread(dispatch_pending, app.state.repo_runs)
-            else:
-                app.state.bg_tasks[run_id] = asyncio.create_task(_execute_bounded_run())
+            resp_body["status"] = run_rec["status"]
+            if idem_key:
+                try:
+                    await asyncio.to_thread(
+                        app.state.repo_runs.save_idempotent_response,
+                        idem_key,
+                        payload_hash,
+                        202,
+                        resp_body,
+                        DEFAULT_GLOBAL_LIMITS.idempotency_key_retention_hours,
+                    )
+                except SQLAlchemyError:
+                    logger.exception("Could not save the final status for idempotency key of run %s", run_id)
+        elif execution_mode == ExecutionMode.CELERY:
+            await asyncio.to_thread(dispatch_pending, app.state.repo_runs)
+        else:
+            app.state.bg_tasks[run_id] = asyncio.create_task(_execute_bounded_run())
 
-        resp_body = {
-            "run_id": run_id,
-            "status": run_rec["status"],
-            "status_url": f"/api/v1/workspaces/{workspace_id}/runs/{run_id}",
-            "events_url": f"/api/v1/workspaces/{workspace_id}/runs/{run_id}/events",
-        }
-        if idem_key:
-            try:
-                await asyncio.to_thread(
-                    app.state.repo_runs.save_idempotent_response,
-                    idem_key,
-                    payload_hash,
-                    202,
-                    resp_body,
-                    DEFAULT_GLOBAL_LIMITS.idempotency_key_retention_hours,
-                )
-            except SQLAlchemyError:
-                logger.exception("Could not save idempotency key for run %s", run_id)
         return JSONResponse(status_code=202, content=resp_body)
 
     @router.get("/api/v1/workspaces/{workspace_id}/runs", response_model=RunPageOut, response_model_exclude_unset=True)
     def list_runs(
         workspace_id: str,
         limit: int = Query(RUN_PAGE_DEFAULT, ge=1, le=RUN_PAGE_MAX),
-        before: datetime | None = None,
+        before: str | None = Query(None, max_length=200),
     ) -> dict[str, Any]:
+        before_at, before_run_id = _parse_run_cursor(before) if before else (None, None)
         try:
-            runs = app.state.repo_runs.list_runs(workspace_id, limit=limit + 1, before=before)
+            runs = app.state.repo_runs.list_runs(workspace_id, limit=limit + 1, before=before_at, before_run_id=before_run_id)
             page = [
                 {**run, "answer": {k: run["answer"][k] for k in RUN_LIST_ANSWER_KEYS if k in run["answer"]}}
                 for run in runs[:limit]
             ]
-            return {"runs": page, "next_before": page[-1]["created_at"] if len(runs) > limit else None}
+            return {"runs": page, "next_before": _run_cursor(page[-1]) if len(runs) > limit else None}
         except SQLAlchemyError as exc:
             logger.exception("Failed to query runs from DB")
             raise _db_unavailable("load the run history") from exc
@@ -433,10 +468,14 @@ def register(ctx: ApiContext) -> APIRouter:
                 if run_rec["status"] in TERMINAL_RUN_STATUSES:
                     return {"run_id": run_id, "status": run_rec["status"]}
             if run_rec["status"] not in TERMINAL_RUN_STATUSES:
+                cancelled = app.state.repo_runs.update_status(run_id, RunStatus.CANCELLED, outcome="cancelled", unless_finished=True)
+                if latest and not cancelled:
+                    finished = app.state.repo_runs.get_run(run_id) or latest
+                    app.state.runs[run_id] = finished
+                    return {"run_id": run_id, "status": finished["status"]}
                 was_running = run_rec["status"] == RunStatus.RUNNING.value
                 run_rec["status"] = RunStatus.CANCELLED.value
                 run_rec["outcome"] = "cancelled"
-                app.state.repo_runs.update_status(run_id, RunStatus.CANCELLED, outcome="cancelled")
                 bg = app.state.bg_tasks.get(run_id)
                 if bg and not bg.done() and not was_running:
                     bg.cancel()

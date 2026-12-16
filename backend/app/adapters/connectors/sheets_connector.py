@@ -6,7 +6,7 @@ from typing import Any, Callable, Iterable
 
 
 from app.domain.limits import DEFAULT_DATA_LIMITS
-from app.adapters.parsers.inference import infer_table
+from app.adapters.parsers.inference import Cell, infer_typed_table
 from app.adapters.parsers.registry import serialize_arrow_ipc_checked
 from app.application.ports.clock import Clock
 from app.application.ports.connectors import (
@@ -161,12 +161,12 @@ class GoogleSheetsConnector:
                 continue
             headers = [str(h) if h is not None else f"column_{i + 1}" for i, h in enumerate(values[0])]
             data_rows = values[1:]
-            col_lists: list[list[str | None]] = [[] for _ in headers]
+            col_lists: list[list[Cell]] = [[] for _ in headers]
             for row in data_rows:
                 for i in range(len(headers)):
                     v = row[i] if i < len(row) else None
-                    col_lists[i].append(None if v is None else str(v))
-            arrow_table, col_schemas = infer_table(headers, col_lists, config.get("date_order"))
+                    col_lists[i].append(v if v is None or isinstance(v, (int, float)) else str(v))
+            arrow_table, col_schemas = infer_typed_table(headers, col_lists, config.get("date_order"))
             ipc_bytes = serialize_arrow_ipc_checked(arrow_table, request.limits, total_bytes)
             batches.append(
                 ExtractionBatch(

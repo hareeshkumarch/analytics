@@ -14,6 +14,7 @@ from app.adapters.persistence.crypto import CredentialCipher
 from app.adapters.persistence.database import create_session_factory
 from app.bootstrap.logging_setup import run_context
 from app.adapters.persistence.pg_repositories import (
+    RUN_LEASE_SECONDS,
     PgBudgetLedger,
     PgToolExecutionLedger,
     PgWorkspaceSettings,
@@ -113,12 +114,36 @@ def _load_saved_credentials(container: Any, repo: PgCredentialRepository, worksp
     container.routing_service.replace_workspace_keys(workspace_id, keys)
 
 
+class _LeaseKeeper:
+    """Renews the claimed run's lease while this worker answers it, so a sweep can tell a run whose worker died."""
+
+    def __init__(self) -> None:
+        self._stop = threading.Event()
+
+    def keep(self, runs: PgRunRepository, run_id: str, fence: int) -> None:
+        def renew() -> None:
+            while not self._stop.wait(RUN_LEASE_SECONDS / 4):
+                try:
+                    if not runs.renew_lease(run_id, fence):
+                        return
+                except Exception:
+                    logger.warning("Could not renew the lease on run %s", run_id, exc_info=True)
+
+        threading.Thread(target=renew, name=f"lease-{run_id}", daemon=True).start()
+
+    def __enter__(self) -> "_LeaseKeeper":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._stop.set()
+
+
 def execute_persisted_run(run_id: str) -> dict[str, str]:
-    with run_context(run_id):
-        return _execute_persisted_run(run_id)
+    with run_context(run_id), _LeaseKeeper() as lease:
+        return _execute_persisted_run(run_id, lease)
 
 
-def _execute_persisted_run(run_id: str) -> dict[str, str]:
+def _execute_persisted_run(run_id: str, lease: _LeaseKeeper) -> dict[str, str]:
     session_factory = get_worker_session_factory()
     container = get_worker_container(session_factory)
 
@@ -153,6 +178,7 @@ def _execute_persisted_run(run_id: str) -> dict[str, str]:
     if fence is None:
         latest = runs.get_run(run_id) or run
         return {"run_id": run_id, "status": str(latest.get("status") or RunStatus.CANCELLED.value), "answer_id": ""}
+    lease.keep(runs, run_id, fence)
 
     sequence = int(run.get("last_event_sequence") or 0)
     event_lock = threading.Lock()
@@ -202,32 +228,32 @@ def _execute_persisted_run(run_id: str) -> dict[str, str]:
             or current.get("owner_generation") != fence
         )
 
-    prior_events = events.list_after(run_id, 0)
-    tool_events = [
-        event
-        for event in prior_events
-        if event.type == EventType.TOOL_RESULT and isinstance(event.payload.get("tool"), str)
-    ]
-    prior_tool_invocations = len(tool_events)
-    prior_analytical_calls = sum(event.payload.get("tool") == "run_query_ir" for event in tool_events)
-
-    def load_task_history(task_id: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        task_trace = [
-            {key: value for key, value in event.payload.items() if key != "task_id"}
-            for event in prior_events
-            if event.type == EventType.TOOL_RESULT and event.payload.get("task_id") == task_id
-        ]
-        task_evidence = [
-            item for item in evidence.list_run(run_id) if item.get("task_id") == task_id
-        ]
-        return task_trace, task_evidence
-
-    orchestrator = InvestigationOrchestrator(
-        container,
-        query_engine=SnapshotQueryEngine(container.artifacts, SqlGlotQueryCompiler()),
-    )
-    orchestration_state = runs.get_orchestration_state(run_id)
     try:
+        prior_events = events.list_after(run_id, 0)
+        tool_events = [
+            event
+            for event in prior_events
+            if event.type == EventType.TOOL_RESULT and isinstance(event.payload.get("tool"), str)
+        ]
+        prior_tool_invocations = len(tool_events)
+        prior_analytical_calls = sum(event.payload.get("tool") == "run_query_ir" for event in tool_events)
+
+        def load_task_history(task_id: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+            task_trace = [
+                {key: value for key, value in event.payload.items() if key != "task_id"}
+                for event in prior_events
+                if event.type == EventType.TOOL_RESULT and event.payload.get("task_id") == task_id
+            ]
+            task_evidence = [
+                item for item in evidence.list_run(run_id) if item.get("task_id") == task_id
+            ]
+            return task_trace, task_evidence
+
+        orchestrator = InvestigationOrchestrator(
+            container,
+            query_engine=SnapshotQueryEngine(container.artifacts, SqlGlotQueryCompiler()),
+        )
+        orchestration_state = runs.get_orchestration_state(run_id)
         answer = orchestrator.execute_local(
             run_id=run_id,
             workspace_id=workspace_id,

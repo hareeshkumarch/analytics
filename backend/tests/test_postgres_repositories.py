@@ -35,6 +35,22 @@ class TestRepositoriesOnPostgres(unittest.TestCase):
         self.assertEqual((row.status, row.error_code, row.duration_ms), ("failed", "TIMEOUT", 15000))
         self.assertIsNotNone(row.created_at.tzinfo)
 
+    def test_runs_sharing_a_timestamp_page_by_run_id(self) -> None:
+        from app.adapters.persistence.orm_models import RunRow
+
+        repo = PgRunRepository(self.sf)
+        ws = f"ws_{uuid.uuid4().hex[:8]}"
+        ids = [f"run_{uuid.uuid4().hex[:12]}" for _ in range(3)]
+        for run_id in ids:
+            repo.create_run(run_id=run_id, workspace_id=ws, conversation_id=f"c_{run_id}", mode="quick", status="queued", question="q")
+        with self.sf() as db, db.begin():
+            same = db.get(RunRow, ids[0]).created_at
+            for run_id in ids[1:]:
+                db.get(RunRow, run_id).created_at = same
+        first = repo.list_runs(ws, limit=1)[0]
+        rest = repo.list_runs(ws, before=same, before_run_id=first["run_id"])
+        self.assertEqual(sorted([first["run_id"], *(r["run_id"] for r in rest)]), sorted(ids))
+
     def test_workspace_timezone(self) -> None:
         settings = PgWorkspaceSettings(self.sf)
         ws = f"ws_{uuid.uuid4().hex[:8]}"
@@ -81,6 +97,43 @@ class TestRepositoriesOnPostgres(unittest.TestCase):
             t.join()
         self.assertEqual(len(granted), 2)
         self.assertLessEqual(int(str(ledger.get_run_totals(run_id)["total_tokens"])), limit)
+
+    def test_parallel_runs_with_one_idempotency_key_create_one_run(self) -> None:
+        import threading
+
+        from app.domain.errors import IdempotencyKeyTaken
+
+        repo = PgRunRepository(self.sf)
+        key = uuid.uuid4().hex
+        workspace = f"ws_{uuid.uuid4().hex[:8]}"
+        barrier = threading.Barrier(4)
+        created: list[str] = []
+        taken: list[str] = []
+        lock = threading.Lock()
+
+        def create(i: int) -> None:
+            run_id = f"run_{uuid.uuid4().hex[:12]}"
+            barrier.wait()
+            try:
+                repo.create_run(
+                    run_id=run_id, workspace_id=workspace, conversation_id=f"c_{run_id}", mode="quick", status="queued",
+                    question="q", idempotency_key=key, payload_hash="h", response={"run_id": run_id},
+                )
+            except IdempotencyKeyTaken:
+                with lock:
+                    taken.append(run_id)
+                return
+            with lock:
+                created.append(run_id)
+
+        threads = [threading.Thread(target=create, args=(i,)) for i in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual((len(created), len(taken)), (1, 3))
+        self.assertEqual([r["run_id"] for r in repo.list_runs(workspace, limit=10)], created)
+        self.assertEqual(repo.get_idempotent_response(key, 24), ("h", 202, {"run_id": created[0]}))
 
 
 if __name__ == "__main__":

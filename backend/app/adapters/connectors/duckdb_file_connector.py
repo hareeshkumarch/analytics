@@ -14,6 +14,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from app.adapters.parsers.inference import with_clean_table_names
 from app.adapters.parsers.registry import serialize_arrow_ipc_checked
 from app.application.ports.clock import Clock
 from app.application.ports.connectors import (
@@ -219,6 +220,7 @@ class UploadedDuckDbConnector:
                 ).fetch_arrow_table()
                 if arrow_table.num_rows > max_rows:
                     raise LimitExceededError(f"Table {display} exceeds max_rows_per_dataset ({max_rows})")
+                arrow_table = with_clean_table_names(arrow_table)
                 ipc_bytes = serialize_arrow_ipc_checked(arrow_table, request.limits, total_bytes)
                 col_schemas = tuple(
                     ColumnSchema(name=f.name, arrow_type=str(f.type), nullable=f.nullable)

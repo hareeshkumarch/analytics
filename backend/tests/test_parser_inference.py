@@ -304,3 +304,43 @@ def test_dates_whose_order_nothing_settles_stay_text() -> None:
     _, schema = infer_column("d", ["01/02/2026", "03/04/2026"])
     assert schema.arrow_type == "string"
     assert schema.note
+
+
+def test_csv_skips_blank_lines_and_reads_long_cells() -> None:
+    parsed = _parse_csv(b"\n\nname,amount\n\nA,1\n\n,\nB,2\n\n")
+    assert parsed.arrow_table.num_rows == 2
+    assert parsed.arrow_table["name"].to_pylist() == ["A", "B"]
+    long_cell = "x" * 200_000
+    assert _parse_csv(f"note\n{long_cell}\n".encode()).arrow_table["note"].to_pylist() == [long_cell]
+
+
+def test_csv_cell_over_the_cap_is_a_limit_error() -> None:
+    from dataclasses import replace
+
+    from app.domain.errors import LimitExceededError
+
+    with pytest.raises(LimitExceededError):
+        CsvFileParser().parse(b"note\n" + b"x" * 5_000 + b"\n", "t", replace(DEFAULT_DATA_LIMITS, max_chars_per_cell=1_000))
+
+
+def test_xlsx_ignores_formatted_empty_cells_keeps_equals_text_and_names_sheets_apart() -> None:
+    wb = openpyxl.Workbook()
+    first = wb.active
+    first.title = "Q1  Sales"
+    first.append(["region", "note"])
+    first.append(["North", None])
+    first["B2"].value = "=not a formula"
+    first["B2"].data_type = "s"
+    first.append(["South", "ok"])
+    first["F10"].number_format = "0.00"
+    first["F10"].value = None
+    first["A12"].fill = openpyxl.styles.PatternFill("solid", fgColor="FFFF00")
+    second = wb.create_sheet("Q1 Sales")
+    second.append(["region"])
+    second.append(["East"])
+    raw = io.BytesIO()
+    wb.save(raw)
+    parsed = XlsxFileParser().parse(raw.getvalue(), "book", DEFAULT_DATA_LIMITS)
+    assert [p.table_name for p in parsed] == ["book__Q1 Sales", "book__Q1 Sales_2"]
+    assert parsed[0].arrow_table.column_names == ["region", "note"]
+    assert parsed[0].arrow_table["note"].to_pylist() == ["=not a formula", "ok"]

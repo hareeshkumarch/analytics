@@ -11,7 +11,10 @@ import httpx
 from langchain_core.messages import HumanMessage
 
 from app.adapters.providers.anthropic_adapter import AnthropicMessagesAdapter
+from app.adapters.providers.groq_adapter import GroqChatAdapter
 from app.adapters.providers.http_utils import read_anthropic_event, read_chat_completions_event, read_responses_event, stream_sse_text
+from app.adapters.providers.kimi_adapter import KimiChatAdapter
+from app.adapters.providers.nim_adapter import NvidiaNimAdapter
 from app.adapters.providers.langchain_gateway import GatewayChatModel
 from app.adapters.providers.openai_adapter import OpenAiResponsesAdapter
 from app.adapters.query.snapshot_engine import SnapshotQueryEngine
@@ -53,7 +56,7 @@ class TestQueryValidation(unittest.TestCase):
         compare = {
             "operation": "compare_periods", "purpose": "p", "table_id": "orders", "date_field": "d",
             "metric": {"alias": "v", "func": "sum", "field_id": "amount"},
-            "current_start": "2026-03-01", "current_end": "2026-04-01", "previous_start": "2025-03-01", "previous_end": "2025-04-01",
+            "current_start": "2026-03-01", "current_end": "2026-03-31", "previous_start": "2025-03-01", "previous_end": "2025-03-31",
         }
         with self.assertRaises(QueryIRParseError) as ctx:
             parse_query_ir({**compare, "order_by": [{"field_id": "v", "direction": "desc"}]})
@@ -149,6 +152,62 @@ class TestTokenAccounting(unittest.TestCase):
         }
         response = _invoke(AnthropicMessagesAdapter, ProviderId.ANTHROPIC, ApiProfile.ANTHROPIC_MESSAGES, body)
         self.assertEqual((response.input_tokens, response.cached_input_tokens, response.output_tokens), (1212, 900, 7))
+        self.assertEqual(response.cache_write_input_tokens, 300)
+
+    def test_cache_reads_and_writes_are_priced_at_their_own_rates(self) -> None:
+        anthropic = dataclasses.replace(
+            _model(ProviderId.ANTHROPIC, ApiProfile.ANTHROPIC_MESSAGES),
+            input_price_per_1m=Decimal("3.00"),
+            output_price_per_1m=Decimal("15.00"),
+            cached_input_price_per_1m=Decimal("0.30"),
+            cache_write_price_per_1m=Decimal("3.75"),
+        )
+        self.assertEqual(anthropic.call_cost_usd(1212, 7, 900, 300), Decimal("0.001536"))
+        unpriced = dataclasses.replace(anthropic, cached_input_price_per_1m=None, cache_write_price_per_1m=None)
+        self.assertEqual(unpriced.call_cost_usd(1212, 7, 900, 300), Decimal("0.003741"))
+
+    def test_the_run_is_charged_cache_rates(self) -> None:
+        class Cached(ToolCallingGateway):
+            def invoke(self, request, provider_profile, model_profile, api_key):
+                return ModelResponse(
+                    ProviderId.OPENAI, model_profile.model_id, "ok", input_tokens=1_000_000, cached_input_tokens=900_000
+                )
+
+        with tempfile.TemporaryDirectory() as td:
+            c = _container(td, Cached())
+            for model_id, model in list(c.model_profiles.items()):
+                c.model_profiles[model_id] = dataclasses.replace(
+                    model, input_price_per_1m=Decimal("1"), output_price_per_1m=Decimal("1"), cached_input_price_per_1m=Decimal("0.1")
+                )
+            policy = dataclasses.replace(c.default_routing_policy, fallback_enabled=False)
+            request = ModelRequest("req", "run_cached", AgentRole.DATA_SPECIALIST, "", ({"role": "user", "content": "hi"},))
+            c.routing_service.execute_step(request=request, policy=policy, estimated_input_tokens=10)
+            self.assertEqual(Decimal(c.budget_ledger.get_run_totals("run_cached")["total_cost_usd"]), Decimal("0.19"))
+
+    def test_chat_completions_replies_cut_off_report_what_they_cost(self) -> None:
+        body = {
+            "choices": [{"finish_reason": "length", "message": {"content": "The total is"}}],
+            "usage": {"prompt_tokens": 40, "completion_tokens": 1000},
+        }
+        for cls, pid, api in (
+            (GroqChatAdapter, ProviderId.GROQ, ApiProfile.GROQ_CHAT),
+            (KimiChatAdapter, ProviderId.KIMI, ApiProfile.KIMI_CHAT),
+            (NvidiaNimAdapter, ProviderId.NVIDIA_NIM, ApiProfile.NVIDIA_NIM_CHAT),
+        ):
+            with self.subTest(adapter=cls.__name__), self.assertRaises(ProviderError) as ctx:
+                _invoke(cls, pid, api, body)
+            self.assertEqual((ctx.exception.code, ctx.exception.billed_tokens), ("provider_incomplete", (40, 1000)))
+
+    def test_streams_record_cached_input_tokens(self) -> None:
+        state: dict = {}
+        start = {"type": "message_start", "message": {"usage": {"input_tokens": 5, "cache_read_input_tokens": 95, "cache_creation_input_tokens": 20}}}
+        read_anthropic_event(start, state)
+        self.assertEqual((state["input_tokens"], state["cached_input_tokens"], state["cache_write_input_tokens"]), (120, 95, 20))
+        read_chat_completions_event({"usage": {"prompt_tokens": 50, "completion_tokens": 2, "prompt_tokens_details": {"cached_tokens": 30}}}, state)
+        self.assertEqual(state["cached_input_tokens"], 30)
+        done = {"type": "response.completed", "response": {"usage": {"input_tokens": 60, "output_tokens": 3, "input_tokens_details": {"cached_tokens": 40}}}}
+        read_responses_event(done, state)
+        self.assertEqual(state["cached_input_tokens"], 40)
 
     def test_openai_reasoning_tokens_are_not_counted_twice(self) -> None:
         body = {

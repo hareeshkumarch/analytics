@@ -112,6 +112,12 @@ def load_yaml_configs(config_dir: Path) -> tuple[dict[ProviderId, ProviderProfil
             ),
             input_price_per_1m=Decimal(str(m["input_price_per_1m"])) if m.get("input_price_per_1m") else None,
             output_price_per_1m=Decimal(str(m["output_price_per_1m"])) if m.get("output_price_per_1m") else None,
+            cached_input_price_per_1m=(
+                Decimal(str(m["cached_input_price_per_1m"])) if m.get("cached_input_price_per_1m") is not None else None
+            ),
+            cache_write_price_per_1m=(
+                Decimal(str(m["cache_write_price_per_1m"])) if m.get("cache_write_price_per_1m") is not None else None
+            ),
             verification_date=str(m["verification_date"]),
             reasoning_effort=str(m["reasoning_effort"]) if m.get("reasoning_effort") else None,
             enabled=bool(m.get("enabled", True)),

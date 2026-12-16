@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 def _export_retention_seconds() -> float:
-    return float(os.environ.get("EXPORT_RETENTION_DAYS", "7")) * 86400
+    return float(os.environ.get("EXPORT_RETENTION_DAYS") or "7") * 86400
 
 
 def _export_prefix(workspace_id: str) -> str:

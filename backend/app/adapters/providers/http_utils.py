@@ -174,6 +174,9 @@ def read_chat_completions_event(event: dict[str, Any], state: StreamState) -> st
     usage = event.get("usage") or {}
     if usage:
         state["input_tokens"] = int(usage.get("prompt_tokens", 0))
+        state["cached_input_tokens"] = int(
+            usage.get("cached_tokens") or (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+        )
         state["output_tokens"] = int(usage.get("completion_tokens", 0))
     pieces = []
     for choice in event.get("choices") or []:
@@ -190,6 +193,7 @@ def read_responses_event(event: dict[str, Any], state: StreamState) -> str | Non
         response = event.get("response") or {}
         usage = response.get("usage") or {}
         state["input_tokens"] = int(usage.get("input_tokens", 0))
+        state["cached_input_tokens"] = int((usage.get("input_tokens_details") or {}).get("cached_tokens") or 0)
         state["output_tokens"] = int(usage.get("output_tokens", 0))
         if kind == "response.incomplete":
             reason = str((response.get("incomplete_details") or {}).get("reason") or "incomplete")
@@ -221,7 +225,10 @@ def anthropic_input_tokens(usage: dict[str, Any]) -> int:
 def read_anthropic_event(event: dict[str, Any], state: StreamState) -> str | None:
     kind = event.get("type")
     if kind == "message_start":
-        state["input_tokens"] = anthropic_input_tokens((event.get("message") or {}).get("usage") or {})
+        usage = (event.get("message") or {}).get("usage") or {}
+        state["input_tokens"] = anthropic_input_tokens(usage)
+        state["cached_input_tokens"] = int(usage.get("cache_read_input_tokens") or 0)
+        state["cache_write_input_tokens"] = int(usage.get("cache_creation_input_tokens") or 0)
     elif kind == "error":
         state["error"] = event.get("error") or "stream error"
     elif kind == "message_delta":

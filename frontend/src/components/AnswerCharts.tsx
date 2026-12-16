@@ -6,7 +6,7 @@ import type { ChartOut } from "@/lib/api/types";
 import { HScroll } from "@/components/HScroll";
 import { EvidenceContext } from "@/components/SafeMarkdown";
 import { Skeleton, tableHeadCls, textBtnCls } from "@/components/ui";
-import { columnTitle, dateFormats, dateUnit, fillMissingDays } from "@/lib/chart";
+import { columnTitle, dateFormats, fillMissingDays, periodUnit } from "@/lib/chart";
 import { useThemeColor } from "@/lib/theme";
 
 export type AnswerChart = ChartOut;
@@ -48,7 +48,7 @@ function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boo
   const colorFor = (idx: number) => palette[Math.min(idx, palette.length - 1)];
   const keys = chart.y_fields.map((_, i) => `s${i}`);
   const labels = chart.rows.map((row) => String(row[0] ?? ""));
-  const unit = dateUnit(labels);
+  const unit = periodUnit(labels);
   const dates = unit ? dateFormats(unit, labels) : null;
   const points = chart.rows.map((row) => {
     const point: Record<string, string | number | null> & { label: string } = { label: String(row[0] ?? "") };

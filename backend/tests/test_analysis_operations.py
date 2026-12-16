@@ -1,9 +1,13 @@
 """The trend, percentiles and outliers query operations, run against real data in DuckDB."""
 
 import json
+import re
 import tempfile
 import unittest
-from datetime import date
+import uuid
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Any
 
 import pyarrow as pa
 import pyarrow.ipc as pa_ipc
@@ -11,7 +15,7 @@ import pyarrow.ipc as pa_ipc
 from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.application.ports.providers import ToolCallResult
-from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
+from app.application.services.analytics_tools import RUN_QUERY_TOOL, AnalyticsToolbox, ToolBudget
 from app.application.services.charts import build_answer_charts
 from app.bootstrap.container import build_container
 from app.domain.query_ir import QueryIRParseError, parse_query_ir
@@ -51,9 +55,60 @@ def _toolbox(td: str, budget: ToolBudget | None = None) -> AnalyticsToolbox:
     return AnalyticsToolbox(engine=SnapshotQueryEngine(c.artifacts, SqlGlotQueryCompiler()), snapshot=snapshot, semantics=None, budget=budget or ToolBudget(20, 20))
 
 
+def _box(td: str, tables: dict[str, pa.Table], **options: Any) -> AnalyticsToolbox:
+    c = build_container(artifact_root=td)
+    details = []
+    for name, table in tables.items():
+        sink = pa.BufferOutputStream()
+        with pa_ipc.new_stream(sink, table.schema) as writer:
+            writer.write_table(table)
+        staged = c.artifacts.stage_bytes("job_t", f"{name}.arrow", sink.getvalue().to_pybytes(), "application/octet-stream")
+        c.artifacts.publish_staged("job_t", staged, f"art_t__{name}")
+        columns = [{"name": f.name, "type": str(f.type), "nullable": True} for f in table.schema]
+        details.append({"name": name, "row_count": table.num_rows, "columns": columns})
+    snapshot = {"snapshot_id": f"snap_{uuid.uuid4().hex}", "table_artifacts": {n: f"art_t__{n}" for n in tables}, "table_details": details}
+    return AnalyticsToolbox(
+        engine=SnapshotQueryEngine(c.artifacts, SqlGlotQueryCompiler()), snapshot=snapshot, semantics=None, budget=ToolBudget(20, 20), **options
+    )
+
+
 def _run(box: AnalyticsToolbox, query: dict):
     out = box.execute(ToolCallResult("c", "run_query_ir", {"purpose": "p", "table_id": "sales", **query}))
     return out, json.loads(out.content)
+
+
+class TestEvidenceNumbers(unittest.TestCase):
+    def test_decimal_amounts_reach_evidence_as_numbers_with_their_currency(self) -> None:
+        amounts = pa.array([Decimal("1234567.50"), Decimal("10.25"), Decimal("0.25")], pa.decimal128(38, 2))
+        with tempfile.TemporaryDirectory() as td:
+            box = _box(td, {"sales": pa.table({"region": ["north", "south", "north"], "amount": amounts})})
+            box.snapshot["table_details"][0]["columns"][1]["currency"] = "INR"
+            out, _ = _run(
+                box,
+                {
+                    "operation": "aggregate",
+                    "metrics": [{"alias": "revenue", "func": "sum", "field_id": "amount"}],
+                    "group_by": ["region"],
+                    "order_by": [{"field_id": "revenue", "direction": "desc"}],
+                },
+            )
+            self.assertEqual(out.evidence["rows"], [["north", 1234567.75], ["south", 10.25]])
+            self.assertEqual(out.evidence["currencies"], {"revenue": "INR"})
+
+    def test_ids_beyond_javascripts_safe_integers_reach_evidence_as_text(self) -> None:
+        ids = pa.array([9007199254740993, 9007199254740993, 12, 12], pa.int64())
+        with tempfile.TemporaryDirectory() as td:
+            box = _box(td, {"sales": pa.table({"account_id": ids, "amount": [1.0, 2.0, 3.0, 4.0]})}, raw_record_egress=True)
+            out, _ = _run(
+                box,
+                {
+                    "operation": "aggregate",
+                    "metrics": [{"alias": "total", "func": "sum", "field_id": "amount"}],
+                    "group_by": ["account_id"],
+                    "order_by": [{"field_id": "total", "direction": "asc"}],
+                },
+            )
+            self.assertEqual(out.evidence["rows"], [["9007199254740993", 3.0], [12, 7.0]])
 
 
 class TestTrend(unittest.TestCase):
@@ -88,6 +143,180 @@ class TestTrend(unittest.TestCase):
                 parse_query_ir({"purpose": "p", "table_id": "sales", **self.QUERY, **bad})
             self.assertEqual(ctx.exception.failed_fields, (field,))
 
+    def test_a_month_with_no_sales_is_a_period_of_its_own(self) -> None:
+        sales = pa.table({"sold_on": [date(2026, 1, 5), date(2026, 3, 9)], "amount": [100.0, 300.0]})
+        with tempfile.TemporaryDirectory() as td:
+            box = _box(td, {"sales": sales})
+            _, total = _run(box, self.QUERY)
+            self.assertEqual(
+                [(r[0][:7], *r[1:]) for r in total["rows"]],
+                [("2026-01", 100.0, 100.0, None, None), ("2026-02", 0.0, 50.0, -100.0, -1.0), ("2026-03", 300.0, 150.0, 300.0, None)],
+            )
+            _, average = _run(box, {**self.QUERY, "metric": {"alias": "revenue", "func": "avg", "field_id": "amount"}})
+            self.assertEqual([r[1:4] for r in average["rows"]], [[100.0, 100.0, None], [None, 100.0, None], [300.0, 300.0, None]])
+
+    def test_growth_from_a_loss_is_measured_against_its_size(self) -> None:
+        sales = pa.table({"sold_on": [date(2026, 1, 5), date(2026, 2, 5), date(2026, 3, 5)], "amount": [-100.0, -50.0, 50.0]})
+        with tempfile.TemporaryDirectory() as td:
+            _, payload = _run(_box(td, {"sales": sales}), self.QUERY)
+            self.assertEqual([r[4] for r in payload["rows"]], [None, 0.5, 2.0])
+
+    def test_a_long_daily_trend_keeps_the_most_recent_days(self) -> None:
+        first = date(2023, 1, 1)
+        days = [first + timedelta(days=i) for i in range(1100)]
+        sales = pa.table({"sold_on": days, "amount": [float(i) for i in range(1100)]})
+        with tempfile.TemporaryDirectory() as td:
+            out, payload = _run(_box(td, {"sales": sales}), {**self.QUERY, "grain": "day"})
+            self.assertEqual(payload["status"], "partial")
+            self.assertEqual(payload["row_count"], 1000)
+            self.assertEqual([r[0][:10] for r in payload["rows"]][-2:], [days[-2].isoformat(), days[-1].isoformat()])
+            self.assertEqual(payload["rows"][0][0][:10], days[-50].isoformat())
+            self.assertEqual(payload["rows"][-1][1:], [1099.0, 1098.5, 1.0, 1 / 1098])
+            self.assertIn("most recent 50 periods", payload["note"])
+            self.assertEqual(out.evidence["rows"][-1][0][:10], days[-1].isoformat())
+
+    def test_text_dates_are_read_in_the_business_time_zone_and_unreadable_ones_counted(self) -> None:
+        sales = pa.table(
+            {
+                "sold_on": ["2026-01-31T23:00:00+05:30", "2026-02-01T01:00:00+05:30", "2026-02-01T00:30:00+00:00", "soon", None],
+                "amount": [10.0, 20.0, 40.0, 80.0, 160.0],
+            }
+        )
+        with tempfile.TemporaryDirectory() as td:
+            out, payload = _run(_box(td, {"sales": sales}, business_timezone="Asia/Kolkata"), self.QUERY)
+            self.assertFalse(out.is_error, payload)
+            self.assertEqual(payload["columns"], ["period", "revenue", "moving_average", "change", "growth", "unreadable_dates"])
+            self.assertEqual([(r[0][:7], r[1], r[5]) for r in payload["rows"]], [("2026-01", 10.0, 1), ("2026-02", 60.0, 1)])
+
+    def test_a_text_date_column_with_no_readable_date_is_an_error_not_an_empty_trend(self) -> None:
+        sales = pa.table({"sold_on": ["31/01/2026", "02/02/2026"], "amount": [10.0, 20.0]})
+        compare = {
+            "operation": "compare_periods", "date_field": "sold_on", "metric": {"alias": "revenue", "func": "sum", "field_id": "amount"},
+            "current_start": "2026-02-01", "current_end": "2026-02-28", "previous_start": "2026-01-01", "previous_end": "2026-01-31",
+        }
+        with tempfile.TemporaryDirectory() as td:
+            box = _box(td, {"sales": sales})
+            for query in (self.QUERY, compare):
+                out, payload = _run(box, query)
+                self.assertTrue(out.is_error, payload)
+                self.assertIn("None of the 2 values of date_field could be read as a date", payload["safe_message"])
+
+
+class TestComparePeriods(unittest.TestCase):
+    def test_the_prompt_example_covers_march_without_the_first_of_april(self) -> None:
+        match = re.search(r"Example, this March against last March: (\{.*?\})\n", RUN_QUERY_TOOL.description)
+        assert match is not None
+        example = json.loads(match.group(1))
+        query = {
+            **{k: v for k, v in example.items() if k.endswith(("_start", "_end"))},
+            "operation": "compare_periods",
+            "date_field": "sold_on",
+            "metric": {"alias": "revenue", "func": "sum", "field_id": "amount"},
+        }
+        with tempfile.TemporaryDirectory() as td:
+            out, payload = _run(_toolbox(td), query)
+            self.assertFalse(out.is_error, payload)
+            self.assertEqual(payload["rows"], [[300.0, None]])
+
+    def test_grouped_periods_list_the_groups_active_in_them_largest_first(self) -> None:
+        idle = [f"C{i:04d}" for i in range(1500)]
+        active = {"A1": 5.0, "A2": 50.0, "A3": 20.0, "A4": 1.0, "A5": 0.0}
+        customers = [*idle, *active, "A5"]
+        sold_on = [date(2024, 6, 1)] * len(idle) + [date(2026, 3, 10)] * 4 + [date(2026, 2, 10), date(2025, 3, 3)]
+        amounts = [1.0] * len(idle) + [*active.values(), 7.0]
+        sales = pa.table({"customer": customers, "sold_on": sold_on, "amount": amounts})
+        query = {
+            "operation": "compare_periods", "date_field": "sold_on", "metric": {"alias": "revenue", "func": "sum", "field_id": "amount"},
+            "group_by": ["customer"], "limit": 3,
+            "current_start": "2026-01-01", "current_end": "2026-03-31", "previous_start": "2025-01-01", "previous_end": "2025-03-31",
+        }
+        with tempfile.TemporaryDirectory() as td:
+            out, payload = _run(_box(td, {"sales": sales}, raw_record_egress=True), query)
+            self.assertFalse(out.is_error, payload)
+            self.assertEqual(payload["rows"], [["A2", 50.0, None], ["A3", 20.0, None], ["A1", 5.0, None]])
+            _, every = _run(_box(td, {"sales": sales}, raw_record_egress=True), {**query, "limit": 50})
+            self.assertEqual([r[0] for r in every["rows"]], ["A2", "A3", "A1", "A4", "A5"])
+            self.assertEqual(every["rows"][-1], ["A5", 0.0, 7.0])
+
+
+class TestReconciliationLookup(unittest.TestCase):
+    def test_mismatches_come_first_and_are_counted_over_every_key(self) -> None:
+        keys = [f"K{i:05d}" for i in range(3000)]
+        mismatched = {"K00007": 5.0, "K01500": -2.0, "K02999": 40.0}
+        tables = {
+            "ledger": pa.table({"key": keys, "amount": [10.0] * len(keys)}),
+            "bank": pa.table({"key": keys, "amount": [10.0 - mismatched.get(k, 0.0) for k in keys]}),
+        }
+        with tempfile.TemporaryDirectory() as td:
+            box = _box(td, tables, raw_record_egress=True)
+            query = {
+                "operation": "reconciliation_lookup", "purpose": "p", "left_table_id": "ledger", "right_table_id": "bank",
+                "left_key": "key", "right_key": "key", "left_amount_field": "amount", "right_amount_field": "amount",
+            }
+            out = box.execute(ToolCallResult("c", "run_query_ir", query))
+            payload = json.loads(out.content)
+            self.assertFalse(out.is_error, payload)
+            self.assertEqual(payload["columns"], ["match_key", "left_total", "right_total", "variance", "mismatched_keys", "keys_compared"])
+            self.assertEqual([(r[0], r[3]) for r in payload["rows"][:4]], [("K02999", 40.0), ("K00007", 5.0), ("K01500", -2.0), ("K00000", 0.0)])
+            self.assertEqual((payload["rows"][0][4], payload["rows"][0][5]), (3, 3000))
+
+    def _reconcile(self, td: str, ledger: pa.Table, bank: pa.Table) -> tuple[Any, dict]:
+        box = _box(td, {"ledger": ledger, "bank": bank}, raw_record_egress=True)
+        query = {
+            "operation": "reconciliation_lookup", "purpose": "p", "left_table_id": "ledger", "right_table_id": "bank",
+            "left_key": "key", "right_key": "key", "left_amount_field": "amount", "right_amount_field": "amount",
+        }
+        out = box.execute(ToolCallResult("c", "run_query_ir", query))
+        return out, json.loads(out.content)
+
+    def test_a_text_amount_is_refused_as_an_invalid_argument(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out, payload = self._reconcile(
+                td, pa.table({"key": ["a"], "amount": ["10"]}), pa.table({"key": ["a"], "amount": [10.0]})
+            )
+            self.assertTrue(out.is_error)
+            self.assertEqual((payload["code"], payload["failed_fields"]), ("INVALID_ARGUMENT", ["left_amount_field"]))
+            self.assertNotIn("Binder", payload["safe_message"])
+
+    def test_a_number_key_matches_the_same_key_stored_as_text(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out, payload = self._reconcile(
+                td, pa.table({"key": [1, 2], "amount": [10.0, 5.0]}), pa.table({"key": ["1", "3"], "amount": [10.0, 7.0]})
+            )
+            self.assertFalse(out.is_error, payload)
+            self.assertEqual(
+                sorted(tuple(r[:4]) for r in payload["rows"]), [("1", 10.0, 10.0, 0.0), ("2", 5.0, 0.0, 5.0), ("3", 0.0, 7.0, -7.0)]
+            )
+
+
+class TestOutputColumnNames(unittest.TestCase):
+    def test_metric_aliases_that_collide_are_refused(self) -> None:
+        cases = [
+            {"metrics": [{"alias": "region", "func": "sum", "field_id": "amount"}], "group_by": ["region"]},
+            {"metrics": [{"alias": "total", "func": "sum", "field_id": "amount"}, {"alias": "Total", "func": "max", "field_id": "amount"}]},
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            box = _toolbox(td)
+            for query in cases:
+                out, payload = _run(box, {"operation": "aggregate", **query})
+                self.assertTrue(out.is_error, query)
+                self.assertEqual(payload["code"], "INVALID_ARGUMENT")
+                self.assertIn("metrics", payload["failed_fields"])
+                self.assertIn("two columns named", payload["safe_message"])
+
+
+class TestCalculatePrecision(unittest.TestCase):
+    def test_a_tiny_result_keeps_its_significant_digits(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            box = _box(td, {"sales": pa.table({"region": ["north", "south"], "amount": [4e-11, 1.0]})})
+            _, totals = _run(box, {
+                "operation": "aggregate", "metrics": [{"alias": "total", "func": "sum", "field_id": "amount"}],
+                "group_by": ["region"], "order_by": [{"field_id": "region", "direction": "asc"}],
+            })
+            ref = {"evidence_id": totals["evidence_id"], "row": 0, "column": "total"}
+            out = box.execute(ToolCallResult("c", "calculate", {"operation": "sum", "purpose": "p", "values": [ref]}))
+            self.assertFalse(out.is_error, out.content)
+            self.assertEqual(json.loads(out.content)["result"], "0.00000000004")
 
 class TestPercentiles(unittest.TestCase):
     def test_overall_and_per_group(self) -> None:

@@ -9,6 +9,7 @@ import httpx
 import pyarrow as pa
 
 from app.domain.limits import DEFAULT_DATA_LIMITS
+from app.adapters.parsers.inference import with_clean_table_names
 from app.adapters.parsers.registry import serialize_arrow_ipc_checked
 from app.application.ports.clock import Clock
 from app.application.ports.connectors import (
@@ -28,14 +29,20 @@ from app.domain.models import (
 )
 
 
+# Airtable asks clients to wait 30 seconds after a 429 before any request will succeed.
+RATE_LIMIT_WAIT_SECONDS = 30.0
+MAX_RATE_LIMIT_WAIT_SECONDS = 60.0
+
+
 class AirtableConnector:
     """Read-only Airtable importer using a base-scoped personal access token."""
 
     family = ConnectorFamily.AIRTABLE
     _API_ROOT = "https://api.airtable.com/v0"
 
-    def __init__(self, clock: Clock) -> None:
+    def __init__(self, clock: Clock, transport: httpx.BaseTransport | None = None) -> None:
         self._clock = clock
+        self._transport = transport
 
     def capabilities(self) -> ExtractionCapabilities:
         return ExtractionCapabilities(
@@ -63,7 +70,7 @@ class AirtableConnector:
         limits = DEFAULT_DATA_LIMITS
         connect = float(limits.connector_connect_timeout_seconds)
         timeout = httpx.Timeout(connect=connect, read=float(limits.connector_read_timeout_seconds), write=connect, pool=connect)
-        with httpx.Client(follow_redirects=False, timeout=timeout) as client:
+        with httpx.Client(follow_redirects=False, timeout=timeout, transport=self._transport) as client:
             for attempt in range(limits.connector_max_attempts):
                 try:
                     response = client.get(url, params=params, headers=headers)
@@ -76,8 +83,12 @@ class AirtableConnector:
                             retryable=True,
                         )
                     retry_after = response.headers.get("Retry-After", "")
-                    delay = float(retry_after) if retry_after.isdigit() else 2**attempt
-                    time.sleep(min(limits.connector_backoff_cap_seconds, delay) + random.uniform(0.0, 0.2))
+                    asked = float(retry_after) if retry_after.isdigit() else None
+                    if response.status_code == 429:
+                        delay = min(MAX_RATE_LIMIT_WAIT_SECONDS, max(RATE_LIMIT_WAIT_SECONDS, asked or 0.0))
+                    else:
+                        delay = min(limits.connector_backoff_cap_seconds, asked if asked is not None else 2**attempt)
+                    time.sleep(delay + random.uniform(0.0, 0.2))
                     continue
                 if response.status_code >= 400:
                     remediation = None
@@ -247,6 +258,7 @@ class AirtableConnector:
                 if columns
                 else pa.table({"_empty": pa.array([None] * len(records), type=pa.null())})
             )
+            arrow_table = with_clean_table_names(arrow_table)
             ipc_bytes = serialize_arrow_ipc_checked(arrow_table, request.limits, total_bytes)
             col_schemas = tuple(
                 ColumnSchema(name=column.name, arrow_type=str(column.type), nullable=True)

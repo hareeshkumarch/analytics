@@ -69,5 +69,47 @@ class TestComposerFindings(unittest.TestCase):
         self.assertNotIn(TRIMMED_FINDINGS_LIMITATION, answer.limitations)
 
 
+class ReviewerQueryGateway:
+    provider_id = ProviderId.OPENAI
+
+    def __init__(self) -> None:
+        self.reviewer_evidence: list[str] = []
+
+    def invoke(self, request: ModelRequest, provider_profile: ProviderProfile, model_profile: ModelProfile, api_key: str) -> ModelResponse:
+        role = request.role.value
+        tool_msgs = [m for m in request.messages if m.get("role") == "tool"]
+        found = re.findall(r"ev_[0-9a-f]{12}", " ".join(str(m.get("content")) for m in tool_msgs))
+
+        def reply(text: str, *calls: ToolCallResult) -> ModelResponse:
+            return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text=text, tool_calls=calls)
+
+        if role in ("data_specialist", "reconciliation_specialist"):
+            return reply("", ToolCallResult("q1", "run_query_ir", QUERY)) if request.tools and not tool_msgs else reply(f"North leads [{found[-1]}].")
+        if role == "evidence_reviewer":
+            if request.tools and not tool_msgs:
+                return reply("", ToolCallResult("r1", "run_query_ir", {**QUERY, "purpose": "Recheck the totals", "limit": 7}))
+            self.reviewer_evidence.extend(found)
+            return reply(APPROVE)
+        if role == "answer_composer":
+            cited = self.reviewer_evidence[-1] if self.reviewer_evidence else "ev_000000000000"
+            return reply(f"North leads, as the recheck confirms [{cited}].")
+        return reply("ok")
+
+
+class TestComposerCitations(unittest.TestCase):
+    def test_citations_to_the_reviewers_own_queries_are_kept(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            c = build_container(artifact_root=td)
+            gateway = ReviewerQueryGateway()
+            c.providers.register(gateway)
+            c.routing_service._api_keys[ProviderId.OPENAI] = "test-key"
+            answer = InvestigationOrchestrator(c).execute_local(
+                run_id="run_cite", workspace_id="ws1", question="Which region sells most?", mode=RunMode.DEEP,
+                snapshot_id="snap1", snapshot={**_publish_orders(c), "snapshot_id": "snap_reviewer_cites"},
+            )
+        self.assertTrue(gateway.reviewer_evidence, "the reviewer ran no query")
+        self.assertIn(f"[{gateway.reviewer_evidence[-1]}]", answer.summary_markdown)
+
+
 if __name__ == "__main__":
     unittest.main()

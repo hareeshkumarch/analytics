@@ -40,6 +40,7 @@ from app.domain.query_ir import (
     QueryIR,
     QueryIRParseError,
     ReconciliationLookupQueryIR,
+    TrendQueryIR,
     parse_query_ir,
 )
 
@@ -145,9 +146,12 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
                 "date ranges. contribution_breakdown: one metric per value of a dimension, largest first. "
                 "distribution: for a numeric column, a histogram with `buckets` bins plus min/max/avg/count; for other "
                 "columns, min/max/count/distinct count. reconciliation_lookup: join two tables on a key "
-                "and compare amount totals; each filter applies to whichever table has that column. "
-                "trend: one metric per day, week, month, quarter or year, with its moving average over `window` periods, "
-                "the change from the period before, and growth as a fraction (0.18 means +18%). "
+                "and compare amount totals, largest variance first, with mismatched_keys and keys_compared counted over every key; "
+                "each filter applies to whichever table has that column. "
+                "trend: one metric per day, week, month, quarter or year, every period from the first to the last (a period "
+                "with no rows is 0 for sum and count, null otherwise), with its moving average over `window` periods, the "
+                "change from the period before, and growth as a fraction of the size of the period before (0.18 means +18%); "
+                "when there are more periods than fit, the most recent are kept. "
                 "percentiles: chosen percentiles of a numeric column (median is 0.5), overall or per group. "
                 "outliers: how many values of a numeric column lie beyond 1.5 interquartile ranges, with the bounds."
             ),
@@ -172,7 +176,7 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
                             {"type": "boolean"},
                             {"type": "array", "items": {"type": "string"}},
                         ],
-                        "description": "Omit for is_null / is_not_null; a list for 'in'.",
+                        "description": "Omit for is_null / is_not_null; a list for 'in'. On a date column a date-only value means that whole day.",
                     },
                 },
                 "required": ["field_id", "op"],
@@ -189,7 +193,13 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
                 "required": ["field_id"],
             },
         },
-        "date_field": {"type": "string", "description": "compare_periods and trend."},
+        "date_field": {
+            "type": "string",
+            "description": (
+                "compare_periods and trend. A text column is read as ISO dates, honouring any time zone offset; "
+                "unreadable_dates then counts the rows whose date could not be read, which are left out."
+            ),
+        },
         "grain": {"type": "string", "enum": ["day", "week", "month", "quarter", "year"], "description": "trend only; default month."},
         "window": {"type": "integer", "description": "trend only: periods in the moving average, 1-24; default 3."},
         "percentiles": {
@@ -197,10 +207,10 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
             "items": {"type": "number"},
             "description": "percentiles only: up to 5 values between 0 and 1; default [0.25, 0.5, 0.75, 0.9].",
         },
-        "current_start": {"type": "string", "description": "ISO date, compare_periods only."},
-        "current_end": {"type": "string", "description": "ISO date, compare_periods only."},
-        "previous_start": {"type": "string", "description": "ISO date, compare_periods only."},
-        "previous_end": {"type": "string", "description": "ISO date, compare_periods only."},
+        "current_start": {"type": "string", "description": "ISO date, compare_periods only: the first day included."},
+        "current_end": {"type": "string", "description": "ISO date, compare_periods only: the last day included (March ends 2026-03-31)."},
+        "previous_start": {"type": "string", "description": "ISO date, compare_periods only: the first day included."},
+        "previous_end": {"type": "string", "description": "ISO date, compare_periods only: the last day included."},
         "dimension_field": {"type": "string", "description": "contribution_breakdown only."},
         "field_id": {"type": "string", "description": "distribution, percentiles and outliers."},
         "buckets": {"type": "integer", "description": f"distribution only, 1-{MAX_BUCKETS}."},
@@ -257,7 +267,8 @@ RUN_QUERY_TOOL = ToolDefinition(
         "Example, this March against last March: "
         '{"operation": "compare_periods", "purpose": "March revenue year on year", "table_id": "orders", '
         '"date_field": "order_date", "metric": {"alias": "revenue", "func": "sum", "field_id": "amount"}, '
-        '"current_start": "2026-03-01", "current_end": "2026-04-01", "previous_start": "2025-03-01", "previous_end": "2025-04-01"}\n'
+        '"current_start": "2026-03-01", "current_end": "2026-03-31", "previous_start": "2025-03-01", "previous_end": "2025-03-31"}\n'
+        "compare_periods start and end dates are both inclusive: a date-only end covers that whole day.\n"
         "Example, monthly revenue with a 3-month moving average and month-on-month growth: "
         '{"operation": "trend", "purpose": "Monthly revenue trend", "table_id": "orders", "date_field": "order_date", '
         '"metric": {"alias": "revenue", "func": "sum", "field_id": "amount"}, "grain": "month", "window": 3}'
@@ -271,8 +282,8 @@ CALCULATE_TOOL = ToolDefinition(
     name="calculate",
     description=(
         "Compute a figure from values already returned by run_query_ir, so derived numbers are traceable. "
-        "operation is sum, difference (a - b), ratio (a / b) or percent_change ((a - b) / b * 100, a = current, "
-        "b = baseline). Each value names an evidence_id, a 0-based row in that result and a column. Returns a new "
+        "operation is sum, difference (a - b), ratio (a / b) or percent_change ((a - b) / |b| * 100, a = current, "
+        "b = baseline, so a loss shrinking from -100 to -50 is +50). Each value names an evidence_id, a 0-based row in that result and a column. Returns a new "
         "evidence_id to cite. Never do arithmetic in text instead."
     ),
     parameters_schema={
@@ -386,9 +397,20 @@ def _number(value: Any) -> Decimal | None:
     return number if number.is_finite() else None
 
 
+_JS_SAFE_INTEGER = 2**53 - 1
+
+
+def json_number(value: Any) -> Any:
+    if isinstance(value, int) and not isinstance(value, bool) and abs(value) > _JS_SAFE_INTEGER:
+        return str(value)
+    if isinstance(value, Decimal):
+        return float(value) if value.is_finite() and Decimal(repr(float(value))) == value else str(value)
+    return value
+
+
 def _plain(number: Decimal) -> str:
     try:
-        number = number.quantize(Decimal("1e-10"))
+        number = number.quantize(Decimal(1).scaleb(min(-10, number.adjusted() - 9)))
     except InvalidOperation:
         pass
     text = format(number.normalize(), "f")
@@ -403,7 +425,7 @@ def _apply(operation: str, numbers: list[Decimal]) -> Decimal:
         return current - baseline
     if baseline == 0:
         raise DivisionByZero
-    return current / baseline if operation == "ratio" else (current - baseline) / baseline * 100
+    return current / baseline if operation == "ratio" else (current - baseline) / abs(baseline) * 100
 
 
 class ToolBudget:
@@ -873,9 +895,11 @@ class AnalyticsToolbox:
             "business_timezone": self.business_timezone,
             "cache_hit": result.cache_hit,
         }
-        shown = result.rows[: min(self.max_rows_to_model, spec.max_inline_rows)]
+        cap = min(self.max_rows_to_model, spec.max_inline_rows)
+        is_trend = isinstance(ir, TrendQueryIR)
+        shown = result.rows[-cap:] if is_trend else result.rows[:cap]
         evidence["columns"] = list(result.columns)
-        evidence["rows"] = json.loads(json.dumps([list(r) for r in shown], default=str))
+        evidence["rows"] = json.loads(json.dumps([[json_number(v) for v in r] for r in shown], default=str))
         withheld_reason = "" if self.raw_record_egress else self._row_level_reason(ir, semantic_version_id, spec.timeout_seconds)
         withheld = bool(withheld_reason)
         if not withheld:
@@ -906,7 +930,11 @@ class AnalyticsToolbox:
                 f"rows in evidence {evidence_id}; cite it, and never guess values. Use aggregate queries over "
                 "categories, periods or other coarse groupings for figures."
             )
-        if result.truncated:
+        if is_trend and truncated:
+            notes.append(
+                f"These are the most recent {len(shown)} periods. For earlier ones use a coarser grain or a date filter."
+            )
+        elif result.truncated:
             notes.append(
                 f"More than {result.row_count} rows matched, so only the first {result.row_count} were returned. "
                 "Totals or counts taken from these rows are incomplete: aggregate in the query or narrow the filters."

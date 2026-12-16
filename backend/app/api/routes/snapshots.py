@@ -14,6 +14,7 @@ from app.api.schemas import (
     NewMetricDefinition,
     UpdateSemanticsRequest,
 )
+from app.application.services.analytics_tools import json_number
 from app.application.services.profiling import detect_currency, profile_arrow_table
 from app.application.services.semantic_metrics import new_metric_id, readable_expression
 from app.domain.query_ir import (
@@ -156,6 +157,7 @@ def register(ctx: ApiContext) -> APIRouter:
         snap = _get_workspace_snapshot(workspace_id, snapshot_id)
         table = _table_or_first(snap, table)
         preview = _get_query_engine().preview(snap, table, limit)
+        preview["rows"] = [{column: json_number(value) for column, value in row.items()} for row in preview["rows"]]
         return {"snapshot_id": snapshot_id, "table": table, "limit": limit, **preview}
 
     @router.get("/api/v1/workspaces/{workspace_id}/snapshots/{snapshot_id}/diagnostics")

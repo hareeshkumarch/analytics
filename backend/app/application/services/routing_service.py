@@ -336,8 +336,12 @@ class RoutingService:
         manual_model_id: str | None = None,
         on_delta: Callable[[str], None] | None = None,
         on_reset: Callable[[], None] | None = None,
+        deadline: float | None = None,
     ) -> ModelResponse:
         partial = [False]
+
+        def seconds_left() -> float | None:
+            return None if deadline is None else deadline - time.monotonic()
 
         def emit(piece: str) -> None:
             partial[0] = True
@@ -376,6 +380,10 @@ class RoutingService:
                 break
             if idx > 0 and not policy.fallback_enabled:
                 break
+            # The first attempt keeps the caller's timeout; retries and fallbacks only use time the step has left.
+            left = seconds_left() if attempts_used else None
+            if left is not None and left <= 0:
+                break
 
             cb_key = f"{model.provider_id.value}:{model.model_id}"
             if not self._circuits.try_acquire(cb_key):
@@ -386,6 +394,8 @@ class RoutingService:
             # With another model to fall back to, failing over is faster than waiting. Without one, waiting is all we have.
             last_resort = idx == len(candidates) - 1 or not policy.fallback_enabled
             slot_wait = min(float(request.timeout_seconds), BUSY_WAIT_MAX_SECONDS) if last_resort else BUSY_WAIT_SECONDS
+            if left is not None:
+                slot_wait = min(slot_wait, left)
             if not self._semaphores.acquire(sem_key, prov_profile.max_concurrent_requests, timeout=slot_wait):
                 self._circuits.release_probe(cb_key)
                 skipped_busy = True
@@ -394,6 +404,11 @@ class RoutingService:
             current_request = request
             transient_retries = 0
             while attempts_used < max_attempts:
+                left = seconds_left() if attempts_used else None
+                if left is not None:
+                    if left <= 0:
+                        break
+                    current_request = replace(current_request, timeout_seconds=max(1, min(current_request.timeout_seconds, int(left))))
                 attempts_used += 1
                 attempt_id = f"att_{uuid.uuid4().hex[:12]}"
                 op_id = f"op_{request.request_id}"
@@ -478,14 +493,7 @@ class RoutingService:
                         # The provider billed this reply before cutting it off, so it counts against the run.
                         billed_in, billed_out = exc.billed_tokens
                         self._ledger.settle(
-                            reservation.reservation_id,
-                            billed_in + billed_out,
-                            (
-                                (Decimal(billed_in) * model.input_price_per_1m + Decimal(billed_out) * model.output_price_per_1m)
-                                / Decimal("1000000")
-                                if model.input_price_per_1m and model.output_price_per_1m
-                                else None
-                            ),
+                            reservation.reservation_id, billed_in + billed_out, model.call_cost_usd(billed_in, billed_out)
                         )
                     else:
                         self._ledger.release_unresolved(reservation.reservation_id, str(exc))
@@ -510,8 +518,11 @@ class RoutingService:
                         continue
                     if exc.retryable and last_resort and attempts_used < max_attempts:
                         transient_retries += 1
-                        self._sleep(_backoff_seconds(transient_retries, exc.retry_after, request.timeout_seconds))
-                        continue
+                        wait = _backoff_seconds(transient_retries, exc.retry_after, request.timeout_seconds)
+                        left = seconds_left()
+                        if left is None or wait < left:
+                            self._sleep(wait)
+                            continue
                     if exc.retryable:
                         self._circuits.record_transient_failure(cb_key)
                     break
@@ -525,16 +536,13 @@ class RoutingService:
                         self._circuits.record_success(cb_key)
                         actual_tokens = resp.input_tokens + resp.output_tokens + resp.reasoning_tokens
                         actual_cost = resp.reported_cost_usd
-                        if (
-                            actual_cost is None
-                            and not cost_unknown
-                            and model.input_price_per_1m
-                            and model.output_price_per_1m
-                        ):
-                            actual_cost = (
-                                Decimal(resp.input_tokens) * model.input_price_per_1m
-                                + Decimal(resp.output_tokens + resp.reasoning_tokens) * model.output_price_per_1m
-                            ) / Decimal("1000000")
+                        if actual_cost is None and not cost_unknown:
+                            actual_cost = model.call_cost_usd(
+                                resp.input_tokens,
+                                resp.output_tokens + resp.reasoning_tokens,
+                                resp.cached_input_tokens,
+                                resp.cache_write_input_tokens,
+                            )
                         latency_ms = int((time.monotonic() - started) * 1000)
                         self.record_latency(model.model_id, latency_ms)
                         self._ledger.settle(

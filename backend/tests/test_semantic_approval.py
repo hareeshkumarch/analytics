@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.adapters.persistence.orm_models import SemanticVersionRow
 from app.api.main import create_app
 from app.bootstrap.container import build_container
+from tests.support import hold_runs_in_queue
 
 CSV = base64.b64encode(b"order_id,amount_inr\n001,100.00\n002,250.00\n").decode("ascii")
 
@@ -16,7 +17,7 @@ CSV = base64.b64encode(b"order_id,amount_inr\n001,100.00\n002,250.00\n").decode(
 class TestSemanticApproval(unittest.TestCase):
     def setUp(self) -> None:
         self._td = tempfile.TemporaryDirectory()
-        self.app = create_app(build_container(artifact_root=self._td.name))
+        self.app = hold_runs_in_queue(create_app(build_container(artifact_root=self._td.name)))
         self.client = TestClient(self.app)
         extracted = self.client.post(
             "/api/v1/workspaces/ws1/connectors/extract",
@@ -48,7 +49,7 @@ class TestSemanticApproval(unittest.TestCase):
         self.assertEqual(sorted((r.version, r.approved) for r in rows), [(1, False), (2, True)])
         run = self.client.post(
             "/api/v1/workspaces/ws1/runs",
-            json={"question": "Total?", "snapshot_id": self.snapshot_id, "background_async": False},
+            json={"question": "Total?", "snapshot_id": self.snapshot_id},
         ).json()
         detail = self.client.get(f"/api/v1/workspaces/ws1/runs/{run['run_id']}").json()
         self.assertEqual(detail["semantic_version_id"], approved["semantic_version_id"])

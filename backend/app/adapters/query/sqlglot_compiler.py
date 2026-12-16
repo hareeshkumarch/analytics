@@ -95,7 +95,7 @@ def _is_temporal(schema: TableSchema, field_id: str) -> bool:
     return bool(_TEMPORAL_TYPE.match(_arrow_type(schema, field_id)))
 
 
-def validate_sql_ast(sql: str) -> None:
+def validate_sql_ast(sql: str) -> Any:
     try:
         import sqlglot
         from sqlglot import exp
@@ -136,6 +136,7 @@ def validate_sql_ast(sql: str) -> None:
             tdb = (node.db or "").lower()
             if tname in _FORBIDDEN_TABLES or tdb in _FORBIDDEN_TABLES or tname.startswith("duckdb_"):
                 raise SecurityPolicyError(f"Forbidden system catalog table: {tname}")
+    return root
 
 
 def _parse_bound(value: str, label: str) -> date | datetime:
@@ -160,6 +161,52 @@ def _parse_bound(value: str, label: str) -> date | datetime:
 
 def _as_timestamp(value: date | datetime) -> datetime:
     return value if isinstance(value, datetime) else datetime.combine(value, time.min)
+
+
+def _day_after(day: date, label: str) -> date:
+    if day == date.max:
+        raise QueryValidationError(
+            f"{label} must be before {date.max.isoformat()}; leave the bound out to include every later date",
+            failed_fields=(label,),
+        )
+    return day + timedelta(days=1)
+
+
+def _whole_day_filter(col_sql: str, op: FilterOperator, day: date, label: str, params: list[Any]) -> str:
+    start = _as_timestamp(day)
+    if op in (FilterOperator.LT, FilterOperator.GTE):
+        params.append(start)
+        return f"{col_sql} {'<' if op == FilterOperator.LT else '>='} ?"
+    end = _as_timestamp(_day_after(day, label))
+    if op == FilterOperator.LTE:
+        params.append(end)
+        return f"{col_sql} < ?"
+    if op == FilterOperator.GT:
+        params.append(end)
+        return f"{col_sql} >= ?"
+    params.extend([start, end])
+    if op == FilterOperator.EQ:
+        return f"({col_sql} >= ? AND {col_sql} < ?)"
+    return f"({col_sql} < ? OR {col_sql} >= ?)"
+
+
+_GRAIN_STEP = {"day": "1 DAY", "week": "7 DAY", "month": "1 MONTH", "quarter": "3 MONTH", "year": "1 YEAR"}
+
+_EMPTY_PERIOD_IS_ZERO = (AggregateFunction.SUM, AggregateFunction.COUNT, AggregateFunction.COUNT_DISTINCT)
+
+_NO_READABLE_DATES = (
+    "CASE WHEN __dates.present > 0 AND __dates.readable = 0 THEN error('None of the ' || __dates.present || "
+    "' values of date_field could be read as a date (ISO, such as 2026-01-31 or 2026-01-31T10:00:00+05:30): "
+    "use another date column or tell the user') ELSE TRUE END"
+)
+
+
+def _checked_select(ctes: list[str], columns: list[str], source: str, keep: str, tail: str, check_dates: bool) -> str:
+    if check_dates:
+        columns = [*columns, "__dates.present - __dates.readable AS unreadable_dates"]
+        source = f"__dates LEFT JOIN {source} ON TRUE"
+        keep = f"{_NO_READABLE_DATES} AND {keep}"
+    return f"WITH {', '.join(ctes)} SELECT {', '.join(columns)} FROM {source} WHERE {keep}{tail}"
 
 
 def _check_in_values(field_id: str, values: tuple[Any, ...]) -> None:
@@ -198,7 +245,7 @@ def _period_bounds(start: str, end: str, period: str) -> tuple[datetime, str, da
     if isinstance(end_value, datetime):
         end_op, end_bound, valid = "<=", end_value, start_dt <= end_value
     else:
-        end_op, end_bound = "<", end_value + timedelta(days=1)
+        end_op, end_bound = "<", _day_after(end_value, f"{period}_end")
         valid = start_dt < datetime.combine(end_bound, time.min)
     if not valid:
         raise QueryValidationError(
@@ -265,7 +312,11 @@ class SqlGlotQueryCompiler:
                     )
                 sql_op = op_map[f.op]
                 if _is_temporal(schemas[table_id], f.field_id) and isinstance(f.value, str):
-                    params.append(_as_timestamp(_parse_bound(f.value, f.field_id)))
+                    bound = _parse_bound(f.value, f.field_id)
+                    if not isinstance(bound, datetime):
+                        clauses.append(_whole_day_filter(col_sql, f.op, bound, f.field_id, params))
+                        continue
+                    params.append(bound)
                 else:
                     params.append(f.value)
                 clauses.append(f"{col_sql} {sql_op} ?")
@@ -299,6 +350,18 @@ class SqlGlotQueryCompiler:
         col_sql = self._validate_field(table_id, spec.field_id, schemas)
         self._require_numeric(schemas[table_id], spec.func, spec.field_id, key)
         return col_sql
+
+    def _date_column(
+        self, table_id: str, field_id: str, schemas: dict[str, TableSchema], filters: tuple[FilterPredicate, ...], params: list[Any]
+    ) -> tuple[str, list[str]]:
+        col_sql = self._validate_field(table_id, field_id, schemas)
+        if _is_temporal(schemas[table_id], field_id):
+            return col_sql, []
+        parsed = f"TRY_CAST({col_sql} AS TIMESTAMPTZ)"
+        where_sql = self._compile_filters(table_id, filters, schemas, params)
+        return parsed, [
+            f"__dates AS (SELECT COUNT({col_sql}) AS present, COUNT({parsed}) AS readable FROM {_quote_ident(table_id)}{where_sql})"
+        ]
 
     def _compile_agg_expr(
         self, func: AggregateFunction, col_sql: str, alias: str
@@ -365,31 +428,45 @@ class SqlGlotQueryCompiler:
             template_name = "detail_v1"
 
         elif isinstance(ir, ComparePeriodsQueryIR):
-            tbl_sql = _quote_ident(ir.table_id)
-            date_sql = self._validate_field(ir.table_id, ir.date_field, schemas)
-            if not _is_temporal(schemas[ir.table_id], ir.date_field):
-                date_sql = f"TRY_CAST({date_sql} AS TIMESTAMP)"
-            metric_col = self._metric_sql(ir.table_id, ir.metric, schemas, "metric")
-            agg_fn = ir.metric.func.value.upper()
             if ir.metric.func == AggregateFunction.COUNT_DISTINCT:
                 raise QueryValidationError(
                     "compare_periods does not support COUNT_DISTINCT",
                     failed_fields=("metric",),
                 )
+            tbl_sql = _quote_ident(ir.table_id)
+            date_sql, ctes = self._date_column(ir.table_id, ir.date_field, schemas, ir.filters, params)
+            check_dates = bool(ctes)
+            metric_col = self._metric_sql(ir.table_id, ir.metric, schemas, "metric")
+            agg_fn = ir.metric.func.value.upper()
             current_start, current_op, current_end = _period_bounds(ir.current_start, ir.current_end, "current")
             previous_start, previous_op, previous_end = _period_bounds(ir.previous_start, ir.previous_end, "previous")
-            params.extend([current_start, current_end, previous_start, previous_end])
+            in_current = f"{date_sql} >= ? AND {date_sql} {current_op} ?"
+            in_previous = f"{date_sql} >= ? AND {date_sql} {previous_op} ?"
+            bounds = [current_start, current_end, previous_start, previous_end]
+            params.extend(bounds)
             group_cols = [self._validate_field(ir.table_id, g, schemas) for g in ir.group_by]
             group_prefix = (", ".join(group_cols) + ", ") if group_cols else ""
             group_clause = (" GROUP BY " + ", ".join(group_cols)) if group_cols else ""
             where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params)
-            sql = (
-                f"SELECT {group_prefix}"
-                f"{agg_fn}(CASE WHEN {date_sql} >= ? AND {date_sql} {current_op} ? THEN {metric_col} ELSE NULL END) AS current_value, "
-                f"{agg_fn}(CASE WHEN {date_sql} >= ? AND {date_sql} {previous_op} ? THEN {metric_col} ELSE NULL END) AS previous_value "
-                f"FROM {tbl_sql}{where_sql}{group_clause} LIMIT {limit}"
+            params.extend(bounds)
+            in_either = f"(({in_current}) OR ({in_previous}))"
+            where_sql = f"{where_sql} AND {in_either}" if where_sql else f" WHERE {in_either}"
+            ctes.append(
+                f"__compare AS (SELECT {group_prefix}"
+                f"{agg_fn}(CASE WHEN {in_current} THEN {metric_col} ELSE NULL END) AS current_value, "
+                f"{agg_fn}(CASE WHEN {in_previous} THEN {metric_col} ELSE NULL END) AS previous_value, "
+                f"TRUE AS kept FROM {tbl_sql}{where_sql}{group_clause})"
             )
-            template_name = "compare_periods_v1"
+            ordering = ", ".join(["c.current_value DESC NULLS LAST", *(f"c.{g}" for g in group_cols)])
+            sql = _checked_select(
+                ctes,
+                [*(f"c.{g}" for g in group_cols), "c.current_value", "c.previous_value"],
+                "__compare c",
+                "c.kept",
+                f" ORDER BY {ordering} LIMIT {limit}",
+                check_dates,
+            )
+            template_name = "compare_periods_v2"
 
         elif isinstance(ir, ContributionBreakdownQueryIR):
             tbl_sql = _quote_ident(ir.table_id)
@@ -445,6 +522,23 @@ class SqlGlotQueryCompiler:
             r_key = self._validate_field(ir.right_table_id, ir.right_key, schemas, table_arg="right_table_id")
             l_amt = self._validate_field(ir.left_table_id, ir.left_amount_field, schemas, table_arg="left_table_id")
             r_amt = self._validate_field(ir.right_table_id, ir.right_amount_field, schemas, table_arg="right_table_id")
+            for arg, table_id, field_id in (
+                ("left_amount_field", ir.left_table_id, ir.left_amount_field),
+                ("right_amount_field", ir.right_table_id, ir.right_amount_field),
+            ):
+                if not _is_numeric(schemas[table_id], field_id):
+                    raise QueryValidationError(
+                        f"{arg} {field_id!r} is {_arrow_type(schemas[table_id], field_id)}, not a number; "
+                        "reconcile on a numeric amount column.",
+                        failed_fields=(arg,),
+                    )
+            left_key_type = _arrow_type(schemas[ir.left_table_id], ir.left_key)
+            right_key_type = _arrow_type(schemas[ir.right_table_id], ir.right_key)
+            both_numeric = _is_numeric(schemas[ir.left_table_id], ir.left_key) and _is_numeric(schemas[ir.right_table_id], ir.right_key)
+            if left_key_type != right_key_type and not both_numeric:
+                l_key_expr, r_key_expr = f"CAST({l_key} AS VARCHAR)", f"CAST({r_key} AS VARCHAR)"
+            else:
+                l_key_expr, r_key_expr = l_key, r_key
             left_cols = {c.name for c in schemas[ir.left_table_id].columns}
             right_cols = {c.name for c in schemas[ir.right_table_id].columns}
             unknown = [f.field_id for f in ir.filters if f.field_id not in left_cols | right_cols]
@@ -460,23 +554,24 @@ class SqlGlotQueryCompiler:
                 ir.right_table_id, tuple(f for f in ir.filters if f.field_id in right_cols), schemas, params
             )
             sql = (
-                f"SELECT COALESCE(l.{l_key}, r.{r_key}) AS match_key, "
+                f"WITH __rec AS (SELECT COALESCE(l.__key, r.__key) AS match_key, "
                 f"COALESCE(l.left_total, 0) AS left_total, "
                 f"COALESCE(r.right_total, 0) AS right_total, "
                 f"(COALESCE(l.left_total, 0) - COALESCE(r.right_total, 0)) AS variance "
-                f"FROM (SELECT {l_key}, SUM({l_amt}) AS left_total FROM {l_tbl}{l_where} GROUP BY {l_key}) l "
-                f"FULL OUTER JOIN (SELECT {r_key}, SUM({r_amt}) AS right_total FROM {r_tbl}{r_where} GROUP BY {r_key}) r "
-                f"ON l.{l_key} = r.{r_key} LIMIT {limit}"
+                f"FROM (SELECT {l_key_expr} AS __key, SUM({l_amt}) AS left_total FROM {l_tbl}{l_where} GROUP BY 1) l "
+                f"FULL OUTER JOIN (SELECT {r_key_expr} AS __key, SUM({r_amt}) AS right_total FROM {r_tbl}{r_where} GROUP BY 1) r "
+                f"ON l.__key = r.__key) "
+                f"SELECT match_key, left_total, right_total, variance, "
+                f"SUM(CASE WHEN variance <> 0 THEN 1 ELSE 0 END) OVER () AS mismatched_keys, "
+                f"COUNT(*) OVER () AS keys_compared "
+                f"FROM __rec ORDER BY ABS(variance) DESC, match_key NULLS LAST LIMIT {limit}"
             )
-            template_name = "reconciliation_lookup_v1"
+            template_name = "reconciliation_lookup_v3"
 
         elif isinstance(ir, TrendQueryIR):
-            schema = schemas.get(ir.table_id)
             tbl_sql = _quote_ident(ir.table_id)
-            date_sql = self._validate_field(ir.table_id, ir.date_field, schemas)
-            assert schema is not None
-            if not _is_temporal(schema, ir.date_field):
-                date_sql = f"TRY_CAST({date_sql} AS TIMESTAMP)"
+            date_sql, ctes = self._date_column(ir.table_id, ir.date_field, schemas, ir.filters, params)
+            check_dates = bool(ctes)
             metric_col = self._metric_sql(ir.table_id, ir.metric, schemas, "metric")
             agg = (
                 f"COUNT(DISTINCT {metric_col})"
@@ -485,18 +580,30 @@ class SqlGlotQueryCompiler:
             )
             where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params)
             dated = f"{where_sql} AND {date_sql} IS NOT NULL" if where_sql else f" WHERE {date_sql} IS NOT NULL"
-            alias = _quote_ident(ir.metric.alias)
+            empty = "0" if ir.metric.func in _EMPTY_PERIOD_IS_ZERO else "NULL"
             previous = "LAG(v) OVER (ORDER BY period)"
-            sql = (
-                f"WITH __trend AS (SELECT DATE_TRUNC('{ir.grain}', {date_sql}) AS period, {agg} AS v "
-                f"FROM {tbl_sql}{dated} GROUP BY 1) "
-                f"SELECT CAST(period AS DATE) AS period, v AS {alias}, "
+            ctes += [
+                f"__trend AS (SELECT CAST(DATE_TRUNC('{ir.grain}', {date_sql}) AS DATE) AS period, {agg} AS v "
+                f"FROM {tbl_sql}{dated} GROUP BY 1)",
+                f"__periods AS (SELECT CAST(UNNEST(generate_series(MIN(period), MAX(period), INTERVAL {_GRAIN_STEP[ir.grain]})) AS DATE) "
+                f"AS period FROM __trend)",
+                f"__series AS (SELECT p.period, CASE WHEN t.period IS NULL THEN {empty} ELSE t.v END AS v "
+                f"FROM __periods p LEFT JOIN __trend t ON t.period = p.period)",
+                f"__calc AS (SELECT period, v, "
                 f"AVG(v) OVER (ORDER BY period ROWS BETWEEN {int(ir.window) - 1} PRECEDING AND CURRENT ROW) AS moving_average, "
-                f"v - {previous} AS change, "
-                f"(v - {previous}) / NULLIF({previous}, 0) AS growth "
-                f"FROM __trend ORDER BY period LIMIT {limit}"
+                f"v - {previous} AS change, (v - {previous}) / NULLIF(ABS({previous}), 0) AS growth, "
+                f"ROW_NUMBER() OVER (ORDER BY period DESC) AS recency FROM __series)",
+            ]
+            # The extra row that marks truncation is the oldest one, so it sorts last and is the one dropped.
+            sql = _checked_select(
+                ctes,
+                ["c.period", f"c.v AS {_quote_ident(ir.metric.alias)}", "c.moving_average", "c.change", "c.growth"],
+                "__calc c",
+                f"c.recency <= {limit}",
+                f" ORDER BY c.recency > {row_limit}, c.period LIMIT {limit}",
+                check_dates,
             )
-            template_name = "trend_v1"
+            template_name = "trend_v2"
 
         elif isinstance(ir, PercentilesQueryIR):
             schema = schemas.get(ir.table_id)
@@ -550,7 +657,15 @@ class SqlGlotQueryCompiler:
         else:
             raise QueryValidationError(f"Unsupported QueryIR type: {type(ir).__name__}")
 
-        validate_sql_ast(sql)
+        root = validate_sql_ast(sql)
+        names = [name.casefold() for name in root.named_selects]
+        repeated = next((name for name in names if names.count(name) > 1), None)
+        if repeated is not None:
+            raise QueryValidationError(
+                f"The query would return two columns named {repeated!r}. Give each metric an alias that differs "
+                "from the other metrics and from the group_by and dimension columns.",
+                failed_fields=tuple(k for k in ("metrics", "metric", "group_by", "dimension_field") if hasattr(ir, k)),
+            )
         return CompiledQuery(
             sql=sql,
             parameters=tuple(params),

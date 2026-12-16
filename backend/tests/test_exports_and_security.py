@@ -1,13 +1,47 @@
+import io
 import sys
 import unittest
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
+
+from docx import Document
+from fpdf import FPDF
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app.application.services import export_service
 from app.application.services.export_service import ExportService, neutralize_csv_cell
-from app.domain.models import Answer, Claim
+from app.domain.models import Answer, ChartSpec, Claim
+
+
+def _answer(summary: str, rows: tuple[tuple[str | float | None, ...], ...] = ()) -> Answer:
+    chart = ChartSpec("ch1", "bar", "Sales by region", "region", ("sales",), "ev_1", rows)
+    return Answer(
+        answer_id="ans_1",
+        run_id="run_1",
+        summary_markdown=summary,
+        claims=(),
+        charts=(chart,) if rows else (),
+        limitations=(),
+        snapshot_id="snap_1",
+        semantic_version_id="sem_1",
+        created_at=datetime.now(timezone.utc),
+    )
+
+
+def _pdf_lines(answer: Answer) -> list[str]:
+    written: list[str] = []
+    original = FPDF.multi_cell
+
+    def record(pdf: FPDF, w: float, h: float, text: str = "", *args: object, **kwargs: object) -> object:
+        written.append(text)
+        return original(pdf, w, h, text, *args, **kwargs)
+
+    with patch.object(FPDF, "multi_cell", record):
+        ExportService().export_pdf(answer)
+    return written
 
 
 class TestExportsAndSecurity(unittest.TestCase):
@@ -65,6 +99,35 @@ class TestExportsAndSecurity(unittest.TestCase):
 
         docx_bytes = svc.export_docx(ans)
         self.assertTrue(docx_bytes.startswith(b"PK"))
+
+
+    def test_csv_keeps_negative_numbers_as_numbers(self) -> None:
+        for value, expected in ((-5.0, "-5.0"), ("-5.0", "-5.0"), (Decimal("-12.50"), "-12.50"), (-3, "-3"), ("+7", "+7")):
+            self.assertEqual(neutralize_csv_cell(value), expected)
+        self.assertEqual(neutralize_csv_cell("-cmd|' /C calc'!A0"), "'-cmd|' /C calc'!A0")
+        rows = ExportService().export_csv(("region", "change"), (("South", -5.0),)).decode("utf-8")
+        self.assertIn("South,-5.0", rows)
+
+    def test_docx_drops_characters_xml_cannot_hold(self) -> None:
+        answer = _answer("Net sales\x0b rose\x00 4%", rows=(("North\x0bEast", 12.5),))
+        document = Document(io.BytesIO(ExportService().export_docx(answer)))
+        self.assertIn("Net sales rose 4%", [p.text for p in document.paragraphs])
+        self.assertEqual(document.tables[0].rows[1].cells[0].text, "NorthEast")
+
+    def test_pdf_says_which_characters_no_font_can_draw(self) -> None:
+        with patch.object(export_service, "_fallback_font_paths", return_value=[]):
+            lines = _pdf_lines(_answer("बिक्री 12% बढ़ी"))
+        self.assertTrue(any("U+092C" in line and "DOCX and HTML" in line for line in lines))
+
+    @unittest.skipUnless(
+        all(p.is_file() for p in export_service._FALLBACK_FONT_CANDIDATES[:2]), "fallback fonts are not installed"
+    )
+    def test_pdf_draws_devanagari_and_cjk_with_fallback_fonts(self) -> None:
+        answer = _answer("बिक्री 12% बढ़ी, 销售额增长", rows=(("उत्तर", 12.5),))
+        self.assertFalse(any("can't be drawn" in line for line in _pdf_lines(answer)))
+        pdf = ExportService().export_pdf(answer)
+        self.assertIn(b"FreeSans", pdf)
+        self.assertIn(b"WenQuanYi", pdf)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 from typing import Any, Literal, Union
 from decimal import Decimal
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.domain.limits import DEFAULT_GLOBAL_LIMITS, DISPLAY_NAME_CHARS, IDENTIFIER_CHARS, MAX_CONNECTOR_FIELDS, MAX_CONNECTOR_VALUE_CHARS
 from app.domain.models import ConnectorFamily, RunMode
@@ -297,6 +297,12 @@ class CreateRunRequest(StrictApiModel):
     execute_inline: bool = False
     background_async: bool = True
     follow_up_of: str | None = Field(default=None, max_length=64, pattern=r"^run_[A-Za-z0-9]+$")
+
+    @model_validator(mode="after")
+    def _runs_somewhere(self) -> "CreateRunRequest":
+        if not self.background_async and not self.execute_inline:
+            raise ValueError("background_async can only be false when execute_inline is true; otherwise the run would never start")
+        return self
 
 
 class ClarifyRunRequest(StrictApiModel):

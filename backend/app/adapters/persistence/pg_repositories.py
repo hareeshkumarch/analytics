@@ -4,7 +4,7 @@ from decimal import Decimal
 import uuid
 from typing import Any
 
-from sqlalchemy import case, delete, func, inspect, select, text, update
+from sqlalchemy import and_, case, delete, func, inspect, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -31,7 +31,14 @@ from app.adapters.persistence.orm_models import (
     WorkspaceRow,
 )
 from app.application.ports.tools import ToolExecution
-from app.domain.errors import BudgetExhaustedError, LimitExceededError, NotFoundError, ValidationError, VersionConflictError
+from app.domain.errors import (
+    BudgetExhaustedError,
+    IdempotencyKeyTaken,
+    LimitExceededError,
+    NotFoundError,
+    ValidationError,
+    VersionConflictError,
+)
 from app.domain.events import EventType, RunEvent
 from app.application.services.task_store import apply_transition
 from app.domain.models import Answer, RunStatus, TaskBudget, TaskRecord
@@ -75,6 +82,13 @@ def _append_run_event(
 
 RUN_JOB = "run_investigation"
 OUTBOX_STALE_SECONDS = 60
+RUN_LEASE_SECONDS = 120
+QUEUED_RUN_GRACE_SECONDS = 600
+MAX_RUN_REQUEUES = 3
+FINISHED_RUN_STATUSES = frozenset(
+    {RunStatus.COMPLETED.value, RunStatus.FAILED.value, RunStatus.CANCELLED.value, RunStatus.DELETED.value}
+)
+STRANDED_RUN_ERROR = "The worker answering this question stopped several times, so it was given up. Ask it again."
 
 
 def _add_run_job(db: Session, run_id: str) -> None:
@@ -216,6 +230,10 @@ class PgRunRepository:
         policy_hash: str = "default",
         enqueue: bool = False,
         context_turns: list[dict[str, str]] | None = None,
+        idempotency_key: str | None = None,
+        payload_hash: str = "",
+        response: dict[str, Any] | None = None,
+        idempotency_max_age_hours: int = 24,
     ) -> dict[str, Any]:
         orchestration: dict[str, Any] = {"clarification_revision": 0}
         if context_turns:
@@ -225,8 +243,20 @@ class PgRunRepository:
             ]
         with self._sf() as db:
             with db.begin():
-                ensure_conversation(db, workspace_id, conversation_id, title=question[:PREVIEW_CHARS])
                 now = datetime.now(timezone.utc)
+                if idempotency_key:
+                    cutoff = now - timedelta(hours=idempotency_max_age_hours)
+                    db.execute(delete(IdempotencyKeyRow).where(IdempotencyKeyRow.created_at < cutoff))
+                    db.add(
+                        IdempotencyKeyRow(
+                            key=idempotency_key, payload_hash=payload_hash, status_code=202, response_json=response or {}
+                        )
+                    )
+                    try:
+                        db.flush()
+                    except IntegrityError as exc:
+                        raise IdempotencyKeyTaken(idempotency_key) from exc
+                ensure_conversation(db, workspace_id, conversation_id, title=question[:PREVIEW_CHARS])
                 row = RunRow(
                     run_id=run_id,
                     workspace_id=workspace_id,
@@ -299,7 +329,7 @@ class PgRunRepository:
     def get_run(self, run_id: str) -> dict[str, Any] | None:
         with self._sf() as db:
             row = db.get(RunRow, run_id)
-            if not row:
+            if not row or row.status == RunStatus.DELETED.value:
                 return None
             ans = row.answer_json or {}
             state = row.orchestration_json or {}
@@ -330,10 +360,15 @@ class PgRunRepository:
         limit: int | None = None,
         before: datetime | None = None,
         since: datetime | None = None,
+        before_run_id: str | None = None,
     ) -> list[dict[str, Any]]:
         with self._sf() as db:
-            stmt = select(RunRow).where(RunRow.workspace_id == workspace_id)
-            if before is not None:
+            stmt = select(RunRow).where(RunRow.workspace_id == workspace_id, RunRow.status != RunStatus.DELETED.value)
+            if before is not None and before_run_id is not None:
+                stmt = stmt.where(
+                    or_(RunRow.created_at < before, and_(RunRow.created_at == before, RunRow.run_id < before_run_id))
+                )
+            elif before is not None:
                 stmt = stmt.where(RunRow.created_at < before)
             if since is not None:
                 stmt = stmt.where(RunRow.created_at >= since)
@@ -372,9 +407,9 @@ class PgRunRepository:
         with self._sf() as db:
             with db.begin():
                 run = db.get(RunRow, run_id, with_for_update=True)
-                if run is None or run.workspace_id != workspace_id:
+                if run is None or run.workspace_id != workspace_id or run.status == RunStatus.DELETED.value:
                     return False
-                for model in (BudgetReservationRow, RunEventRow, RunEvidenceRow, RunTaskRow):
+                for model in (RunEventRow, RunEvidenceRow, RunTaskRow):
                     db.execute(delete(model).where(model.run_id == run_id))
                 db.execute(delete(PinRow).where(PinRow.workspace_id == workspace_id, PinRow.run_id == run_id))
                 checkpoint_tables = {"checkpoint_writes", "checkpoint_blobs", "checkpoints"} & set(
@@ -385,7 +420,11 @@ class PgRunRepository:
                         text(f"DELETE FROM {table} WHERE thread_id = :graph OR thread_id LIKE :tasks"),
                         {"graph": f"run:{run_id}", "tasks": f"{run_id}:%"},
                     )
-                db.delete(run)
+                # The run stays as a tombstone with its budget rows, so its spend still counts toward caps and usage.
+                run.status = RunStatus.DELETED.value
+                run.question = None
+                run.answer_json = None
+                run.orchestration_json = {}
                 return True
 
     def conversation_turns(
@@ -430,7 +469,58 @@ class PgRunRepository:
                     return None
                 row.status = RunStatus.RUNNING.value
                 row.owner_generation = (row.owner_generation or 0) + 1
+                row.lease_expires_at = datetime.now(timezone.utc) + timedelta(seconds=RUN_LEASE_SECONDS)
                 return int(row.owner_generation)
+
+    def renew_lease(self, run_id: str, fence: int) -> bool:
+        with self._sf() as db:
+            with db.begin():
+                row = db.get(RunRow, run_id, with_for_update=True)
+                if not row or row.status != RunStatus.RUNNING.value or row.owner_generation != fence:
+                    return False
+                row.lease_expires_at = datetime.now(timezone.utc) + timedelta(seconds=RUN_LEASE_SECONDS)
+                return True
+
+    def requeue_stranded_runs(self) -> tuple[list[str], list[str]]:
+        """Runs a worker took but stopped renewing, or whose published job never reached a worker: queue them again,
+        or fail them once they have been queued again MAX_RUN_REQUEUES times. Runs that never had a lease (answered
+        in the API process) are left alone."""
+        requeued: list[str] = []
+        failed: list[str] = []
+        with self._sf() as db:
+            with db.begin():
+                rows = db.scalars(
+                    select(RunRow)
+                    .where(
+                        RunRow.status.in_((RunStatus.QUEUED.value, RunStatus.RUNNING.value)),
+                        RunRow.lease_expires_at < datetime.now(timezone.utc),
+                    )
+                    .with_for_update(skip_locked=True)
+                ).all()
+                if not rows:
+                    return requeued, failed
+                # Read after the rows are locked, so a job another process just added for one of them is seen.
+                pending = {str((payload or {}).get("run_id")) for payload in db.scalars(select(OutboxJobRow.payload_json)).all()}
+                for row in rows:
+                    if row.run_id in pending:
+                        continue
+                    row.lease_expires_at = None
+                    state = dict(row.orchestration_json or {})
+                    requeues = int(state.get("requeues", 0)) + 1
+                    if requeues > MAX_RUN_REQUEUES:
+                        row.status = RunStatus.FAILED.value
+                        row.outcome = "failed"
+                        row.answer_json = {**(row.answer_json or {}), "error": STRANDED_RUN_ERROR}
+                        _append_run_event(db, row, EventType.RUN_FINISHED, {"status": RunStatus.FAILED.value, "error": STRANDED_RUN_ERROR})
+                        failed.append(row.run_id)
+                        continue
+                    row.orchestration_json = {**state, "requeues": requeues}
+                    if row.status == RunStatus.RUNNING.value:
+                        row.status = RunStatus.QUEUED.value
+                        _append_run_event(db, row, EventType.RUN_STATUS, {"status": RunStatus.QUEUED.value})
+                    _add_run_job(db, row.run_id)
+                    requeued.append(row.run_id)
+        return requeued, failed
 
     def save_plan(self, run_id: str, plan: dict[str, Any], fence: int | None = None) -> bool:
         with self._sf() as db:
@@ -543,7 +633,7 @@ class PgRunRepository:
         if not run_ids:
             return {}
         with self._sf() as db:
-            rows = db.scalars(select(RunRow).where(RunRow.run_id.in_(run_ids))).all()
+            rows = db.scalars(select(RunRow).where(RunRow.run_id.in_(run_ids), RunRow.status != RunStatus.DELETED.value)).all()
             return {
                 row.run_id: {
                     "run_id": row.run_id,
@@ -582,6 +672,7 @@ class PgRunRepository:
         event: RunEvent | None = None,
         error: str | None = None,
         unless_cancelled: bool = False,
+        unless_finished: bool = False,
     ) -> bool:
         st_val = status.value if hasattr(status, "value") else str(status)
         with self._sf() as db:
@@ -590,6 +681,8 @@ class PgRunRepository:
                 if not row:
                     return False
                 if unless_cancelled and row.status == RunStatus.CANCELLED.value:
+                    return False
+                if unless_finished and row.status in FINISHED_RUN_STATUSES:
                     return False
                 row.status = st_val
                 if outcome is not None:
@@ -641,6 +734,9 @@ class PgRunRepository:
                 if row is None:
                     return
                 if published:
+                    run = db.get(RunRow, str((row.payload_json or {}).get("run_id")), with_for_update=True)
+                    if run is not None and run.status == RunStatus.QUEUED.value:
+                        run.lease_expires_at = datetime.now(timezone.utc) + timedelta(seconds=QUEUED_RUN_GRACE_SECONDS)
                     db.delete(row)
                 else:
                     row.status = "pending"
@@ -721,6 +817,20 @@ class PgCredentialRepository:
                             revoked=False,
                         )
                     )
+
+    def rotate_credential(self, credential_id: str, generation: int, encrypted_payload: str) -> bool:
+        with self._sf() as db:
+            with db.begin():
+                res = db.execute(
+                    update(CredentialRefRow)
+                    .where(
+                        CredentialRefRow.credential_id == credential_id,
+                        CredentialRefRow.generation == generation,
+                        CredentialRefRow.revoked.is_(False),
+                    )
+                    .values(encrypted_payload=encrypted_payload, generation=generation + 1)
+                )
+                return bool(res.rowcount)
 
     def revoke_credential(self, workspace_id: str, provider: str) -> bool:
         with self._sf() as db:

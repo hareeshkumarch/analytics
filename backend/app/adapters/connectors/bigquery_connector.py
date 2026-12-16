@@ -5,6 +5,7 @@ from typing import Any, Callable, Iterable
 import pyarrow as pa
 
 from app.domain.limits import DEFAULT_DATA_LIMITS
+from app.adapters.parsers.inference import with_clean_table_names
 from app.adapters.parsers.registry import serialize_arrow_ipc_checked
 from app.application.ports.clock import Clock
 from app.application.ports.connectors import (
@@ -60,6 +61,29 @@ def _row_value(value: Any) -> Any:
     if not isinstance(value, (str, bytes, bytearray)) and hasattr(value, "items"):
         return {str(key): _row_value(item) for key, item in value.items()}
     return value
+
+
+def _field_value(field: Any, value: Any) -> Any:
+    if value is None:
+        return None
+    if str(field.mode).upper() == "REPEATED" and isinstance(value, (list, tuple)):
+        return [_single_field_value(field, item) for item in value]
+    return _single_field_value(field, value)
+
+
+def _single_field_value(field: Any, value: Any) -> Any:
+    kind = str(field.field_type).upper()
+    if kind == "JSON":
+        if value is None or isinstance(value, str):
+            return value
+        return json.dumps(_row_value(value), ensure_ascii=False, separators=(",", ":"), default=str)
+    if kind in ("RECORD", "STRUCT") and not isinstance(value, (str, bytes, bytearray)) and hasattr(value, "items"):
+        children = {child.name: child for child in field.fields}
+        return {
+            str(key): _field_value(children[key], item) if key in children else _row_value(item)
+            for key, item in value.items()
+        }
+    return _row_value(value)
 
 
 class BigQueryConnector:
@@ -222,6 +246,7 @@ class BigQueryConnector:
                         for field in selected_schema
                     ]
                 )
+                fields_by_name = {field.name: field for field in selected_schema}
                 page_tables: list[pa.Table] = []
                 row_count = 0
                 table_bytes = 0
@@ -229,7 +254,10 @@ class BigQueryConnector:
                     if is_cancelled():
                         raise ConnectorError("BigQuery extraction cancelled")
                     page_rows = [
-                        {str(key): _row_value(value) for key, value in row.items()}
+                        {
+                            str(key): _field_value(fields_by_name[key], value) if key in fields_by_name else _row_value(value)
+                            for key, value in row.items()
+                        }
                         for row in page
                     ]
                     row_count += len(page_rows)
@@ -254,6 +282,7 @@ class BigQueryConnector:
                     f"Could not read BigQuery table {full_name!r}.",
                     remediation="Check dataset permissions, table location, and that the table still exists.",
                 ) from exc
+            arrow_table = with_clean_table_names(arrow_table)
             ipc_bytes = serialize_arrow_ipc_checked(arrow_table, request.limits, total_bytes)
             columns = tuple(
                 ColumnSchema(name=field.name, arrow_type=str(field.type), nullable=field.nullable)

@@ -115,6 +115,10 @@ class ServicePausedError(DomainError):
     retryable = True
 
 
+class IdempotencyKeyTaken(Exception):
+    pass
+
+
 class ClarificationRequired(Exception):
     def __init__(self, prompt: str) -> None:
         super().__init__(prompt)
@@ -146,6 +150,12 @@ class ProviderBusyError(ProviderError):
 
 class VersionConflictError(DomainError):
     code = "version_conflict"
+    http_status = 409
+
+
+class WriteConflictError(DomainError):
+    code = "write_conflict"
+    retryable = True
     http_status = 409
 
 

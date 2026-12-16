@@ -13,6 +13,19 @@ class OutboxStore(Protocol):
     def finish_outbox_job(self, job_id: str, published: bool) -> None: ...
 
 
+class StrandedRunStore(Protocol):
+    def requeue_stranded_runs(self) -> tuple[list[str], list[str]]: ...
+
+
+def requeue_stranded(store: StrandedRunStore) -> int:
+    requeued, failed = store.requeue_stranded_runs()
+    if requeued:
+        logger.warning("Queued %s run(s) again whose worker stopped or whose job was lost: %s", len(requeued), ", ".join(requeued))
+    if failed:
+        logger.error("Gave up on %s run(s) whose worker kept stopping: %s", len(failed), ", ".join(failed))
+    return len(requeued)
+
+
 def publish_to_celery(job: dict[str, Any]) -> None:
     if job["job_type"] != RUN_JOB:
         raise ValueError(f"Unknown outbox job type {job['job_type']!r}")

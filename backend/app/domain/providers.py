@@ -77,6 +77,24 @@ class ModelProfile:
     reasoning_effort: str | None = None
     contract_tested: bool = False
     live_verified: bool = False
+    cached_input_price_per_1m: Decimal | None = None
+    cache_write_price_per_1m: Decimal | None = None
+
+    def call_cost_usd(
+        self, input_tokens: int, output_tokens: int, cached_input_tokens: int = 0, cache_write_input_tokens: int = 0
+    ) -> Decimal | None:
+        if not self.input_price_per_1m or not self.output_price_per_1m:
+            return None
+        cached = min(cached_input_tokens, input_tokens)
+        written = min(cache_write_input_tokens, input_tokens - cached)
+        read_price = self.input_price_per_1m if self.cached_input_price_per_1m is None else self.cached_input_price_per_1m
+        write_price = self.input_price_per_1m if self.cache_write_price_per_1m is None else self.cache_write_price_per_1m
+        return (
+            Decimal(input_tokens - cached - written) * self.input_price_per_1m
+            + Decimal(cached) * read_price
+            + Decimal(written) * write_price
+            + Decimal(output_tokens) * self.output_price_per_1m
+        ) / Decimal(1_000_000)
 
 
 @dataclass(frozen=True, slots=True)
