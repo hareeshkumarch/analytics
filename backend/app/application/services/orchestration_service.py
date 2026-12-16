@@ -1454,7 +1454,9 @@ class InvestigationOrchestrator:
                         should_cancel=_cancelled,
                     )
                 _flush_stream()
-                known_ids = {evidence_id for claim in collected_claims for evidence_id in claim.evidence_ids}
+                with emit_lock:
+                    known_ids = {str(item["evidence_id"]) for item in run_evidence if item.get("evidence_id")}
+                known_ids.update(evidence_id for claim in collected_claims for evidence_id in claim.evidence_ids)
                 composed, _ = _strip_unknown_citations(composed, known_ids)
                 if composed.strip():
                     answer_markdown = composed.strip()
