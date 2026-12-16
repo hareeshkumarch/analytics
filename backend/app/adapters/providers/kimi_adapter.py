@@ -68,6 +68,7 @@ class KimiChatAdapter:
             text=text,
             finish_reason=str(state["finish_reason"]),
             input_tokens=int(state["input_tokens"]),
+            cached_input_tokens=int(state.get("cached_input_tokens", 0)),
             output_tokens=int(state["output_tokens"]),
         )
 
@@ -91,7 +92,12 @@ class KimiChatAdapter:
 
         data = read_json_body(resp, "Kimi")
         choice = (data.get("choices") or [{}])[0]
-        raise_if_truncated(choice.get("finish_reason"), "Kimi")
+        usage = data.get("usage") or {}
+        raise_if_truncated(
+            choice.get("finish_reason"),
+            "Kimi",
+            usage=(int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0)),
+        )
         msg = choice.get("message", {})
         text = msg.get("content") or ""
         reasoning_content = msg.get("reasoning_content")
@@ -109,7 +115,6 @@ class KimiChatAdapter:
             if request.structured_schema and not tool_calls
             else None
         )
-        usage = data.get("usage", {})
         return ModelResponse(
             provider_id=self.provider_id,
             model_id=model_profile.model_id,

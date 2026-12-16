@@ -76,6 +76,7 @@ class XaiResponsesAdapter:
             text=text,
             finish_reason=str(state["finish_reason"]),
             input_tokens=int(state["input_tokens"]),
+            cached_input_tokens=int(state.get("cached_input_tokens", 0)),
             output_tokens=int(state["output_tokens"]),
         )
 

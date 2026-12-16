@@ -478,14 +478,7 @@ class RoutingService:
                         # The provider billed this reply before cutting it off, so it counts against the run.
                         billed_in, billed_out = exc.billed_tokens
                         self._ledger.settle(
-                            reservation.reservation_id,
-                            billed_in + billed_out,
-                            (
-                                (Decimal(billed_in) * model.input_price_per_1m + Decimal(billed_out) * model.output_price_per_1m)
-                                / Decimal("1000000")
-                                if model.input_price_per_1m and model.output_price_per_1m
-                                else None
-                            ),
+                            reservation.reservation_id, billed_in + billed_out, model.call_cost_usd(billed_in, billed_out)
                         )
                     else:
                         self._ledger.release_unresolved(reservation.reservation_id, str(exc))
@@ -525,16 +518,13 @@ class RoutingService:
                         self._circuits.record_success(cb_key)
                         actual_tokens = resp.input_tokens + resp.output_tokens + resp.reasoning_tokens
                         actual_cost = resp.reported_cost_usd
-                        if (
-                            actual_cost is None
-                            and not cost_unknown
-                            and model.input_price_per_1m
-                            and model.output_price_per_1m
-                        ):
-                            actual_cost = (
-                                Decimal(resp.input_tokens) * model.input_price_per_1m
-                                + Decimal(resp.output_tokens + resp.reasoning_tokens) * model.output_price_per_1m
-                            ) / Decimal("1000000")
+                        if actual_cost is None and not cost_unknown:
+                            actual_cost = model.call_cost_usd(
+                                resp.input_tokens,
+                                resp.output_tokens + resp.reasoning_tokens,
+                                resp.cached_input_tokens,
+                                resp.cache_write_input_tokens,
+                            )
                         latency_ms = int((time.monotonic() - started) * 1000)
                         self.record_latency(model.model_id, latency_ms)
                         self._ledger.settle(
