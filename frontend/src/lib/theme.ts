@@ -89,10 +89,10 @@ export function useThemeColor(token: string, fallback: string): string {
  * reads like the app's menus: the label in secondary text, then "Series: value" in ink, never in the series colour.
  */
 export function useChartTheme() {
-  const grid = useThemeColor("border", "#E6E4DF");
-  const axis = useThemeColor("muted", "#676662");
+  const grid = useThemeColor("border", "#E5E7EB");
+  const axis = useThemeColor("muted", "#6B7280");
   const popover = useThemeColor("popover", "#FFFFFF");
-  const ink = useThemeColor("ink", "#111111");
+  const ink = useThemeColor("ink", "#111827");
   const tooltip = {
     contentStyle: {
       borderRadius: 4,
@@ -101,7 +101,6 @@ export function useChartTheme() {
       color: ink,
       fontSize: 12,
       padding: "6px 10px",
-      boxShadow: "0 8px 24px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.08)",
     } satisfies CSSProperties,
     labelStyle: { color: axis, marginBottom: 2 } satisfies CSSProperties,
     itemStyle: { color: ink, padding: 0 } satisfies CSSProperties,

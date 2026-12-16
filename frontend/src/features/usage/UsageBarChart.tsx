@@ -20,7 +20,7 @@ export function UsageBarChart({
   formatValue: (value: number) => string;
 }) {
   const { grid: gridColor, axis: axisColor, tooltip } = useChartTheme();
-  const barColor = useThemeColor("data-1", "#257DE0");
+  const barColor = useThemeColor("data-1", "#1E3A8A");
   const values = data.map((p) => Number(p[dataKey]) || 0);
   const ticks = niceTicks(values);
   return (

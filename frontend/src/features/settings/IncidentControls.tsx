@@ -159,7 +159,7 @@ export function IncidentControls() {
                 </Badge>
               )
             )}
-            <Icon name="chevron-down" className="h-4 w-4 text-secondary transition-transform group-open:rotate-180" />
+            <Icon name="chevron-down" className="h-4 w-4 text-secondary group-open:rotate-180" />
           </span>
         </summary>
         <div className="mt-4 space-y-4">

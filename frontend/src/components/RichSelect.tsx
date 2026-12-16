@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
-import { coarseTallCls, inputSmCls, popoverCls, tonalCls } from "@/components/ui";
+import { coarseTallCls, edgeCls, inputSmCls, popoverCls } from "@/components/ui";
 import type { RichOption } from "@/lib/types";
 
 export type { RichOption };
@@ -206,26 +206,26 @@ export function RichSelect({
         disabled={disabled}
         onClick={() => (open ? setOpen(false) : openList())}
         onKeyDown={handleKeyDown}
-        className={`flex w-full items-center justify-between gap-1.5 rounded-md text-left text-base text-ink transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${coarseTallCls} ${
+        className={`flex w-full items-center justify-between gap-1.5 rounded-md text-left text-base text-ink transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${coarseTallCls} ${
           dense
-            ? // Filter-bar selectors are 28px and filled like the small buttons beside them, so they read as controls.
-              `h-7 px-2.5 font-medium ${tonalCls} ${open ? "!bg-ink/[0.1] dark:!bg-ink/[0.15]" : ""}`
-            : `min-h-[32px] border bg-surface px-2.5 dark:bg-ink/[0.05] ${open ? "border-focus ring-1 ring-focus" : "border-border-strong"}`
+            ? // Filter-bar selectors are 28px and edged like the small buttons beside them, so they read as controls.
+              `h-7 px-2.5 font-medium ${edgeCls} ${open ? "!border-ink/30 !bg-panel" : ""}`
+            : `min-h-[32px] border bg-surface px-2.5 dark:bg-ink/[0.03] ${open ? "border-focus ring-1 ring-focus" : "border-border-strong"}`
         } ${triggerClassName}`}
       >
         <span id={`${id}-value`} className={`flex min-w-0 items-center gap-2 ${selected ? "" : "text-placeholder"}`}>
           {selected?.icon}
           <span className="truncate">{selected ? selected.label : placeholder}</span>
         </span>
-        <Icon name="chevron-down" className={`h-3.5 w-3.5 shrink-0 text-secondary transition-transform ${open ? "rotate-180" : ""}`} />
+        <Icon name="chevron-down" className={`h-3.5 w-3.5 shrink-0 text-secondary ${open ? "rotate-180" : ""}`} />
       </button>
       {hint && <p id={`${id}-hint`} className="mt-1.5 text-xs leading-snug text-secondary">{hint}</p>}
 
       {open && (
         <div
-          className={`absolute z-50 w-full min-w-[min(260px,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] animate-pop-in overflow-hidden p-1 ${popoverCls} ${
+          className={`absolute z-50 w-full min-w-[min(260px,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] overflow-hidden p-1 ${popoverCls} ${
             dropUp ? "bottom-full mb-1.5" : "top-full mt-1.5"
-          } ${alignRight ? "right-0" : "left-0"} ${dropUp ? (alignRight ? "origin-bottom-right" : "origin-bottom-left") : alignRight ? "origin-top-right" : "origin-top-left"}`}
+          } ${alignRight ? "right-0" : "left-0"}`}
         >
           {searchable && (
             <div className="border-b border-border p-1.5">

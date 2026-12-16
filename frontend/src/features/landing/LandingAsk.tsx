@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/Icon";
 import { btnLg, coarseTallCls, cx } from "@/components/ui";
-import { Handles } from "@/features/landing/Frame";
 import { useProviders } from "@/lib/workspace";
 
 /**
@@ -25,13 +24,12 @@ export function LandingAsk() {
   };
 
   return (
-    <div className="w-full max-w-[560px]">
+    <div className="w-full max-w-[600px]">
       <form onSubmit={submit}>
         <label htmlFor="landing-question" className="sr-only">
           Ask a question about your data
         </label>
-        <div className="relative flex items-center gap-2 rounded-md bg-popover p-2 pl-4 shadow-composer transition-shadow focus-within:shadow-composer-focus">
-            <Handles />
+        <div className="flex items-center gap-2 rounded-md border border-border-strong bg-surface p-1.5 pl-3.5 transition-colors duration-150 focus-within:border-focus focus-within:ring-1 focus-within:ring-focus">
           <Icon name="search" className="h-4 w-4 shrink-0 text-secondary" />
           <input
             id="landing-question"
@@ -42,7 +40,7 @@ export function LandingAsk() {
             autoComplete="off"
             enterKeyHint="go"
             maxLength={1000}
-            className={cx("min-w-0 flex-1 bg-transparent py-2 text-[16px] text-ink placeholder:text-placeholder focus:outline-none", coarseTallCls)}
+            className={cx("min-w-0 flex-1 bg-transparent py-1.5 text-[16px] text-ink placeholder:text-placeholder focus:outline-none", coarseTallCls)}
           />
           <button type="submit" className={cx(btnLg.primary, "shrink-0")}>
             Ask
@@ -61,7 +59,7 @@ export function LandingAsk() {
             <Icon name="sliders" className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
               Answers need a key from OpenAI, Anthropic, Gemini or another provider.{" "}
-              <Link href="/settings#providers" className="font-medium text-ink underline decoration-ink/30 underline-offset-4 hover:decoration-ink">
+              <Link href="/settings#providers" className="font-medium text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent">
                 Add your key
               </Link>
             </span>

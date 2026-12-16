@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useId, useRef } from "react";
 import { Icon, type IconName } from "@/components/Icon";
-import { chipOnCls, coarseTallCls, cx, iconBtnCls, inputCls, inputSmCls, segmentTrackCls, selectedCls } from "@/components/styles";
+import { coarseTallCls, cx, iconBtnCls, inputCls, inputSmCls } from "@/components/styles";
 
 export * from "@/components/styles";
 
@@ -12,57 +12,9 @@ export function Spinner({ className = "h-3.5 w-3.5" }: { className?: string }) {
   );
 }
 
-/** Loading placeholder: a soft highlight sweeps across instead of the whole block blinking. */
+/** Loading placeholder: a flat block in the panel colour. */
 export function Skeleton({ className }: { className: string }) {
-  return (
-    <div
-      aria-hidden="true"
-      className={`animate-shimmer rounded-lg bg-panel bg-[linear-gradient(90deg,transparent_0%,rgb(var(--ink)/0.045)_50%,transparent_100%)] bg-[length:200%_100%] bg-no-repeat ${className}`}
-    />
-  );
-}
-
-type IndicatorBox = { left: number; top: number; width: number; height: number };
-
-/**
- * A highlight that slides to the selected button of a group (`aria-pressed="true"`). It measures the button, so
- * options may differ in width and wrap onto several rows. The container must be `relative`; until the first
- * measurement the selected button keeps its own fill, and the slide only starts after it has been placed once.
- */
-export function useSlidingIndicator<T extends HTMLElement>(key: string) {
-  const ref = useRef<T>(null);
-  const [box, setBox] = useState<IndicatorBox | null>(null);
-  const [placed, setPlaced] = useState(false);
-
-  useEffect(() => {
-    const root = ref.current;
-    if (!root) return;
-    const measure = () => {
-      const el = root.querySelector<HTMLElement>('[aria-pressed="true"], [aria-checked="true"]');
-      setBox(el ? { left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight } : null);
-    };
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(root);
-    return () => observer.disconnect();
-  }, [key]);
-
-  useEffect(() => {
-    if (!box || placed) return;
-    const id = window.requestAnimationFrame(() => setPlaced(true));
-    return () => window.cancelAnimationFrame(id);
-  }, [box, placed]);
-
-  const indicator = (className: string) =>
-    box ? (
-      <span
-        aria-hidden="true"
-        className={cx("pointer-events-none absolute", placed && "transition-[left,top,width,height] duration-200 ease-out", className)}
-        style={box}
-      />
-    ) : null;
-  return { ref, ready: Boolean(box), indicator };
+  return <div aria-hidden="true" className={`rounded-md bg-panel ${className}`} />;
 }
 
 /** Placeholder for a list or table while it loads. */
@@ -80,11 +32,11 @@ export function SkeletonRows({ rows = 4, rowClassName = "h-10" }: { rows?: numbe
 type Tone = "neutral" | "ok" | "warn" | "err" | "info";
 
 const NOTICE_TONES: Record<Tone, string> = {
-  neutral: "rounded-lg border border-border bg-panel text-body",
-  info: "rounded-lg border border-border bg-panel text-body",
-  ok: "rounded-lg border border-ok/25 bg-ok-soft text-ok",
-  warn: "rounded-lg border border-warn/25 bg-warn-soft text-warn",
-  err: "rounded-lg border border-err/25 bg-err-soft text-err",
+  neutral: "border-border bg-panel text-body",
+  info: "border-border bg-panel text-body",
+  ok: "border-ok/25 bg-ok-soft text-ok",
+  warn: "border-warn/30 bg-warn-soft text-warn",
+  err: "border-err/25 bg-err-soft text-err",
 };
 
 export function Notice({
@@ -103,7 +55,7 @@ export function Notice({
   return (
     <div
       role={tone === "err" ? "alert" : "status"}
-      className={cx("flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-3.5 py-2.5 text-sm leading-relaxed", NOTICE_TONES[tone], className)}
+      className={cx("flex flex-wrap items-start justify-between gap-x-4 gap-y-2 rounded-lg border px-3.5 py-2.5 text-sm leading-relaxed", NOTICE_TONES[tone], className)}
     >
       {/* At least 16rem of text before the actions share its line: on a phone they move under it instead of squeezing it. */}
       <div className="min-w-0 flex-1 basis-64">
@@ -115,29 +67,21 @@ export function Notice({
   );
 }
 
-const BADGE_TONES: Record<Tone, { pill: string; dot: string }> = {
-  neutral: { pill: "bg-panel text-body", dot: "bg-secondary" },
-  info: { pill: "bg-panel text-body", dot: "bg-secondary" },
-  ok: { pill: "bg-ok-soft text-ok", dot: "bg-ok-dot" },
-  warn: { pill: "bg-warn-soft text-warn", dot: "bg-warn-dot" },
-  err: { pill: "bg-err-soft text-err", dot: "bg-err-dot" },
+const BADGE_TONES: Record<Tone, { tag: string; dot: string }> = {
+  neutral: { tag: "border-border bg-surface text-secondary", dot: "bg-secondary" },
+  info: { tag: "border-border bg-surface text-secondary", dot: "bg-secondary" },
+  ok: { tag: "border-ok/30 bg-ok-soft text-ok", dot: "bg-ok-dot" },
+  warn: { tag: "border-warn/30 bg-warn-soft text-warn", dot: "bg-warn-dot" },
+  err: { tag: "border-err/30 bg-err-soft text-err", dot: "bg-err-dot" },
 };
 
-export function Badge({
-  tone = "neutral",
-  dot = false,
-  pulse = false,
-  children,
-}: {
-  tone?: Tone;
-  dot?: boolean;
-  pulse?: boolean;
-  children: React.ReactNode;
-}) {
+export function Badge({ tone = "neutral", dot = false, children }: { tone?: Tone; dot?: boolean; children: React.ReactNode }) {
   const t = BADGE_TONES[tone];
   return (
-    <span className={`inline-flex min-h-[24px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium ${t.pill}`}>
-      {dot && <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${t.dot} ${pulse ? "animate-pulse" : ""}`} />}
+    <span
+      className={`inline-flex min-h-[20px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm border px-1.5 font-mono text-2xs font-medium uppercase tracking-[0.04em] ${t.tag}`}
+    >
+      {dot && <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${t.dot}`} />}
       {children}
     </span>
   );
@@ -218,10 +162,8 @@ export function FilterChips<T extends string>({
   /** Tighter padding and equal-width chips for narrow columns. Height and shape stay the same. */
   fill?: boolean;
 }) {
-  const slide = useSlidingIndicator<HTMLDivElement>(`${value}|${options.map((o) => `${o.label}:${o.count ?? ""}`).join(",")}`);
   return (
-    <div ref={slide.ref} role="group" aria-label={label} className={cx("relative flex", fill ? "flex-nowrap gap-1" : "flex-wrap gap-1.5", className)}>
-      {slide.indicator(`rounded-md ${chipOnCls}`)}
+    <div role="group" aria-label={label} className={cx("flex", fill ? "flex-nowrap gap-1" : "flex-wrap gap-1.5", className)}>
       {options.map((o) => {
         const active = o.value === value;
         return (
@@ -231,18 +173,16 @@ export function FilterChips<T extends string>({
             aria-pressed={active}
             onClick={() => onChange(o.value)}
             className={cx(
-              "relative inline-flex min-h-[28px] items-center gap-1.5 whitespace-nowrap rounded-md transition-colors",
+              "inline-flex min-h-[28px] items-center gap-1.5 whitespace-nowrap rounded-md border transition-colors duration-150",
               coarseTallCls,
               fill ? "flex-auto justify-center px-1.5 text-xs" : "px-2.5 text-sm",
               active
-                ? cx("font-medium text-ink", !slide.ready && chipOnCls)
-                : "text-secondary hover:bg-ink/[0.04] hover:text-ink dark:hover:bg-ink/[0.07]"
+                ? "border-accent/40 bg-accent-soft font-medium text-accent"
+                : "border-transparent text-secondary hover:bg-ink/[0.04] hover:text-ink dark:hover:bg-ink/[0.07]"
             )}
           >
             {o.label}
-            {o.count !== undefined && (
-              <span className={cx("tabular-nums text-xs", active ? "text-accent" : "text-secondary")}>{o.count}</span>
-            )}
+            {o.count !== undefined && <span className="font-mono text-2xs tabular-nums">{o.count}</span>}
           </button>
         );
       })}
@@ -254,21 +194,18 @@ export function EmptyState({
   title,
   body,
   action,
-  icon,
   className = "",
 }: {
   title: string;
   body?: React.ReactNode;
   action?: React.ReactNode;
-  icon?: React.ReactNode;
   className?: string;
 }) {
   return (
-    <div className={cx("flex flex-col items-center gap-2 rounded-lg bg-panel px-6 py-10 text-center", className)}>
-      {icon && <div className="mb-1 flex h-10 w-10 items-center justify-center rounded-full bg-surface text-ink ring-1 ring-border">{icon}</div>}
+    <div className={cx("flex flex-col items-start gap-1.5 rounded-lg border border-dashed border-border-strong/50 bg-panel px-5 py-6", className)}>
       <p className="text-base font-medium text-ink">{title}</p>
-      {body && <div className="max-w-md text-sm leading-relaxed text-secondary">{body}</div>}
-      {action && <div className="mt-2 flex flex-wrap justify-center gap-2">{action}</div>}
+      {body && <div className="max-w-prose text-sm leading-relaxed text-secondary">{body}</div>}
+      {action && <div className="mt-2 flex flex-wrap gap-2">{action}</div>}
     </div>
   );
 }
@@ -283,13 +220,12 @@ export function Details({ summary, children, className = "" }: { summary: React.
     <details className={cx("group", className)}>
       <summary
         id={id}
-        className={cx("inline-flex min-h-[32px] cursor-pointer list-none items-center gap-1.5 px-1 text-sm text-secondary transition-colors hover:text-ink [&::-webkit-details-marker]:hidden", coarseTallCls)}
+        className={cx("inline-flex min-h-[32px] cursor-pointer list-none items-center gap-1.5 px-1 text-sm text-secondary transition-colors duration-150 hover:text-ink [&::-webkit-details-marker]:hidden", coarseTallCls)}
       >
         {summary}
-        <Icon name="chevron-down" className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+        <Icon name="chevron-down" className="h-3.5 w-3.5 group-open:rotate-180" />
       </summary>
-      {/* Replays each time the section opens, since the content goes from hidden to shown. */}
-      <div className="mt-2 animate-fade-in">{children}</div>
+      <div className="mt-2">{children}</div>
     </details>
   );
 }
@@ -303,9 +239,9 @@ interface SegmentOption<T extends string> {
 }
 
 /**
- * Two or three mutually exclusive options on a grey track (Quick/Deep, the theme, Upload/Paste): a radio group whose
- * chosen option sits on a raised tile that slides to the next choice. The arrow keys move the choice, as in any radio
- * group, and only the chosen option is a Tab stop. Options are 44px tall on touch screens, and icon options 44px wide.
+ * Two or three mutually exclusive options in a 1px-bordered group (Quick/Deep, Upload/Paste): a radio group whose
+ * chosen option is filled with the accent. The arrow keys move the choice, as in any radio group, and only the chosen
+ * option is a Tab stop. Options are 44px tall on touch screens, and icon options 44px wide.
  */
 export function Segmented<T extends string>({
   label,
@@ -322,7 +258,6 @@ export function Segmented<T extends string>({
   disabled?: boolean;
   className?: string;
 }) {
-  const slide = useSlidingIndicator<HTMLDivElement>(`${value}|${options.map((o) => o.label).join(",")}`);
   const radios = useRef<(HTMLButtonElement | null)[]>([]);
 
   function onKey(e: React.KeyboardEvent, index: number) {
@@ -335,8 +270,7 @@ export function Segmented<T extends string>({
   }
 
   return (
-    <div ref={slide.ref} role="radiogroup" aria-label={label} className={cx("relative inline-flex", segmentTrackCls, className)}>
-      {slide.indicator(cx("rounded-sm", selectedCls))}
+    <div role="radiogroup" aria-label={label} className={cx("inline-flex gap-0.5 rounded-md border border-ink/[0.16] p-0.5", className)}>
       {options.map((o, index) => {
         const on = o.value === value;
         return (
@@ -355,10 +289,10 @@ export function Segmented<T extends string>({
             onKeyDown={(e) => onKey(e, index)}
             onClick={() => onChange(o.value)}
             className={cx(
-              "relative inline-flex min-h-[28px] items-center justify-center rounded-sm text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+              "inline-flex min-h-[26px] items-center justify-center rounded-sm text-sm font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50",
               coarseTallCls,
               o.icon ? "w-9 [@media(pointer:coarse)]:w-11" : "px-2.5",
-              on ? cx("text-ink", !slide.ready && selectedCls) : "text-secondary hover:text-ink",
+              on ? "bg-accent text-on-accent" : "text-secondary hover:bg-ink/[0.05] hover:text-ink dark:hover:bg-ink/[0.08]",
             )}
           >
             {o.icon ? <Icon name={o.icon} className="h-4 w-4" /> : o.label}

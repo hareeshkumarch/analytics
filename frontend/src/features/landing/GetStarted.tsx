@@ -4,29 +4,27 @@ import React from "react";
 import Link from "next/link";
 import { Icon } from "@/components/Icon";
 import { SampleDataButton } from "@/components/SampleDataButton";
-import { btn, cx } from "@/components/ui";
+import { Badge, btn, eyebrowCls } from "@/components/ui";
 import { useProviders, useSnapshots } from "@/lib/workspace";
 
 function Step({ n, done, title, body, children }: { n: number; done: boolean | null; title: string; body: string; children: React.ReactNode }) {
   return (
-    <li className={cx("flex flex-col bg-canvas p-6 sm:p-7", done && "shadow-[inset_0_2px_0_rgb(var(--ok))]")}>
-      <div className="flex items-center justify-between">
-        <span
-          aria-hidden="true"
-          className={cx(
-            "grid h-8 w-8 place-items-center rounded-full text-sm font-semibold",
-            done ? "bg-ok-soft text-ok" : "bg-ink/[0.06] text-ink dark:bg-ink/[0.12]",
-          )}
-        >
-          {done ? <Icon name="check" className="h-4 w-4" /> : n}
+    <li className="flex flex-col bg-canvas p-5 sm:p-6">
+      <div className="flex min-h-[20px] items-center justify-between">
+        <span aria-hidden="true" className={eyebrowCls}>
+          Step {String(n).padStart(2, "0")}
         </span>
-        {done && <span className="text-xs font-medium text-ok">Done</span>}
+        {done && (
+          <span aria-hidden="true">
+            <Badge tone="ok">Done</Badge>
+          </span>
+        )}
       </div>
-      <h3 className="mt-5 text-lg font-semibold text-ink">
+      <h3 className="mt-4 text-lg font-semibold tracking-[-0.01em] text-ink">
         {title}
         {done && <span className="sr-only"> (done)</span>}
       </h3>
-      <p className="mt-1.5 flex-1 text-base leading-relaxed text-body">{body}</p>
+      <p className="mt-1.5 flex-1 text-base leading-[1.6] text-body">{body}</p>
       <div className="mt-5 flex flex-wrap items-center gap-3">{children}</div>
     </li>
   );
@@ -44,7 +42,7 @@ export function GetStarted() {
   const ready = hasKey === true && hasData === true;
 
   return (
-    <ol className="mt-12 grid gap-px border border-border bg-border md:grid-cols-3">
+    <ol className="mt-8 grid gap-px border border-border bg-border md:grid-cols-3">
       <Step n={1} done={hasKey} title="Add an AI key" body="Paste a key from OpenAI, Anthropic, Gemini, Groq, xAI, Kimi or NVIDIA NIM. You pay them directly.">
         <Link href="/settings#providers" className={hasKey ? btn.secondary : btn.primary}>
           {hasKey ? "Manage keys" : "Add a key"}

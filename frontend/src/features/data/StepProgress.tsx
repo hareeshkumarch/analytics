@@ -23,17 +23,14 @@ export function StepProgress({ steps, current, busy, status }: { steps: Step[]; 
             >
               <span
                 aria-hidden="true"
-                className={cx(
-                  "flex h-5 w-5 shrink-0 rounded-full items-center justify-center text-2xs tabular-nums",
-                  done ? "bg-accent text-on-accent" : active ? "border border-accent text-accent" : "border border-border"
-                )}
+                className={cx("flex h-5 w-5 shrink-0 items-center justify-center font-mono text-2xs tabular-nums", done ? "text-ok" : active ? "text-accent" : "text-secondary")}
               >
                 {active && busy ? (
                   <Spinner className="h-2.5 w-2.5" />
                 ) : done ? (
-                  <Icon name="check" className="h-3 w-3" />
+                  <Icon name="check" className="h-3.5 w-3.5" strokeWidth={2.5} />
                 ) : (
-                  i + 1
+                  String(i + 1).padStart(2, "0")
                 )}
               </span>
               {s.label}
