@@ -107,6 +107,41 @@ class TestComparePeriods(unittest.TestCase):
             self.assertEqual(payload["rows"], [[300.0, None]])
 
 
+class TestReconciliationLookup(unittest.TestCase):
+    def test_mismatches_come_first_and_are_counted_over_every_key(self) -> None:
+        keys = [f"K{i:05d}" for i in range(3000)]
+        mismatched = {"K00007": 5.0, "K01500": -2.0, "K02999": 40.0}
+        tables = {
+            "ledger": pa.table({"key": keys, "amount": [10.0] * len(keys)}),
+            "bank": pa.table({"key": keys, "amount": [10.0 - mismatched.get(k, 0.0) for k in keys]}),
+        }
+        with tempfile.TemporaryDirectory() as td:
+            c = build_container(artifact_root=td)
+            details = []
+            for name, table in tables.items():
+                sink = pa.BufferOutputStream()
+                with pa_ipc.new_stream(sink, table.schema) as writer:
+                    writer.write_table(table)
+                staged = c.artifacts.stage_bytes("job_r", f"{name}.arrow", sink.getvalue().to_pybytes(), "application/octet-stream")
+                c.artifacts.publish_staged("job_r", staged, f"art_r__{name}")
+                columns = [{"name": "key", "type": "string", "nullable": True}, {"name": "amount", "type": "double", "nullable": True}]
+                details.append({"name": name, "row_count": table.num_rows, "columns": columns})
+            snapshot = {"snapshot_id": "snap_r", "table_artifacts": {n: f"art_r__{n}" for n in tables}, "table_details": details}
+            box = AnalyticsToolbox(
+                engine=SnapshotQueryEngine(c.artifacts, SqlGlotQueryCompiler()), snapshot=snapshot, semantics=None, budget=ToolBudget(5, 5), raw_record_egress=True
+            )
+            query = {
+                "operation": "reconciliation_lookup", "purpose": "p", "left_table_id": "ledger", "right_table_id": "bank",
+                "left_key": "key", "right_key": "key", "left_amount_field": "amount", "right_amount_field": "amount",
+            }
+            out = box.execute(ToolCallResult("c", "run_query_ir", query))
+            payload = json.loads(out.content)
+            self.assertFalse(out.is_error, payload)
+            self.assertEqual(payload["columns"], ["match_key", "left_total", "right_total", "variance", "mismatched_keys", "keys_compared"])
+            self.assertEqual([(r[0], r[3]) for r in payload["rows"][:4]], [("K02999", 40.0), ("K00007", 5.0), ("K01500", -2.0), ("K00000", 0.0)])
+            self.assertEqual((payload["rows"][0][4], payload["rows"][0][5]), (3, 3000))
+
+
 class TestPercentiles(unittest.TestCase):
     def test_overall_and_per_group(self) -> None:
         with tempfile.TemporaryDirectory() as td:

@@ -462,15 +462,19 @@ class SqlGlotQueryCompiler:
                 ir.right_table_id, tuple(f for f in ir.filters if f.field_id in right_cols), schemas, params
             )
             sql = (
-                f"SELECT COALESCE(l.{l_key}, r.{r_key}) AS match_key, "
+                f"WITH __rec AS (SELECT COALESCE(l.{l_key}, r.{r_key}) AS match_key, "
                 f"COALESCE(l.left_total, 0) AS left_total, "
                 f"COALESCE(r.right_total, 0) AS right_total, "
                 f"(COALESCE(l.left_total, 0) - COALESCE(r.right_total, 0)) AS variance "
                 f"FROM (SELECT {l_key}, SUM({l_amt}) AS left_total FROM {l_tbl}{l_where} GROUP BY {l_key}) l "
                 f"FULL OUTER JOIN (SELECT {r_key}, SUM({r_amt}) AS right_total FROM {r_tbl}{r_where} GROUP BY {r_key}) r "
-                f"ON l.{l_key} = r.{r_key} LIMIT {limit}"
+                f"ON l.{l_key} = r.{r_key}) "
+                f"SELECT match_key, left_total, right_total, variance, "
+                f"SUM(CASE WHEN variance <> 0 THEN 1 ELSE 0 END) OVER () AS mismatched_keys, "
+                f"COUNT(*) OVER () AS keys_compared "
+                f"FROM __rec ORDER BY ABS(variance) DESC, match_key NULLS LAST LIMIT {limit}"
             )
-            template_name = "reconciliation_lookup_v1"
+            template_name = "reconciliation_lookup_v2"
 
         elif isinstance(ir, TrendQueryIR):
             schema = schemas.get(ir.table_id)
