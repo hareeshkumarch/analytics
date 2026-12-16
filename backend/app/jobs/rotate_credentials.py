@@ -12,8 +12,10 @@ def rotate_credentials(repo: PgCredentialRepository, cipher: CredentialCipher) -
     rotated = failed = 0
     for cred in repo.list_active_credentials():
         try:
-            repo.save_credential(cred["workspace_id"], cred["provider"], cipher.rotate(cred["encrypted_payload"]))
-            rotated += 1
+            if repo.rotate_credential(cred["credential_id"], cred["generation"], cipher.rotate(cred["encrypted_payload"])):
+                rotated += 1
+            else:
+                logger.info("The %s key for workspace %s changed during rotation; left as saved", cred["provider"], cred["workspace_id"])
         except SecurityPolicyError:
             logger.warning("Could not decrypt the %s key for workspace %s", cred["provider"], cred["workspace_id"])
             failed += 1

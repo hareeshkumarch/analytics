@@ -807,6 +807,20 @@ class PgCredentialRepository:
                         )
                     )
 
+    def rotate_credential(self, credential_id: str, generation: int, encrypted_payload: str) -> bool:
+        with self._sf() as db:
+            with db.begin():
+                res = db.execute(
+                    update(CredentialRefRow)
+                    .where(
+                        CredentialRefRow.credential_id == credential_id,
+                        CredentialRefRow.generation == generation,
+                        CredentialRefRow.revoked.is_(False),
+                    )
+                    .values(encrypted_payload=encrypted_payload, generation=generation + 1)
+                )
+                return bool(res.rowcount)
+
     def revoke_credential(self, workspace_id: str, provider: str) -> bool:
         with self._sf() as db:
             with db.begin():

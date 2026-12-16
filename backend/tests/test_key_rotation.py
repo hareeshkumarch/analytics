@@ -32,6 +32,19 @@ class TestKeyRotation(unittest.TestCase):
         with self.assertRaises(SecurityPolicyError):
             CredentialCipher(self.old_key).decrypt(rotated)
 
+    def test_a_key_removed_or_replaced_during_rotation_is_left_alone(self) -> None:
+        both = CredentialCipher(f"{self.new_key},{self.old_key}")
+        repo = PgCredentialRepository(create_session_factory(create_db_engine("sqlite:///:memory:")))
+        repo.save_credential("ws1", "openai", CredentialCipher(self.old_key).encrypt("sk-removed"))
+        repo.save_credential("ws1", "groq", CredentialCipher(self.old_key).encrypt("gsk-old"))
+        listed = repo.list_active_credentials()
+        repo.revoke_credential("ws1", "openai")
+        repo.save_credential("ws1", "groq", CredentialCipher(self.new_key).encrypt("gsk-new"))
+        with patch.object(repo, "list_active_credentials", return_value=listed):
+            self.assertEqual(rotate_credentials(repo, both), (0, 0))
+        (groq,) = repo.list_active_credentials("ws1")
+        self.assertEqual((groq["provider"], both.decrypt(groq["encrypted_payload"])), ("groq", "gsk-new"))
+
     def test_undecryptable_key_is_reported_as_needing_a_key(self) -> None:
         sf = create_session_factory(create_db_engine("sqlite:///:memory:"))
         PgCredentialRepository(sf).save_credential("ws1", "openai", CredentialCipher(self.old_key).encrypt("sk-lost"))
