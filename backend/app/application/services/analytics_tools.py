@@ -172,7 +172,7 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
                             {"type": "boolean"},
                             {"type": "array", "items": {"type": "string"}},
                         ],
-                        "description": "Omit for is_null / is_not_null; a list for 'in'.",
+                        "description": "Omit for is_null / is_not_null; a list for 'in'. On a date column a date-only value means that whole day.",
                     },
                 },
                 "required": ["field_id", "op"],

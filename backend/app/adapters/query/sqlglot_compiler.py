@@ -162,6 +162,33 @@ def _as_timestamp(value: date | datetime) -> datetime:
     return value if isinstance(value, datetime) else datetime.combine(value, time.min)
 
 
+def _day_after(day: date, label: str) -> date:
+    if day == date.max:
+        raise QueryValidationError(
+            f"{label} must be before {date.max.isoformat()}; leave the bound out to include every later date",
+            failed_fields=(label,),
+        )
+    return day + timedelta(days=1)
+
+
+def _whole_day_filter(col_sql: str, op: FilterOperator, day: date, label: str, params: list[Any]) -> str:
+    start = _as_timestamp(day)
+    if op in (FilterOperator.LT, FilterOperator.GTE):
+        params.append(start)
+        return f"{col_sql} {'<' if op == FilterOperator.LT else '>='} ?"
+    end = _as_timestamp(_day_after(day, label))
+    if op == FilterOperator.LTE:
+        params.append(end)
+        return f"{col_sql} < ?"
+    if op == FilterOperator.GT:
+        params.append(end)
+        return f"{col_sql} >= ?"
+    params.extend([start, end])
+    if op == FilterOperator.EQ:
+        return f"({col_sql} >= ? AND {col_sql} < ?)"
+    return f"({col_sql} < ? OR {col_sql} >= ?)"
+
+
 def _period_bounds(start: str, end: str, period: str) -> tuple[datetime, str, datetime]:
     start_value = _parse_bound(start, f"{period}_start")
     end_value = _parse_bound(end, f"{period}_end")
@@ -170,7 +197,7 @@ def _period_bounds(start: str, end: str, period: str) -> tuple[datetime, str, da
     if isinstance(end_value, datetime):
         end_op, end_bound, valid = "<=", end_value, start_dt <= end_value
     else:
-        end_op, end_bound = "<", end_value + timedelta(days=1)
+        end_op, end_bound = "<", _day_after(end_value, f"{period}_end")
         valid = start_dt < datetime.combine(end_bound, time.min)
     if not valid:
         raise QueryValidationError(
@@ -236,7 +263,11 @@ class SqlGlotQueryCompiler:
                     )
                 sql_op = op_map[f.op]
                 if _is_temporal(schemas[table_id], f.field_id) and isinstance(f.value, str):
-                    params.append(_as_timestamp(_parse_bound(f.value, f.field_id)))
+                    bound = _parse_bound(f.value, f.field_id)
+                    if not isinstance(bound, datetime):
+                        clauses.append(_whole_day_filter(col_sql, f.op, bound, f.field_id, params))
+                        continue
+                    params.append(bound)
                 else:
                     params.append(f.value)
                 clauses.append(f"{col_sql} {sql_op} ?")

@@ -37,7 +37,7 @@ The **UX** tag marks items that users directly notice.
   - `DATABASE_URL` is required (#28). The API fails at startup without it unless `TESTING=1`; tests use a throwaway file-backed SQLite database so concurrent requests no longer share one connection.
   - One routing-policy loader (`routing_policy_from_saved`) serves the API, the Celery worker and the Settings screen (#10). A run fails closed with a clear error if the cost policy can't be loaded, and a removed cost ceiling now stays removed after a restart instead of showing the default.
   - Cut-off results are flagged (#14). The compiler asks for one row past the limit and the executor sets `truncated`; the model is told that totals over the returned rows are incomplete.
-  - Query arguments are checked (#18). Comparison filters need a single value; `compare_periods` takes ISO dates or date-times (no time zone offsets), rejects reversed periods, uses `< end + 1 day` for date-only ends, binds typed values, and compares text date columns through `TRY_CAST(... AS TIMESTAMP)`. Before this, it failed on real timestamp columns.
+  - Query arguments are checked (#18). Comparison filters need a single value; `compare_periods` takes ISO dates or date-times (no time zone offsets), rejects reversed periods, uses `< end + 1 day` for date-only ends, binds typed values, treats a date-only filter value on a date or timestamp column as that whole day (`lte d` is `< d + 1 day`, `eq d` is `[d, d + 1 day)`), and compares text date columns through `TRY_CAST(... AS TIMESTAMP)`. Before this, it failed on real timestamp columns.
 
 
 - **Quick fixes:**
