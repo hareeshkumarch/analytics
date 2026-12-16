@@ -22,6 +22,7 @@ from app.api.schemas import (
 from app.domain.errors import (
     BudgetExhaustedError,
     IdempotencyKeyTaken,
+    ValidationError,
 )
 from app.domain.limits import (
     DEFAULT_GLOBAL_LIMITS,
@@ -36,6 +37,20 @@ from app.jobs.outbox import dispatch_pending
 from app.api.responses import CreateRunOut, RunOut, RunPageOut
 
 logger = logging.getLogger(__name__)
+
+
+def _run_cursor(run: dict[str, Any]) -> str:
+    return f"{run['created_at']}|{run['run_id']}"
+
+
+def _parse_run_cursor(cursor: str) -> tuple[datetime, str | None]:
+    stamp, _, run_id = cursor.partition("|")
+    try:
+        return datetime.fromisoformat(stamp), run_id or None
+    except ValueError as exc:
+        raise ValidationError(
+            "The 'before' cursor is not valid", field_errors={"query.before": "Pass next_before from the previous page."}
+        ) from exc
 
 
 def register(ctx: ApiContext) -> APIRouter:
@@ -221,15 +236,16 @@ def register(ctx: ApiContext) -> APIRouter:
     def list_runs(
         workspace_id: str,
         limit: int = Query(RUN_PAGE_DEFAULT, ge=1, le=RUN_PAGE_MAX),
-        before: datetime | None = None,
+        before: str | None = Query(None, max_length=200),
     ) -> dict[str, Any]:
+        before_at, before_run_id = _parse_run_cursor(before) if before else (None, None)
         try:
-            runs = app.state.repo_runs.list_runs(workspace_id, limit=limit + 1, before=before)
+            runs = app.state.repo_runs.list_runs(workspace_id, limit=limit + 1, before=before_at, before_run_id=before_run_id)
             page = [
                 {**run, "answer": {k: run["answer"][k] for k in RUN_LIST_ANSWER_KEYS if k in run["answer"]}}
                 for run in runs[:limit]
             ]
-            return {"runs": page, "next_before": page[-1]["created_at"] if len(runs) > limit else None}
+            return {"runs": page, "next_before": _run_cursor(page[-1]) if len(runs) > limit else None}
         except SQLAlchemyError as exc:
             logger.exception("Failed to query runs from DB")
             raise _db_unavailable("load the run history") from exc

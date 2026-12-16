@@ -32,6 +32,31 @@ class TestRunPagination(unittest.TestCase):
             self.assertEqual(seen, list(reversed(created)))
             self.assertEqual(client.get("/api/v1/workspaces/ws1/runs", params={"limit": 501}).status_code, 422)
 
+    def test_runs_sharing_a_timestamp_are_all_paged(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            app = hold_runs_in_queue(create_app(build_container(artifact_root=td)))
+            client = TestClient(app)
+            created = [client.post("/api/v1/workspaces/ws1/runs", json={"question": f"q{i}"}).json()["run_id"] for i in range(3)]
+            with app.state.session_factory() as db, db.begin():
+                from app.adapters.persistence.orm_models import RunRow
+
+                same = db.get(RunRow, created[0]).created_at
+                for run_id in created[1:]:
+                    db.get(RunRow, run_id).created_at = same
+            seen: list[str] = []
+            params: dict = {"limit": 1}
+            while True:
+                body = client.get("/api/v1/workspaces/ws1/runs", params=params).json()
+                seen.extend(r["run_id"] for r in body["runs"])
+                if body["next_before"] is None:
+                    break
+                params = {"limit": 1, "before": body["next_before"]}
+            self.assertEqual(sorted(seen), sorted(created))
+            self.assertEqual(len(seen), 3)
+            older = client.get("/api/v1/workspaces/ws1/runs", params={"before": "2999-01-01T00:00:00+00:00"}).json()
+            self.assertEqual(len(older["runs"]), 3)
+            self.assertEqual(client.get("/api/v1/workspaces/ws1/runs", params={"before": "yesterday"}).status_code, 422)
+
     def test_run_list_carries_only_the_answer_summary(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             app = hold_runs_in_queue(create_app(build_container(artifact_root=td)))

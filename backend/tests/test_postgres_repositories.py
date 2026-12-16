@@ -35,6 +35,22 @@ class TestRepositoriesOnPostgres(unittest.TestCase):
         self.assertEqual((row.status, row.error_code, row.duration_ms), ("failed", "TIMEOUT", 15000))
         self.assertIsNotNone(row.created_at.tzinfo)
 
+    def test_runs_sharing_a_timestamp_page_by_run_id(self) -> None:
+        from app.adapters.persistence.orm_models import RunRow
+
+        repo = PgRunRepository(self.sf)
+        ws = f"ws_{uuid.uuid4().hex[:8]}"
+        ids = [f"run_{uuid.uuid4().hex[:12]}" for _ in range(3)]
+        for run_id in ids:
+            repo.create_run(run_id=run_id, workspace_id=ws, conversation_id=f"c_{run_id}", mode="quick", status="queued", question="q")
+        with self.sf() as db, db.begin():
+            same = db.get(RunRow, ids[0]).created_at
+            for run_id in ids[1:]:
+                db.get(RunRow, run_id).created_at = same
+        first = repo.list_runs(ws, limit=1)[0]
+        rest = repo.list_runs(ws, before=same, before_run_id=first["run_id"])
+        self.assertEqual(sorted([first["run_id"], *(r["run_id"] for r in rest)]), sorted(ids))
+
     def test_workspace_timezone(self) -> None:
         settings = PgWorkspaceSettings(self.sf)
         ws = f"ws_{uuid.uuid4().hex[:8]}"

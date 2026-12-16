@@ -4,7 +4,7 @@ from decimal import Decimal
 import uuid
 from typing import Any
 
-from sqlalchemy import case, delete, func, inspect, select, text, update
+from sqlalchemy import and_, case, delete, func, inspect, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -357,10 +357,15 @@ class PgRunRepository:
         limit: int | None = None,
         before: datetime | None = None,
         since: datetime | None = None,
+        before_run_id: str | None = None,
     ) -> list[dict[str, Any]]:
         with self._sf() as db:
             stmt = select(RunRow).where(RunRow.workspace_id == workspace_id, RunRow.status != RunStatus.DELETED.value)
-            if before is not None:
+            if before is not None and before_run_id is not None:
+                stmt = stmt.where(
+                    or_(RunRow.created_at < before, and_(RunRow.created_at == before, RunRow.run_id < before_run_id))
+                )
+            elif before is not None:
                 stmt = stmt.where(RunRow.created_at < before)
             if since is not None:
                 stmt = stmt.where(RunRow.created_at >= since)
