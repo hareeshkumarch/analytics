@@ -6,6 +6,7 @@ import tempfile
 import unittest
 import uuid
 from datetime import date, timedelta
+from decimal import Decimal
 from typing import Any
 
 import pyarrow as pa
@@ -74,6 +75,25 @@ def _box(td: str, tables: dict[str, pa.Table], **options: Any) -> AnalyticsToolb
 def _run(box: AnalyticsToolbox, query: dict):
     out = box.execute(ToolCallResult("c", "run_query_ir", {"purpose": "p", "table_id": "sales", **query}))
     return out, json.loads(out.content)
+
+
+class TestEvidenceNumbers(unittest.TestCase):
+    def test_decimal_amounts_reach_evidence_as_numbers_with_their_currency(self) -> None:
+        amounts = pa.array([Decimal("1234567.50"), Decimal("10.25"), Decimal("0.25")], pa.decimal128(38, 2))
+        with tempfile.TemporaryDirectory() as td:
+            box = _box(td, {"sales": pa.table({"region": ["north", "south", "north"], "amount": amounts})})
+            box.snapshot["table_details"][0]["columns"][1]["currency"] = "INR"
+            out, _ = _run(
+                box,
+                {
+                    "operation": "aggregate",
+                    "metrics": [{"alias": "revenue", "func": "sum", "field_id": "amount"}],
+                    "group_by": ["region"],
+                    "order_by": [{"field_id": "revenue", "direction": "desc"}],
+                },
+            )
+            self.assertEqual(out.evidence["rows"], [["north", 1234567.75], ["south", 10.25]])
+            self.assertEqual(out.evidence["currencies"], {"revenue": "INR"})
 
 
 class TestTrend(unittest.TestCase):

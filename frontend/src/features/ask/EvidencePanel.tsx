@@ -29,6 +29,14 @@ export interface EvidenceRecord {
   result_hash: string;
   columns: string[];
   rows: unknown[][];
+  currencies?: Record<string, string>;
+}
+
+const NUMERIC_TEXT = /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i;
+
+function asNumber(value: unknown): number | null {
+  if (typeof value === "number") return value;
+  return typeof value === "string" && NUMERIC_TEXT.test(value) ? Number(value) : null;
 }
 
 const NOT_SUMMED = /(?:^|_)(?:avg|average|mean|median|min|max|rate|pct|percent|share|ratio|cumulative|running|balance)(?:_|$)/i;
@@ -44,12 +52,13 @@ interface Column {
 }
 
 /** How each result column reads: a heading, figures in their currency, dates as dates, and whether it can be totalled. */
-function describeColumns(ev: EvidenceRecord): Column[] {
+export function describeColumns(ev: EvidenceRecord): Column[] {
   return ev.columns.map((name, c) => {
     const values = ev.rows.map((row) => row[c]).filter((v) => v !== null && v !== undefined);
-    const numeric = values.length > 0 && values.every((v) => typeof v === "number");
-    const currency = numeric ? columnCurrency(name) : null;
-    const whole = values.every((v) => typeof v !== "number" || Number.isInteger(v));
+    const numbers = values.map(asNumber);
+    const numeric = values.length > 0 && numbers.every((n) => n !== null);
+    const currency = numeric ? ev.currencies?.[name] ?? columnCurrency(name) : null;
+    const whole = numbers.every((n) => n === null || Number.isInteger(n));
     const money = currency
       ? new Intl.NumberFormat(undefined, { style: "currency", currency, ...(whole ? { maximumFractionDigits: 0 } : {}) })
       : null;
@@ -57,10 +66,11 @@ function describeColumns(ev: EvidenceRecord): Column[] {
     const dates = unit ? dateFormats(unit, values.map(String)) : null;
     const format = (value: unknown) => {
       if (value === null || value === undefined) return "—";
-      if (typeof value === "number") return money ? money.format(value) : value.toLocaleString(undefined, { maximumFractionDigits: 4 });
+      const number = numeric ? asNumber(value) : null;
+      if (number !== null) return money ? money.format(number) : number.toLocaleString(undefined, { maximumFractionDigits: 4 });
       return dates ? dates.medium(String(value)) : String(value);
     };
-    return { title: columnTitle(name), numeric, format, summable: Boolean(currency) && !NOT_SUMMED.test(name) };
+    return { title: columnTitle(name, currency), numeric, format, summable: Boolean(currency) && !NOT_SUMMED.test(name) };
   });
 }
 

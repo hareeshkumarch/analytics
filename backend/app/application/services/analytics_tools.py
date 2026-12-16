@@ -397,6 +397,12 @@ def _number(value: Any) -> Decimal | None:
     return number if number.is_finite() else None
 
 
+def _json_number(value: Any) -> Any:
+    if isinstance(value, Decimal) and value.is_finite() and Decimal(repr(float(value))) == value:
+        return float(value)
+    return value
+
+
 def _plain(number: Decimal) -> str:
     try:
         number = number.quantize(Decimal("1e-10"))
@@ -888,7 +894,7 @@ class AnalyticsToolbox:
         is_trend = isinstance(ir, TrendQueryIR)
         shown = result.rows[-cap:] if is_trend else result.rows[:cap]
         evidence["columns"] = list(result.columns)
-        evidence["rows"] = json.loads(json.dumps([list(r) for r in shown], default=str))
+        evidence["rows"] = json.loads(json.dumps([[_json_number(v) for v in r] for r in shown], default=str))
         withheld_reason = "" if self.raw_record_egress else self._row_level_reason(ir, semantic_version_id, spec.timeout_seconds)
         withheld = bool(withheld_reason)
         if not withheld:
