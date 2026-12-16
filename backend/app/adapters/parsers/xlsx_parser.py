@@ -44,6 +44,11 @@ def _validate_xlsx_zip_safety(raw_bytes: bytes, limits: DataLimits) -> None:
         raise ValidationError("Invalid or encrypted XLSX archive") from exc
 
 
+def _content_width(values: tuple[Any, ...] | list[Any]) -> int:
+    filled = [i for i, v in enumerate(values) if v is not None and not (isinstance(v, str) and not v.strip())]
+    return filled[-1] + 1 if filled else 0
+
+
 class XlsxFileParser:
     format_name = "xlsx"
 
@@ -67,28 +72,37 @@ class XlsxFileParser:
                 )
 
             results: list[ParsedTable] = []
+            used_names: set[str] = set()
             cumulative_bytes = 0
             for sheet_name in sheet_names:
                 if selected_sheets is not None and sheet_name not in selected_sheets:
                     continue
                 ws = wb[sheet_name]
-                rows = iter(ws.iter_rows(values_only=True))
-                raw_headers = next(rows, None)
-                if raw_headers is None:
+                numbered = enumerate(ws.iter_rows(values_only=True), start=1)
+                header_row = next(((n, r) for n, r in numbered if _content_width(r)), None)
+                if header_row is None:
                     continue
+                raw_headers = header_row[1]
 
-                if len(raw_headers) > limits.max_columns_per_dataset:
-                    raise LimitExceededError(
-                        f"Sheet {sheet_name} exceeds max_columns_per_dataset ({len(raw_headers)})"
-                    )
+                width = _content_width(raw_headers)
+                if width > limits.max_columns_per_dataset:
+                    raise LimitExceededError(f"Sheet {sheet_name} exceeds max_columns_per_dataset ({width})")
 
-                headers = clean_column_names(raw_headers)
-
-                col_lists: list[list[Cell]] = [[] for _ in headers]
-                for row_count, row in enumerate(rows, start=1):
-                    if row_count > limits.max_rows_per_dataset:
+                col_lists: list[list[Cell]] = [[] for _ in range(width)]
+                kept = 0
+                for sheet_row, row in numbered:
+                    row_width = _content_width(row)
+                    if not row_width:
+                        continue
+                    if row_width > width:
+                        if row_width > limits.max_columns_per_dataset:
+                            raise LimitExceededError(f"Sheet {sheet_name} exceeds max_columns_per_dataset ({row_width})")
+                        col_lists.extend([None] * kept for _ in range(row_width - width))
+                        width = row_width
+                    kept += 1
+                    if kept > limits.max_rows_per_dataset:
                         raise LimitExceededError(f"Sheet {sheet_name} exceeds max_rows_per_dataset")
-                    for c_idx in range(len(headers)):
+                    for c_idx in range(width):
                         val = row[c_idx] if c_idx < len(row) else None
                         if val is None or isinstance(val, (int, float)):
                             col_lists[c_idx].append(val)
@@ -96,17 +110,20 @@ class XlsxFileParser:
                             s_val = str(val)
                             if len(s_val) > limits.max_chars_per_cell:
                                 raise LimitExceededError(
-                                    f"Cell at {sheet_name}!R{row_count + 1}C{c_idx + 1} exceeds max_chars_per_cell"
+                                    f"Cell at {sheet_name}!R{sheet_row}C{c_idx + 1} exceeds max_chars_per_cell"
                                 )
-                            if s_val.startswith("="):
-                                col_lists[c_idx].append(None)
-                            else:
-                                col_lists[c_idx].append(s_val)
+                            col_lists[c_idx].append(s_val)
 
+                headers = clean_column_names([*raw_headers[:width], *[None] * (width - len(raw_headers))])
                 arrow_table, col_schemas = infer_typed_table(headers, col_lists, opts.get("date_order"))
                 ipc_bytes = serialize_arrow_ipc_checked(arrow_table, limits, cumulative_bytes)
                 cumulative_bytes += len(ipc_bytes)
-                resolved_name = f"{table_name}__{clean_label(sheet_name, SHEET_NAME_CHARS)}" if len(sheet_names) > 1 else table_name
+                base_name = f"{table_name}__{clean_label(sheet_name, SHEET_NAME_CHARS)}" if len(sheet_names) > 1 else table_name
+                resolved_name, n = base_name, 1
+                while resolved_name.casefold() in used_names:
+                    n += 1
+                    resolved_name = f"{base_name}_{n}"
+                used_names.add(resolved_name.casefold())
                 results.append(
                     ParsedTable(
                         table_name=resolved_name,

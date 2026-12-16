@@ -104,8 +104,13 @@ class CsvFileParser:
         if delimiter is None:
             delimiter = _sniff_delimiter(text)
 
-        reader = csv.reader(io.StringIO(text), delimiter=delimiter)
-        rows = list(reader)
+        csv.field_size_limit(max(csv.field_size_limit(), limits.max_chars_per_cell + 1))
+        try:
+            rows = [row for row in csv.reader(io.StringIO(text), delimiter=delimiter) if any(cell.strip() for cell in row)]
+        except csv.Error as exc:
+            if "field larger than field limit" in str(exc):
+                raise LimitExceededError(f"A CSV cell exceeds max_chars_per_cell ({limits.max_chars_per_cell})") from exc
+            raise ValidationError(f"CSV could not be read: {exc}") from exc
         if not rows:
             raise ValidationError("CSV file is empty")
 
