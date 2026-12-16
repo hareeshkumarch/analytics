@@ -162,10 +162,9 @@ def _numbers(rows: Iterable[Iterable[Any]]) -> list[Decimal]:
     return found
 
 
-def _evidence_values(item: dict[str, Any]) -> list[Decimal]:
+def _row_counts(item: dict[str, Any]) -> list[Decimal]:
     rows = item.get("rows") or []
-    counts = {Decimal(len(rows))} | ({Decimal(int(item["row_count"]))} if isinstance(item.get("row_count"), int) else set())
-    return [*_numbers(rows), *counts]
+    return [*{Decimal(len(rows))} | ({Decimal(int(item["row_count"]))} if isinstance(item.get("row_count"), int) else set())]
 
 
 def _matches(figure: _Figure, value: Decimal) -> bool:
@@ -190,14 +189,16 @@ def stated_figures(markdown: str) -> list[str]:
 
 
 def ungrounded_figures(markdown: str, evidence: list[dict[str, Any]]) -> list[str]:
-    values_by_id = {str(e.get("evidence_id")): _evidence_values(e) for e in evidence}
-    every_value = [v for values in values_by_id.values() for v in values]
+    values_by_id = {str(e.get("evidence_id")): _numbers(e.get("rows") or []) for e in evidence}
+    counts_by_id = {str(e.get("evidence_id")): _row_counts(e) for e in evidence}
     text = _LIST_MARKER.sub(" ", _DATE.sub(" ", markdown))
     missing: list[str] = []
     for segment in _SEGMENT.split(text):
-        cited = _EVIDENCE_ID.findall(" ".join(_CITATION.findall(segment)))
-        pool = [v for eid in cited for v in values_by_id.get(eid, [])] if cited else every_value
+        ids = _EVIDENCE_ID.findall(" ".join(_CITATION.findall(segment))) or list(values_by_id)
+        values = [v for eid in ids for v in values_by_id.get(eid, [])]
+        counts = [v for eid in ids for v in counts_by_id.get(eid, [])]
         for figure in _figures(_CITATION.sub(" ", segment)):
+            pool = values if figure.percent else [*values, *counts]
             if not any(_matches(figure, value) for value in pool):
                 missing.append(figure.text)
     return list(dict.fromkeys(missing))

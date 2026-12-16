@@ -348,7 +348,7 @@ class RefreshPinsRequest(StrictApiModel):
 class CreateExportRequest(StrictApiModel):
     format: Literal["csv", "html", "pdf", "docx"] = "html"
     run_id: str = ""
-    summary_markdown: str = ""
+    summary_markdown: str = Field("", max_length=200_000)
     snapshot_id: str = ""
     semantic_version_id: str = ""
 

@@ -1,4 +1,8 @@
 import hashlib
+import json
+import threading
+import time
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -21,12 +25,18 @@ from app.domain.models import (
 )
 
 
+RECENT_PARSES_MAX = 2
+RECENT_PARSE_TTL_SECONDS = 600
+
+
 class UploadedFileConnector:
     family = ConnectorFamily.UPLOADED_FILE
 
     def __init__(self, parser_registry: ParserRegistry, clock: Clock) -> None:
         self._parsers = parser_registry
         self._clock = clock
+        self._recent: OrderedDict[str, tuple[float, list[ParsedTable], str]] = OrderedDict()
+        self._recent_lock = threading.Lock()
 
     def capabilities(self) -> ExtractionCapabilities:
         return ExtractionCapabilities(
@@ -42,11 +52,31 @@ class UploadedFileConnector:
         fmt = str(config.get("format", "")).lower()
         return [(bytes(raw), fmt, str(name)) for name, raw in files]
 
-    def _parse_all(self, config: dict[str, Any], limits: DataLimits) -> tuple[list[ParsedTable], str]:
-        parsed: list[ParsedTable] = []
-        fmt = ""
-        for raw_bytes, fmt, table_name in self._read_inputs(config):
-            parsed.extend(self._parsers.get(fmt).parse(raw_bytes, table_name, limits, config.get("options")))
+    @staticmethod
+    def _parse_key(inputs: list[tuple[bytes, str, str]], options: Any, limits: DataLimits) -> str:
+        digest = hashlib.sha256(f"{json.dumps(options, sort_keys=True, default=str)}\n{limits!r}".encode("utf-8"))
+        for raw_bytes, fmt, table_name in inputs:
+            digest.update(f"\n{fmt}\n{table_name}\n{len(raw_bytes)}\n".encode("utf-8"))
+            digest.update(raw_bytes)
+        return digest.hexdigest()
+
+    def _parse_all(self, config: dict[str, Any], limits: DataLimits, *, keep: bool) -> tuple[list[ParsedTable], str]:
+        # Discovery keeps its parse for the same bytes; extraction takes it, so discover-then-extract parses once.
+        inputs = self._read_inputs(config)
+        key = self._parse_key(inputs, config.get("options"), limits)
+        with self._recent_lock:
+            entry = self._recent.pop(key, None)
+        if entry is not None and time.monotonic() - entry[0] <= RECENT_PARSE_TTL_SECONDS:
+            _, parsed, fmt = entry
+        else:
+            parsed, fmt = [], ""
+            for raw_bytes, fmt, table_name in inputs:
+                parsed.extend(self._parsers.get(fmt).parse(raw_bytes, table_name, limits, config.get("options")))
+        if keep:
+            with self._recent_lock:
+                self._recent[key] = (time.monotonic(), parsed, fmt)
+                while len(self._recent) > RECENT_PARSES_MAX:
+                    self._recent.popitem(last=False)
         return parsed, fmt
 
     def _read_config_bytes(self, config: dict[str, Any]) -> tuple[bytes, str, str]:
@@ -80,7 +110,7 @@ class UploadedFileConnector:
     def discover(
         self, config: dict[str, Any], credentials: dict[str, str]
     ) -> tuple[DiscoveredTable, ...]:
-        parsed_tables, fmt = self._parse_all(config, DEFAULT_DATA_LIMITS)
+        parsed_tables, fmt = self._parse_all(config, DEFAULT_DATA_LIMITS, keep=True)
         return tuple(
             DiscoveredTable(
                 name=pt.table_name,
@@ -101,7 +131,7 @@ class UploadedFileConnector:
         if is_cancelled():
             raise ConnectorError("Extraction cancelled before start")
         started_at = self._clock.now()
-        parsed_tables, fmt = self._parse_all(config, request.limits)
+        parsed_tables, fmt = self._parse_all(config, request.limits, keep=False)
 
         selected = set(request.selected_tables) if request.selected_tables else None
         if selected is not None and not any(pt.table_name in selected for pt in parsed_tables):

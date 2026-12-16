@@ -551,6 +551,10 @@ export function AskView() {
     });
   }
   const canAsk = blockers.length === 0 && Boolean(snapshot);
+  // The start screen is laid out around the setup steps and sample questions, so it waits until both answers are in.
+  const startKnown =
+    (!providers.isPending || providers.failureCount > 0) && (!snapshotsQuery.isPending || snapshotsQuery.failureCount > 0);
+  const showStart = !active && startKnown;
 
   const selectSession = useCallback((id: string, runId: string | null) => {
     setOpenEvidence(null);
@@ -943,11 +947,6 @@ export function AskView() {
     </nav>
   );
 
-  // Nothing to show before the first question, so the column (and its redundant "New question") stays out of the
-  // way. Kept while history loads so returning users don't see the layout jump.
-  const showHistory =
-    Boolean(active) || sortedSessions.length > 0 || runsQuery.isLoading || Boolean(runsQuery.error) || Boolean(hq) || historyFilter !== "all";
-
   function jumpToHistory() {
     const target = Array.from(
       historyAsideRef.current?.querySelectorAll<HTMLElement>("button, input, a[href]") ?? [],
@@ -959,12 +958,8 @@ export function AskView() {
     // History is a full-height second rail from 1280px (DOM order keeps the question first; the skip button below reaches
     // history directly). Below that the conversation gets the full width and history folds behind a button, so
     // the reading column doesn't shrink to ~450px on 1024-1280px laptops.
-    <div
-      className={cx(
-        "relative grid grid-cols-1 items-start gap-6",
-        showHistory && "xl:grid-cols-[248px_minmax(0,1fr)] xl:gap-10",
-      )}
-    >
+    // Both stay even while history is empty or loading, so the page never jumps when the list arrives.
+    <div className="relative grid grid-cols-1 items-start gap-6 xl:grid-cols-[248px_minmax(0,1fr)] xl:gap-10">
       <Suspense fallback={null}>
         <AskUrlSync onRunParam={handleUrlRun} onDatasetParam={handleUrlDataset} onQuestionParam={setDraftQuestion} />
       </Suspense>
@@ -972,7 +967,7 @@ export function AskView() {
         {liveMessage}
       </p>
       {active && <h1 className="sr-only">Ask Stitch</h1>}
-      {showHistory && (
+      {(active || showHistoryControls) && (
         // History is drawn first but comes after the whole conversation in the tab order; this lets keyboard users
         // get there in one step. Out of flow (sr-only, then absolute while focused) so it never shifts the layout.
         <button
@@ -998,7 +993,7 @@ export function AskView() {
             : "flex min-h-[calc(100dvh-14rem)] flex-col gap-4 sm:min-h-[calc(100dvh-13rem)] sm:justify-center sm:pb-[6vh] md:min-h-[calc(100dvh-8rem)] xl:min-h-[calc(100dvh-4rem)]"
         )}
       >
-        {!active && (
+        {showStart && (
           <header className="relative isolate flex flex-1 flex-col items-center justify-center gap-3 py-4 text-center sm:flex-none sm:pb-2 sm:pt-0">
             <div aria-hidden="true" className="bg-dot-grid pointer-events-none absolute -inset-x-4 -bottom-4 top-0 -z-10 sm:-inset-x-5 md:-inset-x-6" />
             <h1 className={pageTitleCls}>What would you like to know?</h1>
@@ -1008,7 +1003,7 @@ export function AskView() {
           </header>
         )}
 
-        {!active && blockers.length > 0 && !serverDown && (
+        {showStart && blockers.length > 0 && !serverDown && (
           <section aria-label="Setup" className="rounded-xl border border-border bg-surface p-3.5 sm:p-4">
             <h2 className="text-md font-semibold">Before your first question</h2>
             <ol className="mt-2.5 space-y-1.5">
@@ -1038,8 +1033,8 @@ export function AskView() {
           </section>
         )}
 
-        {!active && composer}
-        {!active && isSampleDataset(snapshot) && (
+        {showStart && composer}
+        {showStart && isSampleDataset(snapshot) && (
           <section aria-label="Example questions" className="space-y-2">
             <p className="text-xs text-secondary">Questions to try on the sample data:</p>
             <ul className="flex flex-wrap gap-2">
@@ -1061,12 +1056,12 @@ export function AskView() {
           </section>
         )}
         {/* In a conversation the same message appears just above the pinned question box, where the user is typing. */}
-        {submitError && !active && (
+        {submitError && showStart && (
           <Notice tone="err" title={submitError.message}>
             {submitError.hint}
           </Notice>
         )}
-        {linkedRunError && !active && <Notice tone="warn" title={linkedRunError} />}
+        {linkedRunError && showStart && <Notice tone="warn" title={linkedRunError} />}
 
         {active && (
           <div className="flex flex-1 flex-col gap-6">
@@ -1184,43 +1179,41 @@ export function AskView() {
         )}
       </div>
 
-      {showHistory && (
-        // From 1280px history is a column beside the conversation. Below that it is a panel that drops from the
-        // History button, sized like a menu, instead of spreading across the page and pushing everything down.
-        <aside
-          ref={historyAsideRef}
-          className="relative order-first space-y-3 xl:sticky xl:top-0 xl:-my-[var(--shell-y)] xl:-ml-[var(--shell-x)] xl:flex xl:h-[100dvh] xl:flex-col xl:border-r xl:border-border xl:px-5 xl:py-[var(--shell-y)]"
-        >
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={startNew} className={cx(btn.secondary, "xl:flex-1", !active && "hidden")}>
-              <Icon name="plus" className="h-3.5 w-3.5" />
-              New question
-            </button>
-            <button
-              ref={historyButtonRef}
-              type="button"
-              className={cx(btn.secondary, "ml-auto xl:hidden")}
-              aria-expanded={historyOpen}
-              aria-controls="ask-history"
-              onClick={() => setHistoryOpen((o) => !o)}
-            >
-              <Icon name="clock" className="h-3.5 w-3.5" />
-              History{sortedSessions.length ? ` (${sortedSessions.length})` : ""}
-            </button>
-          </div>
-          <div
-            id="ask-history"
-            className={cx(
-              historyOpen ? "block animate-pop-in" : "hidden",
-              "absolute right-0 top-full z-30 w-[min(380px,calc(100vw-2rem))] origin-top-right p-3",
-              popoverCls,
-              "xl:static xl:z-auto xl:flex xl:min-h-0 xl:w-auto xl:flex-1 xl:animate-none xl:flex-col xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none",
-            )}
+      {/* From 1280px history is a column beside the conversation. Below that it is a panel that drops from the
+          History button, sized like a menu, instead of spreading across the page and pushing everything down. */}
+      <aside
+        ref={historyAsideRef}
+        className="relative order-first space-y-3 xl:sticky xl:top-0 xl:-my-[var(--shell-y)] xl:-ml-[var(--shell-x)] xl:flex xl:h-[100dvh] xl:flex-col xl:border-r xl:border-border xl:px-5 xl:py-[var(--shell-y)]"
+      >
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={startNew} className={cx(btn.secondary, "xl:flex-1", !active && "hidden")}>
+            <Icon name="plus" className="h-3.5 w-3.5" />
+            New question
+          </button>
+          <button
+            ref={historyButtonRef}
+            type="button"
+            className={cx(btn.secondary, "ml-auto xl:hidden")}
+            aria-expanded={historyOpen}
+            aria-controls="ask-history"
+            onClick={() => setHistoryOpen((o) => !o)}
           >
-            {history}
-          </div>
-        </aside>
-      )}
+            <Icon name="clock" className="h-3.5 w-3.5" />
+            History{sortedSessions.length ? ` (${sortedSessions.length})` : ""}
+          </button>
+        </div>
+        <div
+          id="ask-history"
+          className={cx(
+            historyOpen ? "block animate-pop-in" : "hidden",
+            "absolute right-0 top-full z-30 w-[min(380px,calc(100vw-2rem))] origin-top-right p-3",
+            popoverCls,
+            "xl:static xl:z-auto xl:flex xl:min-h-0 xl:w-auto xl:flex-1 xl:animate-none xl:flex-col xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none",
+          )}
+        >
+          {history}
+        </div>
+      </aside>
 
       {openEvidence && (
         <ErrorBoundary key={`${openEvidence.runId}:${openEvidence.evidenceId}`} title="This evidence couldn't be shown">

@@ -19,6 +19,7 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import ConfigDict, Field, PrivateAttr
 
 from app.adapters.orchestration.deep_agents_bridge import estimate_input_tokens
+from app.adapters.orchestration.tool_manifest import verify_restricted_tool_manifest
 from app.application.ports.providers import ModelRequest, ModelResponse, ToolDefinition
 from app.application.services.routing_service import RoutingService
 from app.domain.providers import AgentRole, RoutingPolicy
@@ -167,6 +168,7 @@ class GatewayChatModel(BaseChatModel):
             item if isinstance(item, ToolDefinition) else _tool_definition(item)
             for item in raw_tools
         )
+        verify_restricted_tool_manifest([tool.name for tool in tools])
         tool_choice = kwargs.get("tool_choice")
         structured_schema = kwargs.get("structured_schema")
         tools_requested = bool(raw_tools)

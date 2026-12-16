@@ -346,6 +346,7 @@
           },
           "summary_markdown": {
             "default": "",
+            "maxLength": 200000,
             "title": "Summary Markdown",
             "type": "string"
           }

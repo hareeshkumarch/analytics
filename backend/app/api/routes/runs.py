@@ -30,7 +30,7 @@ from app.domain.limits import (
 from app.domain.models import RunStatus
 
 from app.api import support
-from app.api.support import start_of_business_day, workspace_daily_quota
+from app.api.support import all_workspaces_daily_quota, start_of_business_day, workspace_daily_quota
 from app.api.support import TERMINAL_RUN_STATUSES, SSE_HEARTBEAT_SECONDS, SSE_WORKER_POLL_SECONDS, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_LIST_ANSWER_KEYS
 from app.api.context import ApiContext
 from app.jobs.outbox import dispatch_pending
@@ -118,11 +118,18 @@ def register(ctx: ApiContext) -> APIRouter:
                 f"Global queue limit ({DEFAULT_GLOBAL_LIMITS.max_queued_runs} queued runs) reached."
             )
         daily_runs, daily_cost = workspace_daily_quota()
-        if daily_runs is not None or daily_cost is not None:
+        total_runs, total_cost = all_workspaces_daily_quota()
+        if any(limit is not None for limit in (daily_runs, daily_cost, total_runs, total_cost)):
             try:
                 tz = await asyncio.to_thread(app.state.repo_workspace_settings.get_business_timezone, workspace_id)
-                today = await asyncio.to_thread(app.state.repo_runs.run_ids_since, workspace_id, start_of_business_day(tz))
-                totals = await asyncio.to_thread(app.state.container.budget_ledger.get_runs_totals, today) if daily_cost is not None else {}
+                since = start_of_business_day(tz)
+                today = await asyncio.to_thread(app.state.repo_runs.run_ids_since, workspace_id, since)
+                everywhere = await asyncio.to_thread(app.state.repo_runs.run_ids_since, None, since)
+                totals = (
+                    await asyncio.to_thread(app.state.container.budget_ledger.get_runs_totals, everywhere)
+                    if daily_cost is not None or total_cost is not None
+                    else {}
+                )
             except SQLAlchemyError as exc:
                 logger.exception("Could not check the workspace quota")
                 raise _db_unavailable("check the workspace quota") from exc
@@ -131,11 +138,21 @@ def register(ctx: ApiContext) -> APIRouter:
                     f"This workspace reached its daily limit of {daily_runs} questions.",
                     remediation="Try again tomorrow or raise WORKSPACE_DAILY_RUN_LIMIT.",
                 )
-            spent = sum((Decimal(str(t.get("total_cost_usd") or 0)) for t in totals.values()), Decimal(0))
-            if daily_cost is not None and spent >= daily_cost:
+            costs = {run: Decimal(str(t.get("total_cost_usd") or 0)) for run, t in totals.items()}
+            if daily_cost is not None and sum((costs.get(run, Decimal(0)) for run in today), Decimal(0)) >= daily_cost:
                 raise BudgetExhaustedError(
                     f"This workspace reached its daily spending limit of ${daily_cost}.",
                     remediation="Try again tomorrow or raise WORKSPACE_DAILY_COST_LIMIT_USD.",
+                )
+            if total_runs is not None and len(everywhere) >= total_runs:
+                raise BudgetExhaustedError(
+                    f"All workspaces together reached the daily limit of {total_runs} questions.",
+                    remediation="Try again tomorrow or raise GLOBAL_DAILY_RUN_LIMIT.",
+                )
+            if total_cost is not None and sum(costs.values(), Decimal(0)) >= total_cost:
+                raise BudgetExhaustedError(
+                    f"All workspaces together reached the daily spending limit of ${total_cost}.",
+                    remediation="Try again tomorrow or raise GLOBAL_DAILY_COST_LIMIT_USD.",
                 )
 
         parent = None

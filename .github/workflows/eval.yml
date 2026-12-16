@@ -18,6 +18,9 @@ on:
       - backend/config/**
       - .github/workflows/eval.yml
 
+permissions:
+  contents: read
+
 jobs:
   eval:
     runs-on: ubuntu-latest
