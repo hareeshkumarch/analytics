@@ -727,7 +727,21 @@ export function AskView() {
   function handleRetry(target: Session, mode?: RunMode) {
     const targetId = target.snapshotId && snapshotById.get(target.snapshotId)?.approved ? target.snapshotId : snapshot?.snapshot_id;
     if (!targetId) return;
-    void startRun(target.question, { snapshotId: targetId, mode }, setDraftQuestion);
+    const followUpOf = sessions
+      .filter(
+        (s) =>
+          s.id !== target.id &&
+          s.runId &&
+          target.conversationId &&
+          s.conversationId === target.conversationId &&
+          (s.createdAt ?? "") <= (target.createdAt ?? "\uffff")
+      )
+      .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0]?.runId;
+    void startRun(
+      target.question,
+      { snapshotId: targetId, mode, followUpOf: followUpOf ?? undefined },
+      followUpOf ? setFollowUpDraft : setDraftQuestion
+    );
   }
 
   function startNew() {
