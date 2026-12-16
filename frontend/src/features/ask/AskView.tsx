@@ -5,7 +5,7 @@ import { toast } from "@/lib/toast";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { API_BASE, apiFetch, cancelRun, clarifyRun, createRun, deleteRun, errorHint, errorMessage, newId } from "@/lib/api/client";
+import { API_BASE, ApiError, apiFetch, cancelRun, clarifyRun, createRun, deleteRun, errorHint, errorMessage, newId } from "@/lib/api/client";
 import { subscribeRunEvents, SseEnvelope } from "@/lib/sse";
 import { useUiStore } from "@/lib/store";
 import { type RoutingPreset, useRoutingPolicy } from "@/lib/routing";
@@ -192,6 +192,8 @@ export function AskView() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [pendingRunParam, setPendingRunParam] = useState<string | null>(null);
+  const [linkedRun, setLinkedRun] = useState<StoredRun | null>(null);
+  const [linkedRunError, setLinkedRunError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<{ message: string; hint: string | null } | null>(null);
   const [pinningRunId, setPinningRunId] = useState<string | null>(null);
@@ -216,6 +218,7 @@ export function AskView() {
   const unmounted = useRef(false);
 
   const handleUrlRun = useCallback((runId: string | null) => {
+    setLinkedRunError(null);
     if (runId) {
       setPendingRunParam(runId);
     } else {
@@ -266,7 +269,7 @@ export function AskView() {
 
   // Merge saved runs: add unknown ones, and refresh status/answer of runs that aren't streaming here.
   useEffect(() => {
-    const saved = runsQuery.data ? [...runsQuery.data.runs, ...olderRuns.runs] : undefined;
+    const saved = runsQuery.data ? [...runsQuery.data.runs, ...olderRuns.runs, ...(linkedRun ? [linkedRun] : [])] : undefined;
     if (!saved) return;
     setSessions((prev) => {
       const byRun = new Map(saved.map((r) => [r.run_id, r]));
@@ -316,7 +319,7 @@ export function AskView() {
       const added = saved.filter((r) => !known.has(r.run_id)).map(fromStored);
       return added.length || updated.some((s, i) => s !== prev[i]) ? [...updated, ...added] : prev;
     });
-  }, [runsQuery.data, olderRuns.runs]);
+  }, [runsQuery.data, olderRuns.runs, linkedRun]);
 
   useEffect(() => {
     setPinnedRunIds(new Set((pinsQuery.data?.pins ?? []).map((pin) => pin.run_id)));
@@ -329,10 +332,32 @@ export function AskView() {
     if (match) {
       setActiveId(match.id);
       setPendingRunParam(null);
-    } else if (runsQuery.isSuccess && !runsQuery.data.runs.some((r) => r.run_id === pendingRunParam)) {
-      setPendingRunParam(null);
     }
-  }, [pendingRunParam, sessions, runsQuery.isSuccess, runsQuery.data]);
+  }, [pendingRunParam, sessions]);
+
+  // A linked run older than the loaded pages is fetched on its own; one that no longer exists gets a notice.
+  const pendingRunKnown = pendingRunParam !== null && sessions.some((s) => s.runId === pendingRunParam);
+  useEffect(() => {
+    if (!pendingRunParam || pendingRunKnown || !runsQuery.isSuccess) return;
+    if ([...runsQuery.data.runs, ...olderRuns.runs].some((r) => r.run_id === pendingRunParam)) return;
+    let stale = false;
+    apiFetch<StoredRun>(workspacePath(workspaceId, `/runs/${encodeURIComponent(pendingRunParam)}`))
+      .then((run) => {
+        if (!stale) setLinkedRun(run);
+      })
+      .catch((err) => {
+        if (stale) return;
+        setPendingRunParam(null);
+        setLinkedRunError(
+          err instanceof ApiError && err.status === 404
+            ? "That question isn't in this workspace's history. It may have been deleted."
+            : errorMessage(err, "Couldn't open that question.")
+        );
+      });
+    return () => {
+      stale = true;
+    };
+  }, [pendingRunParam, pendingRunKnown, runsQuery.isSuccess, runsQuery.data, olderRuns.runs, workspaceId]);
 
   const patch = useCallback(
     (id: string, fn: (s: Session) => Partial<Session>) =>
@@ -545,6 +570,7 @@ export function AskView() {
     const previousActiveId = activeId;
     const mode = target.mode ?? runMode;
     setSubmitError(null);
+    setLinkedRunError(null);
     setConfirmDeleteId(null);
     setSessions((prev) => [
       {
@@ -1040,6 +1066,7 @@ export function AskView() {
             {submitError.hint}
           </Notice>
         )}
+        {linkedRunError && !active && <Notice tone="warn" title={linkedRunError} />}
 
         {active && (
           <div className="flex flex-1 flex-col gap-6">
