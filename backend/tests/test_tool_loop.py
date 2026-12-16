@@ -578,6 +578,12 @@ class TestToolLoop(unittest.TestCase):
             self.assertEqual(json.loads(self._calc(box, "difference", [ref(0), ref(1)]).content)["result"], "7.5")
             chained = {"evidence_id": change.evidence["evidence_id"], "row": 0, "column": "result"}
             self.assertEqual(json.loads(self._calc(box, "ratio", [chained, ref(1)]).content)["result"], "30")
+            loss = self._calc(box, "difference", [ref(1), ref(0)]).evidence
+            even = self._calc(box, "difference", [ref(1), ref(1)]).evidence
+            recovery = self._calc(
+                box, "percent_change", [{"evidence_id": e["evidence_id"], "row": 0, "column": "result"} for e in (even, loss)]
+            )
+            self.assertEqual(json.loads(recovery.content)["result"], "100")
 
     def test_calculate_refuses_unsafe_or_invalid_inputs(self) -> None:
         detail = {"operation": "detail", "purpose": "rows", "table_id": "orders", "select_fields": ["region", "amount"]}

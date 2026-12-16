@@ -4,7 +4,9 @@ import json
 import re
 import tempfile
 import unittest
-from datetime import date
+import uuid
+from datetime import date, timedelta
+from typing import Any
 
 import pyarrow as pa
 import pyarrow.ipc as pa_ipc
@@ -52,6 +54,23 @@ def _toolbox(td: str, budget: ToolBudget | None = None) -> AnalyticsToolbox:
     return AnalyticsToolbox(engine=SnapshotQueryEngine(c.artifacts, SqlGlotQueryCompiler()), snapshot=snapshot, semantics=None, budget=budget or ToolBudget(20, 20))
 
 
+def _box(td: str, tables: dict[str, pa.Table], **options: Any) -> AnalyticsToolbox:
+    c = build_container(artifact_root=td)
+    details = []
+    for name, table in tables.items():
+        sink = pa.BufferOutputStream()
+        with pa_ipc.new_stream(sink, table.schema) as writer:
+            writer.write_table(table)
+        staged = c.artifacts.stage_bytes("job_t", f"{name}.arrow", sink.getvalue().to_pybytes(), "application/octet-stream")
+        c.artifacts.publish_staged("job_t", staged, f"art_t__{name}")
+        columns = [{"name": f.name, "type": str(f.type), "nullable": True} for f in table.schema]
+        details.append({"name": name, "row_count": table.num_rows, "columns": columns})
+    snapshot = {"snapshot_id": f"snap_{uuid.uuid4().hex}", "table_artifacts": {n: f"art_t__{n}" for n in tables}, "table_details": details}
+    return AnalyticsToolbox(
+        engine=SnapshotQueryEngine(c.artifacts, SqlGlotQueryCompiler()), snapshot=snapshot, semantics=None, budget=ToolBudget(20, 20), **options
+    )
+
+
 def _run(box: AnalyticsToolbox, query: dict):
     out = box.execute(ToolCallResult("c", "run_query_ir", {"purpose": "p", "table_id": "sales", **query}))
     return out, json.loads(out.content)
@@ -89,6 +108,64 @@ class TestTrend(unittest.TestCase):
                 parse_query_ir({"purpose": "p", "table_id": "sales", **self.QUERY, **bad})
             self.assertEqual(ctx.exception.failed_fields, (field,))
 
+    def test_a_month_with_no_sales_is_a_period_of_its_own(self) -> None:
+        sales = pa.table({"sold_on": [date(2026, 1, 5), date(2026, 3, 9)], "amount": [100.0, 300.0]})
+        with tempfile.TemporaryDirectory() as td:
+            box = _box(td, {"sales": sales})
+            _, total = _run(box, self.QUERY)
+            self.assertEqual(
+                [(r[0][:7], *r[1:]) for r in total["rows"]],
+                [("2026-01", 100.0, 100.0, None, None), ("2026-02", 0.0, 50.0, -100.0, -1.0), ("2026-03", 300.0, 150.0, 300.0, None)],
+            )
+            _, average = _run(box, {**self.QUERY, "metric": {"alias": "revenue", "func": "avg", "field_id": "amount"}})
+            self.assertEqual([r[1:4] for r in average["rows"]], [[100.0, 100.0, None], [None, 100.0, None], [300.0, 300.0, None]])
+
+    def test_growth_from_a_loss_is_measured_against_its_size(self) -> None:
+        sales = pa.table({"sold_on": [date(2026, 1, 5), date(2026, 2, 5), date(2026, 3, 5)], "amount": [-100.0, -50.0, 50.0]})
+        with tempfile.TemporaryDirectory() as td:
+            _, payload = _run(_box(td, {"sales": sales}), self.QUERY)
+            self.assertEqual([r[4] for r in payload["rows"]], [None, 0.5, 2.0])
+
+    def test_a_long_daily_trend_keeps_the_most_recent_days(self) -> None:
+        first = date(2023, 1, 1)
+        days = [first + timedelta(days=i) for i in range(1100)]
+        sales = pa.table({"sold_on": days, "amount": [float(i) for i in range(1100)]})
+        with tempfile.TemporaryDirectory() as td:
+            out, payload = _run(_box(td, {"sales": sales}), {**self.QUERY, "grain": "day"})
+            self.assertEqual(payload["status"], "partial")
+            self.assertEqual(payload["row_count"], 1000)
+            self.assertEqual([r[0][:10] for r in payload["rows"]][-2:], [days[-2].isoformat(), days[-1].isoformat()])
+            self.assertEqual(payload["rows"][0][0][:10], days[-50].isoformat())
+            self.assertEqual(payload["rows"][-1][1:], [1099.0, 1098.5, 1.0, 1 / 1098])
+            self.assertIn("most recent 50 periods", payload["note"])
+            self.assertEqual(out.evidence["rows"][-1][0][:10], days[-1].isoformat())
+
+    def test_text_dates_are_read_in_the_business_time_zone_and_unreadable_ones_counted(self) -> None:
+        sales = pa.table(
+            {
+                "sold_on": ["2026-01-31T23:00:00+05:30", "2026-02-01T01:00:00+05:30", "2026-02-01T00:30:00+00:00", "soon", None],
+                "amount": [10.0, 20.0, 40.0, 80.0, 160.0],
+            }
+        )
+        with tempfile.TemporaryDirectory() as td:
+            out, payload = _run(_box(td, {"sales": sales}, business_timezone="Asia/Kolkata"), self.QUERY)
+            self.assertFalse(out.is_error, payload)
+            self.assertEqual(payload["columns"], ["period", "revenue", "moving_average", "change", "growth", "unreadable_dates"])
+            self.assertEqual([(r[0][:7], r[1], r[5]) for r in payload["rows"]], [("2026-01", 10.0, 1), ("2026-02", 60.0, 1)])
+
+    def test_a_text_date_column_with_no_readable_date_is_an_error_not_an_empty_trend(self) -> None:
+        sales = pa.table({"sold_on": ["31/01/2026", "02/02/2026"], "amount": [10.0, 20.0]})
+        compare = {
+            "operation": "compare_periods", "date_field": "sold_on", "metric": {"alias": "revenue", "func": "sum", "field_id": "amount"},
+            "current_start": "2026-02-01", "current_end": "2026-02-28", "previous_start": "2026-01-01", "previous_end": "2026-01-31",
+        }
+        with tempfile.TemporaryDirectory() as td:
+            box = _box(td, {"sales": sales})
+            for query in (self.QUERY, compare):
+                out, payload = _run(box, query)
+                self.assertTrue(out.is_error, payload)
+                self.assertIn("None of the 2 values of date_field could be read as a date", payload["safe_message"])
+
 
 class TestComparePeriods(unittest.TestCase):
     def test_the_prompt_example_covers_march_without_the_first_of_april(self) -> None:
@@ -106,6 +183,26 @@ class TestComparePeriods(unittest.TestCase):
             self.assertFalse(out.is_error, payload)
             self.assertEqual(payload["rows"], [[300.0, None]])
 
+    def test_grouped_periods_list_the_groups_active_in_them_largest_first(self) -> None:
+        idle = [f"C{i:04d}" for i in range(1500)]
+        active = {"A1": 5.0, "A2": 50.0, "A3": 20.0, "A4": 1.0, "A5": 0.0}
+        customers = [*idle, *active, "A5"]
+        sold_on = [date(2024, 6, 1)] * len(idle) + [date(2026, 3, 10)] * 4 + [date(2026, 2, 10), date(2025, 3, 3)]
+        amounts = [1.0] * len(idle) + [*active.values(), 7.0]
+        sales = pa.table({"customer": customers, "sold_on": sold_on, "amount": amounts})
+        query = {
+            "operation": "compare_periods", "date_field": "sold_on", "metric": {"alias": "revenue", "func": "sum", "field_id": "amount"},
+            "group_by": ["customer"], "limit": 3,
+            "current_start": "2026-01-01", "current_end": "2026-03-31", "previous_start": "2025-01-01", "previous_end": "2025-03-31",
+        }
+        with tempfile.TemporaryDirectory() as td:
+            out, payload = _run(_box(td, {"sales": sales}, raw_record_egress=True), query)
+            self.assertFalse(out.is_error, payload)
+            self.assertEqual(payload["rows"], [["A2", 50.0, None], ["A3", 20.0, None], ["A1", 5.0, None]])
+            _, every = _run(_box(td, {"sales": sales}, raw_record_egress=True), {**query, "limit": 50})
+            self.assertEqual([r[0] for r in every["rows"]], ["A2", "A3", "A1", "A4", "A5"])
+            self.assertEqual(every["rows"][-1], ["A5", 0.0, 7.0])
+
 
 class TestReconciliationLookup(unittest.TestCase):
     def test_mismatches_come_first_and_are_counted_over_every_key(self) -> None:
@@ -116,20 +213,7 @@ class TestReconciliationLookup(unittest.TestCase):
             "bank": pa.table({"key": keys, "amount": [10.0 - mismatched.get(k, 0.0) for k in keys]}),
         }
         with tempfile.TemporaryDirectory() as td:
-            c = build_container(artifact_root=td)
-            details = []
-            for name, table in tables.items():
-                sink = pa.BufferOutputStream()
-                with pa_ipc.new_stream(sink, table.schema) as writer:
-                    writer.write_table(table)
-                staged = c.artifacts.stage_bytes("job_r", f"{name}.arrow", sink.getvalue().to_pybytes(), "application/octet-stream")
-                c.artifacts.publish_staged("job_r", staged, f"art_r__{name}")
-                columns = [{"name": "key", "type": "string", "nullable": True}, {"name": "amount", "type": "double", "nullable": True}]
-                details.append({"name": name, "row_count": table.num_rows, "columns": columns})
-            snapshot = {"snapshot_id": "snap_r", "table_artifacts": {n: f"art_r__{n}" for n in tables}, "table_details": details}
-            box = AnalyticsToolbox(
-                engine=SnapshotQueryEngine(c.artifacts, SqlGlotQueryCompiler()), snapshot=snapshot, semantics=None, budget=ToolBudget(5, 5), raw_record_egress=True
-            )
+            box = _box(td, tables, raw_record_egress=True)
             query = {
                 "operation": "reconciliation_lookup", "purpose": "p", "left_table_id": "ledger", "right_table_id": "bank",
                 "left_key": "key", "right_key": "key", "left_amount_field": "amount", "right_amount_field": "amount",

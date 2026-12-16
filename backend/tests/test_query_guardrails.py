@@ -135,7 +135,7 @@ class TestComparePeriodBounds(unittest.TestCase):
         compiled = self.compiler.compile(_compare(), SCHEMAS)
         self.assertEqual(
             compiled.parameters,
-            (datetime(2026, 10, 1), datetime(2026, 11, 1), datetime(2026, 9, 1), datetime(2026, 10, 1)),
+            (datetime(2026, 10, 1), datetime(2026, 11, 1), datetime(2026, 9, 1), datetime(2026, 10, 1)) * 2,
         )
         result = DuckDbQueryExecutor().execute_tables(compiled, {"orders": ORDERS}, "snap", "sem")
         current_value, previous_value = result.rows[0]
@@ -155,9 +155,10 @@ class TestComparePeriodBounds(unittest.TestCase):
             {"amount": ORDERS["amount"], "paid_at": [d.isoformat(sep=" ") for d in ORDERS["paid_at"].to_pylist()]}
         )
         compiled = self.compiler.compile(_compare(), schemas)
-        self.assertIn('TRY_CAST("paid_at" AS TIMESTAMP)', compiled.sql)
+        self.assertIn('TRY_CAST("paid_at" AS TIMESTAMPTZ)', compiled.sql)
         result = DuckDbQueryExecutor().execute_tables(compiled, {"orders": text_orders}, "snap", "sem")
-        self.assertEqual(result.rows[0], (700, 300))
+        self.assertEqual(result.columns, ("current_value", "previous_value", "unreadable_dates"))
+        self.assertEqual(result.rows[0], (700, 300, 0))
 
     def test_time_zone_offsets_are_rejected(self) -> None:
         with self.assertRaises(QueryValidationError):
