@@ -1,6 +1,8 @@
 import base64
+import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -115,6 +117,21 @@ class TestPinsFollowNewData(unittest.TestCase):
 
         named = self.client.post(f"{B}/pins/refresh", json={"pin_ids": ["pin_missing"]}).json()
         self.assertEqual(named, {"refreshed": [], "failed": []})
+
+    def test_a_pin_over_the_daily_limit_is_reported_while_the_others_start(self) -> None:
+        orders_v1 = self._import("orders", "1,10\n")["snapshot"]
+        first, second = self._pin(orders_v1["snapshot_id"], auto=False), self._pin(orders_v1["snapshot_id"] + "x", auto=False)
+        self._import("orders", "1,10\n2,20\n")
+        with patch.dict(os.environ, {"WORKSPACE_DAILY_RUN_LIMIT": "3"}):
+            res = self.client.post(f"{B}/pins/refresh", json={"pin_ids": [first["pin_id"], second["pin_id"]]})
+        self.assertEqual(res.status_code, 202, res.text)
+        body = res.json()
+        (started,), (refused,) = body["refreshed"], body["failed"]
+        self.assertEqual({started["pin_id"], refused["pin_id"]}, {first["pin_id"], second["pin_id"]})
+        self.assertIn("daily limit of 3 questions", refused["detail"])
+        pins = {p["pin_id"]: p for p in self.client.get(f"{B}/pins").json()["pins"]}
+        self.assertEqual(pins[started["pin_id"]]["latest_run_id"], started["refresh_run_id"])
+        self.assertIsNone(pins[refused["pin_id"]]["latest_run_id"])
 
     def test_rename_pin_updates_title(self) -> None:
         orders = self._import("orders", "1,10\n")["snapshot"]
