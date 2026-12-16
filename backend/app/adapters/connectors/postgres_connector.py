@@ -1,11 +1,11 @@
 import hashlib
 from typing import Any, Callable, Iterable
 
-import pyarrow as pa
 
 from app.domain.limits import DEFAULT_DATA_LIMITS, VERSION_STRING_CHARS
 from app.adapters.connectors.destination_policy import DestinationPolicy, validate_and_resolve_host
 from app.adapters.connectors.tls import ca_file, ca_pem_from, tls_mode_for
+from app.adapters.connectors.row_values import rows_to_table
 from app.adapters.parsers.registry import serialize_arrow_ipc_checked
 from app.application.ports.clock import Clock
 from app.application.ports.connectors import (
@@ -180,14 +180,8 @@ class PostgresConnector:
                         if len(rows) > request.limits.max_rows_per_dataset:
                             raise LimitExceededError(f"Table {full_name} exceeds max_rows_per_dataset")
 
-                        arrow_table = pa.table(
-                            {c: pa.array([r[i] for r in rows]) for i, c in enumerate(req_cols)}
-                        )
+                        arrow_table, col_schemas = rows_to_table(req_cols, rows)
                         ipc_bytes = serialize_arrow_ipc_checked(arrow_table, request.limits, total_bytes)
-                        col_schemas = tuple(
-                            ColumnSchema(name=f.name, arrow_type=str(f.type), nullable=f.nullable)
-                            for f in arrow_table.schema
-                        )
                         batches.append(
                             ExtractionBatch(
                                 table_name=full_name,

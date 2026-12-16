@@ -47,6 +47,8 @@ Setup references: [Airtable personal access tokens](https://support.airtable.com
 4. Import them into one immutable snapshot. Credentials are cleared from the page afterwards.
 5. Review the proposed metric definitions and approve them. Ask only accepts approved snapshots (the API returns 409 for an unapproved one).
 
+PostgreSQL, MySQL and SQLite columns are typed from their values: UUIDs, network addresses and JSON objects are stored as text, NaN or infinite decimals and MySQL `0000-00-00` dates are left empty, and a column whose values can't share one type (an INTEGER column holding `N/A`) is kept as text. Each case adds a note to the column. BigQuery JSON fields are stored as JSON text.
+
 Each extraction creates one snapshot. Imports from different sources remain separate, and an Ask run selects one snapshot ID. There is no automatic cross-source join. Source IDs are namespaced by workspace so a source pointer cannot be reused to update a different workspace's record.
 
 ## Current maturity

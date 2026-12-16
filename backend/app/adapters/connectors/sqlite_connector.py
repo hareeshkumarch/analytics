@@ -6,8 +6,8 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-import pyarrow as pa
 
+from app.adapters.connectors.row_values import rows_to_table
 from app.adapters.parsers.registry import serialize_arrow_ipc_checked
 from app.application.ports.clock import Clock
 from app.application.ports.connectors import (
@@ -175,16 +175,8 @@ class UploadedSqliteConnector:
                 rows = cur.fetchmany(request.limits.max_rows_per_dataset + 1)
                 if len(rows) > request.limits.max_rows_per_dataset:
                     raise LimitExceededError(f"Table {tname} exceeds max_rows_per_dataset")
-                col_dict = {
-                    col: pa.array([row[i] for row in rows])
-                    for i, col in enumerate(col_names)
-                }
-                arrow_table = pa.table(col_dict)
+                arrow_table, col_schemas = rows_to_table(col_names, rows)
                 ipc_bytes = serialize_arrow_ipc_checked(arrow_table, request.limits, total_bytes)
-                col_schemas = tuple(
-                    ColumnSchema(name=f.name, arrow_type=str(f.type), nullable=f.nullable)
-                    for f in arrow_table.schema
-                )
                 batches.append(
                     ExtractionBatch(
                         table_name=tname,
