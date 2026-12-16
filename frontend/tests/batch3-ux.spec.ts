@@ -222,9 +222,12 @@ test("dashboard supports rename, in-place rerun, and export; usage decouples mod
       return route.fulfill({
         json: {
           workspace_id: "default",
-          run_count: 1,
-          matched_count: 1,
-          runs: [{ run_id: "run_1", question: "Sales?", status: "completed", mode: "quick", total_tokens: 100, total_cost_usd: "0.01", used_attempts: 1, incomplete: false, created_at: new Date().toISOString() }],
+          run_count: 2,
+          matched_count: 2,
+          runs: [
+            { run_id: "run_1", question: "Sales?", status: "completed", mode: "quick", total_tokens: 100, total_cost_usd: "0.01", used_attempts: 1, incomplete: false, created_at: new Date().toISOString() },
+            { run_id: "run_0", question: "", status: "deleted", mode: "quick", total_tokens: 50, total_cost_usd: "0.02", used_attempts: 1, incomplete: false, created_at: new Date().toISOString() },
+          ],
           buckets: [{ start: new Date().toISOString(), runs: 1, tokens: 100, cost_usd: "0.01" }],
           models: [{ provider_id: "openai", model_id: "gpt-4o", calls: 3, total_tokens: 100, total_cost_usd: "0.01", cost_unknown: false, avg_latency_ms: 500 }],
           tools: [],
@@ -261,6 +264,9 @@ test("dashboard supports rename, in-place rerun, and export; usage decouples mod
 
   await page.goto("/usage");
   await expect(page.locator("section[aria-labelledby='usage-chart'] .recharts-bar-rectangle")).toHaveCount(7);
+  await expect(page.getByText("Deleted question")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Deleted question" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Sales?" })).toBeVisible();
   const modelGroup = page.getByRole("region", { name: "By model" });
   await expect(modelGroup.getByRole("group", { name: "Model metric" })).toBeVisible();
   await modelGroup.getByRole("group", { name: "Model metric" }).getByRole("button", { name: "Cost" }).click();

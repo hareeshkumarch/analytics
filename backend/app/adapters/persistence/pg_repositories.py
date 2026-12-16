@@ -322,7 +322,7 @@ class PgRunRepository:
     def get_run(self, run_id: str) -> dict[str, Any] | None:
         with self._sf() as db:
             row = db.get(RunRow, run_id)
-            if not row:
+            if not row or row.status == RunStatus.DELETED.value:
                 return None
             ans = row.answer_json or {}
             state = row.orchestration_json or {}
@@ -355,7 +355,7 @@ class PgRunRepository:
         since: datetime | None = None,
     ) -> list[dict[str, Any]]:
         with self._sf() as db:
-            stmt = select(RunRow).where(RunRow.workspace_id == workspace_id)
+            stmt = select(RunRow).where(RunRow.workspace_id == workspace_id, RunRow.status != RunStatus.DELETED.value)
             if before is not None:
                 stmt = stmt.where(RunRow.created_at < before)
             if since is not None:
@@ -395,9 +395,9 @@ class PgRunRepository:
         with self._sf() as db:
             with db.begin():
                 run = db.get(RunRow, run_id, with_for_update=True)
-                if run is None or run.workspace_id != workspace_id:
+                if run is None or run.workspace_id != workspace_id or run.status == RunStatus.DELETED.value:
                     return False
-                for model in (BudgetReservationRow, RunEventRow, RunEvidenceRow, RunTaskRow):
+                for model in (RunEventRow, RunEvidenceRow, RunTaskRow):
                     db.execute(delete(model).where(model.run_id == run_id))
                 db.execute(delete(PinRow).where(PinRow.workspace_id == workspace_id, PinRow.run_id == run_id))
                 checkpoint_tables = {"checkpoint_writes", "checkpoint_blobs", "checkpoints"} & set(
@@ -408,7 +408,11 @@ class PgRunRepository:
                         text(f"DELETE FROM {table} WHERE thread_id = :graph OR thread_id LIKE :tasks"),
                         {"graph": f"run:{run_id}", "tasks": f"{run_id}:%"},
                     )
-                db.delete(run)
+                # The run stays as a tombstone with its budget rows, so its spend still counts toward caps and usage.
+                run.status = RunStatus.DELETED.value
+                run.question = None
+                run.answer_json = None
+                run.orchestration_json = {}
                 return True
 
     def conversation_turns(
@@ -566,7 +570,7 @@ class PgRunRepository:
         if not run_ids:
             return {}
         with self._sf() as db:
-            rows = db.scalars(select(RunRow).where(RunRow.run_id.in_(run_ids))).all()
+            rows = db.scalars(select(RunRow).where(RunRow.run_id.in_(run_ids), RunRow.status != RunStatus.DELETED.value)).all()
             return {
                 row.run_id: {
                     "run_id": row.run_id,

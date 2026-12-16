@@ -54,6 +54,7 @@ const STATUS_OPTIONS: RichOption[] = [
   { value: "queued", label: "Queued", sublabel: "Waiting for a free slot", icon: statusDot("bg-warn-dot") },
   { value: "failed", label: "Failed", sublabel: "Stopped with an error", icon: statusDot("bg-err-dot") },
   { value: "cancelled", label: "Cancelled", sublabel: "Stopped by someone", icon: statusDot("bg-secondary") },
+  { value: "deleted", label: "Deleted", sublabel: "Removed, but its cost still counts", icon: statusDot("bg-secondary") },
 ];
 
 const MODE_OPTIONS: RichOption[] = [
@@ -719,9 +720,13 @@ export function UsageView() {
                           <td data-stack-lead="" className="max-w-[320px] px-3.5 py-3">
                             <div className="flex items-start justify-between gap-4">
                               {/* The touch area is an invisible edge, so the row keeps the text's own height. */}
-                              <Link href={`/ask?run=${encodeURIComponent(r.run_id)}`} className="group relative block min-w-0 before:absolute before:inset-x-0 before:-inset-y-[13px] before:content-['']" title={r.question ?? undefined}>
-                                <span className="text-ink underline decoration-border underline-offset-4 group-hover:decoration-ink">{shortQuestion(r.question)}</span>
-                              </Link>
+                              {status === "deleted" ? (
+                                <span className="min-w-0 text-secondary">Deleted question</span>
+                              ) : (
+                                <Link href={`/ask?run=${encodeURIComponent(r.run_id)}`} className="group relative block min-w-0 before:absolute before:inset-x-0 before:-inset-y-[13px] before:content-['']" title={r.question ?? undefined}>
+                                  <span className="text-ink underline decoration-border underline-offset-4 group-hover:decoration-ink">{shortQuestion(r.question)}</span>
+                                </Link>
+                              )}
                               <span className="table-stack-only shrink-0 pr-2 tabular-nums text-ink">{costShown}</span>
                             </div>
                             {r.error && <span className="mt-0.5 line-clamp-1 block text-xs text-err">Failed: see the run for details</span>}
