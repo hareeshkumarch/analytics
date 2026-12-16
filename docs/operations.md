@@ -25,6 +25,12 @@ The `Evaluation` workflow runs the corpus nightly, on demand, and on pull reques
 ## Dependency security
 The `Security` workflow runs on every push and pull request and weekly. It fails when `pip-audit` finds a known vulnerability in `backend/requirements.lock` or `requirements-dev.lock`, or `npm audit` finds a high or critical one in the frontend's production dependencies, and uploads CycloneDX SBOMs for both as the `sbom` artifact. To fix a finding, raise the pin in `backend/pyproject.toml` or `frontend/package.json` and run `make lock`.
 
+A finding that has no fixed release yet can be accepted with `--ignore-vuln` in the workflow, only with its reason and a date to look again recorded here. The frontend's `npm ci` is its own step, so one failing audit doesn't stop the other audit or the SBOMs.
+
+| Advisory | Package | Why it is accepted | Review by |
+|---|---|---|---|
+| PYSEC-2026-4403, -4404, -4405, -4406 | orjson 3.13.0 (no fixed release as of 2026-12-16) | A required dependency of langsmith, langgraph-sdk and langgraph-checkpoint-postgres; the app never imports it. The `PostgresSaver` checkpointer and its serializer don't call it, the LangGraph Postgres store that does is unused, and langsmith only calls it to send traces, which needs LangSmith tracing turned on: keep `LANGSMITH_TRACING` and `LANGCHAIN_TRACING_V2` unset. A run of the whole backend test suite made no orjson call. | 2027-01-15, or as soon as orjson publishes a fix: then raise the pin, run `make lock` and drop the ignores |
+
 ## Backup & Restore
 - Backup PostgreSQL + published artifacts: `make backup-dev`
 - Restore from backup directory: `make restore-dev BACKUP_DIR=./backups/<timestamp>`
