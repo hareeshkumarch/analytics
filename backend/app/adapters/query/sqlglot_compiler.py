@@ -95,7 +95,7 @@ def _is_temporal(schema: TableSchema, field_id: str) -> bool:
     return bool(_TEMPORAL_TYPE.match(_arrow_type(schema, field_id)))
 
 
-def validate_sql_ast(sql: str) -> None:
+def validate_sql_ast(sql: str) -> Any:
     try:
         import sqlglot
         from sqlglot import exp
@@ -136,6 +136,7 @@ def validate_sql_ast(sql: str) -> None:
             tdb = (node.db or "").lower()
             if tname in _FORBIDDEN_TABLES or tdb in _FORBIDDEN_TABLES or tname.startswith("duckdb_"):
                 raise SecurityPolicyError(f"Forbidden system catalog table: {tname}")
+    return root
 
 
 def _parse_bound(value: str, label: str) -> date | datetime:
@@ -492,6 +493,23 @@ class SqlGlotQueryCompiler:
             r_key = self._validate_field(ir.right_table_id, ir.right_key, schemas, table_arg="right_table_id")
             l_amt = self._validate_field(ir.left_table_id, ir.left_amount_field, schemas, table_arg="left_table_id")
             r_amt = self._validate_field(ir.right_table_id, ir.right_amount_field, schemas, table_arg="right_table_id")
+            for arg, table_id, field_id in (
+                ("left_amount_field", ir.left_table_id, ir.left_amount_field),
+                ("right_amount_field", ir.right_table_id, ir.right_amount_field),
+            ):
+                if not _is_numeric(schemas[table_id], field_id):
+                    raise QueryValidationError(
+                        f"{arg} {field_id!r} is {_arrow_type(schemas[table_id], field_id)}, not a number; "
+                        "reconcile on a numeric amount column.",
+                        failed_fields=(arg,),
+                    )
+            left_key_type = _arrow_type(schemas[ir.left_table_id], ir.left_key)
+            right_key_type = _arrow_type(schemas[ir.right_table_id], ir.right_key)
+            both_numeric = _is_numeric(schemas[ir.left_table_id], ir.left_key) and _is_numeric(schemas[ir.right_table_id], ir.right_key)
+            if left_key_type != right_key_type and not both_numeric:
+                l_key_expr, r_key_expr = f"CAST({l_key} AS VARCHAR)", f"CAST({r_key} AS VARCHAR)"
+            else:
+                l_key_expr, r_key_expr = l_key, r_key
             left_cols = {c.name for c in schemas[ir.left_table_id].columns}
             right_cols = {c.name for c in schemas[ir.right_table_id].columns}
             unknown = [f.field_id for f in ir.filters if f.field_id not in left_cols | right_cols]
@@ -507,19 +525,19 @@ class SqlGlotQueryCompiler:
                 ir.right_table_id, tuple(f for f in ir.filters if f.field_id in right_cols), schemas, params
             )
             sql = (
-                f"WITH __rec AS (SELECT COALESCE(l.{l_key}, r.{r_key}) AS match_key, "
+                f"WITH __rec AS (SELECT COALESCE(l.__key, r.__key) AS match_key, "
                 f"COALESCE(l.left_total, 0) AS left_total, "
                 f"COALESCE(r.right_total, 0) AS right_total, "
                 f"(COALESCE(l.left_total, 0) - COALESCE(r.right_total, 0)) AS variance "
-                f"FROM (SELECT {l_key}, SUM({l_amt}) AS left_total FROM {l_tbl}{l_where} GROUP BY {l_key}) l "
-                f"FULL OUTER JOIN (SELECT {r_key}, SUM({r_amt}) AS right_total FROM {r_tbl}{r_where} GROUP BY {r_key}) r "
-                f"ON l.{l_key} = r.{r_key}) "
+                f"FROM (SELECT {l_key_expr} AS __key, SUM({l_amt}) AS left_total FROM {l_tbl}{l_where} GROUP BY 1) l "
+                f"FULL OUTER JOIN (SELECT {r_key_expr} AS __key, SUM({r_amt}) AS right_total FROM {r_tbl}{r_where} GROUP BY 1) r "
+                f"ON l.__key = r.__key) "
                 f"SELECT match_key, left_total, right_total, variance, "
                 f"SUM(CASE WHEN variance <> 0 THEN 1 ELSE 0 END) OVER () AS mismatched_keys, "
                 f"COUNT(*) OVER () AS keys_compared "
                 f"FROM __rec ORDER BY ABS(variance) DESC, match_key NULLS LAST LIMIT {limit}"
             )
-            template_name = "reconciliation_lookup_v2"
+            template_name = "reconciliation_lookup_v3"
 
         elif isinstance(ir, TrendQueryIR):
             tbl_sql = _quote_ident(ir.table_id)
@@ -610,7 +628,15 @@ class SqlGlotQueryCompiler:
         else:
             raise QueryValidationError(f"Unsupported QueryIR type: {type(ir).__name__}")
 
-        validate_sql_ast(sql)
+        root = validate_sql_ast(sql)
+        names = [name.casefold() for name in root.named_selects]
+        repeated = next((name for name in names if names.count(name) > 1), None)
+        if repeated is not None:
+            raise QueryValidationError(
+                f"The query would return two columns named {repeated!r}. Give each metric an alias that differs "
+                "from the other metrics and from the group_by and dimension columns.",
+                failed_fields=tuple(k for k in ("metrics", "metric", "group_by", "dimension_field") if hasattr(ir, k)),
+            )
         return CompiledQuery(
             sql=sql,
             parameters=tuple(params),

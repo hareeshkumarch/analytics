@@ -405,7 +405,7 @@ def _json_number(value: Any) -> Any:
 
 def _plain(number: Decimal) -> str:
     try:
-        number = number.quantize(Decimal("1e-10"))
+        number = number.quantize(Decimal(1).scaleb(min(-10, number.adjusted() - 9)))
     except InvalidOperation:
         pass
     text = format(number.normalize(), "f")

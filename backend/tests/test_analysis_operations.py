@@ -245,6 +245,63 @@ class TestReconciliationLookup(unittest.TestCase):
             self.assertEqual([(r[0], r[3]) for r in payload["rows"][:4]], [("K02999", 40.0), ("K00007", 5.0), ("K01500", -2.0), ("K00000", 0.0)])
             self.assertEqual((payload["rows"][0][4], payload["rows"][0][5]), (3, 3000))
 
+    def _reconcile(self, td: str, ledger: pa.Table, bank: pa.Table) -> tuple[Any, dict]:
+        box = _box(td, {"ledger": ledger, "bank": bank}, raw_record_egress=True)
+        query = {
+            "operation": "reconciliation_lookup", "purpose": "p", "left_table_id": "ledger", "right_table_id": "bank",
+            "left_key": "key", "right_key": "key", "left_amount_field": "amount", "right_amount_field": "amount",
+        }
+        out = box.execute(ToolCallResult("c", "run_query_ir", query))
+        return out, json.loads(out.content)
+
+    def test_a_text_amount_is_refused_as_an_invalid_argument(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out, payload = self._reconcile(
+                td, pa.table({"key": ["a"], "amount": ["10"]}), pa.table({"key": ["a"], "amount": [10.0]})
+            )
+            self.assertTrue(out.is_error)
+            self.assertEqual((payload["code"], payload["failed_fields"]), ("INVALID_ARGUMENT", ["left_amount_field"]))
+            self.assertNotIn("Binder", payload["safe_message"])
+
+    def test_a_number_key_matches_the_same_key_stored_as_text(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out, payload = self._reconcile(
+                td, pa.table({"key": [1, 2], "amount": [10.0, 5.0]}), pa.table({"key": ["1", "3"], "amount": [10.0, 7.0]})
+            )
+            self.assertFalse(out.is_error, payload)
+            self.assertEqual(
+                sorted(tuple(r[:4]) for r in payload["rows"]), [("1", 10.0, 10.0, 0.0), ("2", 5.0, 0.0, 5.0), ("3", 0.0, 7.0, -7.0)]
+            )
+
+
+class TestOutputColumnNames(unittest.TestCase):
+    def test_metric_aliases_that_collide_are_refused(self) -> None:
+        cases = [
+            {"metrics": [{"alias": "region", "func": "sum", "field_id": "amount"}], "group_by": ["region"]},
+            {"metrics": [{"alias": "total", "func": "sum", "field_id": "amount"}, {"alias": "Total", "func": "max", "field_id": "amount"}]},
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            box = _toolbox(td)
+            for query in cases:
+                out, payload = _run(box, {"operation": "aggregate", **query})
+                self.assertTrue(out.is_error, query)
+                self.assertEqual(payload["code"], "INVALID_ARGUMENT")
+                self.assertIn("metrics", payload["failed_fields"])
+                self.assertIn("two columns named", payload["safe_message"])
+
+
+class TestCalculatePrecision(unittest.TestCase):
+    def test_a_tiny_result_keeps_its_significant_digits(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            box = _box(td, {"sales": pa.table({"region": ["north", "south"], "amount": [4e-11, 1.0]})})
+            _, totals = _run(box, {
+                "operation": "aggregate", "metrics": [{"alias": "total", "func": "sum", "field_id": "amount"}],
+                "group_by": ["region"], "order_by": [{"field_id": "region", "direction": "asc"}],
+            })
+            ref = {"evidence_id": totals["evidence_id"], "row": 0, "column": "total"}
+            out = box.execute(ToolCallResult("c", "calculate", {"operation": "sum", "purpose": "p", "values": [ref]}))
+            self.assertFalse(out.is_error, out.content)
+            self.assertEqual(json.loads(out.content)["result"], "0.00000000004")
 
 class TestPercentiles(unittest.TestCase):
     def test_overall_and_per_group(self) -> None:
