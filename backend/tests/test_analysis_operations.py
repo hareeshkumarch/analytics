@@ -1,6 +1,7 @@
 """The trend, percentiles and outliers query operations, run against real data in DuckDB."""
 
 import json
+import re
 import tempfile
 import unittest
 from datetime import date
@@ -11,7 +12,7 @@ import pyarrow.ipc as pa_ipc
 from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.application.ports.providers import ToolCallResult
-from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
+from app.application.services.analytics_tools import RUN_QUERY_TOOL, AnalyticsToolbox, ToolBudget
 from app.application.services.charts import build_answer_charts
 from app.bootstrap.container import build_container
 from app.domain.query_ir import QueryIRParseError, parse_query_ir
@@ -87,6 +88,23 @@ class TestTrend(unittest.TestCase):
             with self.assertRaises(QueryIRParseError) as ctx:
                 parse_query_ir({"purpose": "p", "table_id": "sales", **self.QUERY, **bad})
             self.assertEqual(ctx.exception.failed_fields, (field,))
+
+
+class TestComparePeriods(unittest.TestCase):
+    def test_the_prompt_example_covers_march_without_the_first_of_april(self) -> None:
+        match = re.search(r"Example, this March against last March: (\{.*?\})\n", RUN_QUERY_TOOL.description)
+        assert match is not None
+        example = json.loads(match.group(1))
+        query = {
+            **{k: v for k, v in example.items() if k.endswith(("_start", "_end"))},
+            "operation": "compare_periods",
+            "date_field": "sold_on",
+            "metric": {"alias": "revenue", "func": "sum", "field_id": "amount"},
+        }
+        with tempfile.TemporaryDirectory() as td:
+            out, payload = _run(_toolbox(td), query)
+            self.assertFalse(out.is_error, payload)
+            self.assertEqual(payload["rows"], [[300.0, None]])
 
 
 class TestPercentiles(unittest.TestCase):

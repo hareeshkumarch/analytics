@@ -53,7 +53,7 @@ class TestQueryValidation(unittest.TestCase):
         compare = {
             "operation": "compare_periods", "purpose": "p", "table_id": "orders", "date_field": "d",
             "metric": {"alias": "v", "func": "sum", "field_id": "amount"},
-            "current_start": "2026-03-01", "current_end": "2026-04-01", "previous_start": "2025-03-01", "previous_end": "2025-04-01",
+            "current_start": "2026-03-01", "current_end": "2026-03-31", "previous_start": "2025-03-01", "previous_end": "2025-03-31",
         }
         with self.assertRaises(QueryIRParseError) as ctx:
             parse_query_ir({**compare, "order_by": [{"field_id": "v", "direction": "desc"}]})

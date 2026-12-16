@@ -197,10 +197,10 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
             "items": {"type": "number"},
             "description": "percentiles only: up to 5 values between 0 and 1; default [0.25, 0.5, 0.75, 0.9].",
         },
-        "current_start": {"type": "string", "description": "ISO date, compare_periods only."},
-        "current_end": {"type": "string", "description": "ISO date, compare_periods only."},
-        "previous_start": {"type": "string", "description": "ISO date, compare_periods only."},
-        "previous_end": {"type": "string", "description": "ISO date, compare_periods only."},
+        "current_start": {"type": "string", "description": "ISO date, compare_periods only: the first day included."},
+        "current_end": {"type": "string", "description": "ISO date, compare_periods only: the last day included (March ends 2026-03-31)."},
+        "previous_start": {"type": "string", "description": "ISO date, compare_periods only: the first day included."},
+        "previous_end": {"type": "string", "description": "ISO date, compare_periods only: the last day included."},
         "dimension_field": {"type": "string", "description": "contribution_breakdown only."},
         "field_id": {"type": "string", "description": "distribution, percentiles and outliers."},
         "buckets": {"type": "integer", "description": f"distribution only, 1-{MAX_BUCKETS}."},
@@ -257,7 +257,8 @@ RUN_QUERY_TOOL = ToolDefinition(
         "Example, this March against last March: "
         '{"operation": "compare_periods", "purpose": "March revenue year on year", "table_id": "orders", '
         '"date_field": "order_date", "metric": {"alias": "revenue", "func": "sum", "field_id": "amount"}, '
-        '"current_start": "2026-03-01", "current_end": "2026-04-01", "previous_start": "2025-03-01", "previous_end": "2025-04-01"}\n'
+        '"current_start": "2026-03-01", "current_end": "2026-03-31", "previous_start": "2025-03-01", "previous_end": "2025-03-31"}\n'
+        "compare_periods start and end dates are both inclusive: a date-only end covers that whole day.\n"
         "Example, monthly revenue with a 3-month moving average and month-on-month growth: "
         '{"operation": "trend", "purpose": "Monthly revenue trend", "table_id": "orders", "date_field": "order_date", '
         '"metric": {"alias": "revenue", "func": "sum", "field_id": "amount"}, "grain": "month", "window": 3}'
