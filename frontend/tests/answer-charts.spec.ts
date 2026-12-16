@@ -25,11 +25,11 @@ const RUN = {
   },
 };
 
-async function mockApi(page: Page, exports: string[]) {
+async function mockApi(page: Page, exports: string[], run: typeof RUN = RUN) {
   await page.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url());
     const method = route.request().method();
-    if (url.pathname.endsWith("/runs")) return route.fulfill({ json: { runs: [RUN], next_before: null } });
+    if (url.pathname.endsWith("/runs")) return route.fulfill({ json: { runs: [run], next_before: null } });
     if (url.pathname.endsWith("/pins")) {
       return route.fulfill({ json: { pins: [{ pin_id: "pin_1", title: "Sales by region", question_text: "Sales by region", run_id: RUN.run_id, version: 1, created_at: RUN.created_at, shown_run: { ...RUN, workspace_id: "default" }, latest_run_status: null, snapshot: null, newer_version: null }] } });
     }
@@ -72,4 +72,22 @@ test("pinned answers show their first chart on the dashboard", async ({ page }) 
   await mockApi(page, []);
   await page.goto("/dashboard");
   await expect(page.getByRole("figure").getByText("Total amount by region")).toBeVisible();
+});
+
+test("a weekly trend is drawn with one point per week", async ({ page }) => {
+  const weeks = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2026, 0, 5 + 7 * i)).toISOString().slice(0, 10));
+  const chart = {
+    ...RUN.answer.charts[0],
+    chart_id: "chart_weekly",
+    chart_type: "line",
+    title: "Weekly revenue",
+    x_field: "period",
+    y_fields: ["revenue", "moving_average"],
+    rows: weeks.map((week, i) => [week, 100 + i, 100 + i]),
+  };
+  await mockApi(page, [], { ...RUN, answer: { ...RUN.answer, charts: [chart] } });
+  await page.goto(`/ask?run=${RUN.run_id}`);
+  const figure = page.getByRole("region", { name: "Answer" }).getByRole("figure");
+  await expect(figure.getByRole("img", { name: /12 points/ })).toBeVisible();
+  await expect(figure.locator(".recharts-line-dots circle")).toHaveCount(24);
 });

@@ -57,13 +57,27 @@ export function dateFormats(unit: DateUnit, labels: string[]) {
 }
 
 const MAX_FILLED_DAYS = 120;
+const DAY_MS = 86_400_000;
+
+function dayGaps(labels: string[]): number[] {
+  const times = [...new Set(labels)].sort().map((label) => parseIsoDate(label).getTime());
+  return times.slice(1).map((time, i) => Math.round((time - times[i]) / DAY_MS));
+}
+
+export function periodUnit(labels: string[]): DateUnit | null {
+  const unit = dateUnit(labels);
+  if (unit !== "day" || labels.length < 2 || !labels.every((label) => label.endsWith("-01"))) return unit;
+  return dayGaps(labels).every((gap) => gap >= 28) ? "month" : unit;
+}
 
 /**
  * Daily points with every missing day in between added as an empty point, so a gap shows as a gap instead of the
- * neighbours closing up. Left as they are when the span is long or the labels aren't days.
+ * neighbours closing up. Left as they are when the span is long, the labels aren't days, or no two points are a day
+ * apart (weekly, monthly or quarterly periods, which arrive labelled by their first day).
  */
 export function fillMissingDays<T extends { label: string }>(points: T[], empty: (label: string) => T): T[] {
   if (points.length < 2 || dateUnit(points.map((p) => p.label)) !== "day") return points;
+  if (!dayGaps(points.map((p) => p.label)).includes(1)) return points;
   const byLabel = new Map(points.map((p) => [p.label, p]));
   const sorted = [...byLabel.keys()].sort();
   const start = parseIsoDate(sorted[0]);

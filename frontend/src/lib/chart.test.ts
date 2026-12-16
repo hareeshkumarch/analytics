@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { columnCurrency, columnTitle, dateUnit, fillMissingDays, niceTicks, parseIsoDate, tickDomain } from "./chart";
+import { columnCurrency, columnTitle, dateUnit, fillMissingDays, niceTicks, parseIsoDate, periodUnit, tickDomain } from "./chart";
 
 describe("niceTicks", () => {
   it("steps in round numbers from zero", () => {
@@ -40,6 +40,25 @@ describe("dates on a chart axis", () => {
       "2026-10-03:null",
       "2026-10-04:1",
     ]);
+  });
+
+  it("leaves weekly, monthly and quarterly periods as they are", () => {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const weeks = Array.from({ length: 12 }, (_, i) => {
+      const d = new Date(2026, 0, 5 + 7 * i);
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    });
+    const months = ["2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01"];
+    const quarters = ["2025-10-01", "2026-01-01", "2026-04-01"];
+    for (const labels of [weeks, months, quarters]) {
+      const points = labels.map((label) => ({ label, v: 1 as number | null }));
+      expect(fillMissingDays(points, (label) => ({ label, v: null }))).toEqual(points);
+    }
+    expect(periodUnit(months)).toBe("month");
+    expect(periodUnit(quarters)).toBe("month");
+    expect(periodUnit(weeks)).toBe("day");
+    expect(periodUnit(["2026-10-01", "2026-10-02"])).toBe("day");
+    expect(dateUnit(months)).toBe("day");
   });
 });
 
