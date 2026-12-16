@@ -3,7 +3,7 @@ from typing import Any
 
 import pyarrow as pa
 
-from app.adapters.parsers.inference import infer_column
+from app.adapters.parsers.inference import infer_column, with_clean_names
 from app.adapters.parsers.registry import ParsedTable, serialize_arrow_ipc_checked
 from app.domain.errors import LimitExceededError, ValidationError
 from app.domain.limits import DataLimits
@@ -49,7 +49,8 @@ def _column(name: str, values: list[Any]) -> tuple[pa.Array, ColumnSchema]:
 
 def _table(columns: dict[str, list[Any]]) -> tuple[pa.Table, tuple[ColumnSchema, ...]]:
     built = [_column(name, values) for name, values in columns.items()]
-    return pa.table({schema.name: array for array, schema in built}), tuple(schema for _, schema in built)
+    table = pa.Table.from_arrays([array for array, _ in built], names=[schema.name for _, schema in built])
+    return with_clean_names(table, [schema for _, schema in built])
 
 
 def _loads(text: str, where: str) -> Any:

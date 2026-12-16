@@ -5,6 +5,7 @@ from typing import Any, Callable, Iterable
 import pyarrow as pa
 
 from app.domain.limits import DEFAULT_DATA_LIMITS
+from app.adapters.parsers.inference import with_clean_table_names
 from app.adapters.parsers.registry import serialize_arrow_ipc_checked
 from app.application.ports.clock import Clock
 from app.application.ports.connectors import (
@@ -281,6 +282,7 @@ class BigQueryConnector:
                     f"Could not read BigQuery table {full_name!r}.",
                     remediation="Check dataset permissions, table location, and that the table still exists.",
                 ) from exc
+            arrow_table = with_clean_table_names(arrow_table)
             ipc_bytes = serialize_arrow_ipc_checked(arrow_table, request.limits, total_bytes)
             columns = tuple(
                 ColumnSchema(name=field.name, arrow_type=str(field.type), nullable=field.nullable)

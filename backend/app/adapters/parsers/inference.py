@@ -1,5 +1,6 @@
 import re
 import unicodedata
+from dataclasses import replace
 from datetime import datetime, time
 from decimal import Decimal
 from typing import Any, Callable, NamedTuple, Sequence, TypeVar
@@ -270,19 +271,30 @@ def clean_column_names(headers: Sequence[Any]) -> list[str]:
 
     Column names reach the model in the schema it reads, so a header row can't carry a paragraph of instructions.
     Duplicates get the first free "_2", "_3"... suffix, checked against every name so far ("a,a,a_2" gives
-    a, a_2, a_2_2 rather than two columns called a_2, one of which a table would silently drop)."""
+    a, a_2, a_2_2 rather than two columns called a_2, one of which a table would silently drop). Names are compared
+    ignoring case, as DuckDB resolves them: "Amount" and "amount" become Amount and amount_2."""
     names: list[str] = []
     taken: set[str] = set()
     for index, raw in enumerate(headers):
         base = clean_label(raw) or f"column_{index + 1}"
         name, n = base, 1
-        while name in taken:
+        while name.casefold() in taken:
             n += 1
             suffix = f"_{n}"
             name = base[: MAX_COLUMN_NAME_CHARS - len(suffix)] + suffix
-        taken.add(name)
+        taken.add(name.casefold())
         names.append(name)
     return names
+
+
+def with_clean_names(table: pa.Table, columns: Sequence[ColumnSchema]) -> tuple[pa.Table, tuple[ColumnSchema, ...]]:
+    """clean_column_names applied to a table read from a typed source, keeping each column's schema details."""
+    names = clean_column_names(table.column_names)
+    return table.rename_columns(names), tuple(replace(column, name=name) for column, name in zip(columns, names))
+
+
+def with_clean_table_names(table: pa.Table) -> pa.Table:
+    return table.rename_columns(clean_column_names(table.column_names))
 
 
 def infer_table(

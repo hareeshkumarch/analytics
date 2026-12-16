@@ -9,6 +9,7 @@ from typing import Any
 
 import pyarrow as pa
 
+from app.adapters.parsers.inference import clean_column_names
 from app.domain.models import ColumnSchema
 
 MIXED_TYPES_NOTE = "Values in this column have different types (for example numbers and text), so it was kept as text."
@@ -67,7 +68,7 @@ def database_column(values: Sequence[Any]) -> tuple[pa.Array, str | None]:
 def rows_to_table(column_names: Sequence[str], rows: Sequence[Sequence[Any]]) -> tuple[pa.Table, tuple[ColumnSchema, ...]]:
     arrays: dict[str, pa.Array] = {}
     schemas: list[ColumnSchema] = []
-    for index, name in enumerate(column_names):
+    for index, name in enumerate(clean_column_names(column_names)):
         array, note = database_column([row[index] for row in rows])
         arrays[name] = array
         schemas.append(ColumnSchema(name=name, arrow_type=str(array.type), nullable=True, note=note))

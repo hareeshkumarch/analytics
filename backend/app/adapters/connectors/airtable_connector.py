@@ -9,6 +9,7 @@ import httpx
 import pyarrow as pa
 
 from app.domain.limits import DEFAULT_DATA_LIMITS
+from app.adapters.parsers.inference import with_clean_table_names
 from app.adapters.parsers.registry import serialize_arrow_ipc_checked
 from app.application.ports.clock import Clock
 from app.application.ports.connectors import (
@@ -247,6 +248,7 @@ class AirtableConnector:
                 if columns
                 else pa.table({"_empty": pa.array([None] * len(records), type=pa.null())})
             )
+            arrow_table = with_clean_table_names(arrow_table)
             ipc_bytes = serialize_arrow_ipc_checked(arrow_table, request.limits, total_bytes)
             col_schemas = tuple(
                 ColumnSchema(name=column.name, arrow_type=str(column.type), nullable=True)
