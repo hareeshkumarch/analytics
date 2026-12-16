@@ -153,31 +153,6 @@ def _read_capped(resp: httpx.Response, limits: DataLimits, deadline: float) -> b
     return b"".join(chunks)
 
 
-def _check_deadline(deadline: float, limits: DataLimits) -> None:
-    if time.monotonic() >= deadline:
-        raise LimitExceededError(
-            f"The REST import took longer than {limits.ingestion_deadline_seconds} seconds.",
-            remediation="Request fewer pages or a smaller page size, or try again when the API is responding faster.",
-        )
-
-
-def _read_capped(resp: httpx.Response, limits: DataLimits, deadline: float) -> bytes:
-    cap = limits.rest_max_decoded_bytes_per_response
-    too_large = f"REST response exceeds {cap:,} decoded bytes"
-    declared = resp.headers.get("content-length", "")
-    if declared.isdigit() and int(declared) > cap:
-        raise LimitExceededError(too_large)
-    chunks: list[bytes] = []
-    total = 0
-    for chunk in resp.iter_bytes():
-        total += len(chunk)
-        if total > cap:
-            raise LimitExceededError(too_large)
-        _check_deadline(deadline, limits)
-        chunks.append(chunk)
-    return b"".join(chunks)
-
-
 class RestJsonConnector:
     family = ConnectorFamily.REST_JSON
 
