@@ -1,6 +1,7 @@
 import asyncio
 from datetime import datetime, timezone
 import logging
+import time
 from typing import Any
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -16,11 +17,12 @@ from app.domain.errors import (
 from app.domain.models import RunMode, RunStatus
 
 from app.api.context import ApiContext
-from app.jobs.outbox import dispatch_pending
+from app.jobs.outbox import dispatch_pending, requeue_stranded
 
 logger = logging.getLogger(__name__)
 
 OUTBOX_POLL_SECONDS = 5.0
+STRANDED_RUN_SWEEP_SECONDS = 30.0
 # How often scheduled pins are checked. Schedules are daily or weekly, so a minute is precise enough.
 PIN_SCHEDULE_POLL_SECONDS = 60.0
 
@@ -167,8 +169,12 @@ def register(ctx: ApiContext) -> None:
                 app.state.events.pop(run_id, None)
 
     async def _dispatch_outbox_forever() -> None:
+        swept_at = 0.0
         while True:
             try:
+                if time.monotonic() - swept_at >= STRANDED_RUN_SWEEP_SECONDS:
+                    swept_at = time.monotonic()
+                    await asyncio.to_thread(requeue_stranded, app.state.repo_runs)
                 await asyncio.to_thread(dispatch_pending, app.state.repo_runs)
             except Exception:
                 logger.exception("Outbox dispatch failed")
