@@ -9,7 +9,7 @@ import httpx
 import pyarrow as pa
 
 from app.adapters.connectors.destination_policy import DestinationPolicy, validate_http_url
-from app.adapters.parsers.inference import infer_table
+from app.adapters.parsers.inference import Cell, infer_typed_table
 from app.adapters.parsers.registry import serialize_arrow_ipc_checked
 from app.application.ports.clock import Clock
 from app.application.ports.connectors import (
@@ -122,14 +122,35 @@ class _PinnedAddressTransport(httpx.BaseTransport):
         self._delegate.close()
 
 
-def _cell_text(value: Any) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, (dict, list)):
-        return json.dumps(value, sort_keys=True, default=str)
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    return str(value)
+def _cell_value(value: Any) -> Cell:
+    if value is None or isinstance(value, (str, int, float)):
+        return value
+    return json.dumps(value, sort_keys=True, default=str)
+
+
+def _check_deadline(deadline: float, limits: DataLimits) -> None:
+    if time.monotonic() >= deadline:
+        raise LimitExceededError(
+            f"The REST import took longer than {limits.ingestion_deadline_seconds} seconds.",
+            remediation="Request fewer pages or a smaller page size, or try again when the API is responding faster.",
+        )
+
+
+def _read_capped(resp: httpx.Response, limits: DataLimits, deadline: float) -> bytes:
+    cap = limits.rest_max_decoded_bytes_per_response
+    too_large = f"REST response exceeds {cap:,} decoded bytes"
+    declared = resp.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > cap:
+        raise LimitExceededError(too_large)
+    chunks: list[bytes] = []
+    total = 0
+    for chunk in resp.iter_bytes():
+        total += len(chunk)
+        if total > cap:
+            raise LimitExceededError(too_large)
+        _check_deadline(deadline, limits)
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _check_deadline(deadline: float, limits: DataLimits) -> None:
@@ -384,7 +405,9 @@ class RestJsonConnector:
         tname = str(config.get("table_name") or (request.selected_tables[0] if request.selected_tables else "rest_records"))
         keys = list(dict.fromkeys(k for r in all_records for k in r.keys()))
         if keys:
-            arrow_table, col_schemas = infer_table(keys, [[_cell_text(r.get(k)) for r in all_records] for k in keys], config.get("date_order"))
+            arrow_table, col_schemas = infer_typed_table(
+                keys, [[_cell_value(r.get(k)) for r in all_records] for k in keys], config.get("date_order")
+            )
         else:
             arrow_table = pa.table({"_empty": pa.array([], type=pa.string())})
             col_schemas = (ColumnSchema(name="_empty", arrow_type="string", nullable=True),)

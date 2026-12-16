@@ -5,7 +5,7 @@ from typing import Any
 
 import openpyxl
 
-from app.adapters.parsers.inference import clean_column_names, clean_label, infer_table
+from app.adapters.parsers.inference import Cell, clean_column_names, clean_label, infer_typed_table
 from app.adapters.parsers.registry import ParsedTable, serialize_arrow_ipc_checked
 from app.domain.errors import LimitExceededError, SecurityPolicyError, ValidationError
 from app.domain.limits import DataLimits
@@ -84,14 +84,14 @@ class XlsxFileParser:
 
                 headers = clean_column_names(raw_headers)
 
-                col_lists: list[list[str | None]] = [[] for _ in headers]
+                col_lists: list[list[Cell]] = [[] for _ in headers]
                 for row_count, row in enumerate(rows, start=1):
                     if row_count > limits.max_rows_per_dataset:
                         raise LimitExceededError(f"Sheet {sheet_name} exceeds max_rows_per_dataset")
                     for c_idx in range(len(headers)):
                         val = row[c_idx] if c_idx < len(row) else None
-                        if val is None:
-                            col_lists[c_idx].append(None)
+                        if val is None or isinstance(val, (int, float)):
+                            col_lists[c_idx].append(val)
                         else:
                             s_val = str(val)
                             if len(s_val) > limits.max_chars_per_cell:
@@ -103,7 +103,7 @@ class XlsxFileParser:
                             else:
                                 col_lists[c_idx].append(s_val)
 
-                arrow_table, col_schemas = infer_table(headers, col_lists, opts.get("date_order"))
+                arrow_table, col_schemas = infer_typed_table(headers, col_lists, opts.get("date_order"))
                 ipc_bytes = serialize_arrow_ipc_checked(arrow_table, limits, cumulative_bytes)
                 cumulative_bytes += len(ipc_bytes)
                 resolved_name = f"{table_name}__{clean_label(sheet_name, SHEET_NAME_CHARS)}" if len(sheet_names) > 1 else table_name

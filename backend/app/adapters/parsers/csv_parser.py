@@ -123,7 +123,9 @@ class CsvFileParser:
                 f"CSV has {len(data_rows)} rows, exceeding limit of {limits.max_rows_per_dataset}"
             )
 
-        arrow_table, col_schemas = infer_table(headers, _columns(data_rows, len(headers), limits), opts.get("date_order"))
+        arrow_table, col_schemas = infer_table(
+            headers, _columns(data_rows, len(headers), limits), opts.get("date_order"), comma_may_be_decimal=delimiter == ";"
+        )
         ipc_bytes = serialize_arrow_ipc_checked(arrow_table, limits)
         return [
             ParsedTable(

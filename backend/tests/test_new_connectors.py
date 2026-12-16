@@ -188,10 +188,10 @@ class TestRestPagination(unittest.TestCase):
         batches, manifest = conn.extract(config, {}, _request(("rest_records",)), lambda: False)
         types = {c.name: c.arrow_type for c in manifest.tables[0].columns}
         self.assertEqual(types["amount"], "int64")
-        self.assertEqual(types["paid"], "string")
+        self.assertEqual(types["paid"], "bool")
         table = pa_ipc.open_stream(list(batches)[0].arrow_ipc_bytes).read_all()
         self.assertEqual(table["amount"].to_pylist(), [125000, 50000, None])
-        self.assertEqual(table["paid"].to_pylist(), ["true", "false", "true"])
+        self.assertEqual(table["paid"].to_pylist(), [True, False, True])
         self.assertEqual(table["metadata"].to_pylist()[0], '{"order": "00101"}')
 
 

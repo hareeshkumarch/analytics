@@ -11,6 +11,7 @@ import pyarrow.compute as pc
 from app.domain.models import ColumnSchema
 
 T = TypeVar("T")
+Cell = str | int | float | None
 
 DAY_FIRST = "day_first"
 MONTH_FIRST = "month_first"
@@ -26,6 +27,10 @@ DECIMAL_SCALE_NOTE = (
 AMBIGUOUS_DECIMAL_NOTE = (
     "Values like 1.500 could be 1.5 or 1,500 (a dot as the thousands separator, as in much of Europe) and no value "
     "settles it, so this column was kept as text rather than risk numbers 1000 times too small."
+)
+AMBIGUOUS_COMMA_NOTE = (
+    "Values like 1,500 could be 1.5 or 1500 (this file separates fields with semicolons, as files that write decimals "
+    "with a comma do) and no value settles it, so this column was kept as text rather than risk numbers 1000 times too large."
 )
 AMBIGUOUS_DATE_NOTE = (
     "Dates like 03/04/2026 could be day-first or month-first and no value settles it, so this column was kept as text. "
@@ -51,6 +56,7 @@ class _Amount(NamedTuple):
     value: Decimal
     scale: int
     has_currency: bool
+    commas: int
 
 
 def _parse_amount(text: str) -> _Amount | None:
@@ -61,7 +67,7 @@ def _parse_amount(text: str) -> _Amount | None:
     fraction = match["fraction"] or ""
     value = Decimal(match["integer"].replace(",", "") + "." + (fraction or "0"))
     negative = bool(match["sign"] or match["inner_sign"] or accounting)
-    return _Amount(-value if negative else value, len(fraction), match["currency"] is not None)
+    return _Amount(-value if negative else value, len(fraction), match["currency"] is not None, match["integer"].count(","))
 
 
 def _moment(match: re.Match[str], month_first: bool) -> datetime:
@@ -107,13 +113,26 @@ def _dot_may_group_thousands(amounts: list[_Amount]) -> bool:
     return dotted
 
 
-def _infer_numeric(name: str, texts: list[str | None]) -> tuple[pa.Array, ColumnSchema] | str | None:
+def _comma_may_be_decimal(amounts: list[_Amount]) -> bool:
+    single_comma = False
+    for amount in amounts:
+        if amount.scale or amount.commas > 1:
+            return False
+        single_comma = single_comma or amount.commas == 1
+    return single_comma
+
+
+def _infer_numeric(
+    name: str, texts: list[str | None], comma_may_be_decimal: bool = False
+) -> tuple[pa.Array, ColumnSchema] | str | None:
     amounts = _parse_each(_parse_amount, texts)
     if amounts is None:
         return None
     present = [a for a in amounts if a is not None]
     if _dot_may_group_thousands(present):
         return AMBIGUOUS_DECIMAL_NOTE
+    if comma_may_be_decimal and _comma_may_be_decimal(present):
+        return AMBIGUOUS_COMMA_NOTE
     currency = "INR" if any(a.has_currency for a in present) else None
     max_scale = max(a.scale for a in present)
     values = [None if a is None else a.value for a in amounts]
@@ -227,14 +246,18 @@ def _infer_clean_column(name: str, values: Sequence[str | None]) -> tuple[pa.Arr
     return None
 
 
-def infer_column(name: str, values: Sequence[str | None], date_order: str | None = None) -> tuple[pa.Array, ColumnSchema]:
+def infer_column(
+    name: str, values: Sequence[str | None], date_order: str | None = None, comma_may_be_decimal: bool = False
+) -> tuple[pa.Array, ColumnSchema]:
     fast = _infer_clean_column(name, values)
     if fast is not None:
         return fast
-    return _infer_column_exact(name, values, date_order)
+    return _infer_column_exact(name, values, date_order, comma_may_be_decimal)
 
 
-def _infer_column_exact(name: str, values: Sequence[str | None], date_order: str | None = None) -> tuple[pa.Array, ColumnSchema]:
+def _infer_column_exact(
+    name: str, values: Sequence[str | None], date_order: str | None = None, comma_may_be_decimal: bool = False
+) -> tuple[pa.Array, ColumnSchema]:
     texts = [v.strip() if v else None for v in values]
     present = [t for t in texts if t]
     # Same rule as _LEADING_ZERO.fullmatch on each stripped value ([0-9] is ASCII in both engines), run over the
@@ -244,7 +267,7 @@ def _infer_column_exact(name: str, values: Sequence[str | None], date_order: str
     )
     note: str | None = None
     if present and not is_leading_zero_id:
-        numeric = _infer_numeric(name, texts)
+        numeric = _infer_numeric(name, texts, comma_may_be_decimal)
         inferred = numeric if numeric is not None else _infer_temporal(name, texts, date_order)
         if isinstance(inferred, str):
             note = inferred
@@ -297,9 +320,67 @@ def with_clean_table_names(table: pa.Table) -> pa.Table:
     return table.rename_columns(clean_column_names(table.column_names))
 
 
+def _cell_text(value: Cell) -> str | None:
+    if value is None or isinstance(value, str):
+        return value
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def _number_column(name: str, values: list[Cell]) -> tuple[pa.Array, ColumnSchema] | None:
+    has_float = any(isinstance(v, float) for v in values)
+    if not has_float:
+        try:
+            return _typed(name, values, pa.int64())
+        except (pa.ArrowInvalid, OverflowError):
+            pass
+    decimals = [None if v is None else Decimal(repr(v) if isinstance(v, float) else v) for v in values]
+    if all(d is None or d.is_finite() for d in decimals):
+        max_scale = max((max(0, -int(d.as_tuple().exponent)) for d in decimals if d is not None), default=0)
+        if max_scale <= MAX_DECIMAL_SCALE:
+            scale = max(max_scale, 2)
+            try:
+                return pa.array(decimals, type=pa.decimal128(38, scale)), ColumnSchema(
+                    name=name, arrow_type=f"decimal128(38,{scale})", decimal_precision=38, decimal_scale=scale
+                )
+            except (pa.ArrowInvalid, OverflowError):
+                pass
+    if not has_float:
+        return None
+    return _typed(name, [None if v is None else float(v) for v in values], pa.float64())
+
+
+def infer_typed_column(name: str, values: Sequence[Cell], date_order: str | None = None) -> tuple[pa.Array, ColumnSchema]:
+    cells = [None if v is None or (isinstance(v, str) and not v.strip()) else v for v in values]
+    present = [v for v in cells if v is not None]
+    if present and all(isinstance(v, bool) for v in present):
+        return _typed(name, cells, pa.bool_())
+    if present and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in present):
+        numbers = _number_column(name, cells)
+        if numbers is not None:
+            return numbers
+    return infer_column(name, [_cell_text(v) for v in values], date_order)
+
+
+def _assembled(inferred: list[tuple[pa.Array, ColumnSchema]]) -> tuple[pa.Table, tuple[ColumnSchema, ...]]:
+    return pa.table({schema.name: array for array, schema in inferred}), tuple(s for _, s in inferred)
+
+
 def infer_table(
-    headers: Sequence[str], columns: Sequence[Sequence[str | None]], date_order: str | None = None
+    headers: Sequence[str],
+    columns: Sequence[Sequence[str | None]],
+    date_order: str | None = None,
+    comma_may_be_decimal: bool = False,
 ) -> tuple[pa.Table, tuple[ColumnSchema, ...]]:
     names = clean_column_names(headers)
-    inferred = [infer_column(header, values, date_order) for header, values in zip(names, columns)]
-    return pa.table({schema.name: array for array, schema in inferred}), tuple(s for _, s in inferred)
+    return _assembled(
+        [infer_column(header, values, date_order, comma_may_be_decimal) for header, values in zip(names, columns)]
+    )
+
+
+def infer_typed_table(
+    headers: Sequence[str], columns: Sequence[Sequence[Cell]], date_order: str | None = None
+) -> tuple[pa.Table, tuple[ColumnSchema, ...]]:
+    names = clean_column_names(headers)
+    return _assembled([infer_typed_column(header, values, date_order) for header, values in zip(names, columns)])
