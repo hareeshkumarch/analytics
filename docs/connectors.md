@@ -12,7 +12,7 @@
 | mysql | Database username/password; use a read-only DB role; `tls_mode` disable / require / verify-full | repeatable_read | Port 3306 only; connections pinned to the validated addresses; InnoDB verification; consistent read-only transaction; each table read with `LIMIT` one row over the row cap |
 | google_sheets | Service account JSON; share the sheet with its email as Viewer | best_effort_window | spreadsheets.readonly; quota backoff; formatted values are not requested |
 | rest_json | Optional bearer token; documented safe HTTPS GET endpoint | best_effort_window | Redirects and private/link-local IPs blocked; pagination by cursor, next link, Link header or last record id; loop detection; 50-page and 100-attempt caps; 10 MB per response, counted after decompression while it streams; the whole import stops after 5 minutes; `$` as records path means the response is the array |
-| airtable | Personal access token (PAT) with data.records:read and schema.bases:read, restricted to one base | best_effort_window | Read scopes only; fixed Airtable API host; offset-loop detection; up to 50 pages / 5,000 records per selected table |
+| airtable | Personal access token (PAT) with data.records:read and schema.bases:read, restricted to one base | best_effort_window | Read scopes only; fixed Airtable API host; offset-loop detection; up to 50 pages / 5,000 records per selected table; waits 30 s (or a longer `Retry-After`, up to 60 s) after HTTP 429 |
 | bigquery | Service account JSON, Google Cloud project ID, and one dataset ID | best_effort_window | BigQuery read-only OAuth scope; Data Viewer on the selected dataset; 1,000 tables and 1,000,000 rows maximum, within the 40 MB normalized-source cap |
 
 ## Catalog in the UI

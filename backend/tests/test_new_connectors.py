@@ -14,6 +14,7 @@ import pyarrow.ipc as pa_ipc
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app.adapters.connectors.airtable_connector import AirtableConnector
 from app.adapters.connectors.destination_policy import DestinationPolicy
 from app.adapters.connectors.duckdb_file_connector import UploadedDuckDbConnector
 from app.adapters.connectors.remote_file_connector import RemoteFileConnector, detect_remote_format
@@ -193,6 +194,23 @@ class TestRestPagination(unittest.TestCase):
         self.assertEqual(table["amount"].to_pylist(), [125000, 50000, None])
         self.assertEqual(table["paid"].to_pylist(), [True, False, True])
         self.assertEqual(table["metadata"].to_pylist()[0], '{"order": "00101"}')
+
+
+class TestAirtableRateLimit(unittest.TestCase):
+    def test_a_429_waits_as_long_as_airtable_asks(self) -> None:
+        responses = iter(
+            [
+                httpx.Response(429, json={"errors": [{"error": "RATE_LIMIT_REACHED"}]}),
+                httpx.Response(429, headers={"Retry-After": "45"}, json={}),
+                httpx.Response(503, json={}),
+                httpx.Response(200, json={"tables": []}),
+            ]
+        )
+        conn = AirtableConnector(SystemClock(), transport=httpx.MockTransport(lambda request: next(responses)))
+        with patch("app.adapters.connectors.airtable_connector.time.sleep") as sleep:
+            self.assertTrue(conn.probe({"base_id": "appBase"}, {"personal_access_token": "pat"}).ok)
+        waits = [call.args[0] for call in sleep.call_args_list]
+        self.assertEqual([int(w) for w in waits], [30, 45, 4])
 
 
 class TestRemoteFileDownloadReuse(unittest.TestCase):
