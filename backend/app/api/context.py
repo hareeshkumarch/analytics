@@ -1,20 +1,24 @@
 import asyncio
 from datetime import datetime, timezone
 import logging
+import sys
 import threading
 import uuid
 from collections.abc import Awaitable, Callable, Coroutine
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 
 from app.domain.events import EventType, RunEvent
 from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.application.services.routing_service import routing_policy_from_saved
 from app.domain.errors import (
+    DomainError,
     PersistenceUnavailableError,
+    ValidationError,
+    WriteConflictError,
 )
 from app.domain.models import RunStatus
 from app.domain.providers import RoutingPolicy
@@ -26,6 +30,23 @@ logger = logging.getLogger(__name__)
 
 async def _unregistered(*_: Any, **__: Any) -> Any:
     raise RuntimeError("This handler is registered with the API router at startup.")
+
+
+def persistence_error(action: str, exc: BaseException | None) -> DomainError:
+    if isinstance(exc, IntegrityError):
+        return WriteConflictError(
+            f"Could not {action} because it clashed with a change saved at the same time.",
+            remediation="Try again; the other change has been saved.",
+        )
+    if isinstance(exc, DataError):
+        return ValidationError(
+            f"Could not {action} because a value is too long or has the wrong type.",
+            remediation="Shorten or correct the value and try again.",
+        )
+    return PersistenceUnavailableError(
+        f"Could not {action} because the database is unavailable.",
+        remediation="Check that PostgreSQL is running and DATABASE_URL is correct, then try again.",
+    )
 
 
 class ApiContext:
@@ -41,11 +62,8 @@ class ApiContext:
     def _bind_helpers(self) -> None:
         app = self.app
 
-        def _db_unavailable(action: str) -> PersistenceUnavailableError:
-            return PersistenceUnavailableError(
-                f"Could not {action} because the database is unavailable.",
-                remediation="Check that PostgreSQL is running and DATABASE_URL is correct, then try again.",
-            )
+        def _db_unavailable(action: str) -> DomainError:
+            return persistence_error(action, sys.exc_info()[1])
 
         def _store_evidence(run_id: str, item: dict[str, Any]) -> None:
             # Called from parallel specialist threads; the lock keeps the first record of a run from being lost.

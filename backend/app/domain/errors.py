@@ -153,6 +153,12 @@ class VersionConflictError(DomainError):
     http_status = 409
 
 
+class WriteConflictError(DomainError):
+    code = "write_conflict"
+    retryable = True
+    http_status = 409
+
+
 class NotFoundError(DomainError):
     code = "not_found"
     http_status = 404

@@ -3,6 +3,7 @@ from pathlib import Path
 import tempfile
 from typing import Any
 from sqlalchemy import create_engine, inspect, pool, text
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.adapters.persistence.orm_models import Base, ConversationRow, WorkspaceRow
@@ -57,12 +58,19 @@ def create_session_factory(engine: Any = None) -> sessionmaker[Session]:
     return sessionmaker(bind=eng, autoflush=False, expire_on_commit=False)
 
 
+def _insert_if_missing(db: Session, row_type: type[Base], values: dict[str, Any]) -> None:
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(postgresql.insert(row_type).values(**values).on_conflict_do_nothing())
+    else:
+        db.execute(sqlite.insert(row_type).values(**values).on_conflict_do_nothing())
+
+
 def ensure_workspace(db: Session, workspace_id: str, name: str = "Default Workspace") -> WorkspaceRow:
     ws = db.get(WorkspaceRow, workspace_id)
     if not ws:
-        ws = WorkspaceRow(workspace_id=workspace_id, name=name)
-        db.add(ws)
-        db.flush()
+        _insert_if_missing(db, WorkspaceRow, {"workspace_id": workspace_id, "name": name})
+        ws = db.get(WorkspaceRow, workspace_id)
+    assert ws is not None
     return ws
 
 
@@ -72,7 +80,9 @@ def ensure_conversation(
     ensure_workspace(db, workspace_id)
     conv = db.get(ConversationRow, conversation_id)
     if not conv:
-        conv = ConversationRow(conversation_id=conversation_id, workspace_id=workspace_id, title=title)
-        db.add(conv)
-        db.flush()
+        _insert_if_missing(
+            db, ConversationRow, {"conversation_id": conversation_id, "workspace_id": workspace_id, "title": title}
+        )
+        conv = db.get(ConversationRow, conversation_id)
+    assert conv is not None
     return conv
