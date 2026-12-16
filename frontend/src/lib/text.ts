@@ -5,9 +5,16 @@ const EVIDENCE_ID_EXACT_RE = new RegExp(`^${EVIDENCE_ID_PATTERN}$`);
 const EVIDENCE_ID_ANY_RE = new RegExp(EVIDENCE_ID_PATTERN, "g");
 const BOLD_SPAN_RE = /\*\*([^*\n]{1,120}?)\*\*/g;
 const DATE_RE = /\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?)?\b/g;
-// Same currencies as the backend's alert figure (verification.py), so the card shows the number alerts compare.
-const FIGURE_SCAN_RE =
-  /(?<![\w.])(?:[-−]?(?:[₹$€£¥]|[Rr]s\.?|INR|USD|EUR|GBP)\s?|(?:[₹$€£¥]|[Rr]s\.?|INR|USD|EUR|GBP)\s?[-−]|[-−])(\d[\d,]*(?:\.\d+)?)(?:\s?(%|[KMB]\b|k\b|bn\b|lakh|crore|million|billion))?|(?<![\w.])(\d[\d,]*(?:\.\d+)?)(?:\s?(%|[KMB]\b|k\b|bn\b|lakh|crore|million|billion))?/g;
+// Same currencies and scale words as the backend's alert figure (verification.py), so the card shows the number alerts compare.
+const anyCase = (pattern: string) => pattern.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`);
+const CURRENCY = `[₹$€£¥]|${anyCase("rs")}\\.?|INR|USD|EUR|GBP`;
+const SCALE_WORDS = ["lakhs?", "lacs?", "crores?", "cr", "million", "mn", "billion", "bn"].map(anyCase).join("|");
+const AMOUNT = "(\\d[\\d,]*(?:\\.\\d+)?)";
+const SCALE = `(?:\\s?(%|[KMB]\\b|k\\b|(?:${SCALE_WORDS})\\b))?`;
+const FIGURE_SCAN_RE = new RegExp(
+  `(?<![\\w.])(?:[-−]?(?:${CURRENCY})\\s?|(?:${CURRENCY})\\s?[-−]|[-−])${AMOUNT}${SCALE}|(?<![\\w.])${AMOUNT}${SCALE}`,
+  "g",
+);
 const ORDINAL_AFTER_RE = /^(?:st|nd|rd|th)\b/i;
 const YEAR_BEFORE_RE =
   /\b(?:in|since|during|from|to|until|till|by|of|for|year|years|fy|cy|before|after|through|between|and|early|late|mid|calendar|fiscal)\s*$/i;
