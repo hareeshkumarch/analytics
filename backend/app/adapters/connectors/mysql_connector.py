@@ -238,8 +238,11 @@ class MySqlConnector:
                             raise ValidationError(f"Column {c!r} not in {tname!r}")
 
                     col_sql = ", ".join(_quote_mysql_ident(c) for c in req_cols)
-                    cur.execute(f"SELECT {col_sql} FROM {_quote_mysql_ident(tname)}")
-                    rows = cur.fetchmany(request.limits.max_rows_per_dataset + 1)
+                    cur.execute(
+                        f"SELECT {col_sql} FROM {_quote_mysql_ident(tname)} LIMIT %s",
+                        (request.limits.max_rows_per_dataset + 1,),
+                    )
+                    rows = cur.fetchall()
                     if len(rows) > request.limits.max_rows_per_dataset:
                         raise LimitExceededError(f"Table {tname} exceeds max_rows_per_dataset")
 

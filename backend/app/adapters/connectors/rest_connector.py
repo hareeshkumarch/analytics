@@ -132,6 +132,31 @@ def _cell_text(value: Any) -> str | None:
     return str(value)
 
 
+def _check_deadline(deadline: float, limits: DataLimits) -> None:
+    if time.monotonic() >= deadline:
+        raise LimitExceededError(
+            f"The REST import took longer than {limits.ingestion_deadline_seconds} seconds.",
+            remediation="Request fewer pages or a smaller page size, or try again when the API is responding faster.",
+        )
+
+
+def _read_capped(resp: httpx.Response, limits: DataLimits, deadline: float) -> bytes:
+    cap = limits.rest_max_decoded_bytes_per_response
+    too_large = f"REST response exceeds {cap:,} decoded bytes"
+    declared = resp.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > cap:
+        raise LimitExceededError(too_large)
+    chunks: list[bytes] = []
+    total = 0
+    for chunk in resp.iter_bytes():
+        total += len(chunk)
+        if total > cap:
+            raise LimitExceededError(too_large)
+        _check_deadline(deadline, limits)
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 class RestJsonConnector:
     family = ConnectorFamily.REST_JSON
 
@@ -168,6 +193,7 @@ class RestJsonConnector:
         credentials: dict[str, str],
         limits: DataLimits,
         attempts_remaining: list[int],
+        deadline: float,
     ) -> tuple[dict[str, Any] | list[Any], int, httpx.Headers]:
         origin, _, _, resolved_ip = validate_http_url(url, self._policy)
         if origin != expected_origin:
@@ -194,31 +220,33 @@ class RestJsonConnector:
                 if attempts_remaining[0] <= 0:
                     raise LimitExceededError("REST max HTTP attempts (100) exceeded")
                 attempts_remaining[0] -= 1
-                resp = client.get(url, headers=headers)
-                if 300 <= resp.status_code < 400:
-                    raise SecurityPolicyError(f"HTTP redirects are disabled for REST connector ({resp.status_code})")
-                if resp.status_code in (429, 502, 503, 504):
-                    if attempt == limits.rest_max_attempts_per_request - 1:
-                        raise ConnectorError(f"REST upstream transient failure {resp.status_code}", retryable=True)
-                    retry_after = resp.headers.get("Retry-After")
-                    delay = float(retry_after) if retry_after and retry_after.isdigit() else (2 ** attempt)
-                    delay = min(10.0, delay + random.uniform(0.0, 0.25))
-                    time.sleep(delay)
-                    continue
-                if resp.status_code >= 400:
-                    raise ConnectorError(f"REST upstream returned HTTP {resp.status_code}", retryable=False)
-
-                raw = resp.content
-                if len(raw) > limits.rest_max_decoded_bytes_per_response:
-                    raise LimitExceededError("REST response exceeds 10,000,000 decoded bytes")
-                return resp.json(), len(raw), resp.headers
+                _check_deadline(deadline, limits)
+                with client.stream("GET", url, headers=headers) as resp:
+                    if 300 <= resp.status_code < 400:
+                        raise SecurityPolicyError(f"HTTP redirects are disabled for REST connector ({resp.status_code})")
+                    transient = resp.status_code in (429, 502, 503, 504)
+                    if transient:
+                        if attempt == limits.rest_max_attempts_per_request - 1:
+                            raise ConnectorError(f"REST upstream transient failure {resp.status_code}", retryable=True)
+                        retry_after = resp.headers.get("Retry-After")
+                        delay = float(retry_after) if retry_after and retry_after.isdigit() else (2 ** attempt)
+                        delay = min(10.0, delay + random.uniform(0.0, 0.25))
+                        if time.monotonic() + delay >= deadline:
+                            raise ConnectorError(f"REST upstream transient failure {resp.status_code}", retryable=True)
+                    elif resp.status_code >= 400:
+                        raise ConnectorError(f"REST upstream returned HTTP {resp.status_code}", retryable=False)
+                    else:
+                        raw = _read_capped(resp, limits, deadline)
+                        return json.loads(raw), len(raw), resp.headers
+                time.sleep(delay)
         raise ConnectorError("REST request failed after retries", retryable=True)
 
     def probe(self, config: dict[str, Any], credentials: dict[str, str]) -> ProbeResult:
         url, _ = self._validate_config(config)
         origin, _, _, _ = validate_http_url(url, self._policy)
         attempts = [3]
-        self._fetch_validated(url, origin, credentials, DEFAULT_DATA_LIMITS, attempts)
+        deadline = time.monotonic() + DEFAULT_DATA_LIMITS.ingestion_deadline_seconds
+        self._fetch_validated(url, origin, credentials, DEFAULT_DATA_LIMITS, attempts, deadline)
         return ProbeResult(
             ok=True,
             family=self.family,
@@ -233,7 +261,8 @@ class RestJsonConnector:
         url, collection_path = self._validate_config(config)
         origin, _, _, _ = validate_http_url(url, self._policy)
         attempts = [3]
-        payload, _, _ = self._fetch_validated(url, origin, credentials, DEFAULT_DATA_LIMITS, attempts)
+        deadline = time.monotonic() + DEFAULT_DATA_LIMITS.ingestion_deadline_seconds
+        payload, _, _ = self._fetch_validated(url, origin, credentials, DEFAULT_DATA_LIMITS, attempts, deadline)
         items = _extract_by_path(payload, collection_path)
         if not isinstance(items, list):
             raise ValidationError("collection_path did not resolve to a JSON array")
@@ -263,6 +292,7 @@ class RestJsonConnector:
         all_records: list[dict[str, Any]] = []
         seen_cursors: set[str] = set()
         attempts_remaining = [request.limits.rest_max_http_attempts]
+        deadline = time.monotonic() + request.limits.ingestion_deadline_seconds
         total_decoded = 0
         current_url: str | None = url
         pages = 0
@@ -275,7 +305,7 @@ class RestJsonConnector:
                     "REST pagination hit max_completed_pages (50) before documented completion"
                 )
             payload, decoded_len, resp_headers = self._fetch_validated(
-                current_url, origin, credentials, request.limits, attempts_remaining
+                current_url, origin, credentials, request.limits, attempts_remaining, deadline
             )
             total_decoded += decoded_len
             if total_decoded > request.limits.rest_max_decoded_bytes_per_job:

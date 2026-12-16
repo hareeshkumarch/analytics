@@ -74,6 +74,7 @@ class PostgresConnector:
             "password": password,
             "sslmode": sslmode,
             "connect_timeout": DEFAULT_DATA_LIMITS.connector_connect_timeout_seconds,
+            "options": f"-c statement_timeout={DEFAULT_DATA_LIMITS.database_read_timeout_seconds * 1000}",
         }
         pem = ca_pem_from(credentials)
         if sslmode in VERIFYING_SSLMODES and pem is not None:
@@ -175,8 +176,8 @@ class PostgresConnector:
 
                         col_sql = ", ".join(_quote_pg_ident(c) for c in req_cols)
                         tbl_sql = f"{_quote_pg_ident(schema_name)}.{_quote_pg_ident(tname)}"
-                        cur.execute(f"SELECT {col_sql} FROM {tbl_sql}")
-                        rows = cur.fetchmany(request.limits.max_rows_per_dataset + 1)
+                        cur.execute(f"SELECT {col_sql} FROM {tbl_sql} LIMIT %s", (request.limits.max_rows_per_dataset + 1,))
+                        rows = cur.fetchall()
                         if len(rows) > request.limits.max_rows_per_dataset:
                             raise LimitExceededError(f"Table {full_name} exceeds max_rows_per_dataset")
 
