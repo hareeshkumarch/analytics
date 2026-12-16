@@ -115,6 +115,10 @@ class ServicePausedError(DomainError):
     retryable = True
 
 
+class IdempotencyKeyTaken(Exception):
+    pass
+
+
 class ClarificationRequired(Exception):
     def __init__(self, prompt: str) -> None:
         super().__init__(prompt)

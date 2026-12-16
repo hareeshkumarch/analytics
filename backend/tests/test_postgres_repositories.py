@@ -82,6 +82,43 @@ class TestRepositoriesOnPostgres(unittest.TestCase):
         self.assertEqual(len(granted), 2)
         self.assertLessEqual(int(str(ledger.get_run_totals(run_id)["total_tokens"])), limit)
 
+    def test_parallel_runs_with_one_idempotency_key_create_one_run(self) -> None:
+        import threading
+
+        from app.domain.errors import IdempotencyKeyTaken
+
+        repo = PgRunRepository(self.sf)
+        key = uuid.uuid4().hex
+        workspace = f"ws_{uuid.uuid4().hex[:8]}"
+        barrier = threading.Barrier(4)
+        created: list[str] = []
+        taken: list[str] = []
+        lock = threading.Lock()
+
+        def create(i: int) -> None:
+            run_id = f"run_{uuid.uuid4().hex[:12]}"
+            barrier.wait()
+            try:
+                repo.create_run(
+                    run_id=run_id, workspace_id=workspace, conversation_id=f"c_{run_id}", mode="quick", status="queued",
+                    question="q", idempotency_key=key, payload_hash="h", response={"run_id": run_id},
+                )
+            except IdempotencyKeyTaken:
+                with lock:
+                    taken.append(run_id)
+                return
+            with lock:
+                created.append(run_id)
+
+        threads = [threading.Thread(target=create, args=(i,)) for i in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual((len(created), len(taken)), (1, 3))
+        self.assertEqual([r["run_id"] for r in repo.list_runs(workspace, limit=10)], created)
+        self.assertEqual(repo.get_idempotent_response(key, 24), ("h", 202, {"run_id": created[0]}))
+
 
 if __name__ == "__main__":
     unittest.main()

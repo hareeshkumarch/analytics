@@ -31,7 +31,14 @@ from app.adapters.persistence.orm_models import (
     WorkspaceRow,
 )
 from app.application.ports.tools import ToolExecution
-from app.domain.errors import BudgetExhaustedError, LimitExceededError, NotFoundError, ValidationError, VersionConflictError
+from app.domain.errors import (
+    BudgetExhaustedError,
+    IdempotencyKeyTaken,
+    LimitExceededError,
+    NotFoundError,
+    ValidationError,
+    VersionConflictError,
+)
 from app.domain.events import EventType, RunEvent
 from app.application.services.task_store import apply_transition
 from app.domain.models import Answer, RunStatus, TaskBudget, TaskRecord
@@ -216,6 +223,10 @@ class PgRunRepository:
         policy_hash: str = "default",
         enqueue: bool = False,
         context_turns: list[dict[str, str]] | None = None,
+        idempotency_key: str | None = None,
+        payload_hash: str = "",
+        response: dict[str, Any] | None = None,
+        idempotency_max_age_hours: int = 24,
     ) -> dict[str, Any]:
         orchestration: dict[str, Any] = {"clarification_revision": 0}
         if context_turns:
@@ -225,8 +236,20 @@ class PgRunRepository:
             ]
         with self._sf() as db:
             with db.begin():
-                ensure_conversation(db, workspace_id, conversation_id, title=question[:PREVIEW_CHARS])
                 now = datetime.now(timezone.utc)
+                if idempotency_key:
+                    cutoff = now - timedelta(hours=idempotency_max_age_hours)
+                    db.execute(delete(IdempotencyKeyRow).where(IdempotencyKeyRow.created_at < cutoff))
+                    db.add(
+                        IdempotencyKeyRow(
+                            key=idempotency_key, payload_hash=payload_hash, status_code=202, response_json=response or {}
+                        )
+                    )
+                    try:
+                        db.flush()
+                    except IntegrityError as exc:
+                        raise IdempotencyKeyTaken(idempotency_key) from exc
+                ensure_conversation(db, workspace_id, conversation_id, title=question[:PREVIEW_CHARS])
                 row = RunRow(
                     run_id=run_id,
                     workspace_id=workspace_id,
