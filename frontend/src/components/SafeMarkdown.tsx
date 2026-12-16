@@ -264,7 +264,7 @@ function renderInline(text: string, keyPrefix: string, depth = 0): React.ReactNo
 type Block =
   | { kind: "heading"; level: number; text: string }
   | { kind: "para"; text: string }
-  | { kind: "list"; ordered: boolean; items: { text: string; children: string[] }[] }
+  | { kind: "list"; ordered: boolean; start: number; items: { text: string; children: string[] }[] }
   | { kind: "quote"; text: string }
   | { kind: "code"; lang: string; text: string }
   | { kind: "table"; head: string[]; rows: string[][]; align: Align[]; kinds: CellKind[] }
@@ -378,6 +378,13 @@ function parse(src: string): Block[] {
             i++;
             continue;
           }
+          let next = i;
+          while (next < lines.length && !lines[next].trim()) next++;
+          const resumed = next > i && next < lines.length ? listItem.exec(lines[next]) : null;
+          if (resumed && items.length && (resumed[1].length > baseIndent || /\d/.test(resumed[2]) === ordered)) {
+            i = next;
+            continue;
+          }
           break;
         }
         if (m[1].length > baseIndent && items.length) items[items.length - 1].children.push(m[3]);
@@ -385,7 +392,7 @@ function parse(src: string): Block[] {
         else break;
         i++;
       }
-      blocks.push({ kind: "list", ordered, items });
+      blocks.push({ kind: "list", ordered, start: ordered ? parseInt(first[2], 10) : 1, items });
       continue;
     }
 
@@ -534,6 +541,7 @@ export const SafeMarkdown = memo(function SafeMarkdown({ content, lead = false }
               return (
                 <ListTag
                   key={key}
+                  {...(b.ordered && b.start !== 1 ? { start: b.start } : {})}
                   className={`space-y-1.5 pl-5 ${b.ordered ? "list-decimal marker:text-secondary" : "list-disc marker:text-secondary"}`}
                 >
                   {b.items.map((it, n) => (
