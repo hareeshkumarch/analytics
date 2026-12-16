@@ -2,13 +2,13 @@ import os
 from celery import Celery
 from celery.signals import setup_logging, worker_process_init, worker_process_shutdown
 
-from app.domain.limits import DEEP_BUDGET_LIMITS
+from app.domain.limits import DEEP_BUDGET_LIMITS, DEFAULT_GLOBAL_LIMITS
 
 REDELIVERY_MARGIN_SECONDS = 300
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379/0")
 REDELIVERY_SECONDS = int(
-    os.environ.get("RUN_REDELIVERY_SECONDS", DEEP_BUDGET_LIMITS.active_seconds + REDELIVERY_MARGIN_SECONDS)
+    os.environ.get("RUN_REDELIVERY_SECONDS") or DEEP_BUDGET_LIMITS.active_seconds + REDELIVERY_MARGIN_SECONDS
 )
 
 celery_app = Celery(
@@ -22,7 +22,7 @@ celery_app.conf.update(
     task_acks_late=True,
     task_reject_on_worker_lost=True,
     worker_prefetch_multiplier=1,
-    worker_concurrency=1,
+    worker_concurrency=DEFAULT_GLOBAL_LIMITS.max_active_root_runs,
     task_serializer="json",
     result_serializer="json",
     accept_content=["json"],

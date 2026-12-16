@@ -21,7 +21,7 @@ def configure_tracing(service_name: str, exporter: SpanExporter | None = None) -
         return True
     if exporter is None and not tracing_enabled():
         return False
-    provider = TracerProvider(resource=Resource.create({SERVICE_NAME: os.environ.get("OTEL_SERVICE_NAME", service_name)}))
+    provider = TracerProvider(resource=Resource.create({SERVICE_NAME: os.environ.get("OTEL_SERVICE_NAME") or service_name}))
     provider.add_span_processor(BatchSpanProcessor(exporter or OTLPSpanExporter()))
     trace.set_tracer_provider(provider)
     _provider = provider

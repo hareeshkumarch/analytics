@@ -92,4 +92,4 @@ def configure_logging() -> None:
         )
     root = logging.getLogger()
     root.addHandler(handler)
-    root.setLevel(os.environ.get("LOG_LEVEL", "INFO").upper())
+    root.setLevel((os.environ.get("LOG_LEVEL") or "INFO").upper())

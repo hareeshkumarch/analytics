@@ -10,7 +10,7 @@ WORKDIR /app
 COPY backend/requirements.lock /app/requirements.lock
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 COPY backend /app
-COPY fixtures/inr_acceptance /app/samples/inr_acceptance
+COPY fixtures /app/samples
 RUN pip install --no-cache-dir --no-deps . && pip check
 
 ENV PYTHONPATH=/app
