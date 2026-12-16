@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "@/components/Icon";
-import { Segmented, cx, iconBtnLgCls, menuItemCls, popoverCls } from "@/components/ui";
+import { cx, iconBtnLgCls, menuItemCls, popoverCls } from "@/components/ui";
 import { ThemePreference, useTheme } from "@/lib/theme";
 
 const OPTIONS: { value: ThemePreference; label: string }[] = [
@@ -18,11 +18,10 @@ function ThemeIcon({ name }: { name: ThemePreference }) {
 }
 
 /**
- * The compact theme control: a button showing the theme in force (sun or moon) that opens the three choices as a
- * small menu, so it never cycles through states the reader can't see. It opens below the button, or to its right in
- * the collapsed sidebar.
+ * The theme control: a button showing the theme in force (sun or moon) that opens the three choices as a small menu
+ * below it, so it never cycles through states the reader can't see.
  */
-function ThemeMenu({ side, tip }: { side: "below" | "right"; tip?: (label: string) => React.ReactNode }) {
+export function ThemeToggle() {
   const { preference, resolved, choose } = useTheme();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -72,12 +71,11 @@ function ThemeMenu({ side, tip }: { side: "below" | "right"; tip?: (label: strin
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Theme: ${current}`}
-        title={tip ? undefined : `Theme: ${current}`}
+        title={`Theme: ${current}`}
         onClick={() => setOpen((o) => !o)}
-        className={cx(iconBtnLgCls, tip && "group relative")}
+        className={iconBtnLgCls}
       >
         <Icon name={resolved === "dark" ? "moon" : "sun"} className="h-4 w-4" />
-        {!open && tip?.(`Theme: ${current}`)}
       </button>
       {open && (
         <div
@@ -86,11 +84,7 @@ function ThemeMenu({ side, tip }: { side: "below" | "right"; tip?: (label: strin
           tabIndex={-1}
           aria-label="Theme"
           onKeyDown={onMenuKey}
-          className={cx(
-            "absolute z-50 min-w-[160px] animate-pop-in p-1",
-            popoverCls,
-            side === "right" ? "bottom-0 left-full ml-2 origin-bottom-left" : "right-0 top-full mt-2 origin-top-right",
-          )}
+          className={cx("absolute right-0 top-full z-50 mt-2 min-w-[160px] p-1", popoverCls)}
         >
           {OPTIONS.map((o) => (
             <button
@@ -112,33 +106,6 @@ function ThemeMenu({ side, tip }: { side: "below" | "right"; tip?: (label: strin
           ))}
         </div>
       )}
-    </div>
-  );
-}
-
-export function ThemeToggle({
-  compact = false,
-  side = "below",
-  tip,
-}: {
-  compact?: boolean;
-  side?: "below" | "right";
-  tip?: (label: string) => React.ReactNode;
-}) {
-  const { preference, choose } = useTheme();
-
-  if (compact) return <ThemeMenu side={side} tip={tip} />;
-
-  return (
-    // Icons only, with the word "Theme" beside them: three labelled buttons were squeezed into the sidebar's width.
-    <div className="flex items-center justify-between gap-3 pl-2">
-      <span className="text-sm text-secondary">Theme</span>
-      <Segmented
-        label="Theme"
-        value={preference}
-        onChange={choose}
-        options={OPTIONS.map((o) => ({ ...o, icon: ICONS[o.value], title: `${o.label} theme` }))}
-      />
     </div>
   );
 }

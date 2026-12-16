@@ -67,13 +67,30 @@ export function zoneName(zone: string): { label: string; sublabel?: string } {
   } catch {
     generic = undefined;
   }
-  const place = zone === "UTC" ? "UTC" : zone.split("/").pop()!.replaceAll("_", " ");
+  const place = zonePlace(zone);
   const named = {
     label: offset === null || zone === "UTC" ? place : `${place} (${offsetText(offset)})`,
     sublabel: generic && !generic.startsWith("GMT") && generic !== place ? generic : undefined,
   };
   zoneNames.set(zone, named);
   return named;
+}
+
+export function zonePlace(zone: string): string {
+  return zone === "UTC" ? "UTC" : zone.split("/").pop()!.replaceAll("_", " ");
+}
+
+/** Names every zone in slices of a few milliseconds, so building ~400 labels never holds up the page. */
+export function warmZoneNames(zones: string[], onDone: () => void): () => void {
+  let next = 0;
+  const step = () => {
+    const until = performance.now() + 25;
+    while (next < zones.length && performance.now() < until) zoneName(zones[next++]);
+    if (next < zones.length) timer = setTimeout(step, 0);
+    else onDone();
+  };
+  let timer = setTimeout(step, 0);
+  return () => clearTimeout(timer);
 }
 
 /** UTC first, then the saved zone and this device's zone, so the likely choices are at the top. */

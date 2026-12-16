@@ -6,8 +6,8 @@ test("the landing page explains the product without the app shell and leads into
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: /Ask your data\.\s*Check every number\./ })).toBeVisible();
-  // It stands on its own: the app's sidebar is not drawn around it.
-  await expect(page.getByRole("complementary", { name: "Sidebar" })).toHaveCount(0);
+  // It stands on its own: the app's navigation is not drawn around it.
+  await expect(page.getByRole("navigation", { name: "Primary Navigation" })).toHaveCount(0);
 
   // The page explains figures in plain words and never shows a query.
   await expect(page.getByText(/\bSELECT\b/)).toHaveCount(0);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { zoneName, zoneOffsetMinutes } from "./workspaceSettings";
+import { warmZoneNames, zoneName, zoneOffsetMinutes } from "./workspaceSettings";
 
 describe("time zones", () => {
   it("reads a zone's offset from UTC in minutes", () => {
@@ -13,5 +13,13 @@ describe("time zones", () => {
     expect(zoneName("Asia/Kolkata").label).toBe("Kolkata (GMT+5:30)");
     expect(zoneName("America/Argentina/Buenos_Aires").label).toBe("Buenos Aires (GMT−3)");
     expect(zoneName("UTC").label).toBe("UTC");
+  });
+
+  it("names zones in the background and stops when cancelled", async () => {
+    await new Promise<void>((resolve) => warmZoneNames(["UTC", "Asia/Kolkata", "Europe/Kyiv"], resolve));
+    let finished = false;
+    warmZoneNames(["Asia/Tokyo"], () => (finished = true))();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(finished).toBe(false);
   });
 });

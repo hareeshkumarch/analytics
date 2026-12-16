@@ -1,5 +1,5 @@
 import React from "react";
-import { pageTitleCls } from "@/components/styles";
+import { cx, leadCls, pageTitleCls } from "@/components/styles";
 
 export function PageHeader({
   title,
@@ -11,10 +11,10 @@ export function PageHeader({
   action?: React.ReactNode;
 }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-4">
-      <div className="max-w-2xl">
+    <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
+      <div>
         <h1 className={pageTitleCls}>{title}</h1>
-        <p className="mt-1.5 max-w-prose text-base leading-relaxed text-secondary">{description}</p>
+        <p className={cx(leadCls, "mt-2")}>{description}</p>
       </div>
       {action}
     </header>

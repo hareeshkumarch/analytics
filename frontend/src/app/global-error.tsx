@@ -17,10 +17,10 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
           }}
         />
         <style>{`
-          :root { --bg: #F7F6F2; --fg: #111111; --muted: #676662; --btn-bg: #111111; --btn-fg: #FFFFFF; --bd: #8E8D88; --sec-bg: #FFFFFF; }
-          :root[data-theme="dark"] { --bg: #191816; --fg: #EFEEEA; --muted: #B0AEA8; --btn-bg: #EFEEEA; --btn-fg: #191816; --bd: #7C7A75; --sec-bg: rgba(239,238,234,0.06); }
-          body { background: var(--bg); color: var(--fg); font-family: Inter, system-ui, sans-serif; font-size: 14px; margin: 0; padding: 4rem 1rem; }
-          main { margin: 0 auto; max-width: 32rem; }
+          :root { --bg: #FFFFFF; --fg: #111827; --muted: #6B7280; --btn-bg: #1E3A8A; --btn-fg: #FFFFFF; --bd: rgba(17,24,39,0.16); --sec-bg: #FFFFFF; }
+          :root[data-theme="dark"] { --bg: #0F1115; --fg: #F3F4F6; --muted: #9CA3AF; --btn-bg: #93AAE6; --btn-fg: #0F1115; --bd: rgba(243,244,246,0.16); --sec-bg: #0F1115; }
+          body { background: var(--bg); color: var(--fg); font-family: Inter, system-ui, sans-serif; font-size: 14px; margin: 0; padding: 4rem 1.5rem; }
+          main { max-width: 32rem; }
           .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
           .btn { display: inline-flex; min-height: 32px; align-items: center; padding: 0 0.75rem; font-size: 0.875rem; font-weight: 450; font-family: inherit; text-decoration: none; cursor: pointer; border-radius: 3px; }
           .btn-primary { background: var(--btn-bg); color: var(--btn-fg); border: 1px solid var(--btn-bg); }
@@ -29,7 +29,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
       </head>
       <body>
         <main role="alert">
-          <h1 style={{ fontSize: "1.5rem", margin: 0 }}>Stitch couldn&apos;t load</h1>
+          <h1 style={{ fontSize: "1.5rem", fontWeight: 560, letterSpacing: "-0.025em", lineHeight: 1.1, margin: 0 }}>Stitch couldn&apos;t load</h1>
           <p style={{ color: "var(--muted)", lineHeight: 1.6 }}>Something went wrong before the page could start. Your data and questions are safe.</p>
           <div className="actions">
             <button type="button" onClick={reset} className="btn btn-primary">

@@ -12,7 +12,7 @@ import { type RoutingPreset, useRoutingPolicy } from "@/lib/routing";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { EvidencePanel } from "@/features/ask/EvidencePanel";
 import { Icon } from "@/components/Icon";
-import { Badge, FilterChips, Notice, SearchInput, SkeletonRows, btn, btnSm, chipBtnCls, cx, navActiveCls, navIdleCls, pageTitleCls, popoverCls } from "@/components/ui";
+import { Badge, FilterChips, Notice, SearchInput, SkeletonRows, btn, btnSm, chipBtnCls, cx, leadCls, navActiveCls, navIdleCls, pageTitleCls, popoverCls } from "@/components/ui";
 import {
   datasetLabel,
   relativeTime,
@@ -83,13 +83,13 @@ const HistoryItem = React.memo(function HistoryItem({
         ? FAILURE_DOT[failureLook(error).tone]
         : isTerminal(status)
           ? null
-          : "animate-pulse bg-warn-dot";
+          : "bg-warn-dot";
   return (
     <button
       type="button"
       aria-current={active ? "true" : undefined}
       onClick={() => onSelect(id, runId)}
-      className={cx("block w-full rounded-md px-2 py-1 text-left text-ink transition-colors", active ? navActiveCls : navIdleCls)}
+      className={cx("block w-full border-l-2 px-2.5 py-1.5 text-left text-ink transition-colors duration-150", active ? navActiveCls : navIdleCls)}
     >
       {followUp && <span className="sr-only">Follow-up: </span>}
       <span className={cx("line-clamp-2 text-sm leading-snug", active && "font-medium")}>{question}</span>
@@ -984,33 +984,29 @@ export function AskView() {
       <div
         className={cx(
           "mx-auto w-full min-w-0 max-w-[760px]",
-          // Before the first question the start screen fills the viewport left after the shell's chrome: centred
-          // from tablet up, and on phones the question box sits at the bottom within thumb reach.
-          // In a thread the column is at least as tall as the window too, so a short thread's question box sits at the
-          // bottom (mt-auto below) instead of floating under the answer.
+          // Before the first question the start screen reads top-down from the title. In a thread the column is at
+          // least as tall as the window below the top bar, so a short thread's question box sits at the bottom
+          // (mt-auto below) instead of floating under the answer.
           active
-            ? "flex min-h-[calc(100dvh-9.5rem)] flex-col sm:min-h-[calc(100dvh-8rem)] md:min-h-[calc(100dvh-4rem)]"
-            : "flex min-h-[calc(100dvh-14rem)] flex-col gap-4 sm:min-h-[calc(100dvh-13rem)] sm:justify-center sm:pb-[6vh] md:min-h-[calc(100dvh-8rem)] xl:min-h-[calc(100dvh-4rem)]"
+            ? "flex min-h-[calc(100dvh-var(--bar-h)-6.75rem)] flex-col sm:min-h-[calc(100dvh-var(--bar-h)-3rem)]"
+            : "flex flex-col gap-4 xl:pt-4"
         )}
       >
         {showStart && (
-          <header className="relative isolate flex flex-1 flex-col items-center justify-center gap-3 py-4 text-center sm:flex-none sm:pb-2 sm:pt-0">
-            <div aria-hidden="true" className="bg-dot-grid pointer-events-none absolute -inset-x-4 -bottom-4 top-0 -z-10 sm:-inset-x-5 md:-inset-x-6" />
+          <header className="border-b border-border pb-4">
             <h1 className={pageTitleCls}>What would you like to know?</h1>
-            <p className="max-w-[560px] text-base leading-relaxed text-secondary">
-              Ask in your own words. Every number in the answer shows where it came from.
-            </p>
+            <p className={cx(leadCls, "mt-2")}>Ask in your own words. Every number in the answer shows where it came from.</p>
           </header>
         )}
 
         {showStart && blockers.length > 0 && !serverDown && (
-          <section aria-label="Setup" className="rounded-xl border border-border bg-surface p-3.5 sm:p-4">
-            <h2 className="text-md font-semibold">Before your first question</h2>
-            <ol className="mt-2.5 space-y-1.5">
+          <section aria-label="Setup" className="rounded-lg border border-border">
+            <h2 className="border-b border-border bg-panel px-3.5 py-2.5 text-sm font-semibold">Before your first question</h2>
+            <ol className="divide-y divide-border">
               {blockers.map((b, i) => (
-                <li key={b.key} className="flex flex-wrap items-center gap-x-3 gap-y-2.5 rounded-lg bg-panel px-3 py-2.5">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-semibold text-on-accent" aria-hidden="true">
-                    {i + 1}
+                <li key={b.key} className="flex flex-wrap items-center gap-x-3 gap-y-2.5 px-3.5 py-3">
+                  <span className="w-6 shrink-0 font-mono text-xs text-secondary" aria-hidden="true">
+                    {String(i + 1).padStart(2, "0")}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-base font-medium text-ink">{b.title}</span>
@@ -1123,10 +1119,10 @@ export function AskView() {
 
             {latestTurn && (
               // Pinned to the bottom of the viewport (above the phone tab bar) so the next question is always in
-              // reach; the canvas-coloured fade lets the thread scroll underneath it.
+              // reach; the thread scrolls underneath it.
               <div
                 ref={dockRef}
-                className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-2 mt-auto bg-gradient-to-t from-canvas from-80% to-canvas/0 px-2 pb-3 pt-5 sm:bottom-0 sm:pb-5">
+                className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-2 mt-auto bg-canvas px-2 pb-3 pt-3 sm:bottom-0 sm:pb-5">
                 {submitError && (
                   <Notice tone="err" title={submitError.message} className="mb-2">
                     {submitError.hint}
@@ -1183,7 +1179,7 @@ export function AskView() {
           History button, sized like a menu, instead of spreading across the page and pushing everything down. */}
       <aside
         ref={historyAsideRef}
-        className="relative order-first space-y-3 xl:sticky xl:top-0 xl:-my-[var(--shell-y)] xl:-ml-[var(--shell-x)] xl:flex xl:h-[100dvh] xl:flex-col xl:border-r xl:border-border xl:px-5 xl:py-[var(--shell-y)]"
+        className="relative order-first space-y-3 xl:sticky xl:top-[var(--bar-h)] xl:-my-[var(--shell-y)] xl:-ml-[var(--shell-x)] xl:flex xl:h-[calc(100dvh-var(--bar-h))] xl:flex-col xl:border-r xl:border-border xl:bg-panel xl:px-4 xl:py-4"
       >
         <div className="flex items-center gap-2">
           <button type="button" onClick={startNew} className={cx(btn.secondary, "xl:flex-1", !active && "hidden")}>
@@ -1205,10 +1201,10 @@ export function AskView() {
         <div
           id="ask-history"
           className={cx(
-            historyOpen ? "block animate-pop-in" : "hidden",
-            "absolute right-0 top-full z-30 w-[min(380px,calc(100vw-2rem))] origin-top-right p-3",
+            historyOpen ? "block" : "hidden",
+            "absolute right-0 top-full z-30 w-[min(380px,calc(100vw-2rem))] p-3",
             popoverCls,
-            "xl:static xl:z-auto xl:flex xl:min-h-0 xl:w-auto xl:flex-1 xl:animate-none xl:flex-col xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none",
+            "xl:static xl:z-auto xl:flex xl:min-h-0 xl:w-auto xl:flex-1 xl:flex-col xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0",
           )}
         >
           {history}

@@ -96,7 +96,7 @@ export function DatasetList({
                   aria-current={active ? "true" : undefined}
                   title={datasetLabel(s)}
                   onClick={() => onSelect(s.snapshot_id)}
-                  className={cx("flex w-full items-start gap-3 rounded-md px-2.5 py-2 text-left transition-colors", active ? navActiveCls : navIdleCls)}
+                  className={cx("flex w-full items-start gap-3 border-l-2 px-2.5 py-2 text-left transition-colors duration-150", active ? navActiveCls : navIdleCls)}
                 >
                   <ConnectorLogo id={logoIdForFamily(s.source_family) ?? "uploaded_file"} />
                   <span className="min-w-0 flex-1">
