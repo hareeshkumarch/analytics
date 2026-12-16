@@ -85,6 +85,9 @@ OUTBOX_STALE_SECONDS = 60
 RUN_LEASE_SECONDS = 120
 QUEUED_RUN_GRACE_SECONDS = 600
 MAX_RUN_REQUEUES = 3
+FINISHED_RUN_STATUSES = frozenset(
+    {RunStatus.COMPLETED.value, RunStatus.FAILED.value, RunStatus.CANCELLED.value, RunStatus.DELETED.value}
+)
 STRANDED_RUN_ERROR = "The worker answering this question stopped several times, so it was given up. Ask it again."
 
 
@@ -669,6 +672,7 @@ class PgRunRepository:
         event: RunEvent | None = None,
         error: str | None = None,
         unless_cancelled: bool = False,
+        unless_finished: bool = False,
     ) -> bool:
         st_val = status.value if hasattr(status, "value") else str(status)
         with self._sf() as db:
@@ -677,6 +681,8 @@ class PgRunRepository:
                 if not row:
                     return False
                 if unless_cancelled and row.status == RunStatus.CANCELLED.value:
+                    return False
+                if unless_finished and row.status in FINISHED_RUN_STATUSES:
                     return False
                 row.status = st_val
                 if outcome is not None:

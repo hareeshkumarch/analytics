@@ -468,10 +468,14 @@ def register(ctx: ApiContext) -> APIRouter:
                 if run_rec["status"] in TERMINAL_RUN_STATUSES:
                     return {"run_id": run_id, "status": run_rec["status"]}
             if run_rec["status"] not in TERMINAL_RUN_STATUSES:
+                cancelled = app.state.repo_runs.update_status(run_id, RunStatus.CANCELLED, outcome="cancelled", unless_finished=True)
+                if latest and not cancelled:
+                    finished = app.state.repo_runs.get_run(run_id) or latest
+                    app.state.runs[run_id] = finished
+                    return {"run_id": run_id, "status": finished["status"]}
                 was_running = run_rec["status"] == RunStatus.RUNNING.value
                 run_rec["status"] = RunStatus.CANCELLED.value
                 run_rec["outcome"] = "cancelled"
-                app.state.repo_runs.update_status(run_id, RunStatus.CANCELLED, outcome="cancelled")
                 bg = app.state.bg_tasks.get(run_id)
                 if bg and not bg.done() and not was_running:
                     bg.cancel()

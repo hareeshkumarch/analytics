@@ -1,4 +1,5 @@
 from dataclasses import asdict
+import threading
 import time
 from datetime import datetime
 import logging
@@ -29,6 +30,7 @@ def register(ctx: ApiContext) -> APIRouter:
     _db_unavailable = ctx.db_unavailable
 
     window_cache: dict[tuple[str, str], tuple[float, Any]] = {}
+    window_cache_lock = threading.Lock()
 
     def _window(workspace_id: str, since: datetime | None) -> Any:
         """Everything the usage page needs for one workspace and time window.
@@ -38,7 +40,8 @@ def register(ctx: ApiContext) -> APIRouter:
         """
         key = (workspace_id, since.isoformat() if since else "")
         now = time.monotonic()
-        hit = window_cache.get(key)
+        with window_cache_lock:
+            hit = window_cache.get(key)
         if hit and now - hit[0] < USAGE_CACHE_SECONDS:
             return hit[1]
         c: AppContainer = app.state.container
@@ -51,9 +54,10 @@ def register(ctx: ApiContext) -> APIRouter:
         else:
             ids = [r["run_id"] for r in rows]
             loaded = (rows, ledger.get_runs_totals(ids), ledger.get_model_usage(ids), summarize_tool_executions(executions.list_for_runs(ids)))
-        for stale in [k for k, (stamp, _) in window_cache.items() if now - stamp >= USAGE_CACHE_SECONDS]:
-            window_cache.pop(stale, None)
-        window_cache[key] = (now, loaded)
+        with window_cache_lock:
+            for stale in [k for k, (stamp, _) in window_cache.items() if now - stamp >= USAGE_CACHE_SECONDS]:
+                window_cache.pop(stale, None)
+            window_cache[key] = (now, loaded)
         return loaded
 
     @router.get("/api/v1/workspaces/{workspace_id}/usage", response_model=UsageOut, response_model_exclude_unset=True)
