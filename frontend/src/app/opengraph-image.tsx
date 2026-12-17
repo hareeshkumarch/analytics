@@ -16,29 +16,29 @@ const rows = [
 export default function OpengraphImage() {
   return new ImageResponse(
     (
-      <div style={{ display: "flex", width: "100%", height: "100%", background: "#FFFFFF", padding: 72, gap: 56, alignItems: "center" }}>
+      <div style={{ display: "flex", width: "100%", height: "100%", background: "#F7F6F2", padding: 72, gap: 56, alignItems: "center" }}>
         <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
-          <div style={{ display: "flex", fontSize: 30, fontWeight: 600, color: "#111827" }}>Stitch</div>
+          <div style={{ display: "flex", fontSize: 30, fontWeight: 600, color: "#111111" }}>Stitch</div>
           <div style={{ display: "flex", flexDirection: "column", marginTop: 40, fontSize: 76, fontWeight: 700, letterSpacing: -3, lineHeight: 1.02 }}>
-            <span style={{ color: "#111827" }}>Ask your data.</span>
-            <span style={{ color: "#6B7280" }}>Check every number.</span>
+            <span style={{ color: "#111111" }}>Ask your data.</span>
+            <span style={{ color: "#676662" }}>Check every number.</span>
           </div>
-          <div style={{ display: "flex", marginTop: 32, fontSize: 28, color: "#4B5563", lineHeight: 1.4 }}>
+          <div style={{ display: "flex", marginTop: 32, fontSize: 28, color: "#57534E", lineHeight: 1.4 }}>
             Every figure links to the rows it came from.
           </div>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", width: 400, background: "#FFFFFF", border: "1px solid #E5E7EB", borderRadius: 4, padding: 32 }}>
-          <div style={{ display: "flex", fontSize: 20, color: "#6B7280" }}>Net sales in October, INR</div>
+        <div style={{ display: "flex", flexDirection: "column", width: 400, background: "#FFFFFF", border: "1px solid #E6E4DF", borderRadius: 10, padding: 32 }}>
+          <div style={{ display: "flex", fontSize: 20, color: "#676662" }}>Net sales in October, INR</div>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 8 }}>
-            <span style={{ fontSize: 64, fontWeight: 700, color: "#111827", letterSpacing: -2 }}>3,000</span>
-            <span style={{ display: "flex", fontSize: 18, color: "#006C10", background: "#ECF7EC", border: "1px solid #B3D9B7", borderRadius: 2, padding: "4px 10px", textTransform: "uppercase", letterSpacing: 1 }}>Verified</span>
+            <span style={{ fontSize: 64, fontWeight: 700, color: "#111111", letterSpacing: -2 }}>3,000</span>
+            <span style={{ display: "flex", fontSize: 18, color: "#006C10", background: "#CAECC8", borderRadius: 999, padding: "6px 14px" }}>Verified</span>
           </div>
-          <div style={{ display: "flex", flexDirection: "column", marginTop: 24, borderTop: "1px solid #E5E7EB", paddingTop: 16 }}>
+          <div style={{ display: "flex", flexDirection: "column", marginTop: 24, borderTop: "1px solid #E6E4DF", paddingTop: 16 }}>
             {rows.map(([table, id, amount]) => (
-              <div key={id} style={{ display: "flex", justifyContent: "space-between", fontSize: 18, color: "#4B5563", padding: "5px 0" }}>
-                <span style={{ width: 100, color: "#6B7280" }}>{table}</span>
-                <span style={{ flex: 1, color: "#111827" }}>{id}</span>
-                <span style={{ color: "#111827" }}>{amount}</span>
+              <div key={id} style={{ display: "flex", justifyContent: "space-between", fontSize: 18, color: "#57534E", padding: "5px 0" }}>
+                <span style={{ width: 100, color: "#8E8D88" }}>{table}</span>
+                <span style={{ flex: 1, color: "#111111" }}>{id}</span>
+                <span style={{ color: "#111111" }}>{amount}</span>
               </div>
             ))}
           </div>

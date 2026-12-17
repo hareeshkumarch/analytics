@@ -81,7 +81,7 @@ test("ask shows full multi-turn thread inline with limitations, removed dataset 
   await expect(page.getByRole("region", { name: "Answer", exact: true })).toHaveCount(1);
 });
 
-test("the top bar spans the window at 1024px, and mobile input font sizing", async ({ page }) => {
+test("left rail stability on 1024px, and mobile input font sizing", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
 
   await page.route("**/api/v1/**", async (route) => {
@@ -96,9 +96,9 @@ test("the top bar spans the window at 1024px, and mobile input font sizing", asy
   });
 
   await page.goto("/ask");
-  const bar = await page.getByRole("banner").boundingBox();
-  expect(bar).toMatchObject({ x: 0, y: 0, width: 1024, height: 49 });
-  await expect(page.getByRole("navigation", { name: "Primary Navigation" }).first().getByRole("link")).toHaveCount(5);
+  const railBox = await page.locator("aside[aria-label='Sidebar']").boundingBox();
+  expect(railBox?.width).toBeGreaterThanOrEqual(200);
+  expect(railBox?.width).toBeLessThanOrEqual(230);
 
   await page.setViewportSize({ width: 375, height: 812 });
   const fontSize = await page.getByLabel("Your question").evaluate((el) => parseFloat(getComputedStyle(el).fontSize));

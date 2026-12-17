@@ -147,8 +147,8 @@ export function ActionMenu({
           tabIndex={-1}
           aria-label={menuLabel}
           onKeyDown={onMenuKey}
-          className={`absolute top-full z-30 mt-1 w-max min-w-[220px] max-w-[min(300px,calc(100vw-2rem))] p-1 ${popoverCls} ${
-            alignRight ? "right-0" : "left-0"
+          className={`absolute top-full z-30 mt-1 w-max min-w-[220px] max-w-[min(300px,calc(100vw-2rem))] animate-pop-in p-1 ${popoverCls} ${
+            alignRight ? "right-0 origin-top-right" : "left-0 origin-top-left"
           }`}
         >
           {safe.map(item)}
@@ -159,7 +159,7 @@ export function ActionMenu({
       {notice && (
         <div
           role="alert"
-          className={`absolute top-full z-20 mt-1 flex w-max max-w-[min(280px,calc(100vw-2rem))] items-start gap-2 rounded-lg border border-border-strong bg-surface px-3 py-2 text-xs text-err ${
+          className={`absolute top-full z-20 mt-1 flex w-max max-w-[min(280px,calc(100vw-2rem))] items-start gap-2 rounded-lg border border-border-strong bg-surface px-3 py-2 text-xs text-err shadow-pop ${
             alignRight ? "right-0" : "left-0"
           }`}
         >

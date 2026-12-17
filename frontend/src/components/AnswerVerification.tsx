@@ -70,9 +70,9 @@ export function AnswerVerification({
             {passed} of {checked} checks passed
             {unreviewed > 0 ? `, ${unreviewed} not reviewed` : ""}
           </span>
-          <Icon name="chevron-down" className="h-3.5 w-3.5 group-open:rotate-180" />
+          <Icon name="chevron-down" className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
         </summary>
-        <ul className="mt-1.5 space-y-1">
+        <ul className="mt-1.5 animate-fade-in space-y-1">
           {criteria.map((c) => (
             // A fixed status column keeps every criterion starting at the same place.
             <li key={c.criterion} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2">

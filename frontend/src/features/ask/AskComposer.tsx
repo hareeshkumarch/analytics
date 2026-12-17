@@ -10,9 +10,10 @@ import { PRESET_OPTIONS, type RoutingPreset } from "@/lib/routing";
 import type { RunMode } from "@/lib/types";
 import { datasetLabel, datasetTables } from "@/lib/workspace";
 
-/** The question box: a 1px-edged field that takes the accent edge while it has focus. */
-const composerCardCls = "border border-border-strong bg-surface focus-within:border-focus focus-within:ring-1 focus-within:ring-focus";
-const sendBtnCls = `inline-flex h-8 w-8 ${coarseSquareCls} shrink-0 items-center justify-center rounded-md bg-accent text-on-accent transition-colors duration-150 hover:bg-accent-hover disabled:cursor-not-allowed disabled:bg-ink/[0.08] disabled:text-ink/45`;
+/** The question box's raised card, with a blue inset ring while it has focus. */
+const composerCardCls =
+  "bg-popover shadow-composer focus-within:shadow-composer-focus";
+const sendBtnCls = `inline-flex h-8 w-8 ${coarseSquareCls} shrink-0 items-center justify-center rounded-md bg-brand text-on-accent transition-[background-color,color,transform] duration-100 ease-out hover:bg-brand-hover enabled:active:scale-95 disabled:cursor-not-allowed disabled:bg-ink/[0.12] disabled:text-ink/45`;
 
 interface AskComposerProps {
   variant: "new" | "followup";
@@ -122,10 +123,10 @@ export function AskComposer({
       <form
         onSubmit={onSubmit}
         className={cx(
-          "flex flex-col gap-2 rounded-lg p-2 transition-colors duration-150",
+          "flex flex-col gap-2 rounded-xl p-2 transition-shadow",
           canAsk
             ? composerCardCls
-            : "border border-border bg-panel focus-within:border-focus focus-within:ring-1 focus-within:ring-focus",
+            : "bg-ink/[0.03] shadow-[inset_0_0_0_1px_rgb(var(--ink)/0.08)] focus-within:ring-2 focus-within:ring-focus",
         )}
       >
         <textarea
@@ -262,7 +263,7 @@ export function ClarificationReply({
     if (window.matchMedia("(pointer: fine)").matches) ref.current?.focus({ preventScroll: true });
   }, []);
   return (
-    <form onSubmit={onSubmit} className={cx("flex items-end gap-2 rounded-lg p-2 transition-colors duration-150", composerCardCls)}>
+    <form onSubmit={onSubmit} className={cx("flex items-end gap-2 rounded-xl p-2 transition-shadow", composerCardCls)}>
       <textarea
         ref={ref}
         aria-label="Clarification answer"

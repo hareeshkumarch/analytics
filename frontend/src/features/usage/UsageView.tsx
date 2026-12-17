@@ -9,7 +9,7 @@ import { apiFetch, errorMessage } from "@/lib/api/client";
 import { RichSelect, RichOption } from "@/components/RichSelect";
 import { PageHeader } from "@/components/PageHeader";
 import { DataTable, SortDir } from "@/features/data/DataTable";
-import { Details, EmptyState, FilterChips, Notice, SearchInput, Skeleton, SkeletonRows, btn, btnSm, cardCls, cx, eyebrowCls, figureCls, sectionTitleCls } from "@/components/ui";
+import { Details, EmptyState, FilterChips, Notice, SearchInput, Skeleton, SkeletonRows, btn, btnSm, cardCls, cx, figureCls, sectionTitleCls } from "@/components/ui";
 import { providerLabel, relativeTime, useServerDown, useWorkspace } from "@/lib/workspace";
 import { useWorkspaceSettings, zoneName, zoneOffsetMinutes } from "@/lib/workspaceSettings";
 import type { ModelUsageOut, RunUsageOut, ToolUsageOut, UsageOut } from "@/lib/api/types";
@@ -141,8 +141,8 @@ function Stat({
 }) {
   return (
     <div className={cx("min-w-0 border-border px-5 py-4", className)}>
-      <dt className={eyebrowCls}>{label}</dt>
-      <dd title={title} className={cx("mt-2 truncate", figureCls)}>{loading ? <Skeleton className="h-8 w-16" /> : value}</dd>
+      <dt className="text-xs font-medium text-secondary">{label}</dt>
+      <dd title={title} className={cx("mt-1.5 truncate", figureCls)}>{loading ? <Skeleton className="h-8 w-16" /> : value}</dd>
       <dd className="mt-1 text-xs text-secondary">{hint}</dd>
     </div>
   );

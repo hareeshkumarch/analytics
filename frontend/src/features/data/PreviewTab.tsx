@@ -183,7 +183,7 @@ export function PreviewTab({ snapshot, table }: { snapshot: SnapshotSummary; tab
           <Dialog.Content
             onCloseAutoFocus={returnFocus}
             className={cx(
-              "fixed left-1/2 top-1/2 z-50 w-[min(92vw,560px)] -translate-x-1/2 -translate-y-1/2 p-5 focus:outline-none",
+              "fixed left-1/2 top-1/2 z-50 w-[min(92vw,560px)] -translate-x-1/2 -translate-y-1/2 p-5 focus:outline-none data-[state=closed]:animate-dialog-out data-[state=open]:animate-dialog-in",
               dialogCls,
             )}
           >

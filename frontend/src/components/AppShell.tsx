@@ -6,24 +6,46 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { shouldRetry } from "@/lib/api/client";
+import { useUiStore } from "@/lib/store";
+import { HScroll } from "@/components/HScroll";
 import { LogoMark, Wordmark } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Toaster } from "@/components/Toaster";
-import { Notice, Spinner, btn, cx, pageWidthCls, shellPadCls, shellXCls } from "@/components/ui";
+import { Notice, Spinner, btn, coarseTallCls, cx, navActiveCls, navIdleCls, pageWidthCls, shellPadCls } from "@/components/ui";
 import { useHealth, useReady, useServerDown } from "@/lib/workspace";
 
 // Order follows the user journey: ask, bring in data, keep answers, watch spend, configure.
 const NAV = [
   { href: "/ask", label: "Ask", icon: "chat" },
-  { href: "/data", label: "Data", icon: "database" },
+  { href: "/data", label: "Data", icon: "db" },
   { href: "/dashboard", label: "Dashboard", icon: "grid" },
   { href: "/usage", label: "Usage", icon: "gauge" },
   { href: "/settings", label: "Settings", icon: "sliders" },
-] as const satisfies readonly { href: string; label: string; icon: IconName }[];
+] as const;
+
+const COLLAPSE_KEY = "stitch.sidebarCollapsed";
+
+const NAV_ICONS: Record<string, IconName> = { chat: "chat", db: "database", grid: "grid", gauge: "gauge", sliders: "sliders" };
+
+function NavIcon({ name, className = "h-4 w-4" }: { name: string; className?: string }) {
+  return <Icon name={NAV_ICONS[name] ?? "sliders"} className={className} />;
+}
+
+function RailTip({ show, children }: { show: boolean; children: React.ReactNode }) {
+  if (!show) return null;
+  return (
+    <span
+      role="tooltip"
+      className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-md bg-ink px-2.5 py-1.5 text-xs font-medium text-canvas opacity-0 shadow-pop transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+    >
+      {children}
+    </span>
+  );
+}
 
 /**
  * After moving to another page, put focus on that page's heading (or <main>) so keyboard and screen-reader users
- * start at the new content instead of on the navigation link they used. Skipped on first load, for query-string
+ * start at the new content instead of on the sidebar link they used. Skipped on first load, for query-string
  * changes, and when the page has already focused something inside <main> itself.
  */
 function useFocusPageOnNavigate(pathname: string | null) {
@@ -94,8 +116,49 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         },
       })
   );
+  const collapsed = useUiStore((s) => s.sidebarCollapsed);
+  const setSidebarCollapsed = useUiStore((s) => s.setSidebarCollapsed);
+  const [animate, setAnimate] = useState(false);
+  const [isMac, setIsMac] = useState(false);
   const isActive = (href: string) => pathname === href || Boolean(pathname?.startsWith(`${href}/`));
+  // When the user expands the sidebar, its labels fade in a beat behind the width so they don't pop in clipped.
+  // Only after a toggle: on a page load the labels are simply there.
+  const [fadeLabels, setFadeLabels] = useState(false);
   useFocusPageOnNavigate(pathname);
+  const labelFade = fadeLabels ? "animate-fade-in [animation-delay:80ms]" : "";
+
+  useEffect(() => {
+    setIsMac(/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent));
+    let saved: string | null = null;
+    try {
+      saved = window.localStorage.getItem(COLLAPSE_KEY);
+    } catch {}
+    setSidebarCollapsed(saved === null ? window.innerWidth < 900 : saved === "1");
+    const id = window.requestAnimationFrame(() => setAnimate(true));
+    return () => window.cancelAnimationFrame(id);
+  }, [setSidebarCollapsed]);
+
+  const toggle = () => {
+    const next = !useUiStore.getState().sidebarCollapsed;
+    if (!next) setFadeLabels(true);
+    setSidebarCollapsed(next);
+    try {
+      window.localStorage.setItem(COLLAPSE_KEY, next ? "1" : "0");
+    } catch {}
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "b" || e.shiftKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
+      e.preventDefault();
+      toggle();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const skipLink = (
     <a
@@ -106,7 +169,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     </a>
   );
 
-  // The landing page is the product's front door: it brings its own header and footer, and needs no app bar or
+  // The landing page is the product's front door: it brings its own header and footer, and needs no sidebar or
   // server check around it.
   if (pathname === "/") {
     return (
@@ -120,49 +183,139 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       {skipLink}
-      <div className={cx("flex min-h-screen flex-col overflow-x-clip bg-canvas text-ink", shellXCls)}>
-        <header className="sticky top-0 z-30 h-[var(--bar-h)] border-b border-border bg-canvas">
-          <div className="flex h-full items-stretch gap-6 px-[var(--shell-x)]">
-            <Link href="/ask" aria-label="Stitch home" className="flex items-center gap-2 self-center rounded-md [@media(pointer:coarse)]:min-h-11">
-              <LogoMark className="h-6 w-6" />
-              <Wordmark className="text-md" />
+      <div className="flex min-h-screen flex-col overflow-x-clip bg-canvas text-ink md:flex-row">
+        <header className="sticky top-0 z-30 border-b border-border bg-canvas/95 px-4 pb-2.5 pt-3 backdrop-blur-md md:hidden">
+          <div className="flex items-center gap-2">
+            <Link href="/ask" aria-label="Stitch home" className="-my-2 flex min-h-11 min-w-0 items-center gap-2 rounded-md">
+              <LogoMark className="h-7 w-7 shrink-0" />
+              <Wordmark className="min-w-0 truncate text-2xl" />
             </Link>
-            <nav aria-label="Primary Navigation" className="hidden items-stretch gap-1 sm:flex">
-              {NAV.map((item) => {
-                const active = isActive(item.href);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    aria-current={active ? "page" : undefined}
-                    className={cx(
-                      "-mb-px inline-flex items-center border-b-2 px-2.5 text-sm font-medium transition-colors duration-150 focus-visible:[outline-offset:-2px]",
-                      active ? "border-accent text-ink" : "border-transparent text-secondary hover:text-ink"
-                    )}
-                  >
-                    {item.label}
-                  </Link>
-                );
-              })}
-            </nav>
-            <div className="ml-auto flex items-center">
-              <ThemeToggle />
+            <div className="ml-auto flex items-center gap-2">
+              <ThemeToggle compact />
             </div>
           </div>
+          <HScroll className="-mx-1 mt-2.5 hidden sm:block" fadeFrom="from-canvas" label="Primary navigation">
+          <nav aria-label="Primary Navigation" className="flex w-max gap-1 px-1 pb-0.5">
+            {NAV.map((item) => {
+              const active = isActive(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  className={`inline-flex min-h-[32px] ${coarseTallCls} shrink-0 items-center rounded-md px-3 text-base transition-colors ${
+                    active ? `${navActiveCls} font-medium` : `text-ink ${navIdleCls}`
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
+          </nav>
+          </HScroll>
         </header>
 
-        <main id="main" tabIndex={-1} className={cx("min-w-0 flex-1 focus:outline-none", shellPadCls)}>
-          {/* Ask spans the full width so its history rail stays flush with the window's edge; other pages keep a
-              readable cap, anchored to the same left edge as the bar's logo. */}
+        <aside
+          aria-label="Sidebar"
+          className={`${
+            // On touch screens the collapsed rail is a little wider, so each icon row is 44 by 44.
+            collapsed ? "md:w-[52px] md:[@media(pointer:coarse)]:w-[62px]" : "md:w-[216px]"
+          } sticky top-0 z-20 hidden h-screen shrink-0 flex-col border-r border-border bg-sidebar py-4 md:flex ${
+            animate ? "transition-[width] duration-200 ease-out" : ""
+          } ${
+            "px-2"
+          }`}
+        >
+          <Link
+            href="/ask"
+            aria-label="Stitch home"
+            className={`group relative mb-3 flex h-10 items-center gap-2 ${collapsed ? "justify-center" : "px-2"}`}
+          >
+            <LogoMark className="h-6 w-6" />
+            {!collapsed && (
+              <span className={cx("min-w-0", labelFade)}>
+                <Wordmark className="block text-xl" />
+              </span>
+            )}
+          </Link>
+
+          <nav aria-label="Primary Navigation" className="flex flex-col gap-0.5">
+            {NAV.map((item) => {
+              const active = isActive(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-label={collapsed ? item.label : undefined}
+                  aria-current={active ? "page" : undefined}
+                  className={`group relative flex h-8 items-center gap-2.5 rounded-md text-base transition-colors [@media(pointer:coarse)]:h-11 ${
+                    collapsed ? "justify-center" : "px-2"
+                  } ${
+                    // The current page: a stronger tint and a heavier label. No accent bar.
+                    active ? `${navActiveCls} font-semibold` : `font-medium text-ink ${navIdleCls}`
+                  }`}
+                >
+                  <span className="text-ink">
+                    <NavIcon name={item.icon} />
+                  </span>
+                  {!collapsed && <span className={cx("truncate", labelFade)}>{item.label}</span>}
+                  <RailTip show={collapsed}>{item.label}</RailTip>
+                </Link>
+              );
+            })}
+          </nav>
+
+          <div className="mt-auto space-y-2">
+            {collapsed ? (
+              <div className="flex justify-center">
+                <ThemeToggle compact side="right" tip={(label) => <RailTip show>{label}</RailTip>} />
+              </div>
+            ) : (
+              <ThemeToggle />
+            )}
+
+            <button
+              type="button"
+              onClick={toggle}
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? `Expand sidebar (${isMac ? "⌘ B" : "Ctrl B"})` : `Collapse sidebar (${isMac ? "⌘ B" : "Ctrl B"})`}
+              className={`group relative flex h-8 w-full items-center gap-2.5 rounded-md text-base text-secondary transition-colors hover:text-ink [@media(pointer:coarse)]:h-11 ${navIdleCls} ${
+                collapsed ? "justify-center" : "px-2"
+              }`}
+            >
+              <Icon name="panel-left" className={`h-4 w-4 shrink-0 transition-transform duration-200 ${collapsed ? "rotate-180" : ""}`} />
+              {!collapsed && (
+                <>
+                  <span className={cx("flex-1 text-left", labelFade)}>Collapse</span>
+                  <span className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 [@media(pointer:coarse)]:hidden">
+                    <kbd className="rounded-sm border border-border bg-canvas px-1.5 py-0.5 font-sans text-2xs text-secondary">{isMac ? "⌘ B" : "Ctrl B"}</kbd>
+                  </span>
+                </>
+              )}
+              <RailTip show={collapsed}>Expand · {isMac ? "⌘ B" : "Ctrl B"}</RailTip>
+            </button>
+          </div>
+        </aside>
+
+        <main
+          id="main"
+          tabIndex={-1}
+          className={cx("min-w-0 flex-1 focus:outline-none", shellPadCls)}
+        >
+          {/* Ask spans the full width so its history rail stays flush with the sidebar; other pages keep a readable cap,
+              anchored to the same left edge, so the page title doesn't move between pages on a wide screen. */}
           <div className={cx("w-full", pathname !== "/ask" && pageWidthCls)}>
             <ServerDownNotice />
-            {children}
+            {/* Keyed by route so each page fades in on arrival; query-string changes within a page don't replay it. */}
+            <div key={pathname} className="animate-fade-in">
+              {children}
+            </div>
           </div>
         </main>
 
         <nav
           aria-label="Primary Navigation"
-          className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-border bg-canvas pb-[env(safe-area-inset-bottom)] sm:hidden"
+          className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-border bg-canvas/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
         >
           {NAV.map((item) => {
             const active = isActive(item.href);
@@ -171,12 +324,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 key={item.href}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={cx(
-                  "-mt-px flex min-h-[56px] flex-col items-center justify-center gap-1 border-t-2 text-xs transition-colors duration-150 focus-visible:[outline-offset:-2px]",
-                  active ? "border-accent font-medium text-accent" : "border-transparent text-secondary hover:text-ink"
-                )}
+                className={`flex min-h-[56px] flex-col items-center justify-center gap-1 text-xs transition-colors ${
+                  active ? "font-semibold text-ink" : "text-secondary hover:text-ink"
+                }`}
               >
-                <Icon name={item.icon} className="h-5 w-5" />
+                <span className={`flex h-6 w-10 items-center justify-center rounded-md ${active ? "bg-ink/[0.1] text-ink" : ""}`}>
+                  <NavIcon name={item.icon} className="h-5 w-5" />
+                </span>
                 {item.label}
               </Link>
             );

@@ -34,6 +34,12 @@ const PATHS = {
       <circle cx="16" cy="15" r="2" />
     </>
   ),
+  "panel-left": (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <path d="M9 4v16M15.5 10l-2 2 2 2" />
+    </>
+  ),
   sun: (
     <>
       <circle cx="12" cy="12" r="4" />

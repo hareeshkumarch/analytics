@@ -135,7 +135,7 @@ export function EvidencePanel({
         <Dialog.Content
           aria-describedby={undefined}
           onCloseAutoFocus={returnFocus}
-          className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[640px] flex-col border-l border-ink/20 bg-surface focus:outline-none"
+          className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[640px] flex-col border-l border-ink/20 bg-surface shadow-pop focus:outline-none data-[state=closed]:animate-drawer-out data-[state=open]:animate-drawer-in"
         >
           <header className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
             <div className="min-w-0">
@@ -221,7 +221,7 @@ export function EvidencePanel({
                         {copiedSql ? "Copied SQL" : "Copy SQL"}
                       </button>
                     </div>
-                    <HScroll bar className="rounded-lg border border-border bg-panel" label="SQL query">
+                    <HScroll bar fadeFrom="from-panel" className="rounded-lg border border-border bg-panel" label="SQL query">
                       <pre className="px-3.5 py-3 font-mono text-xs leading-relaxed text-ink">
                         <code>{ev.sql}</code>
                       </pre>

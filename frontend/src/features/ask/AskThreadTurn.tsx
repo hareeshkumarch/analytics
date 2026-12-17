@@ -60,7 +60,7 @@ export function RunProgress({
     if (!showInitial) return null;
     return (
       <p className="flex items-center gap-2.5 text-sm text-secondary">
-        <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-warn-dot" />
+        <span aria-hidden="true" className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-warn-dot" />
         <span>{status === "queued" ? "Queued…" : mode === "deep" ? "Planning the investigation…" : "Preparing query…"}</span>
       </p>
     );
@@ -68,16 +68,18 @@ export function RunProgress({
   return (
     <ol className="space-y-1.5" aria-label="Progress">
       {steps.map(({ taskId: t, status: st, queries, objective }) => (
-        <li key={t} className="flex items-center gap-2.5 text-sm">
+        <li key={t} className="flex animate-fade-in items-center gap-2.5 text-sm">
           {/* A finished step's dot turns into a check mark; both markers take the same 14px. */}
           {st === "completed" ? (
-            <Icon name="check" className="h-3.5 w-3.5 shrink-0 text-ok" strokeWidth={2.5} />
+            <span aria-hidden="true" className="flex h-3.5 w-3.5 shrink-0 animate-check-in items-center justify-center rounded-full bg-ok-dot text-white">
+              <Icon name="check" className="h-2.5 w-2.5" strokeWidth={3} />
+            </span>
           ) : (
             <span
               aria-hidden="true"
               className={cx(
                 "mx-[3px] h-2 w-2 shrink-0 rounded-full",
-                st === "failed" ? "bg-err-dot" : st === "running" ? "bg-warn-dot" : "bg-border-strong",
+                st === "failed" ? "bg-err-dot" : st === "running" ? "animate-pulse bg-warn-dot" : "bg-border-strong",
               )}
             />
           )}
@@ -229,12 +231,11 @@ export function AskThreadTurn({
     <article
       ref={registerRef}
       aria-label={isFocusedTurn ? "Current question" : `Follow-up ${turnIndex}: ${s.question}`}
-      // The bottom scroll margin keeps a scrolled-to turn clear of the pinned follow-up box; the top bar is cleared by
-      // the page's scroll padding.
-      className="scroll-mb-40 space-y-4"
+      // Scroll margins keep a scrolled-to turn clear of the sticky header and the pinned follow-up box.
+      className="scroll-mb-40 scroll-mt-[calc(55px+1.5rem)] animate-fade-up space-y-4 md:scroll-mt-6"
     >
       <div className="flex justify-end">
-        <p className="max-w-[560px] whitespace-pre-wrap break-words rounded-lg bg-bubble px-4 py-2.5 text-base leading-relaxed">
+        <p className="max-w-[560px] whitespace-pre-wrap break-words rounded-xl bg-bubble px-4 py-2.5 text-base leading-relaxed">
           {s.question}
         </p>
       </div>
@@ -260,7 +261,7 @@ export function AskThreadTurn({
             <OutcomeBadge outcome={s.outcome} />
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={s.status === "failed" ? failureLook(s.error).tone : statusTone(s.status)} dot>
+              <Badge tone={s.status === "failed" ? failureLook(s.error).tone : statusTone(s.status)} dot pulse={isWorking}>
                 {s.status === "failed" ? failureLook(s.error).label : statusLabel(s.status)}
               </Badge>
               {isBusy && s.runId && (
@@ -472,7 +473,7 @@ export function AskThreadTurn({
                   className={toggleCls}
                 >
                   Sources ({sources.length})
-                  <Icon name="chevron-down" className={cx("h-3.5 w-3.5", sourcesOpen && "rotate-180")} />
+                  <Icon name="chevron-down" className={cx("h-3.5 w-3.5 transition-transform", sourcesOpen && "rotate-180")} />
                 </button>
               )}
               {hasTechDetails && (
@@ -484,7 +485,7 @@ export function AskThreadTurn({
                   className={toggleCls}
                 >
                   Technical details
-                  <Icon name="chevron-down" className={cx("h-3.5 w-3.5", techOpen && "rotate-180")} />
+                  <Icon name="chevron-down" className={cx("h-3.5 w-3.5 transition-transform", techOpen && "rotate-180")} />
                 </button>
               )}
             </div>
@@ -492,7 +493,7 @@ export function AskThreadTurn({
         )}
 
         {sourcesOpen && sources.length > 0 && (
-          <ul id={sourcesId} aria-label="Sources" className="flex flex-wrap gap-1.5">
+          <ul id={sourcesId} aria-label="Sources" className="flex animate-fade-in flex-wrap gap-1.5">
             {sources.map((evt) => {
               const p = evt.payload;
               const evId = typeof p.evidence_id === "string" ? p.evidence_id : null;
@@ -522,7 +523,7 @@ export function AskThreadTurn({
         )}
 
         {hasTechDetails && techOpen && (
-          <div id={techId}>
+          <div id={techId} className="animate-fade-in">
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
               {s.runId && (
                 <>
