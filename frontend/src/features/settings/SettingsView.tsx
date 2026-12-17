@@ -6,7 +6,7 @@ import { Icon } from "@/components/Icon";
 import { apiFetch, errorHint, errorMessage } from "@/lib/api/client";
 import { RichSelect, RichOption } from "@/components/RichSelect";
 import { PageHeader } from "@/components/PageHeader";
-import { Badge, Notice, SkeletonRows, Spinner, btn, btnSm, cardCls, coarseTallCls, cx, dangerConfirmBtnCls, eyebrowCls, iconBtnCls, iconBtnSmCls, iconBtnSmDangerCls, inputCls, menuItemCls, popoverCls, readingWidthCls, sectionTitleCls } from "@/components/ui";
+import { Badge, Notice, SkeletonRows, Spinner, btn, btnSm, cardCls, coarseTallCls, cx, dangerConfirmBtnCls, iconBtnCls, iconBtnSmCls, iconBtnSmDangerCls, inputCls, menuItemCls, popoverCls, readingWidthCls, sectionTitleCls } from "@/components/ui";
 import { ProviderLogo } from "@/components/ConnectorLogo";
 import { BusinessTimezone } from "@/features/settings/BusinessTimezone";
 import { IncidentControls, providerSwitchId, useOpsSwitches } from "@/features/settings/IncidentControls";
@@ -123,7 +123,7 @@ function AddModelPopover({
           tabIndex={-1}
           aria-label={`Available models for ${roleLabel}`}
           onKeyDown={onMenuKey}
-          className={cx("absolute left-0 top-full z-40 mt-1 max-h-52 min-w-[210px] max-w-[calc(100vw-2rem)] overflow-y-auto p-1", popoverCls)}
+          className={cx("absolute left-0 top-full z-40 mt-1 max-h-52 min-w-[210px] max-w-[calc(100vw-2rem)] animate-pop-in overflow-y-auto p-1", popoverCls)}
         >
           {options.map((modelId) => (
             <button
@@ -453,7 +453,7 @@ export function SettingsView() {
       id="provider-key"
       ref={keyCardRef}
       onSubmit={handleSaveKey}
-      className="mt-3 space-y-3 rounded-lg border border-border bg-panel/40 p-3.5 sm:ml-[38px] sm:p-4"
+      className="mt-3 scroll-mt-28 space-y-3 rounded-lg border border-border bg-panel/40 p-3.5 sm:ml-[38px] sm:p-4"
     >
       <div className="max-w-[460px] space-y-1.5">
         <label htmlFor="provider-api-key" className="block text-sm font-medium text-body">
@@ -576,7 +576,7 @@ export function SettingsView() {
           </Notice>
         )}
 
-        <section id="providers" className={cx(cardCls, "space-y-4 p-5 sm:p-6")}>
+        <section id="providers" className={cx(cardCls, "scroll-mt-28 space-y-4 p-5 sm:p-6")}>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <h2 className={sectionTitleCls}>AI providers</h2>
@@ -644,7 +644,7 @@ export function SettingsView() {
                           >
                             Models ({models.length})
                             <span className="sr-only"> for {providerLabel(p.provider_id)}</span>
-                            <Icon name="chevron-down" className={cx("h-3.5 w-3.5", showModels && "rotate-180")} />
+                            <Icon name="chevron-down" className={cx("h-3.5 w-3.5 transition-transform", showModels && "rotate-180")} />
                           </button>
                         )}
                         <button
@@ -677,7 +677,7 @@ export function SettingsView() {
           )}
         </section>
 
-        <section id="answers" className={cx(cardCls, "space-y-5 p-5 sm:p-6")}>
+        <section id="answers" className={cx(cardCls, "scroll-mt-28 space-y-5 p-5 sm:p-6")}>
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className={sectionTitleCls}>Answers</h2>
@@ -762,7 +762,7 @@ export function SettingsView() {
                     <span>Choose models for each step</span>
                     {changedRoles.length > 0 && <Badge tone="warn">Edited</Badge>}
                   </span>
-                  <Icon name="chevron-down" className={cx("h-4 w-4 shrink-0 text-secondary", rolesExpanded && "rotate-180")} />
+                  <Icon name="chevron-down" className={cx("h-4 w-4 shrink-0 text-secondary transition-transform", rolesExpanded && "rotate-180")} />
                 </button>
 
                 {rolesExpanded && (
@@ -901,16 +901,16 @@ export function SettingsView() {
           {routing.error && <Notice tone="err" title="Couldn't load these settings">{errorMessage(routing.error)}</Notice>}
         </section>
 
-        <div id="time-zone">
+        <div id="time-zone" className="scroll-mt-28">
           <BusinessTimezone workspaceId={ws.id} />
         </div>
 
-        <div id="advanced">
+        <div id="advanced" className="scroll-mt-28">
           <IncidentControls />
         </div>
       </div>
-      <nav aria-label="Settings sections" className="sticky top-[calc(var(--bar-h)+1.5rem)] hidden self-start xl:block">
-        <p className={cx(eyebrowCls, "mb-2")}>On this page</p>
+      <nav aria-label="Settings sections" className="sticky top-8 hidden self-start xl:block">
+        <p className="mb-2 text-xs font-medium text-secondary">On this page</p>
         <ul className="border-l border-border">
           {SECTIONS.map((s) => (
             <li key={s.id}>
@@ -918,8 +918,8 @@ export function SettingsView() {
                 href={`#${s.id}`}
                 aria-current={currentSection === s.id ? "location" : undefined}
                 className={cx(
-                  "-ml-px block border-l-2 py-1.5 pl-3 text-sm transition-colors duration-150 [@media(pointer:coarse)]:py-3",
-                  currentSection === s.id ? "border-accent font-medium text-ink" : "border-transparent text-secondary hover:text-ink",
+                  "-ml-px block border-l-2 py-1.5 pl-3 text-sm transition-colors [@media(pointer:coarse)]:py-3",
+                  currentSection === s.id ? "border-ink font-medium text-ink" : "border-transparent text-secondary hover:text-ink",
                 )}
               >
                 {s.label}

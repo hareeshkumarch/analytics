@@ -40,7 +40,7 @@ function EvidenceChip({ id, suffix }: { id: string; suffix?: string }) {
       aria-label={`Source ${label}: show the query and rows behind this figure`}
       title="Show the query and rows behind this figure"
       // The hairline ring gives the chip an edge at rest: its soft fill alone is nearly the page colour in light theme.
-      className="relative ml-1 inline-flex h-[18px] min-w-[20px] items-center justify-center rounded-sm bg-accent-soft px-1 align-[0.15em] text-xs font-semibold leading-none text-accent transition-colors duration-150 after:absolute after:-inset-[3px] after:content-[''] hover:bg-accent/15"
+      className="relative ml-1 inline-flex h-[18px] min-w-[20px] items-center justify-center rounded-sm bg-accent-soft px-1 align-[0.15em] text-xs font-semibold leading-none text-accent transition-colors after:absolute after:-inset-[3px] after:content-[''] hover:bg-ink/[0.12] dark:hover:bg-ink/20"
     >
       {label}
     </button>
@@ -432,6 +432,7 @@ function AnswerTable({ table, keyPrefix }: { table: Extract<Block, { kind: "tabl
     <div>
       <HScroll
         bar
+        fadeFrom="from-canvas"
         className={`rounded-lg border border-border ${narrow ? "w-fit min-w-[min(100%,28rem)] max-w-full" : ""}`}
         label={`Table: ${table.head.slice(0, 3).join(", ")}`}
       >
@@ -468,8 +469,8 @@ function AnswerTable({ table, keyPrefix }: { table: Extract<Block, { kind: "tabl
 }
 
 const HEADING_CLS: Record<number, string> = {
-  1: "text-2xl font-semibold leading-[1.1] tracking-heading",
-  2: "text-xl font-semibold leading-[1.1] tracking-heading",
+  1: "text-2xl font-semibold tracking-[-0.015em]",
+  2: "text-xl font-semibold tracking-[-0.01em]",
   3: "text-lg font-semibold",
   4: "text-md font-semibold",
   5: "text-base font-semibold",
@@ -489,7 +490,7 @@ export const SafeMarkdown = memo(function SafeMarkdown({ content, lead = false }
   const numbers = useMemo(() => citationNumbers(content), [content]);
   return (
     <CitationNumbers.Provider value={numbers}>
-      <div className="space-y-3.5 break-words text-md leading-[1.6] text-body [&>:is(p,ul,ol,blockquote)]:max-w-prose">
+      <div className="space-y-3.5 break-words text-md leading-[1.7] text-body [&>:is(p,ul,ol,blockquote)]:max-w-[34em]">
         {blocks.map((b, idx) => {
           const key = `b${idx}`;
           switch (b.kind) {
@@ -522,11 +523,11 @@ export const SafeMarkdown = memo(function SafeMarkdown({ content, lead = false }
               return (
                 <div key={key} className="overflow-hidden rounded-lg border border-border bg-panel">
                   {b.lang && (
-                    <div className="border-b border-border px-3.5 py-1.5 font-mono text-2xs uppercase tracking-label text-secondary">
+                    <div className="border-b border-border px-3.5 py-1.5 font-mono text-xs uppercase tracking-wide text-secondary">
                       {b.lang}
                     </div>
                   )}
-                  <HScroll bar label={b.lang ? `${b.lang} code block` : "Code block"}>
+                  <HScroll bar fadeFrom="from-panel" label={b.lang ? `${b.lang} code block` : "Code block"}>
                     <pre className="px-3.5 py-3 font-mono text-sm leading-relaxed text-ink">
                       <code>{b.text}</code>
                     </pre>

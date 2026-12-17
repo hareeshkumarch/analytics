@@ -4,7 +4,7 @@ import React, { useId, useState } from "react";
 import { ConnectorLogo } from "@/components/ConnectorLogo";
 import { Icon } from "@/components/Icon";
 import { SampleDataButton } from "@/components/SampleDataButton";
-import { EmptyState, FilterChips, SearchInput, Spinner, btn, cx } from "@/components/ui";
+import { EmptyState, FilterChips, SearchInput, Spinner, btn, cx, outlineCls } from "@/components/ui";
 import { CATEGORY_LABELS, CONNECTORS, CONNECTOR_BY_ID, ConnectorCategory, ConnectorDef, ConnectorId } from "@/lib/connectors";
 import type { SnapshotSummary } from "@/lib/workspace";
 
@@ -25,10 +25,7 @@ const SEARCH_TEXT = new Map(
   CONNECTORS.map((c) => [c.id, [c.label, c.sublabel, c.basedOn, CATEGORY_LABELS[c.category], ...(c.keywords ?? [])].join(" ").toLowerCase()])
 );
 
-const cardBtnCls =
-  "flex h-full w-full items-start gap-3 bg-surface p-3.5 text-left transition-colors duration-150 hover:bg-panel focus-visible:[outline-offset:-2px] disabled:cursor-wait";
-const gridCls = "grid grid-cols-1 border-l border-t border-border";
-const cellCls = "border-b border-r border-border";
+const cardBtnCls = `flex h-full w-full items-start gap-3 rounded-md p-3.5 text-left transition-colors disabled:cursor-wait ${outlineCls}`;
 
 function CardText({ title, body }: { title: string; body: React.ReactNode }) {
   return (
@@ -65,9 +62,9 @@ export function ConnectorCatalog({
 
   return (
     <div className="space-y-4">
-      <ul role="list" aria-label="Main ways to add data" className={cx(gridCls, onSampleImported ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
+      <ul role="list" aria-label="Main ways to add data" className={cx("grid grid-cols-1 gap-2", onSampleImported ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
         {MAIN.map((c) => (
-          <li key={c.id} className={cellCls}>
+          <li key={c.id}>
             <button type="button" onClick={() => onSelect(c.id)} className={cardBtnCls}>
               <ConnectorLogo id={c.id} size="md" />
               <CardText title={c.label} body={c.sublabel} />
@@ -75,11 +72,14 @@ export function ConnectorCatalog({
           </li>
         ))}
         {onSampleImported && (
-          <li className={cellCls}>
+          <li>
             <SampleDataButton className={cardBtnCls} onImported={onSampleImported}>
               {(busy) => (
                 <>
-                  <span aria-hidden="true" className="inline-flex h-10 w-10 shrink-0 items-center justify-center text-secondary">
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-panel text-ink ring-1 ring-inset ring-border"
+                  >
                     {busy ? <Spinner /> : <Icon name="database" className="h-[22px] w-[22px]" />}
                   </span>
                   <CardText
@@ -105,7 +105,7 @@ export function ConnectorCatalog({
             <span className="block text-sm font-medium text-ink">More sources ({MORE_LISTED.length})</span>
             <span className="block text-xs text-secondary">Databases, cloud storage, Stripe, HubSpot, Airtable and more</span>
           </span>
-          <Icon name="chevron-down" className={cx("h-4 w-4 shrink-0 text-secondary", moreOpen && "rotate-180")} />
+          <Icon name="chevron-down" className={cx("h-4 w-4 shrink-0 text-secondary transition-transform", moreOpen && "rotate-180")} />
         </button>
 
         {moreOpen && (
@@ -130,9 +130,9 @@ export function ConnectorCatalog({
                 }
               />
             ) : (
-              <ul role="list" aria-label="Connectors" className={cx(gridCls, "sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4")}>
+              <ul role="list" aria-label="Connectors" className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                 {visible.map((c) => (
-                  <li key={c.id} className={cellCls}>
+                  <li key={c.id}>
                     <button type="button" onClick={() => onSelect(c.id)} className={cardBtnCls}>
                       <ConnectorLogo id={c.id} size="md" />
                       <CardText title={c.label} body={c.sublabel} />

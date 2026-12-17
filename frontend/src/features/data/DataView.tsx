@@ -21,7 +21,7 @@ export function DataView() {
   // null: each dataset opens on its own default tab (its data once approved, else the list to approve).
   const [tab, setTab] = useState<DatasetTab | null>(null);
   // A dataset opened from this page is scrolled to and focused; one opened from a link is only scrolled to, so the first
-  // Tab still reaches the skip link and the top bar.
+  // Tab still reaches the skip link and the sidebar.
   const [reveal, setReveal] = useState<{ id: string; focus: boolean } | null>(null);
   const clearReveal = useCallback(() => setReveal(null), []);
   const [reimport, setReimport] = useState<ReimportTarget | null>(null);
@@ -93,7 +93,7 @@ export function DataView() {
               onClick={() => (showSources ? closeSources() : setAdding(true))}
             >
               Add data
-              <Icon name="chevron-down" className={cx("h-3.5 w-3.5", showSources && "rotate-180")} />
+              <Icon name="chevron-down" className={cx("h-3.5 w-3.5 transition-transform", showSources && "rotate-180")} />
             </button>
           ) : undefined
         }

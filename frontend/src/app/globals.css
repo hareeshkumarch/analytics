@@ -4,73 +4,90 @@
 
 :root {
   color-scheme: light;
-  --bar-h: 49px;
-  /* White canvas, warm off-white for secondary surfaces, cool charcoal text, one dark-blue accent. */
-  --canvas: 255 255 255; /* #FFFFFF page background */
-  --panel: 249 249 248; /* #F9F9F8 secondary surfaces, table heads, rails */
-  --surface: 255 255 255; /* #FFFFFF cards, separated by borders rather than shadows */
-  --bubble: 243 244 246; /* #F3F4F6 user message bubble */
-  --ink: 17 24 39; /* #111827 headings and primary text */
-  --body: 75 85 99; /* #4B5563 body copy */
-  --muted: 107 114 128; /* #6B7280 metadata; 4.5:1 on white and on the panel */
-  --border: 229 231 235; /* #E5E7EB structural hairlines */
-  --border-strong: 135 141 152; /* #878D98 field edges, 3:1 on white */
-  --placeholder: 112 117 127; /* #70757F lighter than any real text, 4.5:1 on a white field */
-  --accent: 30 58 138; /* #1E3A8A primary actions and active states */
-  --accent-hover: 23 46 112;
-  --accent-soft: 245 247 252; /* selected rows; metadata on it still clears 4.5:1 */
+  /* Warm minimalist neutrals: alabaster page, white cards, stone greys, near-black ink and CTA. */
+  --canvas: 247 246 242; /* #F7F6F2 page background */
+  --sidebar: 242 241 236; /* #F2F1EC a step deeper than the page */
+  --panel: 239 237 232; /* #EFEDE8 table heads, hovers */
+  --surface: 255 255 255; /* #FFFFFF cards */
+  --bubble: 236 234 228; /* #ECEAE4 user message bubble */
+  --ink: 17 17 17; /* #111111 primary text */
+  /* Body and secondary text are the palette's greys taken just dark enough for 4.5:1 on the grey washes
+     behind toggles and secondary buttons (#E5E4E0), not only on the page and on white cards. */
+  --body: 87 83 78; /* #57534E body and subtitle text */
+  --muted: 103 102 98; /* #676662 secondary text */
+  --border: 230 228 223; /* #E6E4DF hairline borders */
+  --border-strong: 142 141 136; /* #8E8D88 field borders, captions */
+  /* Lighter than any real text, so an empty field never looks filled in; still 4.5:1 on a white field. */
+  --placeholder: 119 118 113; /* #777671 */
+  --pattern-dot: 216 214 208; /* #D8D6D0 dot grid */
+  --accent: 17 17 17; /* #111111 primary buttons */
+  --accent-hover: 54 53 50;
+  --accent-soft: 231 229 223;
   --on-accent: 255 255 255;
   --ok: 0 108 16;
-  --ok-soft: 236 247 237;
+  --ok-soft: 202 236 200;
   --ok-dot: 16 161 34;
+  /* Amber, so "needs your attention" never looks the same as "done". */
   --warn: 121 76 2;
-  --warn-soft: 253 244 226;
+  --warn-soft: 249 220 164;
   --warn-dot: 174 115 3;
   --err: 164 37 40;
-  --err-soft: 253 236 236;
+  --err-soft: 251 212 212;
   --err-dot: 220 60 61;
+  /* Menus and the composer sit on their own surface (white in light, lifted in dark). */
   --popover: 255 255 255;
-  --brand: 17 24 39;
-  --focus: 30 58 138;
-  --selection: 219 228 245;
-  --data-1: 30 58 138;
-  --data-2: 180 83 9;
-  --data-3: 13 116 110;
+  /* The send button and the logo tile follow the CTA colour. */
+  --brand: 17 17 17;
+  --brand-hover: 54 53 50;
+  /* Blue: focus rings, checked boxes, links that need colour. */
+  --focus: 37 125 224;
+  --selection: 204 227 253;
+  --data-1: 37 125 224;
+  --data-2: 194 101 42;
+  --data-3: 176 64 122;
 }
 
+/* theme.ts always sets data-theme (resolving "system" itself), so dark tokens live in one place. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  /* Cool greys, inverted. */
-  --canvas: 15 17 21;
-  --panel: 22 24 29;
-  --surface: 15 17 21;
-  --bubble: 30 33 40;
-  --ink: 243 244 246;
-  --body: 191 196 204;
-  --muted: 156 163 175;
-  --border: 39 42 50;
-  --border-strong: 107 114 128;
-  --placeholder: 140 147 160;
-  --accent: 147 170 230;
-  --accent-hover: 172 191 238;
-  --accent-soft: 26 31 46;
-  --on-accent: 15 17 21;
+  /* The same warm stone family, inverted. */
+  --canvas: 25 24 22;
+  --sidebar: 31 30 28;
+  --panel: 38 37 34;
+  --surface: 31 30 28;
+  --bubble: 48 46 43;
+  --ink: 239 238 234;
+  --body: 194 192 187;
+  --muted: 176 174 168;
+  --border: 44 42 39;
+  --border-strong: 124 122 117;
+  --placeholder: 154 152 147;
+  --pattern-dot: 54 52 48;
+  --accent: 239 238 234;
+  --accent-hover: 215 213 208;
+  --accent-soft: 59 57 53;
+  --on-accent: 25 24 22;
   --ok: 144 218 142;
-  --ok-soft: 16 40 20;
+  --ok-soft: 18 59 19;
   --ok-dot: 10 172 35;
   --warn: 251 179 21;
-  --warn-soft: 48 32 6;
+  --warn-soft: 68 40 0;
   --warn-dot: 210 142 5;
   --err: 247 167 167;
-  --err-soft: 56 18 20;
+  --err-soft: 96 19 20;
   --err-dot: 236 70 71;
-  --popover: 24 27 33;
-  --brand: 243 244 246;
-  --focus: 147 170 230;
-  --selection: 30 45 85;
-  --data-1: 147 170 230;
+  --popover: 48 46 43;
+  --brand: 239 238 234;
+  --brand-hover: 215 213 208;
+  --focus: 37 125 224;
+  --selection: 6 49 103;
+  --data-1: 81 156 237;
   --data-2: 217 119 58;
-  --data-3: 45 180 170;
+  --data-3: 210 96 154;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
 }
 
 body {
@@ -79,7 +96,7 @@ body {
   font-family: var(--font-inter), Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 14px;
   line-height: 1.5;
-  font-feature-settings: "cv11", "ss01";
+  font-feature-settings: "cv11", "ss01", "tnum" 0;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -110,7 +127,15 @@ td {
   background: transparent;
 }
 
-/* Horizontal scrollers (HScroll) mark an overflowing edge with a hairline instead of a bar. */
+/* Dot grid backdrop for hero areas, faded at the edges so no control sits on it. */
+.bg-dot-grid {
+  background-image: radial-gradient(rgb(var(--pattern-dot)) 1px, transparent 1.2px);
+  background-size: 20px 20px;
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 30%, transparent 72%);
+  mask-image: radial-gradient(ellipse at center, #000 30%, transparent 72%);
+}
+
+/* Horizontal scrollers (HScroll) show edge fades instead of a bar. */
 .scrollbar-none {
   scrollbar-width: none;
 }
@@ -192,6 +217,16 @@ td {
   }
 }
 
+/* A grid that scrolls both ways (the data preview) shows a soft shadow at an edge with more columns beyond it. The
+   covers move with the content and hide the shadow once that edge is reached. */
+.scroll-fade-x {
+  background:
+    linear-gradient(to right, rgb(var(--surface)) 30%, rgb(var(--surface) / 0)) left center / 32px 100% no-repeat local,
+    linear-gradient(to left, rgb(var(--surface)) 30%, rgb(var(--surface) / 0)) right center / 32px 100% no-repeat local,
+    linear-gradient(to right, rgb(var(--ink) / 0.1), rgb(var(--ink) / 0)) left center / 14px 100% no-repeat scroll,
+    linear-gradient(to left, rgb(var(--ink) / 0.1), rgb(var(--ink) / 0)) right center / 14px 100% no-repeat scroll;
+}
+
 /* Blinking caret after the last line of an answer that is still streaming in (AskThreadTurn). The markdown root
    is the wrapper's only child; the caret goes after its last paragraph or heading, or its last list item. */
 .streaming-caret > div > :is(p, h1, h2, h3, h4):last-child::after,
@@ -215,6 +250,41 @@ td {
   }
 }
 
+/* Charts draw themselves once when they appear: bars grow from the baseline a beat apart, lines are wiped in from
+   the left. CSS only, so a React re-render never restarts it; the reduced-motion rule at the end switches it off. */
+@keyframes bar-grow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@keyframes wipe-right {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+.recharts-bar-rectangle > path {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: bar-grow 520ms cubic-bezier(0.2, 0, 0, 1) backwards;
+}
+.recharts-bar-rectangle:nth-child(2) > path { animation-delay: 30ms; }
+.recharts-bar-rectangle:nth-child(3) > path { animation-delay: 60ms; }
+.recharts-bar-rectangle:nth-child(4) > path { animation-delay: 90ms; }
+.recharts-bar-rectangle:nth-child(5) > path { animation-delay: 120ms; }
+.recharts-bar-rectangle:nth-child(6) > path { animation-delay: 150ms; }
+.recharts-bar-rectangle:nth-child(7) > path { animation-delay: 180ms; }
+.recharts-bar-rectangle:nth-child(8) > path { animation-delay: 210ms; }
+.recharts-bar-rectangle:nth-child(n + 9) > path { animation-delay: 240ms; }
+.recharts-line {
+  animation: wipe-right 700ms cubic-bezier(0.2, 0, 0, 1) backwards;
+}
+
 .overflow-x-auto:focus-visible,
 .overflow-x-auto :focus-visible,
 .overflow-y-auto:focus-visible,
@@ -234,8 +304,10 @@ input[type="number"]::-webkit-outer-spin-button {
   margin: 0;
 }
 
-html {
-  scroll-padding-top: calc(var(--bar-h) + 1rem);
+@media (max-width: 767px) {
+  html {
+    scroll-padding-top: 120px;
+  }
 }
 
 /* Keeps focused controls clear of the phone tab bar; the Ask page's docked box sets a larger value inline. */

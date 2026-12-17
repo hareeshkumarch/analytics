@@ -7,7 +7,7 @@ test("navigates the main views in journey order", async ({ page }) => {
   await deep.click();
   await expect(deep).toHaveAttribute("aria-checked", "true");
 
-  const nav = page.getByRole("navigation", { name: "Primary Navigation" }).first();
+  const nav = page.getByRole("navigation", { name: "Primary Navigation" }).last();
   await nav.getByRole("link", { name: "Data" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Data" })).toBeVisible();
   await nav.getByRole("link", { name: "Dashboard" }).click();
@@ -77,15 +77,17 @@ test("usage filters survive a reload through the URL", async ({ page }) => {
   await expect(page.getByRole("group", { name: "Time window" }).getByRole("button", { name: "30 days" })).toHaveAttribute("aria-pressed", "true");
 });
 
-test("run mode radiogroup moves selection with arrow keys", async ({ page }) => {
+test("theme radiogroup moves selection with arrow keys", async ({ page }) => {
   await page.goto("/ask");
-  const group = page.getByRole("radiogroup", { name: "Run mode" });
-  const quick = group.getByRole("radio", { name: "Quick" });
-  await expect(quick).toHaveAttribute("aria-checked", "true");
-  await quick.focus();
+  const group = page.getByRole("radiogroup", { name: "Theme" });
+  const checked = group.getByRole("radio", { checked: true });
+  await checked.focus();
+  // The options are icons, so each one's name is its label, not visible text.
+  const before = await checked.getAttribute("aria-label");
+  expect(before).toBeTruthy();
   await page.keyboard.press("ArrowRight");
-  const deep = group.getByRole("radio", { name: "Deep" });
-  await expect(deep).toHaveAttribute("aria-checked", "true");
-  await expect(deep).toBeFocused();
-  await expect(quick).toHaveAttribute("tabindex", "-1");
+  const after = group.getByRole("radio", { checked: true });
+  await expect(after).not.toHaveAttribute("aria-label", before ?? "");
+  await expect(after).toBeFocused();
+  await expect(group.getByRole("radio", { checked: false }).first()).toHaveAttribute("tabindex", "-1");
 });

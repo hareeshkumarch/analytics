@@ -95,7 +95,7 @@ export function DataTable({
     <div
       role="region"
       aria-label={label}
-      className="max-h-[480px] scroll-pt-11 overflow-auto overscroll-contain rounded-lg border border-border"
+      className="scroll-fade-x max-h-[480px] scroll-pt-11 overflow-auto overscroll-contain rounded-lg border border-border"
     >
       {table}
     </div>

@@ -44,7 +44,7 @@ function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boo
   const [showData, setShowData] = useState(false);
   const whole = chart.rows.every((row) => row.slice(1).every((v) => typeof v !== "number" || Number.isInteger(v)));
   const formats = useMemo(() => numberFormats(chart.currency, whole), [chart.currency, whole]);
-  const palette = [useThemeColor("data-1", "#1E3A8A"), useThemeColor("data-2", "#B45309"), useThemeColor("data-3", "#0D746E")];
+  const palette = [useThemeColor("data-1", "#257DE0"), useThemeColor("data-2", "#C2652A"), useThemeColor("data-3", "#B0407A")];
   const colorFor = (idx: number) => palette[Math.min(idx, palette.length - 1)];
   const keys = chart.y_fields.map((_, i) => `s${i}`);
   const labels = chart.rows.map((row) => String(row[0] ?? ""));
@@ -65,7 +65,7 @@ function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boo
 
   return (
     // On the Dashboard the card is the frame, so the chart doesn't draw a second one.
-    <figure className={small ? undefined : "rounded-lg border border-border bg-surface p-3.5"}>
+    <figure className={small ? undefined : "rounded-xl border border-border bg-surface p-3.5"}>
       {(showTitle || keys.length > 1) && (
         <figcaption className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           {showTitle && <span className="text-sm font-medium text-ink">{chart.title}</span>}

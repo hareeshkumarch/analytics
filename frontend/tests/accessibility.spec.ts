@@ -65,7 +65,7 @@ test("dark Ask active view has no contrast violations and phone Data has no hori
   const serious = axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   expect(serious).toEqual([]);
 
-  await page.getByRole("navigation", { name: "Primary Navigation" }).first().getByRole("link", { name: "Ask" }).click();
+  await page.locator("aside nav a[href='/ask']").click();
   await expect(page.getByRole("heading", { name: "What would you like to know?" })).toBeVisible();
 
   await page.setViewportSize({ width: 375, height: 812 });
@@ -94,5 +94,5 @@ test("the 404 page names itself in the tab and offers a styled way back", async 
   await page.goto("/does-not-exist");
   await expect(page).toHaveTitle("Page not found · Stitch");
   const back = page.getByRole("link", { name: "Go to Ask" });
-  await expect(back).toHaveCSS("background-color", "rgb(30, 58, 138)");
+  await expect(back).toHaveCSS("background-color", "rgb(17, 17, 17)");
 });

@@ -58,10 +58,10 @@ function onlyRestates(sentence: string, figure: string): boolean {
 /** What the page looks like before anything is pinned: what a pinned answer does, and a faint preview of one. */
 function DashboardEmpty() {
   return (
-    <div className={cx(cardCls, "grid gap-8 p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-center")}>
+    <div className={cx(cardCls, "grid gap-8 p-6 sm:p-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-center")}>
       <div>
-        <h2 className="text-2xl font-semibold leading-[1.1] tracking-heading text-ink">Nothing pinned yet</h2>
-        <p className="mt-2 max-w-prose text-md leading-[1.6] text-body">
+        <h2 className="font-display text-2xl font-[360] leading-tight text-ink">Nothing pinned yet</h2>
+        <p className="mt-2 max-w-prose text-base leading-relaxed text-body">
           Pin an answer from Ask and it stays here, ready to read at a glance.
         </p>
         <ul className="mt-5 space-y-2 text-base text-body">
@@ -76,7 +76,7 @@ function DashboardEmpty() {
           Ask a question
         </Link>
       </div>
-      <div aria-hidden="true" className="rounded-lg border border-dashed border-border-strong/60 p-5">
+      <div aria-hidden="true" className="rounded-xl border border-dashed border-border-strong/60 p-5">
         <p className="text-md font-semibold text-ink/70">Net sales, October</p>
         <p className={cx(figureCls, "mt-3 text-ink/70")}>₹3,000</p>
         <p className="mt-1 text-sm text-secondary">Net sales in October were ₹3,000 after refunds.</p>
@@ -389,10 +389,10 @@ export function DashboardView() {
             >
               Filters
               {activeFilterCount > 0 && <span className="tabular-nums text-secondary">· {activeFilterCount}</span>}
-              <Icon name="chevron-down" className={cx("h-3.5 w-3.5", filtersOpen && "rotate-180")} />
+              <Icon name="chevron-down" className={cx("h-3.5 w-3.5 transition-transform", filtersOpen && "rotate-180")} />
             </button>
           </div>
-          <div id="pin-filters" className={cx(filtersOpen ? "flex" : "hidden", "flex-col gap-3 lg:contents")}>
+          <div id="pin-filters" className={cx(filtersOpen ? "flex animate-fade-in" : "hidden", "flex-col gap-3 lg:contents")}>
           <FilterChips
             label="Pinned within"
             value={windowFilter}
@@ -549,7 +549,7 @@ export function DashboardView() {
         key={pin.pin_id}
         // Cards arrive a beat apart, capped so a long list never keeps the last ones waiting.
         style={{ animationDelay: `${Math.min(index, 5) * 45}ms` }}
-        className={cx(cardCls, "flex flex-col gap-3 p-5")}
+        className={cx(cardCls, "flex animate-fade-up flex-col gap-3 p-5")}
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
           {renamingPin === pin.pin_id ? (
@@ -589,7 +589,7 @@ export function DashboardView() {
             </h2>
           )}
           {updating ? (
-            <Badge tone="info" dot>
+            <Badge tone="info" dot pulse>
               Updating
             </Badge>
           ) : latestFailed ? (
