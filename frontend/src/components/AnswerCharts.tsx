@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import type { ChartOut } from "@/lib/api/types";
 import { HScroll } from "@/components/HScroll";
 import { EvidenceContext } from "@/components/SafeMarkdown";
-import { Skeleton, tableHeadCls, textBtnCls } from "@/components/ui";
+import { Skeleton, cx, tableHeadCls, textBtnCls } from "@/components/ui";
 import { columnTitle, dateFormats, fillMissingDays, periodUnit } from "@/lib/chart";
 import { useThemeColor } from "@/lib/theme";
 
@@ -140,10 +140,14 @@ const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().
 
 export function AnswerCharts({ charts, small = false, contextTitle }: { charts?: AnswerChart[] | null; small?: boolean; contextTitle?: string }) {
   if (!charts?.length) return null;
-  const shown = small ? charts.slice(0, 1) : charts;
+  const layout = small
+    ? charts.length > 1 && cx("grid gap-x-6 gap-y-5 lg:grid-cols-2", charts.length > 2 && "xl:grid-cols-3")
+    : charts.length > 1
+      ? "mt-4 grid gap-3 lg:grid-cols-2"
+      : "mt-4";
   return (
-    <div className={small ? undefined : shown.length > 1 ? "mt-4 grid gap-3 lg:grid-cols-2" : "mt-4"}>
-      {shown.map((chart) => (
+    <div className={layout || undefined}>
+      {charts.map((chart) => (
         <ChartCard key={chart.chart_id} chart={chart} small={small} showTitle={!contextTitle || !sameTitle(chart.title, contextTitle)} />
       ))}
     </div>

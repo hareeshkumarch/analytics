@@ -25,13 +25,28 @@ const RUN = {
   },
 };
 
-async function mockApi(page: Page, exports: string[], run: typeof RUN = RUN) {
+const SNAPSHOT = {
+  snapshot_id: "snap_pg",
+  source_id: "src_pg",
+  source_family: "postgresql",
+  display_name: "Orders",
+  version: 2,
+  total_rows: 120,
+  tables: ["orders"],
+  approved: true,
+  created_at: RUN.created_at,
+};
+
+type MockRun = Omit<typeof RUN, "snapshot_id"> & { snapshot_id: string | null };
+
+async function mockApi(page: Page, exports: string[], run: MockRun = RUN, snapshot: typeof SNAPSHOT | null = null) {
   await page.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url());
     const method = route.request().method();
     if (url.pathname.endsWith("/runs")) return route.fulfill({ json: { runs: [run], next_before: null } });
+    if (url.pathname.endsWith("/snapshots")) return route.fulfill({ json: { snapshots: snapshot ? [snapshot] : [] } });
     if (url.pathname.endsWith("/pins")) {
-      return route.fulfill({ json: { pins: [{ pin_id: "pin_1", title: "Sales by region", question_text: "Sales by region", run_id: RUN.run_id, version: 1, created_at: RUN.created_at, shown_run: { ...RUN, workspace_id: "default" }, latest_run_status: null, snapshot: null, newer_version: null }] } });
+      return route.fulfill({ json: { pins: [{ pin_id: "pin_1", title: "Sales by region", question_text: "Sales by region", run_id: run.run_id, version: 1, created_at: run.created_at, shown_run: { ...run, workspace_id: "default" }, latest_run_status: null, snapshot, newer_version: null }] } });
     }
     if (url.pathname.endsWith("/exports") && method === "POST") {
       exports.push(JSON.parse(route.request().postData() ?? "{}").format);
@@ -68,10 +83,28 @@ test("a finished answer shows its chart, data table and export menu", async ({ p
   expect(exports).toEqual(["pdf"]);
 });
 
-test("pinned answers show their first chart on the dashboard", async ({ page }) => {
+test("a pinned answer with one chart shows it on the dashboard", async ({ page }) => {
   await mockApi(page, []);
   await page.goto("/dashboard");
   await expect(page.getByRole("figure").getByText("Total amount by region")).toBeVisible();
+});
+
+test("a pinned answer shows every chart and the connector its data came from", async ({ page }) => {
+  const monthly = { ...RUN.answer.charts[0], chart_id: "chart_monthly", title: "Monthly revenue", evidence_id: "ev_monthly000000" };
+  const run = { ...RUN, snapshot_id: SNAPSHOT.snapshot_id, answer: { ...RUN.answer, charts: [...RUN.answer.charts, monthly] } };
+  await mockApi(page, [], run, SNAPSHOT);
+  await page.goto("/dashboard");
+  const card = page.getByRole("list", { name: "Pinned chart sets" }).getByRole("listitem");
+  await expect(card.getByRole("figure")).toHaveCount(2);
+  await expect(card.getByText("Total amount by region")).toBeVisible();
+  await expect(card.getByText("Monthly revenue")).toBeVisible();
+  await expect(card.getByText("Orders v2 · PostgreSQL")).toBeVisible();
+});
+
+test("a thread names the connector its dataset came from", async ({ page }) => {
+  await mockApi(page, [], { ...RUN, snapshot_id: SNAPSHOT.snapshot_id }, SNAPSHOT);
+  await page.goto(`/ask?run=${RUN.run_id}`);
+  await expect(page.getByText("Orders v2 · PostgreSQL")).toBeVisible();
 });
 
 test("a weekly trend is drawn with one point per week", async ({ page }) => {

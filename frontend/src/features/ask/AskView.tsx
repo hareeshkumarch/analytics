@@ -12,9 +12,9 @@ import { type RoutingPreset, useRoutingPolicy } from "@/lib/routing";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { EvidencePanel } from "@/features/ask/EvidencePanel";
 import { Icon } from "@/components/Icon";
+import { DatasetSource } from "@/components/DatasetSource";
 import { Badge, FilterChips, Notice, SearchInput, SkeletonRows, btn, btnSm, chipBtnCls, cx, navActiveCls, navIdleCls, pageTitleCls, popoverCls } from "@/components/ui";
 import {
-  datasetLabel,
   relativeTime,
   useHealth,
   useServerDown,
@@ -1068,9 +1068,7 @@ export function AskView() {
             {/* One quiet line of context; "New question" lives at the top of the history column. */}
             <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-border pb-3 text-xs text-secondary">
               {activeDataset ? (
-                <span className="truncate font-medium text-ink">
-                  {datasetLabel(activeDataset)} · v{activeDataset.version}
-                </span>
+                <DatasetSource snapshot={activeDataset} className="font-medium text-ink" />
               ) : latestTurn?.snapshotId && !snapshotsQuery.isLoading ? (
                 <Badge tone="neutral">Removed dataset</Badge>
               ) : null}

@@ -10,6 +10,7 @@ import { anyText, useUrlState } from "@/lib/url";
 import { ActionMenu } from "@/components/ActionMenu";
 import { AnswerCharts } from "@/components/AnswerCharts";
 import { ConnectorLogo, logoIdForFamily } from "@/components/ConnectorLogo";
+import { DatasetSource } from "@/components/DatasetSource";
 import { Icon } from "@/components/Icon";
 import { PageHeader } from "@/components/PageHeader";
 import { RichSelect, RichOption } from "@/components/RichSelect";
@@ -263,9 +264,10 @@ export function DashboardView() {
     setRerunningAll(false);
   }
 
-  const hasChart = (pin: PinItem): boolean => Boolean(pin.shown_run?.answer?.charts?.length);
-  const tiles = visible.filter((pin) => !hasChart(pin));
-  const charted = visible.filter(hasChart);
+  const chartCount = (pin: PinItem): number => pin.shown_run?.answer?.charts?.length ?? 0;
+  const tiles = visible.filter((pin) => chartCount(pin) === 0);
+  const charted = visible.filter((pin) => chartCount(pin) === 1);
+  const chartSets = visible.filter((pin) => chartCount(pin) > 1);
 
   const filtersActive = Boolean(q) || windowFilter !== "any" || dataset !== "all";
   const activeFilterCount = Number(windowFilter !== "any") + Number(dataset !== "all") + Number(sort !== "newest");
@@ -482,8 +484,9 @@ export function DashboardView() {
         />
       )}
 
-      {/* Figures are compact tiles, as many to a row as fit at 17rem; answers with a chart get wider cards, two to a row.
-          Cards in a row share its height, so no card leaves a band of empty canvas under it. */}
+      {/* Figures are compact tiles, as many to a row as fit at 17rem; answers with a chart get wider cards, two to a row,
+          and answers with several charts take a whole row. Cards in a row share its height, so no card leaves a band of
+          empty canvas under it. */}
       {tiles.length > 0 && (
         <ul aria-label="Pinned figures" className="grid grid-cols-[repeat(auto-fit,minmax(17rem,1fr))] items-stretch gap-3">
           {tiles.map((pin, index) => renderPin(pin, index, true))}
@@ -492,6 +495,11 @@ export function DashboardView() {
       {charted.length > 0 && (
         <ul aria-label="Pinned charts" className="grid items-stretch gap-3 xl:grid-cols-2">
           {charted.map((pin, index) => renderPin(pin, tiles.length + index, false))}
+        </ul>
+      )}
+      {chartSets.length > 0 && (
+        <ul aria-label="Pinned chart sets" className="grid gap-3">
+          {chartSets.map((pin, index) => renderPin(pin, tiles.length + charted.length + index, false))}
         </ul>
       )}
     </div>
@@ -663,10 +671,13 @@ export function DashboardView() {
         {/* One footer row: where the figures came from on the left, the two actions on the right. */}
         <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border pt-3">
           {/* In a tile, and on phones, the source line takes its own row, so every card wraps the same way. */}
-          <p className={cx("min-w-0 text-xs text-secondary", compact ? "basis-full" : "max-sm:basis-full")}>
-            {snap ? `${datasetLabel(snap)} v${snap.version} · ` : run ? "Removed dataset · " : ""}
-            {run && run.run_id !== pin.run_id && run.created_at ? `updated ${relativeTime(run.created_at)} · ` : ""}
-            pinned {relativeTime(pin.created_at)}
+          <p className={cx("flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1 text-xs text-secondary", compact ? "basis-full" : "max-sm:basis-full")}>
+            {snap ? <DatasetSource snapshot={snap} /> : run ? <span>Removed dataset</span> : null}
+            {(snap || run) && <span>·</span>}
+            <span>
+              {run && run.run_id !== pin.run_id && run.created_at ? `updated ${relativeTime(run.created_at)} · ` : ""}
+              pinned {relativeTime(pin.created_at)}
+            </span>
           </p>
           {confirmUnpin === pin.pin_id ? (
             <span className="ml-auto flex flex-wrap items-center gap-2">
