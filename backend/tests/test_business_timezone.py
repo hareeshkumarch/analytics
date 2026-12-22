@@ -116,6 +116,18 @@ class TestBusinessTimezone(unittest.TestCase):
         self.assertEqual(total("Asia/Kolkata", "eq", "2024-10-01"), 10.0)
         self.assertEqual(total("Asia/Kolkata", "eq", "2024-11-01"), 5.0)
 
+    def test_times_are_shown_in_the_business_timezone(self) -> None:
+        latest = {
+            "operation": "aggregate",
+            "purpose": "Latest sale",
+            "table_id": "sales",
+            "metrics": [{"alias": "latest", "func": "max", "field_id": "sold_at"}],
+        }
+        self.assertEqual(self._run("Asia/Kolkata", latest)[0]["rows"], [["2024-11-01 01:30:00+05:30"]])
+        self.assertEqual(self._run("UTC", latest)[0]["rows"], [["2024-10-31 20:00:00+00:00"]])
+        rows = {"operation": "detail", "purpose": "Every sale", "table_id": "sales", "select_fields": ["sold_at", "amount"]}
+        self.assertEqual(self._run("Asia/Kolkata", rows)[1]["rows"][0], ["2024-10-01 00:30:00+05:30", 10.0])
+
     def test_the_last_representable_day_is_refused_by_name(self) -> None:
         box = AnalyticsToolbox(
             engine=SnapshotQueryEngine(self.container.artifacts, SqlGlotQueryCompiler()),
