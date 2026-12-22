@@ -112,6 +112,7 @@ def register(ctx: ApiContext) -> None:
                     evidence_lookup=lambda evidence_id: app.state.repo_evidence.get(run_id, evidence_id),
                     task_history_loader=lambda task_id: _load_task_history(run_id, task_id),
                     clarification_answer=orchestration_state.get("clarification_answer"),
+                    clarification_question=orchestration_state.get("last_clarification_prompt"),
                     prior_turns=prior_turns,
                     initial_plan=orchestration_state.get("plan"),
                     on_plan=lambda plan: app.state.repo_runs.save_plan(run_id, plan),

@@ -272,6 +272,7 @@ def _execute_persisted_run(run_id: str, lease: _LeaseKeeper) -> dict[str, str]:
             evidence_lookup=lambda evidence_id: evidence.get(run_id, evidence_id),
             task_history_loader=load_task_history,
             clarification_answer=orchestration_state.get("clarification_answer"),
+            clarification_question=orchestration_state.get("last_clarification_prompt"),
             prior_turns=context_turns_for(orchestration_state)
             or runs.conversation_turns(workspace_id, str(run.get("conversation_id") or ""), run_id, PRIOR_TURNS),
             initial_plan=orchestration_state.get("plan"),

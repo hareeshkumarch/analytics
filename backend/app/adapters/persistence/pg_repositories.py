@@ -53,8 +53,8 @@ from app.domain.errors import (
 )
 from app.domain.events import EventType, RunEvent
 from app.application.services.task_store import apply_transition
-from app.domain.models import Answer, RunStatus, TaskBudget, TaskRecord
-from app.domain.limits import DEEP_BUDGET_LIMITS, DEFAULT_DATA_LIMITS, PREVIEW_CHARS, PUBLIC_ERROR_CHARS, STORED_TEXT_CHARS, DataLimits, limits_for
+from app.domain.models import Answer, ExecutionRoute, RunStatus, TaskBudget, TaskRecord
+from app.domain.limits import DEEP_BUDGET_LIMITS, DEFAULT_DATA_LIMITS, PREVIEW_CHARS, PUBLIC_ERROR_CHARS, STORED_TEXT_CHARS, DataLimits, RunBudgetLimits, limits_for
 from app.domain.providers import AgentRole, BudgetReservation
 from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE, normalize_timezone
 from app.domain.usage import summarize_model_usage
@@ -455,11 +455,10 @@ class PgRunRepository:
                     RunRow.created_at < current.created_at,
                 )
                 .order_by(RunRow.created_at.desc())
-                # Read a few extra rows so skipped small-talk turns don't shrink the context.
+                # Read a few extra rows so skipped fixed replies don't shrink the context.
                 .limit(limit * 3)
             ).all()
-            # A "hi" or "thanks" turn carries no context, and counting it would make the next question a follow-up.
-            turns = [row for row in rows if (row.answer_json or {}).get("route") != "small_talk"][:limit]
+            turns = [row for row in rows if (row.answer_json or {}).get("route") != ExecutionRoute.SMALL_TALK.value][:limit]
             return [
                 {
                     "question": str((row.answer_json or {}).get("question", "")),
@@ -1870,6 +1869,11 @@ def _reservation_from_row(row: BudgetReservationRow) -> BudgetReservation:
         cached_input_tokens=row.cached_input_tokens,
     )
 
+
+def _run_limits(mode: str, orchestration: dict[str, Any] | None) -> RunBudgetLimits:
+    return limits_for(mode, clarified=bool((orchestration or {}).get("clarification_revision")))
+
+
 class PgBudgetLedger:
     def __init__(self, session_factory: sessionmaker[Session], max_attempts_default: int = 24) -> None:
         self._sf = session_factory
@@ -1916,7 +1920,7 @@ class PgBudgetLedger:
                 existing = db.scalars(
                     select(BudgetReservationRow).where(BudgetReservationRow.run_id == run_id)
                 ).all()
-                limits = limits_for(run_row.mode)
+                limits = _run_limits(run_row.mode, run_row.orchestration_json)
                 if len(existing) + 1 > min(limits.total_model_attempts, self._max_attempts_default):
                     raise BudgetExhaustedError(f"Run {run_id} exceeded max model attempts")
 
@@ -2131,8 +2135,8 @@ class PgBudgetLedger:
 
     def token_limit(self, run_id: str) -> int:
         with self._sf() as db:
-            mode = db.scalar(select(RunRow.mode).where(RunRow.run_id == run_id))
-        limits = limits_for(mode) if mode else DEEP_BUDGET_LIMITS
+            row = db.execute(select(RunRow.mode, RunRow.orchestration_json).where(RunRow.run_id == run_id)).first()
+        limits = _run_limits(row.mode, row.orchestration_json) if row else DEEP_BUDGET_LIMITS
         return int(limits.total_tokens - limits.finalization_reserve_tokens)
 
 

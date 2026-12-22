@@ -121,8 +121,8 @@ class RunBudgetLimits:
 QUICK_BUDGET_LIMITS = RunBudgetLimits(
     mode="quick",
     active_seconds=120,
-    total_model_attempts=6,
-    analytical_calls=4,
+    total_model_attempts=10,
+    analytical_calls=8,
     accepted_dag_tasks=4,
     concurrent_specialists=1,
     lifetime_specialist_instances=4,
@@ -130,6 +130,15 @@ QUICK_BUDGET_LIMITS = RunBudgetLimits(
     max_tool_invocations=16,
     total_tokens=200_000,
     finalization_reserve_tokens=24_000,
+)
+
+# Quick can put a question to the person after it has started work, so their reply comes with a second full allowance.
+QUICK_CLARIFIED_BUDGET_LIMITS = replace(
+    QUICK_BUDGET_LIMITS,
+    total_model_attempts=2 * QUICK_BUDGET_LIMITS.total_model_attempts,
+    analytical_calls=2 * QUICK_BUDGET_LIMITS.analytical_calls,
+    max_tool_invocations=2 * QUICK_BUDGET_LIMITS.max_tool_invocations,
+    total_tokens=2 * QUICK_BUDGET_LIMITS.total_tokens,
 )
 
 DEEP_BUDGET_LIMITS = RunBudgetLimits(
@@ -147,8 +156,10 @@ DEEP_BUDGET_LIMITS = RunBudgetLimits(
 )
 
 
-def limits_for(mode: RunMode | str) -> RunBudgetLimits:
-    return QUICK_BUDGET_LIMITS if RunMode(mode) == RunMode.QUICK else DEEP_BUDGET_LIMITS
+def limits_for(mode: RunMode | str, *, clarified: bool = False) -> RunBudgetLimits:
+    if RunMode(mode) == RunMode.DEEP:
+        return DEEP_BUDGET_LIMITS
+    return QUICK_CLARIFIED_BUDGET_LIMITS if clarified else QUICK_BUDGET_LIMITS
 
 
 @dataclass(frozen=True, slots=True)

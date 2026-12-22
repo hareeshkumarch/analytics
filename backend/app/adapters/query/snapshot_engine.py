@@ -1,5 +1,6 @@
 import threading
 from collections import OrderedDict
+from collections.abc import Hashable
 from dataclasses import replace
 from typing import Any
 
@@ -8,6 +9,7 @@ import pyarrow.ipc as pa_ipc
 
 from app.application.ports.query import QueryCompiler, QueryResult
 from app.application.ports.storage import ArtifactStore
+from app.application.services.profiling import column_facts
 from app.domain.errors import NotFoundError, QueryValidationError
 from app.domain.models import ColumnSchema, TableSchema
 from app.domain.limits import DEFAULT_GLOBAL_LIMITS
@@ -18,6 +20,7 @@ from app.adapters.query.duckdb_executor import EXECUTOR_VERSION, DuckDbQueryExec
 from app.adapters.query.result_cache import SingleFlightCache
 
 SHARED_RESULT_CACHE: SingleFlightCache[QueryResult] = SingleFlightCache()
+SHARED_FACTS_CACHE: SingleFlightCache[dict[str, str]] = SingleFlightCache()
 
 
 def table_schemas(snapshot: dict[str, Any]) -> dict[str, TableSchema]:
@@ -97,6 +100,10 @@ class SnapshotQueryEngine:
             raise QueryValidationError(f"Unknown table: {table_name!r}")
         return self._load_tables(snapshot, (table_name,))[table_name]
 
+    def column_facts(self, snapshot: dict[str, Any], table_name: str) -> dict[str, str]:
+        key = (str(snapshot["snapshot_id"]), table_name)
+        return SHARED_FACTS_CACHE.get_or_compute(key, lambda: column_facts(self.load_table(snapshot, table_name)))[0]
+
     def preview(self, snapshot: dict[str, Any], table_name: str, limit: int) -> dict[str, Any]:
         schemas = table_schemas(snapshot)
         if table_name not in schemas:
@@ -174,4 +181,9 @@ class SnapshotQueryEngine:
     def forget_snapshot(self, snapshot_id: str) -> int:
         with self._lock:
             self._cache.pop(snapshot_id, None)
-        return self._results.invalidate(lambda key: isinstance(key, tuple) and key[0] == snapshot_id)
+
+        def belongs(key: Hashable) -> bool:
+            return isinstance(key, tuple) and key[0] == snapshot_id
+
+        SHARED_FACTS_CACHE.invalidate(belongs)
+        return self._results.invalidate(belongs)

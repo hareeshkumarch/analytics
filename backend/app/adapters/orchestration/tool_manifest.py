@@ -5,6 +5,7 @@ ALLOWED_ANALYTICAL_TOOLS = frozenset({
     "run_query_ir",
     "inspect_schema",
     "calculate",
+    "ask_user",
 })
 
 FORBIDDEN_DEFAULT_TOOLS = frozenset({

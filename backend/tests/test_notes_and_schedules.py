@@ -90,8 +90,7 @@ class TestDatasetNotes(_Case):
         snapshot = self._import("orders", "1,10\n2,20\n")
         self.client.post(f"{B}/snapshots/{snapshot['snapshot_id']}/notes", json={"text": "Amounts are in rupees."})
         self.client.post(f"{B}/runs", json={"question": "Total amount?", "snapshot_id": snapshot["snapshot_id"], "execute_inline": True})
-        tool_results = " ".join(str(m.get("content")) for r in self.gateway.requests for m in r.messages if m.get("role") == "tool")
-        self.assertIn("Amounts are in rupees.", tool_results)
+        self.assertIn('- "Amounts are in rupees."', str(self.gateway.requests[0].messages[1]["content"]))
 
 
 class TestHeadlineValue(unittest.TestCase):

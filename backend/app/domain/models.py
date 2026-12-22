@@ -36,6 +36,14 @@ class RunMode(str, Enum):
     DEEP = "deep"
 
 
+class ExecutionRoute(str, Enum):
+    DIRECT_QUERY = "direct_query"
+    DEEP = "deep"
+    # Older runs only: a planned Quick run, and a greeting answered with a fixed reply.
+    STANDARD = "standard"
+    SMALL_TALK = "small_talk"
+
+
 class RunStatus(str, Enum):
     QUEUED = "queued"
     RUNNING = "running"

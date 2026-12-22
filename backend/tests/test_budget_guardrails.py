@@ -92,7 +92,7 @@ class TestOrchestratorBudgetGuardrails(unittest.TestCase):
             c.routing_service._api_keys[ProviderId.OPENAI] = "test-key"
             orch = InvestigationOrchestrator(c)
             events: list = []
-            with patch.object(supervisor_module, "DEEP_BUDGET_LIMITS", limits or DEEP_BUDGET_LIMITS):
+            with patch.object(supervisor_module, "limits_for", return_value=limits or DEEP_BUDGET_LIMITS):
                 answer = orch.execute_local(
                     run_id=run_id,
                     workspace_id="ws1",

@@ -317,6 +317,25 @@ CALCULATE_TOOL = ToolDefinition(
     },
     strict=False,
 )
+ASK_USER_TOOL = ToolDefinition(
+    name="ask_user",
+    description=(
+        "Put one short question to the person and wait for the reply. Only for a question with two readings that give "
+        "clearly different figures, when neither the data, the notes nor the conversation settles it."
+    ),
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "question": {
+                "type": "string",
+                "description": "One question, in the person's language, that names the readings to choose from.",
+            }
+        },
+        "required": ["question"],
+    },
+    strict=False,
+)
+QUERY_TOOLS = (RUN_QUERY_TOOL, CALCULATE_TOOL)
 _PAIRWISE_OPERATIONS = ("difference", "ratio", "percent_change")
 CALCULATED_PREFIX = "calculate_"
 MAX_CALCULATE_REFS = 50
@@ -498,6 +517,7 @@ def calculated_evidence(operation: str, inputs: list[dict[str, Any]], *, purpose
         "execution_ms": 0,
         "columns": ["result"],
         "rows": [[result_text]],
+        "rows_withheld": False,
         "inputs": inputs,
     }
 
@@ -625,7 +645,7 @@ class AnalyticsToolbox:
     max_rows_to_model: int = MAX_ROWS_TO_MODEL
     raw_record_egress: bool = False
     business_timezone: str = DEFAULT_BUSINESS_TIMEZONE
-    definitions: tuple[ToolDefinition, ...] = field(default=(INSPECT_SCHEMA_TOOL, RUN_QUERY_TOOL, CALCULATE_TOOL))
+    definitions: tuple[ToolDefinition, ...] = field(default=(INSPECT_SCHEMA_TOOL, *QUERY_TOOLS))
     _calculable: dict[str, dict[str, Any]] = field(default_factory=dict, init=False, repr=False)
     _failed_calls: dict[str, str] = field(default_factory=dict, init=False, repr=False)
 
@@ -635,6 +655,12 @@ class AnalyticsToolbox:
 
     def failure(self, tool: str, message: str, code: ToolErrorCode = ToolErrorCode.INTERNAL) -> ToolOutcome:
         return self._error(tool, message, code)
+
+    def restore(self, evidence: list[dict[str, Any]]) -> None:
+        """Let calculate use results from before a pause or restart, except rows the model was never shown."""
+        for item in evidence:
+            if item.get("rows_withheld") is False:
+                self._calculable[str(item["evidence_id"])] = {"columns": item["columns"], "rows": item["rows"]}
 
     def _error(
         self, tool: str, message: str, code: ToolErrorCode, *, retryable: bool = False, failed_fields: tuple[str, ...] = ()
@@ -961,6 +987,7 @@ class AnalyticsToolbox:
         shown = _shown_rows(ir, result, cap)
         withheld_reason = "" if self.raw_record_egress else self._row_level_reason(ir, semantic_version_id, spec.timeout_seconds)
         withheld = bool(withheld_reason)
+        evidence["rows_withheld"] = withheld
         if not withheld:
             self._calculable[evidence_id] = {"columns": evidence["columns"], "rows": evidence["rows"]}
         rows_shown = 0 if withheld else len(shown)

@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.application.services.reconciliation import reconcile_orders_settlement
-from app.domain.limits import DEEP_BUDGET_LIMITS, DEFAULT_DATA_LIMITS, QUICK_BUDGET_LIMITS
+from app.domain.limits import DEEP_BUDGET_LIMITS, DEFAULT_DATA_LIMITS, QUICK_BUDGET_LIMITS, limits_for
 from app.domain.models import PlanDAG, TaskNode
 
 
@@ -27,7 +27,9 @@ class TestDomainLimitsAndInr(unittest.TestCase):
 
     def test_quick_and_deep_budgets(self) -> None:
         self.assertEqual(QUICK_BUDGET_LIMITS.active_seconds, 120)
-        self.assertEqual(QUICK_BUDGET_LIMITS.total_model_attempts, 6)
+        self.assertEqual(QUICK_BUDGET_LIMITS.total_model_attempts, 10)
+        self.assertEqual(limits_for("quick", clarified=True).total_model_attempts, 20)
+        self.assertIs(limits_for("deep", clarified=True), DEEP_BUDGET_LIMITS)
         self.assertEqual(QUICK_BUDGET_LIMITS.max_replans, 0)
         self.assertEqual(DEEP_BUDGET_LIMITS.active_seconds, 600)
         self.assertEqual(DEEP_BUDGET_LIMITS.total_model_attempts, 24)

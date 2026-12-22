@@ -10,6 +10,7 @@ def _strict(properties: dict[str, Any]) -> dict[str, Any]:
 
 PLAN_SCHEMA = _strict(
     {
+        "reply": _NULLABLE_STRING,
         "needs_clarification": {"type": "boolean"},
         "clarification_question": _NULLABLE_STRING,
         "goal": {"type": "string"},

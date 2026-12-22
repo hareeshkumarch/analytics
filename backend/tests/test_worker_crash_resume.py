@@ -1,20 +1,25 @@
+import base64
 import os
 import tempfile
+import time
 import unittest
 import uuid
 from collections import Counter
 from unittest.mock import patch
 
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.adapters.persistence.orm_models import Base
 from app.adapters.persistence.pg_repositories import PgEventLog, PgRunRepository
+from app.api.main import create_app
 from app.application.ports.providers import ModelRequest, ModelResponse
 from app.bootstrap.container import build_container
 from app.domain.events import EventType
 from app.domain.providers import AgentRole, ModelProfile, ProviderId, ProviderProfile
 from app.jobs import runner
+from tests.test_direct_answers import ScriptedAnalyst, month
 
 PG_URL = os.environ.get("TEST_POSTGRES_URL", "")
 
@@ -45,7 +50,7 @@ class TestWorkerDiesAfterAStepSucceeded(unittest.TestCase):
         sf = sessionmaker(bind=engine)
         runs, events = PgRunRepository(sf), PgEventLog(sf)
         run_id = f"run_{uuid.uuid4().hex[:12]}"
-        runs.create_run(run_id=run_id, workspace_id="ws_crash", conversation_id=f"c_{run_id}", mode="quick", status="queued", question="Fees?")
+        runs.create_run(run_id=run_id, workspace_id="ws_crash", conversation_id=f"c_{run_id}", mode="deep", status="queued", question="Fees?")
         artifacts = tempfile.TemporaryDirectory()
         self.addCleanup(artifacts.cleanup)
 
@@ -73,6 +78,40 @@ class TestWorkerDiesAfterAStepSucceeded(unittest.TestCase):
         self.assertEqual(result["status"], "completed")
         finishes = [e for e in events.list_after(run_id, 0) if e.type == EventType.RUN_FINISHED]
         self.assertEqual(len(finishes), 1)
+
+
+@unittest.skipUnless(PG_URL, "set TEST_POSTGRES_URL to run against a real PostgreSQL")
+class TestAReplyContinuesTheSameConversation(unittest.TestCase):
+    def test_the_analyst_goes_on_where_it_asked(self) -> None:
+        def turn(results, can_query):
+            if not results:
+                return "", (month("2026-11", "2026-11"), ("ask_user", {"question": "Sales or fees?"}))
+            if len(results) == 2 and can_query:
+                return "", (("calculate", {"operation": "sum", "purpose": "again", "values": [{"evidence_id": results[0]["evidence_id"], "row": 0, "column": "sales"}]}),)
+            return f"You said {results[1]['reply']}: **{results[2]['result']}** [{results[2]['evidence_id']}].", ()
+
+        analyst = ScriptedAnalyst(turn)
+        base = f"/api/v1/workspaces/ws_{uuid.uuid4().hex[:8]}"
+        rows = base64.b64encode(b"month,amount\n2026-10,200\n2026-11,100\n2026-11,150\n").decode()
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"DATABASE_URL": PG_URL, "RUN_EXECUTION_MODE": "inline"}):
+            container = build_container(artifact_root=td)
+            container.providers.register(analyst)
+            container.routing_service._api_keys[ProviderId.OPENAI] = "test-key"
+            with TestClient(create_app(container)) as client:
+                config = {"format": "csv", "table_name": "sales", "raw_base64": rows}
+                source = client.post(f"{base}/connectors/extract", json={"family": "uploaded_file", "config": config, "selected_tables": ["sales"]}).json()
+                snapshot_id = source["snapshot"]["snapshot_id"]
+                client.post(f"{base}/semantics/{snapshot_id}/approve", json={"expected_version": source["semantics"]["version"]})
+                run_id = client.post(f"{base}/runs", json={"question": "What was the total?", "snapshot_id": snapshot_id, "execute_inline": True}).json()["run_id"]
+                paused = client.get(f"{base}/runs/{run_id}").json()
+                self.assertEqual((paused["status"], paused["clarification_prompt"]), ("awaiting_input", "Sales or fees?"))
+                client.post(f"{base}/runs/{run_id}/clarify", json={"revision": paused["clarification_revision"], "answer": "sales"})
+                deadline = time.monotonic() + 15
+                while (run := client.get(f"{base}/runs/{run_id}").json())["status"] in ("queued", "running") and time.monotonic() < deadline:
+                    time.sleep(0.05)
+        self.assertEqual(run["status"], "completed", run)
+        self.assertRegex(run["answer"]["summary_markdown"], r"^You said sales: \*\*250\*\* \[ev_\w+\]\.$")
+        self.assertEqual(len(analyst.requests), 3)
 
 
 if __name__ == "__main__":

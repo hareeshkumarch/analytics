@@ -32,9 +32,10 @@ class FeesGateway:
         tool_msgs = [m for m in request.messages if m.get("role") == "tool"]
         names = {t.name for t in request.tools or ()}
         question = " ".join(str(m.get("content")) for m in request.messages if m.get("role") == "user").lower()
+        question = question.rpartition("<question>")[2]
         if "run_query_ir" in names and not tool_msgs and "fees" in question:
             return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text="", tool_calls=(ToolCallResult("q1", "run_query_ir", FEES),))
-        found = re.findall(r"ev_[0-9a-f]{12}", " ".join(str(m.get("content")) for m in request.messages))
+        found = re.findall(r"ev_[0-9a-f]{12}", " ".join(str(m.get("content")) for m in tool_msgs))
         if found:
             text = f"Total fees were {self.figure.format(total='100.00')} INR [{found[-1]}]."
         else:
@@ -56,7 +57,7 @@ class PaidRevenueGateway(FeesGateway):
         tool_msgs = [m for m in request.messages if m.get("role") == "tool"]
         if "run_query_ir" in {t.name for t in request.tools or ()} and not tool_msgs:
             return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text="", tool_calls=(ToolCallResult("q1", "run_query_ir", PAID),))
-        found = re.findall(r"ev_[0-9a-f]{12}", " ".join(str(m.get("content")) for m in request.messages))
+        found = re.findall(r"ev_[0-9a-f]{12}", " ".join(str(m.get("content")) for m in tool_msgs))
         text = f"Paid revenue was $3,950.00 [{found[-1]}]." if found else "No data."
         return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text=text, input_tokens=7, output_tokens=3)
 
@@ -136,7 +137,7 @@ class TestEvaluationRun(unittest.TestCase):
         self.assertIsNone(report["delta"])
         by_id = {r["question_id"]: r for r in report["results"]}
         self.assertTrue(by_id["q02_total_fees"]["passed"], by_id["q02_total_fees"])
-        self.assertEqual(by_id["q02_total_fees"]["route"], "standard")
+        self.assertEqual(by_id["q02_total_fees"]["route"], "direct_query")
         self.assertGreater(by_id["q02_total_fees"]["model_calls"], 0)
         self.assertGreater(by_id["q02_total_fees"]["tokens"], 0)
         self.assertTrue(by_id["q12_profit"]["passed"], by_id["q12_profit"])

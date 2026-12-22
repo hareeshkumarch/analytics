@@ -6,11 +6,13 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 import pyarrow as pa
 import pyarrow.ipc as pa_ipc
 from fastapi.testclient import TestClient
 
+from app.adapters.orchestration import supervisor as supervisor_module
 from app.adapters.providers.http_utils import classify_http_error
 from app.adapters.providers.langchain_gateway import GatewayChatModel
 from app.adapters.query.snapshot_engine import SnapshotQueryEngine
@@ -38,7 +40,8 @@ def _container(td: str, gateway):
 
 class TestWindDown(unittest.TestCase):
     def test_specialist_answers_before_the_run_is_out_of_model_calls(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
+        limits = dataclasses.replace(QUICK_BUDGET_LIMITS, total_model_attempts=6)
+        with tempfile.TemporaryDirectory() as td, patch.object(supervisor_module, "limits_for", return_value=limits):
             gateway = AlwaysToolsGateway()
             c = _container(td, gateway)
             answer = InvestigationOrchestrator(c).execute_local(
@@ -47,11 +50,11 @@ class TestWindDown(unittest.TestCase):
             )
             specialist = [r for r in gateway.requests if r.role == AgentRole.DATA_SPECIALIST]
             # A model that never stops calling tools would otherwise spend every call the run has
-            # (6 in Quick mode) and fail on the next; it is told to answer while one call is still left.
+            # and fail on the next; it is told to answer while one call is still left.
             self.assertEqual(specialist[-1].tool_choice, "none")
             self.assertLess(len(specialist), MAX_TOOL_ROUNDS + 1)
             used = int(c.budget_ledger.get_run_totals("run_attempts")["used_attempts"])
-            self.assertLessEqual(used, QUICK_BUDGET_LIMITS.total_model_attempts)
+            self.assertLessEqual(used, limits.total_model_attempts)
             self.assertIn("Final answer.", answer.summary_markdown)
 
     def test_low_attempts_or_little_time_left_ends_tool_use(self) -> None:

@@ -85,7 +85,7 @@ class ToolCallingGateway:
                 model_id=model_profile.model_id,
                 text="",
                 tool_calls=(
-                    ToolCallResult("c1", "inspect_schema", {}),
+                    ToolCallResult("c1", "run_query_ir", {**QUERY, "table_id": "missing"}),
                     ToolCallResult("c2", "run_query_ir", QUERY),
                 ),
                 continuation_state={"note": "x"},
@@ -278,8 +278,7 @@ class TestToolLoop(unittest.TestCase):
                 emit_event=events.append,
             )
             tool_events = [e for e in events if e.type.value == "tool.result"]
-            self.assertEqual([e.payload["tool"] for e in tool_events], ["inspect_schema", "run_query_ir"])
-            self.assertTrue(all(e.payload["ok"] for e in tool_events))
+            self.assertEqual([(e.payload["tool"], e.payload["ok"]) for e in tool_events], [("run_query_ir", False), ("run_query_ir", True)])
             self.assertIn("2 tool results", ans.summary_markdown)
             ev = tool_events[1].payload["evidence_id"]
             self.assertEqual(ans.claims[0].evidence_ids, (ev,))
@@ -438,7 +437,7 @@ class TestToolLoop(unittest.TestCase):
                 self.requests.append(request)
                 if any(m.get("role") == "tool" for m in request.messages):
                     return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text="done")
-                calls = tuple(ToolCallResult(f"c{i}", "inspect_schema", {}) for i in range(10))
+                calls = tuple(ToolCallResult(f"c{i}", "run_query_ir", {**QUERY, "purpose": f"Look {i}"}) for i in range(10))
                 return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text="", tool_calls=calls)
 
         with tempfile.TemporaryDirectory() as td:
@@ -454,7 +453,7 @@ class TestToolLoop(unittest.TestCase):
             tool_events = [e.payload for e in events if e.type.value == "tool.result"]
             self.assertEqual(len(tool_events), 10)
             self.assertEqual(sum(1 for p in tool_events if p["ok"]), 8)
-            self.assertEqual(sink, [])
+            self.assertEqual(len(sink), 8)
             seqs = [e.sequence for e in events]
             self.assertEqual(seqs, sorted(seqs))
 

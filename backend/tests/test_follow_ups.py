@@ -41,10 +41,10 @@ class TestFollowUps(unittest.TestCase):
             ).json()["run_id"]
             runs = {r["run_id"]: r for r in client.get(f"{B}/runs").json()["runs"]}
             self.assertEqual(runs[first]["conversation_id"], runs[second]["conversation_id"])
-            joined = "\n".join(gateway.prompts)
-            self.assertIn("previous_turns", joined)
-            self.assertIn("What were fees in October?", joined)
-            self.assertIn("Fees were 320 INR in October.", joined)
+            analyst = json.loads(gateway.prompts[0])[-1]["content"]
+            self.assertIn('<conversation>\n{"question": "What were fees in October?", "answer": "Fees were 320 INR in October."}\n</conversation>', analyst)
+            gateway.prompts.clear()
+            client.post(f"{B}/runs", json={"question": "Why?", "mode": "deep", "execute_inline": True, "follow_up_of": first})
             planner = [p for p in gateway.prompts if "Create a minimal analytical task plan" in p]
             self.assertTrue(planner)
             self.assertIn("previous_turns", planner[0])

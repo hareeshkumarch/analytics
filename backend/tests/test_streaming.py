@@ -15,6 +15,7 @@ from app.bootstrap.container import build_container
 from app.domain.errors import ProviderError
 from app.domain.models import RunMode
 from app.domain.providers import AgentRole, ApiProfile, ModelCapabilities, ModelProfile, ProviderId, ProviderProfile
+from tests.test_tool_loop import _publish_orders
 
 
 def _sse(events: list[dict]) -> bytes:
@@ -188,29 +189,32 @@ class _StreamingGateway:
         return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text="".join(words), input_tokens=50, output_tokens=150)
 
 
-class TestComposerStreaming(unittest.TestCase):
-    def _run(self, gateway: _StreamingGateway):
+class TestAnswerStreaming(unittest.TestCase):
+    def _run(self, gateway: _StreamingGateway, mode: RunMode):
         with tempfile.TemporaryDirectory() as td:
             c = build_container(artifact_root=td)
             c.providers.register(gateway)
             c.routing_service._api_keys[ProviderId.OPENAI] = "test-key"
             events: list = []
             answer = InvestigationOrchestrator(c).execute_local(
-                run_id="run_stream", workspace_id="ws1", question="Total?", mode=RunMode.QUICK, emit_event=events.append,
+                run_id="run_stream", workspace_id="ws1", question="Total?", mode=mode, emit_event=events.append,
+                snapshot_id="snap1", snapshot=_publish_orders(c),
             )
         tail = [e for e in events if e.type.value in ("answer.reset", "answer.delta") and e.payload.get("draft_id", "final_answer") == "final_answer"]
         return answer, tail
 
-    def test_composer_answer_streams_in_batches(self) -> None:
-        answer, tail = self._run(_StreamingGateway())
-        deltas = [e.payload["text"] for e in tail if e.type.value == "answer.delta"]
-        self.assertEqual(tail[0].type.value, "answer.reset")
-        self.assertGreater(len(deltas), 2)
-        self.assertLess(len(deltas), 150)
-        self.assertEqual("".join(deltas).strip(), answer.summary_markdown)
+    def test_the_analysts_and_the_composers_answers_stream_in_batches(self) -> None:
+        for mode in (RunMode.QUICK, RunMode.DEEP):
+            with self.subTest(mode=mode.value):
+                answer, tail = self._run(_StreamingGateway(), mode)
+                deltas = [e.payload["text"] for e in tail if e.type.value == "answer.delta"]
+                self.assertEqual(tail[0].type.value, "answer.reset")
+                self.assertGreater(len(deltas), 2)
+                self.assertLess(len(deltas), 150)
+                self.assertEqual("".join(deltas).strip(), answer.summary_markdown)
 
     def test_failed_stream_resets_before_the_retry(self) -> None:
-        answer, tail = self._run(_StreamingGateway(fail_first=True))
+        answer, tail = self._run(_StreamingGateway(fail_first=True), RunMode.QUICK)
         kinds = [e.type.value for e in tail]
         last_reset = len(kinds) - 1 - kinds[::-1].index("answer.reset")
         final_text = "".join(e.payload["text"] for e in tail[last_reset + 1:])

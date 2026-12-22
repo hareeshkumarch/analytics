@@ -16,7 +16,7 @@ from app.application.services.routing_service import context_token_sections
 from app.bootstrap.container import build_container
 from app.domain.models import RunMode
 from app.domain.providers import AgentRole, ApiProfile, ModelCapabilities, ModelProfile, ProviderId, ProviderProfile
-from tests.test_execution_router import RoleCountingGateway
+from tests.test_direct_answers import RoleCountingGateway
 from tests.test_tool_loop import _publish_orders
 
 KNOWN = {t.template_id: t.version for t in prompts.ALL_TEMPLATES}
@@ -30,10 +30,10 @@ class TestTemplates(unittest.TestCase):
         self.assertNotEqual(a.version, prompts.PromptTemplate("x", "Be concise!").version)
 
     def test_shared_instructions_reach_the_specialist(self) -> None:
-        for phrase in ("business_timezone", "denied (do not retry", "safe_message"):
+        for phrase in ("the dataset's time zone", "denied (do not retry", "safe_message"):
             self.assertIn(phrase, prompts.SPECIALIST.text)
         # The reviewer gets the same tool rules, but has its own role and output format.
-        for phrase in ("business_timezone", "denied (do not retry", "safe_message"):
+        for phrase in ("the dataset's time zone", "denied (do not retry", "safe_message"):
             self.assertIn(phrase, prompts.EVIDENCE_REVIEWER.text)
         self.assertFalse(prompts.EVIDENCE_REVIEWER.text.startswith(prompts.SPECIALIST.text))
 
@@ -63,10 +63,9 @@ class TestEveryModelCallRecordsItsTemplate(unittest.TestCase):
             )
             return c.budget_ledger.list_run_attempts(run_id), gateway.systems
 
-    def test_quick_direct_standard_and_deep_runs(self) -> None:
+    def test_quick_and_deep_runs(self) -> None:
         for question, mode, expected in (
-            ("Which region has the most sales?", RunMode.QUICK, {"specialist"}),
-            ("Compare north and south sales", RunMode.QUICK, {"planner", "specialist", "composer"}),
+            ("Which region has the most sales?", RunMode.QUICK, {"analyst"}),
             ("Total sales", RunMode.DEEP, {"planner", "specialist", "evidence_reviewer", "composer"}),
         ):
             with self.subTest(mode=mode.value, question=question):
@@ -77,6 +76,9 @@ class TestEveryModelCallRecordsItsTemplate(unittest.TestCase):
                     self.assertEqual(attempt.prompt_version, KNOWN[attempt.prompt_id])
                 self.assertTrue(expected <= {a.prompt_id for a in attempts}, {a.prompt_id for a in attempts})
                 specialist_systems = [s for role, s in systems if role == "data_specialist"]
+                if mode == RunMode.QUICK:
+                    self.assertTrue(all(s.startswith(prompts.ANALYST.text) for s in specialist_systems), specialist_systems)
+                    continue
                 self.assertTrue(all(s.startswith(prompts.SPECIALIST.text) for s in specialist_systems))
                 # The planner's objective is shaped by data, so it stays out of the system prompt.
                 self.assertTrue(specialist_systems)

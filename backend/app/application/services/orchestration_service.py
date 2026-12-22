@@ -20,7 +20,7 @@ from app.adapters.orchestration.deep_agents_bridge import (
     compact_child_context,
     estimate_input_tokens,
 )
-from app.adapters.orchestration.deep_agent_runtime import DeepAgentTaskRunner
+from app.adapters.orchestration.deep_agent_runtime import DeepAgentTaskRunner, DirectAnswer
 from app.adapters.persistence.langgraph_checkpointer import open_langgraph_checkpointer
 from app.adapters.orchestration.structured_schemas import FOLLOW_UP_SCHEMA, PLAN_SCHEMA, REPLAN_SCHEMA
 from app.application.runtime_settings import AgentRuntime, agent_runtime, follow_up_suggestions
@@ -60,10 +60,10 @@ from app.application.ports.query import SnapshotQueryPort
 from app.application import prompts
 from app.application.ports.tools import ToolExecution
 from app.application.prompts import using_prompt
-from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget, ToolErrorCode
+from app.application.services.analytics_tools import INSPECT_SCHEMA_TOOL, QUERY_TOOLS, AnalyticsToolbox, ToolBudget, ToolErrorCode
+from app.application.services.answer_stream import AnswerStream
 from app.application.services.charts import build_answer_charts
-from app.application.services.execution_router import ExecutionRoute, RouteDecision, choose_route
-from app.application.services.small_talk import small_talk_reply
+from app.application.services.dataset_card import dataset_card
 from app.application.services.text_utils import (
     EVIDENCE_ID_RE as _EVIDENCE_ID_RE,
     clean_single_line as _clean_objective,
@@ -76,7 +76,7 @@ from app.domain.errors import BudgetExhaustedError, ClarificationRequired, publi
 from app.domain.events import EventType, RunEvent
 from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE
 from app.domain.limits import DEFAULT_GLOBAL_LIMITS, IDENTIFIER_CHARS, LONG_TEXT_CHARS, MAX_TOOL_ROUNDS, MIN_CALL_TIMEOUT_SECONDS, MODEL_CALL_TIMEOUT_SECONDS, PUBLIC_ERROR_CHARS, REPLAN_TASKS, STEP_MAX_OUTPUT_TOKENS, TOKEN_HEADROOM_FACTOR
-from app.domain.models import Answer, Claim, PlanDAG, RunMode, RunOutcome, RunStatus, TaskBudget, TaskKind, TaskNode, TaskStatus
+from app.domain.models import Answer, Claim, ExecutionRoute, PlanDAG, RunMode, RunOutcome, RunStatus, TaskBudget, TaskKind, TaskNode, TaskStatus
 from app.domain.providers import AgentRole, RoutingPolicy, role_for_kind
 
 logger = logging.getLogger(__name__)
@@ -87,8 +87,6 @@ COMPOSER_ATTEMPT_RESERVE = 1
 MIN_TOKENS_PER_STEP = 8_000
 PRIOR_TURNS = 3
 PRIOR_ANSWER_CHARS = 1500
-STREAM_FLUSH_CHARS = 120
-STREAM_FLUSH_SECONDS = 0.25
 MIN_ATTEMPTS_PER_TASK = 2
 TRIMMED_FINDINGS_LIMITATION = "Some step findings were shortened to fit the answer writer's context, so details from earlier steps may be missing."
 
@@ -104,6 +102,10 @@ FOLLOW_UP_MAX_COLUMNS = 30
 # Skip the suggestions when the run has this little time left.
 FOLLOW_UP_MIN_SECONDS = 20
 
+_ROUTE_REASONS = {
+    ExecutionRoute.DIRECT_QUERY: "One analyst works on the question until it can answer it.",
+    ExecutionRoute.DEEP: "The question is planned, worked on by several analysts and reviewed.",
+}
 _TASK_TITLES = {
     "data_specialist": "Analysis",
     "reconciliation_specialist": "Reconciliation",
@@ -386,6 +388,39 @@ def _plan_from_agent(
         return _default_plan(question, mode, snapshot_id, semantic_version_id, revision), True, []
 
 
+def _reply_without_analysis(planner_text: str) -> str:
+    try:
+        draft = _parse_json_object(planner_text)
+    except ValueError:
+        return ""
+    reply = draft.get("reply")
+    return _clean_text(reply) if isinstance(reply, str) and not draft.get("tasks") else ""
+
+
+def _as_data(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False).replace("<", "\\u003c")
+
+
+def _analyst_message(
+    *,
+    dataset: str,
+    question: str,
+    turns: list[dict[str, str]],
+    queries: int,
+    asked: str,
+    reply: str | None,
+) -> str:
+    parts = [dataset]
+    if queries:
+        parts.append(f"You can run up to {queries} queries for this reply. Ask for independent ones in the same turn.")
+    if turns:
+        parts.append("\n".join(["<conversation>", *(_as_data(turn) for turn in turns), "</conversation>"]))
+    parts.append(f"<question>\n{question}\n</question>")
+    if reply is not None:
+        parts.append(f"<your_question>\n{asked}\n</your_question>\n\n<reply>\n{reply}\n</reply>")
+    return "\n\n".join(parts)
+
+
 def _remediation_from_draft(draft: dict[str, Any]) -> tuple[str, str] | str | None:
     if draft.get("action") == "stop":
         return _clean_objective(draft.get("reason")) or "no reason given"
@@ -427,6 +462,7 @@ class InvestigationOrchestrator:
         on_tool: Callable[[dict[str, Any], dict[str, Any] | None], None] | None = None,
         should_cancel: Callable[[], bool] | None = None,
         token_budget: int | None = None,
+        dataset: str = "",
     ) -> SpecialistOutcome:
         role = role_for_kind(task.kind)
         tools = toolbox.definitions if toolbox.available else ()
@@ -459,7 +495,7 @@ class InvestigationOrchestrator:
         context = specialist_context(
             task_summary=child_ctx.bounded_summary,
             criteria=child_ctx.acceptance_criteria,
-            question=_clean_text(question, 4000),
+            question=_clean_text(question),
             prior_findings=[(dep, str(prior_findings[dep]).strip()) for dep in task.required_inputs if prior_findings.get(dep)],
             tool_calls=remaining_tools,
         )
@@ -467,7 +503,7 @@ class InvestigationOrchestrator:
             # The objective is planner output shaped by data (column names, notes, earlier turns), so it travels in the
             # user message ("Assigned Step Task") and never in the system prompt, which stays fixed text.
             {"role": "system", "content": f"{harness['system_prompt']}\n\nTask {task.task_id}\nDataset snapshot: {task.snapshot_id}"},
-            {"role": "user", "content": context.text},
+            {"role": "user", "content": f"{dataset}\n\n{context.text}".strip()},
         ]
 
         trace: list[dict[str, Any]] = []
@@ -662,6 +698,8 @@ class InvestigationOrchestrator:
         evidence_lookup: Callable[[str], dict[str, Any] | None] | None = None,
         task_history_loader: Callable[[str], tuple[list[dict[str, Any]], list[dict[str, Any]]]] | None = None,
         token_budget: int | None = None,
+        dataset: str = "",
+        direct: DirectAnswer | None = None,
     ) -> SpecialistOutcome:
         if agent_runtime() == AgentRuntime.LEGACY:
             return self._run_specialist_task_legacy(
@@ -678,6 +716,7 @@ class InvestigationOrchestrator:
                 on_tool=on_tool,
                 should_cancel=should_cancel,
                 token_budget=token_budget,
+                dataset=dataset,
             )
         return self._deep_agent_runner.run(
             task=task,
@@ -695,6 +734,8 @@ class InvestigationOrchestrator:
             task_history_loader=task_history_loader,
             token_budget=token_budget,
             max_model_attempts=max_model_attempts,
+            dataset=dataset,
+            direct=direct,
         )
 
     def _record_tool_execution(
@@ -746,6 +787,7 @@ class InvestigationOrchestrator:
         evidence_lookup: Callable[[str], dict[str, Any] | None] | None = None,
         task_history_loader: Callable[[str], tuple[list[dict[str, Any]], list[dict[str, Any]]]] | None = None,
         clarification_answer: str | None = None,
+        clarification_question: str | None = None,
         prior_turns: list[dict[str, str]] | None = None,
         initial_plan: Any = None,
         on_plan: Callable[[dict[str, Any]], None] | None = None,
@@ -793,28 +835,28 @@ class InvestigationOrchestrator:
             {"question": _clean_text(turn.get("question"), 500), "answer": _clean_text(turn.get("answer"), PRIOR_ANSWER_CHARS)}
             for turn in (prior_turns or [])[-PRIOR_TURNS:]
         ]
-        if recent_turns:
-            turns = "\n\n".join(f"Q: {turn['question']}\nA: {turn['answer']}" for turn in recent_turns)
-            question_for_agents = f"{clean_question}\n\n<previous_turns>\n{turns}\n</previous_turns>"
+        asked = _clean_text(clarification_question, LONG_TEXT_CHARS)
         clean_clarification: str | None = None
         if clarification_answer:
             clean_clarification = _clean_text(clarification_answer, DEFAULT_GLOBAL_LIMITS.max_clarification_chars)
-            question_for_agents = (
-                f"{question_for_agents}\n\n"
-                f"<user_clarification>\n{clean_clarification}\n</user_clarification>"
-            )
+            question_for_agents += f"\n\n<user_clarification>\n{f'Asked: {asked}' if asked else ''}\nReply: {clean_clarification}\n</user_clarification>"
+        if recent_turns:
+            turns = "\n".join(_as_data(turn) for turn in recent_turns)
+            question_for_agents += f"\n\n<previous_turns>\n{turns}\n</previous_turns>"
 
         _emit(EventType.RUN_STATUS, {"status": RunStatus.RUNNING.value, "mode": mode.value})
 
-        supervisor = DeterministicSupervisor(mode=mode, run_id=run_id)
+        supervisor = DeterministicSupervisor(mode=mode, run_id=run_id, clarified=clean_clarification is not None)
         limits = supervisor.state.limits
         deadline = time.monotonic() + limits.active_seconds
         policy = policy_override or self._container.default_routing_policy
         timed_out = False
+        card = dataset_card(snapshot, semantics, self._engine(), business_timezone)
         toolbox = AnalyticsToolbox(
             engine=self._engine(),
             snapshot=snapshot,
             semantics=semantics,
+            definitions=QUERY_TOOLS if card.lists_every_column else (INSPECT_SCHEMA_TOOL, *QUERY_TOOLS),
             budget=ToolBudget(
                 limits.max_tool_invocations,
                 limits.analytical_calls,
@@ -833,52 +875,13 @@ class InvestigationOrchestrator:
             finalization_reserve_tokens=limits.finalization_reserve_tokens,
         )
         use_deep_agents = agent_runtime() == AgentRuntime.DEEP_AGENTS
-        saved_route = initial_plan.get("route") if isinstance(initial_plan, dict) else None
-        if saved_route in ExecutionRoute._value2member_map_:
-            route = RouteDecision(ExecutionRoute(saved_route), str(initial_plan.get("route_reason") or ""))
-        else:
-            route = choose_route(
-                question=clean_question,
-                mode=mode,
-                snapshot=snapshot,
-                has_prior_turns=bool(recent_turns),
-                has_clarification=bool(clean_clarification),
-            )
-        if route.route == ExecutionRoute.SMALL_TALK:
-            # A greeting or thanks: a fixed reply, recorded as a run like any other, with no plan, tools or model calls.
-            reply = small_talk_reply(clean_question, snapshot)
-            _emit(
-                EventType.PLAN_UPDATED,
-                {"revision": 1, "tasks": [], "fallback": False, "route": route.route.value, "route_reason": route.reason},
-            )
-            _emit(EventType.ANSWER_DELTA, {"text": reply, "draft_id": "final_answer"})
-            small_talk = Answer(
-                answer_id=f"ans_{uuid.uuid4().hex[:10]}",
-                run_id=run_id,
-                summary_markdown=reply,
-                claims=(),
-                charts=(),
-                limitations=(),
-                snapshot_id=snapshot_id,
-                semantic_version_id=semantic_version_id,
-                created_at=datetime.now(timezone.utc),
-                outcome=RunOutcome.ANSWERED.value,
-                route=route.route.value,
-            )
-            _emit(
-                EventType.RUN_FINISHED,
-                {
-                    "answer_id": small_talk.answer_id,
-                    "tool_calls": 0,
-                    "route": route.route.value,
-                    "status": RunStatus.COMPLETED.value,
-                    "outcome": small_talk.outcome,
-                    "criteria": [],
-                },
-            )
-            return small_talk
-        direct = route.route == ExecutionRoute.DIRECT_QUERY
+        route = ExecutionRoute.DEEP if mode == RunMode.DEEP else ExecutionRoute.DIRECT_QUERY
+        if isinstance(initial_plan, dict) and initial_plan.get("route") == ExecutionRoute.STANDARD.value:
+            route = ExecutionRoute.STANDARD
+        route_info = {"route": route.value, "route_reason": _ROUTE_REASONS.get(route, "")}
+        direct = route == ExecutionRoute.DIRECT_QUERY
         attempt_reserve = COMPOSER_ATTEMPT_RESERVE if use_deep_agents and not direct else 0
+        stream = AnswerStream(_emit)
 
         def _remaining_attempts() -> int:
             used = int(self._container.budget_ledger.get_run_totals(run_id).get("used_attempts", 0))
@@ -894,8 +897,7 @@ class InvestigationOrchestrator:
                 planner_input = {
                     "question": clean_question,
                     "mode": mode.value,
-                    "snapshot_id": snapshot_id,
-                    "semantic_version_id": semantic_version_id,
+                    "clarification_question": asked if clean_clarification else None,
                     "clarification_answer": clean_clarification,
                     "previous_turns": recent_turns,
                     "max_tasks": planner_task_limit,
@@ -906,7 +908,7 @@ class InvestigationOrchestrator:
                         planner_text, planner_provider, planner_model = self._deep_agent_runner.run_control_agent(
                             role=AgentRole.PLANNER,
                             system_prompt=prompts.PLANNER.text,
-                            user_prompt=json.dumps(planner_input, ensure_ascii=False),
+                            user_prompt=f"{card.text}\n\n{_as_data(planner_input)}",
                             run_id=run_id,
                             policy=policy,
                             toolbox=toolbox,
@@ -927,6 +929,35 @@ class InvestigationOrchestrator:
                     EventType.ROUTE_SELECTED,
                     {"task_id": "planner", "provider": planner_provider, "model": planner_model},
                 )
+                reply = _reply_without_analysis(planner_text)
+                if reply:
+                    _emit(EventType.PLAN_UPDATED, {"revision": 1, "tasks": [], "fallback": False, **route_info})
+                    stream.finish(reply)
+                    conversational = Answer(
+                        answer_id=f"ans_{uuid.uuid4().hex[:10]}",
+                        run_id=run_id,
+                        summary_markdown=reply,
+                        claims=(),
+                        charts=(),
+                        limitations=(),
+                        snapshot_id=snapshot_id,
+                        semantic_version_id=semantic_version_id,
+                        created_at=datetime.now(timezone.utc),
+                        outcome=RunOutcome.ANSWERED.value,
+                        route=route.value,
+                    )
+                    _emit(
+                        EventType.RUN_FINISHED,
+                        {
+                            "answer_id": conversational.answer_id,
+                            "tool_calls": toolbox.budget.used,
+                            "route": route.value,
+                            "status": RunStatus.COMPLETED.value,
+                            "outcome": conversational.outcome,
+                            "criteria": [],
+                        },
+                    )
+                    return conversational
                 plan_kwargs: dict[str, Any] = {
                     "question": question,
                     "mode": mode,
@@ -962,7 +993,7 @@ class InvestigationOrchestrator:
             plan_limitations.append("The planner's reply couldn't be used, so the standard plan ran instead.")
         plan.validate_dag()
         if on_plan is not None:
-            on_plan({**_serialize_plan(plan), "route": route.route.value, "route_reason": route.reason})
+            on_plan({**_serialize_plan(plan), **route_info})
         supervisor.accept_plan(plan)
         if plan.revision > 1:
             supervisor.resume_revision(plan.revision)
@@ -976,8 +1007,7 @@ class InvestigationOrchestrator:
                 "revision": plan.revision,
                 "tasks": [t.task_id for t in plan.tasks],
                 "fallback": plan_fell_back,
-                "route": route.route.value,
-                "route_reason": route.reason,
+                **route_info,
             },
         )
 
@@ -997,6 +1027,23 @@ class InvestigationOrchestrator:
 
         budget_warned: set[str] = set()
         task_budgets: dict[str, TaskBudget] = {}
+        direct_answer = (
+            DirectAnswer(
+                message=_analyst_message(
+                    dataset=card.text,
+                    question=clean_question,
+                    turns=recent_turns,
+                    queries=limits.analytical_calls if toolbox.available else 0,
+                    asked=asked,
+                    reply=clean_clarification,
+                ),
+                user_reply=clean_clarification,
+                on_delta=stream.write,
+                on_reset=stream.restart,
+            )
+            if direct
+            else None
+        )
 
         for task in plan.tasks:
             record = ledger.records[task.task_id]
@@ -1123,6 +1170,8 @@ class InvestigationOrchestrator:
                         should_cancel=_cancelled,
                         evidence_lookup=evidence_lookup,
                         task_history_loader=task_history_loader,
+                        dataset=card.text,
+                        direct=direct_answer,
                     )
                     for task in ready_batch
                 ]
@@ -1161,7 +1210,7 @@ class InvestigationOrchestrator:
                 text = str(outcome.attempt.payload["text"])
                 if outcome.attempt.payload.get("stopped_early"):
                     budget_limitations.append(
-                        f"Step {task.task_id} stopped before it could write a conclusion; the evidence it gathered is kept."
+                        f"{'The analyst' if direct else f'Step {task.task_id}'} stopped before it could write a conclusion; the evidence it gathered is kept."
                     )
                 findings[task.task_id] = text
                 summary_parts.append(text)
@@ -1171,12 +1220,9 @@ class InvestigationOrchestrator:
                     EventType.ROUTE_SELECTED,
                     {"task_id": task.task_id, "provider": outcome.provider, "model": outcome.model},
                 )
-                delta = (
-                    f"### {_TASK_TITLES.get(task.kind, task.task_id)}\n{text}\n\n"
-                    if mode == RunMode.DEEP
-                    else f"{text}\n\n"
-                )
-                _emit(EventType.ANSWER_DELTA, {"text": delta, "draft_id": f"draft_{task.task_id}"})
+                if not direct:
+                    title = f"### {_TASK_TITLES.get(task.kind, task.task_id)}\n" if mode == RunMode.DEEP else ""
+                    _emit(EventType.ANSWER_DELTA, {"text": f"{title}{text}\n\n", "draft_id": f"draft_{task.task_id}"})
                 _emit(
                     EventType.TASK_STATUS,
                     {
@@ -1338,7 +1384,7 @@ class InvestigationOrchestrator:
             ledger.add_plan(new_plan, fingerprints)
             ledger.sync_statuses(supervisor.state.task_statuses)
             if on_plan is not None:
-                on_plan({**_serialize_plan(new_plan), "route": route.route.value, "route_reason": route.reason})
+                on_plan({**_serialize_plan(new_plan), **route_info})
             _emit(
                 EventType.PLAN_UPDATED,
                 {"revision": replan_idx, "tasks": [task.task_id for task in new_plan.tasks], "fallback": replan_fell_back},
@@ -1414,33 +1460,6 @@ class InvestigationOrchestrator:
                 ],
                 "limitations": answer_limitations,
             }
-            streamed = ""
-            pending = ""
-            last_flush = time.monotonic()
-            stream_started = False
-
-            def _flush_stream() -> None:
-                nonlocal streamed, pending, last_flush
-                if pending:
-                    _emit(EventType.ANSWER_DELTA, {"text": pending, "draft_id": "final_answer"})
-                    streamed += pending
-                    pending = ""
-                last_flush = time.monotonic()
-
-            def _on_composer_delta(piece: str) -> None:
-                nonlocal pending, stream_started
-                if not stream_started:
-                    _emit(EventType.ANSWER_RESET, {})
-                    stream_started = True
-                pending += piece
-                if len(pending) >= STREAM_FLUSH_CHARS or time.monotonic() - last_flush >= STREAM_FLUSH_SECONDS:
-                    _flush_stream()
-
-            def _on_composer_reset() -> None:
-                nonlocal streamed, pending, stream_started
-                streamed = pending = ""
-                stream_started = False
-
             try:
                 with using_prompt(prompts.COMPOSER):
                     composed, composer_provider, composer_model = self._deep_agent_runner.run_text(
@@ -1449,12 +1468,11 @@ class InvestigationOrchestrator:
                         user_prompt=json.dumps(composer_input, ensure_ascii=False, default=str),
                         run_id=run_id,
                         policy=policy,
-                        on_delta=_on_composer_delta,
-                        on_reset=_on_composer_reset,
+                        on_delta=stream.write,
+                        on_reset=stream.restart,
                         deadline=deadline,
                         should_cancel=_cancelled,
                     )
-                _flush_stream()
                 with emit_lock:
                     known_ids = {str(item["evidence_id"]) for item in run_evidence if item.get("evidence_id")}
                 known_ids.update(evidence_id for claim in collected_claims for evidence_id in claim.evidence_ids)
@@ -1465,9 +1483,7 @@ class InvestigationOrchestrator:
                         EventType.ROUTE_SELECTED,
                         {"task_id": "answer_composer", "provider": composer_provider, "model": composer_model},
                     )
-                if not stream_started or streamed.strip() != answer_markdown:
-                    _emit(EventType.ANSWER_RESET, {})
-                    _emit(EventType.ANSWER_DELTA, {"text": answer_markdown, "draft_id": "final_answer"})
+                stream.finish(answer_markdown)
             except Exception:
                 answer_markdown = "\n\n".join(summary_parts) if summary_parts else "No output generated."
                 if _cancelled():
@@ -1484,8 +1500,10 @@ class InvestigationOrchestrator:
                         answer_limitations.append(
                             f"The run stopped at the {limits.active_seconds}s active time budget; some steps did not run."
                         )
-                    _emit(EventType.ANSWER_RESET, {})
-                    _emit(EventType.ANSWER_DELTA, {"text": answer_markdown, "draft_id": "final_answer"})
+                    stream.finish(answer_markdown)
+        elif direct and summary_parts and not cancelled:
+            answer_markdown = answer_markdown.strip()
+            stream.finish(answer_markdown)
 
         outcome, criteria = assess_answer(
             answer_markdown=answer_markdown,
@@ -1502,8 +1520,6 @@ class InvestigationOrchestrator:
         if (
             follow_up_suggestions()
             and use_deep_agents
-            # The direct route promises two model calls; suggestions are not worth slowing it down.
-            and not direct
             and summary_parts
             and run_evidence
             and not cancelled
@@ -1557,10 +1573,10 @@ class InvestigationOrchestrator:
             created_at=datetime.now(timezone.utc),
             outcome=outcome,
             criteria=criteria,
-            route=route.route.value,
+            route=route.value,
             follow_ups=follow_ups,
         )
-        finished: dict[str, Any] = {"answer_id": answer.answer_id, "tool_calls": toolbox.budget.used, "route": route.route.value}
+        finished: dict[str, Any] = {"answer_id": answer.answer_id, "tool_calls": toolbox.budget.used, "route": route.value}
         if cancelled:
             finished["status"] = RunStatus.CANCELLED.value
         elif not summary_parts and timed_out:

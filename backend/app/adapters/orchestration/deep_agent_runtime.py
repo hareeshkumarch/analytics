@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 import hashlib
 import json
 import logging
@@ -43,7 +44,7 @@ from app.application.services.context_compiler import (
     fit_text,
     specialist_context,
 )
-from app.application.services.analytics_tools import AnalyticsToolbox, ToolErrorCode, ToolOutcome
+from app.application.services.analytics_tools import ASK_USER_TOOL, AnalyticsToolbox, ToolErrorCode, ToolOutcome
 from app.application.services.routing_service import RoutingService
 from app.application.services.text_utils import (
     EVIDENCE_ID_RE as _EVIDENCE_ID_RE,
@@ -54,12 +55,22 @@ from app.application.services.text_utils import (
 )
 from app.application import prompts
 from app.application.prompts import using_prompt
-from app.domain.errors import public_message
+from app.domain.errors import ClarificationRequired, ProviderError, public_message
 from app.domain.models import Claim, TaskNode
 from app.domain.providers import AgentRole, RoutingPolicy, role_for_kind
-from app.domain.limits import MAX_TOOL_ROUNDS, MODEL_CALL_TIMEOUT_SECONDS, STEP_MAX_OUTPUT_TOKENS, STRUCTURED_MAX_OUTPUT_TOKENS
+from app.domain.limits import LONG_TEXT_CHARS, MAX_TOOL_ROUNDS, MODEL_CALL_TIMEOUT_SECONDS, STEP_MAX_OUTPUT_TOKENS, STRUCTURED_MAX_OUTPUT_TOKENS
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class DirectAnswer:
+    """What an analyst who answers the person directly gets in place of a planned step."""
+
+    message: str
+    user_reply: str | None
+    on_delta: Callable[[str], None]
+    on_reset: Callable[[], None]
 
 # Deep Agents adds `task` only when a step is given subagents, and steps never are: the general-purpose
 # subagent is disabled below and no step passes its own. Excluding it here as well keeps the tool off every
@@ -128,7 +139,7 @@ def _langchain_tool(
     should_cancel: Callable[[], bool] | None,
     trace: list[dict[str, Any]],
     evidence: list[dict[str, Any]],
-    max_calls: int | None = None,
+    calls_left: Callable[[], int] | None = None,
 ) -> StructuredTool:
     def execute(**arguments: Any) -> str:
         if should_cancel is not None and should_cancel():
@@ -138,10 +149,10 @@ def _langchain_tool(
             tool_name=definition.name,
             arguments=arguments,
         )
-        if max_calls is not None and len(trace) >= max_calls:
+        if calls_left is not None and calls_left() <= 0:
             outcome: ToolOutcome = toolbox.failure(
                 definition.name,
-                f"This step used its share of {max_calls} tool calls; answer with the results you have.",
+                "This step used its share of the tool calls; answer with the results you have.",
                 ToolErrorCode.LIMIT_EXCEEDED,
             )
         else:
@@ -162,6 +173,45 @@ def _langchain_tool(
     )
 
 
+class _AskUser:
+    """One question to the person per run: asking pauses the run, and the same call returns their reply when it goes on."""
+
+    def __init__(self, user_reply: str | None) -> None:
+        self.may_ask = user_reply is None
+        self.waiting_reply = user_reply
+
+    def ask(self, question: str) -> str:
+        if self.waiting_reply is not None:
+            reply, self.waiting_reply = self.waiting_reply, None
+            return json.dumps({"status": "success", "reply": reply}, ensure_ascii=False)
+        prompt = clean_text(question, limit=LONG_TEXT_CHARS)
+        if self.may_ask and prompt:
+            raise ClarificationRequired(prompt)
+        return json.dumps(
+            {
+                "status": "denied" if prompt else "failed",
+                "safe_message": "The person was already asked once. Take the most likely reading and name your choice in the reply."
+                if prompt
+                else "Write the question.",
+            }
+        )
+
+    def as_tool(self) -> StructuredTool:
+        return StructuredTool(
+            name=ASK_USER_TOOL.name,
+            description=ASK_USER_TOOL.description,
+            args_schema=ASK_USER_TOOL.parameters_schema,
+            func=self.ask,
+        )
+
+
+def _rounds_since_reply(messages: list[Any]) -> int:
+    rounds = 0
+    for message in messages:
+        calls = getattr(message, "tool_calls", ()) if getattr(message, "type", None) == "ai" else ()
+        if calls:
+            rounds = 0 if any(call["name"] == ASK_USER_TOOL.name for call in calls) else rounds + 1
+    return rounds
 
 
 def _review_verdict(result: Any) -> tuple[ReviewVerdict, str]:
@@ -376,6 +426,8 @@ class DeepAgentTaskRunner:
         task_history_loader: Callable[[str], tuple[list[dict[str, Any]], list[dict[str, Any]]]] | None = None,
         token_budget: int | None = None,
         max_model_attempts: int | None = None,
+        dataset: str = "",
+        direct: DirectAnswer | None = None,
     ) -> SpecialistOutcome:
         role = role_for_kind(task.kind)
         profile = DEFAULT_HARNESS_PROFILES.get(role)
@@ -387,7 +439,9 @@ class DeepAgentTaskRunner:
         ) if toolbox.available else ()
 
         clean_task_obj = clean_single_line(task.objective, limit=300)
-        if not definitions:
+        if direct is not None:
+            template = prompts.ANALYST
+        elif not definitions:
             template = prompts.SPECIALIST_NO_DATA
         elif role == AgentRole.EVIDENCE_REVIEWER:
             template = prompts.EVIDENCE_REVIEWER
@@ -417,7 +471,7 @@ class DeepAgentTaskRunner:
         context = specialist_context(
             task_summary=child_ctx.bounded_summary,
             criteria=child_ctx.acceptance_criteria,
-            question=clean_text(question, limit=4000),
+            question=clean_text(question),
             prior_findings=[(dep, str(prior_findings[dep]).strip()) for dep in task.required_inputs if prior_findings.get(dep)],
             tool_calls=remaining_tools,
         )
@@ -426,8 +480,13 @@ class DeepAgentTaskRunner:
         # The objective is planner output shaped by data (column names, notes, earlier turns), so it travels in the
         # user message ("Assigned Step Task") and never in the system prompt, which stays fixed text.
         prompt = f"{harness['system_prompt']}\n\nTask {task.task_id}\nDataset snapshot: {task.snapshot_id}"
+        message = f"{dataset}\n\n{context.text}".strip()
+        if direct is not None:
+            prompt, message = template.text, direct.message
+        ask_user = _AskUser(direct.user_reply if direct is not None else None)
 
         trace: list[dict[str, Any]] = []
+        restored_calls = 0
         evidence: list[dict[str, Any]] = []
         observed: dict[str, str] = {"provider": "none", "model": "setup_required"}
         stopped_early: str | None = None
@@ -465,6 +524,8 @@ class DeepAgentTaskRunner:
                 (lambda: max_model_attempts - self._routing.attempts_used(run_id)) if max_model_attempts is not None else None
             ),
             seconds_left=lambda: None if deadline is None else deadline - time.monotonic(),
+            on_delta=direct.on_delta if direct is not None else None,
+            on_reset=direct.on_reset if direct is not None else None,
         )
 
         try:
@@ -477,10 +538,12 @@ class DeepAgentTaskRunner:
                     should_cancel=should_cancel,
                     trace=trace,
                     evidence=evidence,
-                    max_calls=remaining_tools,
+                    calls_left=lambda: remaining_tools + restored_calls - len(trace),
                 )
                 for definition in definitions
             ]
+            if direct is not None and tools:
+                tools.append(ask_user.as_tool())
             agent = create_deep_agent(
                 model=model,
                 tools=tools,
@@ -499,15 +562,15 @@ class DeepAgentTaskRunner:
             prior_values = getattr(prior_state, "values", {}) or {}
             prior_messages = prior_values.get("messages", []) if isinstance(prior_values, dict) else []
             if prior_messages:
-                prior_rounds = sum(
-                    1 for message in prior_messages
-                    if getattr(message, "type", None) == "ai" and getattr(message, "tool_calls", ())
-                )
-                model._tool_rounds = min(prior_rounds, MAX_TOOL_ROUNDS)
+                model._tool_rounds = min(_rounds_since_reply(prior_messages), MAX_TOOL_ROUNDS)
                 if task_history_loader is not None:
                     restored_trace, restored_evidence = task_history_loader(task.task_id)
                     trace.extend(restored_trace)
+                    restored_calls = len(restored_trace)
                     evidence.extend(restored_evidence)
+                    toolbox.restore(restored_evidence)
+            if not prior_messages or any(getattr(m, "name", None) == ASK_USER_TOOL.name for m in prior_messages):
+                ask_user.waiting_reply = None
             with using_prompt(template):
                 if prior_state is not None and bool(getattr(prior_state, "next", None)):
                     result = agent.invoke(None, config=agent_config, durability=durability)
@@ -515,7 +578,7 @@ class DeepAgentTaskRunner:
                     result = prior_values
                 else:
                     result = agent.invoke(
-                        {"messages": [{"role": "user", "content": context.text}]},
+                        {"messages": [{"role": "user", "content": message}]},
                         config=agent_config,
                         durability=durability,
                     )
@@ -529,6 +592,8 @@ class DeepAgentTaskRunner:
                 None,
             )
             text = _to_text(getattr(final_message, "content", ""))
+            if getattr(final_message, "additional_kwargs", {}).get("refusal"):
+                raise ProviderError("The AI model declined to answer this request", code="model_refused", retryable=False)
             if role == AgentRole.EVIDENCE_REVIEWER:
                 try:
                     review_verdict, text = _review_verdict(_parse_json_object(text))
@@ -570,10 +635,10 @@ class DeepAgentTaskRunner:
             for finding in prior_findings.values():
                 known_ids.update(_EVIDENCE_ID_RE.findall(finding))
             text = _strip_unknown_citations(text, known_ids)
-            if not text.strip() and trace:
-                text = "This step ran out of tool budget before it could write an answer."
             if not text.strip():
                 raise RuntimeError("The model returned an empty answer")
+        except ClarificationRequired:
+            raise
         except Exception as exc:  # noqa: BLE001
             logger.warning("Task %s failed", task.task_id, exc_info=True)
             error = public_message(exc)
@@ -590,12 +655,13 @@ class DeepAgentTaskRunner:
                 interruption, error = error, None
 
         if stopped_early:
+            unfinished = "This step" if direct is None else "This answer"
             reason = {
                 "cancelled": "the run was cancelled",
                 "deadline_exceeded": "the time budget expired",
             }.get(stopped_early, f"a model call failed: {interruption}")
             if text.strip():
-                note = f"_This step stopped early ({reason}) after {len(trace)} queries; the figures below are partial._"
+                note = f"_{unfinished} stopped early ({reason}) after {len(trace)} queries; the figures below are partial._"
                 text = f"{note}\n\n{text}".strip()
             else:
                 gathered = [
@@ -604,7 +670,7 @@ class DeepAgentTaskRunner:
                     if item.get("evidence_id")
                 ]
                 text = (
-                    f"_This step stopped early ({reason}) after {len(trace)} queries and did not write a conclusion._"
+                    f"_{unfinished} stopped early ({reason}) after {len(trace)} queries and did not write a conclusion._"
                     + ("\n\nEvidence it gathered before stopping:\n" + "\n".join(gathered) if gathered else "")
                 )
 

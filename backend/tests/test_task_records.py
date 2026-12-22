@@ -105,11 +105,13 @@ class TestFingerprintsAndSlices(unittest.TestCase):
             toolbox = AnalyticsToolbox(engine=InvestigationOrchestrator(c)._engine(), snapshot=snapshot, semantics=None, budget=ToolBudget(10, 10))
             trace: list = []
             run_query = next(d for d in toolbox.definitions if d.name == "run_query_ir")
-            tool = _langchain_tool(run_query, toolbox, on_tool=None, should_cancel=None, trace=trace, evidence=[], max_calls=1)
+            tool = _langchain_tool(
+                run_query, toolbox, on_tool=None, should_cancel=None, trace=trace, evidence=[], calls_left=lambda: 1 - len(trace)
+            )
             tool.func(**QUERY)
             second = json.loads(tool.func(**QUERY))
             self.assertEqual(second["status"], "denied")
-            self.assertIn("share of 1 tool calls", json.dumps(second))
+            self.assertIn("used its share of the tool calls", json.dumps(second))
             self.assertEqual(toolbox.budget.used, 1)
 
 

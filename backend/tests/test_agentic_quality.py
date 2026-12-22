@@ -352,7 +352,7 @@ class TestPromptsAndRouting(unittest.TestCase):
 
     def test_specialist_and_reviewer_share_the_tool_rules_without_contradiction(self) -> None:
         for template in (prompts.SPECIALIST, prompts.EVIDENCE_REVIEWER):
-            self.assertIn("business_timezone", template.text)
+            self.assertIn("in the dataset's time zone", template.text)
             self.assertIn("failed_fields", template.text)
             self.assertIn("rows_withheld", template.text)
         self.assertNotIn("reply with the finding and no tool calls", prompts.EVIDENCE_REVIEWER.text)
