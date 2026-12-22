@@ -453,7 +453,6 @@ class RoutingService:
                     on_delta is not None
                     and model.capabilities.streaming
                     and stream_fn is not None
-                    and not current_request.tools
                     and current_request.structured_schema is None
                 )
                 try:

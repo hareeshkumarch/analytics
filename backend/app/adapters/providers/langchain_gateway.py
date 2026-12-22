@@ -112,6 +112,9 @@ class GatewayChatModel(BaseChatModel):
     attempts_left: Callable[[], int] | None = Field(default=None, exclude=True)
     seconds_left: Callable[[], float | None] | None = Field(default=None, exclude=True)
     deadline: float | None = Field(default=None, exclude=True)
+    # Set when this agent's final text is the answer a person is reading: pieces go out as they arrive.
+    on_delta: Callable[[str], None] | None = Field(default=None, exclude=True)
+    on_reset: Callable[[], None] | None = Field(default=None, exclude=True)
     _tool_rounds: int = PrivateAttr(default=0)
     _pinned_model: str | None = PrivateAttr(default=None)
     _tokens_used: int = PrivateAttr(default=0)
@@ -211,6 +214,21 @@ class GatewayChatModel(BaseChatModel):
                 else tool_choice if isinstance(tool_choice, str) else None
             ),
         )
+        streamed = False
+
+        def reset() -> None:
+            nonlocal streamed
+            if streamed and self.on_reset is not None:
+                self.on_reset()
+            streamed = False
+
+        def emit(piece: str) -> None:
+            nonlocal streamed
+            if self.on_delta is not None:
+                streamed = True
+                self.on_delta(piece)
+
+        streaming: dict[str, Any] = {"on_delta": emit, "on_reset": reset} if self.on_delta is not None and tools_requested else {}
         try:
             # Stay on the model that started this step: switching provider mid-conversation drops its
             # reasoning state and can change how it reads its own earlier tool calls.
@@ -220,8 +238,10 @@ class GatewayChatModel(BaseChatModel):
                 estimated_input_tokens=estimated_input_tokens,
                 manual_model_id=self._pinned_model,
                 deadline=self.deadline,
+                **streaming,
             )
         except ProviderError:
+            reset()
             if self._pinned_model is None or (self.deadline is not None and time.monotonic() >= self.deadline):
                 raise
             # The pinned model is unavailable; finishing on another one beats losing the step.
@@ -231,8 +251,11 @@ class GatewayChatModel(BaseChatModel):
                 policy=self.policy,
                 estimated_input_tokens=estimated_input_tokens,
                 deadline=self.deadline,
+                **streaming,
             )
         self._pinned_model = response.model_id or None
+        if response.tool_calls and tools and not tool_rounds_exhausted:
+            reset()
         if response.tool_calls and tools:
             with self._tool_round_lock:
                 if tool_rounds_exhausted:

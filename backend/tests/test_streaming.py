@@ -7,6 +7,7 @@ import httpx
 
 from app.adapters.providers.anthropic_adapter import AnthropicMessagesAdapter
 from app.adapters.providers.groq_adapter import GroqChatAdapter
+from app.adapters.providers.kimi_adapter import KimiChatAdapter
 from app.adapters.providers.openai_adapter import OpenAiResponsesAdapter
 from app.application.ports.providers import ModelRequest, ModelResponse
 from app.application.services.orchestration_service import InvestigationOrchestrator
@@ -82,6 +83,74 @@ class TestAdapterStreams(unittest.TestCase):
         pieces, resp = _drain(adapter.stream(REQUEST, profile, _model(ProviderId.ANTHROPIC, ApiProfile.ANTHROPIC_MESSAGES), "k"))
         self.assertEqual(pieces, ["Fees ", "match."])
         self.assertEqual((resp.finish_reason, resp.input_tokens, resp.output_tokens), ("end_turn", 20, 3))
+
+    def test_streamed_tool_calls_equal_the_plain_reply(self) -> None:
+        query = {"operation": "aggregate", "table_id": "orders"}
+        raw = json.dumps(query)
+        call = {"type": "function_call", "id": "fc_1", "call_id": "c1", "name": "run_query_ir", "arguments": raw}
+        usage = {"input_tokens": 9, "output_tokens": 2}
+        thought = {"type": "thinking", "thinking": "Sum it.", "signature": "sig"}
+        tool_use = {"type": "tool_use", "id": "c1", "name": "run_query_ir", "input": query}
+        chat_call = {"id": "c1", "type": "function", "function": {"name": "run_query_ir", "arguments": raw}}
+        chat_usage = {"prompt_tokens": 9, "completion_tokens": 2}
+        cases = {
+            (GroqChatAdapter, ProviderId.GROQ, ApiProfile.GROQ_CHAT): (
+                [
+                    {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "run_query_ir", "arguments": raw[:9]}}]}}]},
+                    {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": raw[9:]}}]}}]},
+                    {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+                    {"choices": [], "usage": chat_usage},
+                ],
+                {"choices": [{"finish_reason": "tool_calls", "message": {"content": None, "tool_calls": [chat_call]}}], "usage": chat_usage},
+            ),
+            (KimiChatAdapter, ProviderId.KIMI, ApiProfile.KIMI_CHAT): (
+                [
+                    {"choices": [{"delta": {"reasoning_content": "Sum "}}]},
+                    {"choices": [{"delta": {"reasoning_content": "it."}}]},
+                    {"choices": [{"delta": {"tool_calls": [{"index": 0, **chat_call}]}, "finish_reason": "tool_calls"}]},
+                    {"choices": [], "usage": chat_usage},
+                ],
+                {
+                    "choices": [{"finish_reason": "tool_calls", "message": {"content": "", "reasoning_content": "Sum it.", "tool_calls": [chat_call]}}],
+                    "usage": chat_usage,
+                },
+            ),
+            (OpenAiResponsesAdapter, ProviderId.OPENAI, ApiProfile.OPENAI_RESPONSES): (
+                [
+                    {"type": "response.output_item.done", "output_index": 0, "item": call},
+                    {"type": "response.completed", "response": {"status": "completed", "output": [call], "usage": usage}},
+                ],
+                {"status": "completed", "output": [call], "usage": usage},
+            ),
+            (AnthropicMessagesAdapter, ProviderId.ANTHROPIC, ApiProfile.ANTHROPIC_MESSAGES): (
+                [
+                    {"type": "message_start", "message": {"usage": {"input_tokens": 9}}},
+                    {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}},
+                    {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "Sum it."}},
+                    {"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "sig"}},
+                    {"type": "content_block_start", "index": 1, "content_block": {**tool_use, "input": {}}},
+                    {"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": raw[:9]}},
+                    {"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": raw[9:]}},
+                    {"type": "message_delta", "delta": {"stop_reason": "tool_use"}, "usage": {"output_tokens": 2}},
+                ],
+                {"content": [thought, tool_use], "stop_reason": "tool_use", "usage": usage},
+            ),
+        }
+        for (cls, provider, api), (events, body) in cases.items():
+            with self.subTest(adapter=cls.__name__):
+                profile, model = ProviderProfile(provider, api, "p", "https://provider.example/v1"), _model(provider, api)
+                pieces, streamed = _drain(cls(transport=self._transport(_sse(events), [])).stream(REQUEST, profile, model, "k"))
+                plain = cls(transport=httpx.MockTransport(lambda r, b=body: httpx.Response(200, json=b))).invoke(REQUEST, profile, model, "k")
+                self.assertEqual(pieces, [])
+                self.assertEqual(streamed.tool_calls[0].arguments, query)
+                self.assertEqual(streamed, plain)
+
+    def test_a_stream_that_stops_before_its_end_is_a_failure(self) -> None:
+        body = f"data: {json.dumps({'choices': [{'delta': {'content': 'Sales were'}}]})}\n\n".encode()
+        profile = ProviderProfile(ProviderId.GROQ, ApiProfile.GROQ_CHAT, "g", "https://api.groq.com/openai/v1")
+        with self.assertRaises(ProviderError) as ctx:
+            _drain(GroqChatAdapter(transport=self._transport(body, [])).stream(REQUEST, profile, _model(ProviderId.GROQ, ApiProfile.GROQ_CHAT), "k"))
+        self.assertEqual((ctx.exception.code, ctx.exception.retryable), ("provider_stream_error", True))
 
     def test_non_streaming_reply_is_reported_as_unsupported(self) -> None:
         adapter = GroqChatAdapter(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"choices": []})))

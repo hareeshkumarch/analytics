@@ -2,7 +2,7 @@ from typing import Any, Generator
 
 import httpx
 
-from app.adapters.providers.http_utils import classify_http_error, parse_strict_json, read_responses_event, stream_sse_text, read_json_body
+from app.adapters.providers.http_utils import classify_http_error, parse_strict_json, read_json_body, read_responses_event, responses_body, stream_sse_text
 from app.adapters.providers.message_format import parse_arguments, to_responses_input
 from app.application.ports.providers import ModelRequest, ModelResponse, ToolCallResult
 from app.domain.errors import ProviderError, ValidationError
@@ -63,7 +63,7 @@ class OpenAiResponsesAdapter:
     ) -> Generator[str, None, ModelResponse]:
         if not api_key:
             raise ProviderError("OpenAI API key not configured", code="setup_required", retryable=False)
-        text, state = yield from stream_sse_text(
+        state = yield from stream_sse_text(
             f"{provider_profile.base_url.rstrip('/')}/responses",
             {**self.build_payload(request, model_profile), "stream": True},
             {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
@@ -72,15 +72,7 @@ class OpenAiResponsesAdapter:
             "OpenAI",
             read_responses_event,
         )
-        return ModelResponse(
-            provider_id=self.provider_id,
-            model_id=model_profile.model_id,
-            text=text,
-            finish_reason=str(state["finish_reason"]),
-            input_tokens=int(state["input_tokens"]),
-            cached_input_tokens=int(state.get("cached_input_tokens", 0)),
-            output_tokens=int(state["output_tokens"]),
-        )
+        return self._response(responses_body(state), request, model_profile)
 
     def invoke(
         self,
@@ -101,7 +93,9 @@ class OpenAiResponsesAdapter:
         if resp.status_code >= 400:
             raise classify_http_error(resp.status_code, resp.text, "OpenAI", resp.headers.get("retry-after"))
 
-        data = read_json_body(resp, "OpenAI")
+        return self._response(read_json_body(resp, "OpenAI"), request, model_profile)
+
+    def _response(self, data: dict[str, Any], request: ModelRequest, model_profile: ModelProfile) -> ModelResponse:
         text_parts: list[str] = []
         tool_calls: list[ToolCallResult] = []
         refusal: str | None = None

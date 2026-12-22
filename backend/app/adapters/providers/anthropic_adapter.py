@@ -2,7 +2,7 @@ from typing import Any, Generator
 
 import httpx
 
-from app.adapters.providers.http_utils import anthropic_input_tokens, classify_http_error, parse_strict_json, read_anthropic_event, stream_sse_text, raise_if_truncated, read_json_body
+from app.adapters.providers.http_utils import anthropic_body, anthropic_input_tokens, classify_http_error, parse_strict_json, raise_if_truncated, read_anthropic_event, read_json_body, stream_sse_text
 from app.adapters.providers.message_format import to_anthropic
 from app.application.ports.providers import ModelRequest, ModelResponse, ToolCallResult
 from app.domain.errors import ProviderError, ValidationError
@@ -62,7 +62,7 @@ class AnthropicMessagesAdapter:
     ) -> Generator[str, None, ModelResponse]:
         if not api_key:
             raise ProviderError("Anthropic API key not configured", code="setup_required", retryable=False)
-        text, state = yield from stream_sse_text(
+        state = yield from stream_sse_text(
             f"{provider_profile.base_url.rstrip('/')}/v1/messages",
             {**self.build_payload(request, model_profile), "stream": True},
             {
@@ -77,16 +77,7 @@ class AnthropicMessagesAdapter:
             "Anthropic",
             read_anthropic_event,
         )
-        return ModelResponse(
-            provider_id=self.provider_id,
-            model_id=model_profile.model_id,
-            text=text,
-            finish_reason=str(state["finish_reason"]),
-            input_tokens=int(state["input_tokens"]),
-            cached_input_tokens=int(state.get("cached_input_tokens", 0)),
-            cache_write_input_tokens=int(state.get("cache_write_input_tokens", 0)),
-            output_tokens=int(state["output_tokens"]),
-        )
+        return self._response(anthropic_body(state), request, model_profile)
 
     def invoke(
         self,
@@ -110,7 +101,9 @@ class AnthropicMessagesAdapter:
         if resp.status_code >= 400:
             raise classify_http_error(resp.status_code, resp.text, "Anthropic", resp.headers.get("retry-after"))
 
-        data = read_json_body(resp, "Anthropic")
+        return self._response(read_json_body(resp, "Anthropic"), request, model_profile)
+
+    def _response(self, data: dict[str, Any], request: ModelRequest, model_profile: ModelProfile) -> ModelResponse:
         stop_reason = data.get("stop_reason", "end_turn")
         usage = data.get("usage", {})
         raise_if_truncated(stop_reason, "Anthropic", usage=(anthropic_input_tokens(usage), int(usage.get("output_tokens") or 0)))

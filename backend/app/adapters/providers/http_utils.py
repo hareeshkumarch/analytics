@@ -5,6 +5,7 @@ from typing import Any, Callable, Generator
 
 import httpx
 
+from app.adapters.providers.message_format import parse_arguments
 from app.domain.errors import ProviderError
 from app.domain.limits import LOG_EXCERPT_CHARS
 
@@ -111,12 +112,18 @@ def parse_strict_json(text: str, schema: dict[str, Any] | None) -> dict[str, Any
     return obj
 
 
+STREAM_DONE: dict[str, Any] = {"type": "[DONE]"}
+
+
 def iter_sse_data(response: httpx.Response) -> Generator[dict[str, Any], None, None]:
     for line in response.iter_lines():
         if not line.startswith("data:"):
             continue
         data = line[5:].strip()
-        if not data or data == "[DONE]":
+        if data == "[DONE]":
+            yield STREAM_DONE
+            continue
+        if not data:
             continue
         try:
             event = json.loads(data)
@@ -138,8 +145,8 @@ def stream_sse_text(
     transport: httpx.BaseTransport | None,
     provider_name: str,
     read_event: Callable[[dict[str, Any], StreamState], str | None],
-) -> Generator[str, None, tuple[str, StreamState]]:
-    state: StreamState = {"input_tokens": 0, "output_tokens": 0, "finish_reason": "stop"}
+) -> Generator[str, None, StreamState]:
+    state: StreamState = {"input_tokens": 0, "output_tokens": 0, "finish_reason": ""}
     parts: list[str] = []
     with httpx.Client(timeout=timeout_seconds, transport=transport) as client:
         with client.stream("POST", url, json=body, headers={**headers, "Accept": "text/event-stream"}) as response:
@@ -151,6 +158,9 @@ def stream_sse_text(
                     f"{provider_name} answered without streaming", code=STREAM_UNSUPPORTED, retryable=False
                 )
             for event in iter_sse_data(response):
+                if event is STREAM_DONE:
+                    state["finish_reason"] = state["finish_reason"] or "stop"
+                    continue
                 piece = read_event(event, state)
                 if piece:
                     parts.append(piece)
@@ -158,13 +168,14 @@ def stream_sse_text(
     # A stream can end three ways: finished, cut off at the token limit, or failed part-way.
     # Only the first is an answer; the text streamed so far must not be passed on as complete.
     usage = (int(state["input_tokens"]), int(state["output_tokens"]))
-    if state.get("error"):
-        logger.warning("%s stream failed part-way: %s", provider_name, str(state["error"])[:LOG_EXCERPT_CHARS])
+    if state.get("error") or not state["finish_reason"]:
+        logger.warning("%s stream failed part-way: %s", provider_name, str(state.get("error") or "no end of reply")[:LOG_EXCERPT_CHARS])
         error = ProviderError(f"{provider_name} failed while streaming the reply", code="provider_stream_error", retryable=True)
         error.billed_tokens = usage if any(usage) else None
         raise error
     raise_if_truncated(str(state["finish_reason"]), provider_name, usage=usage)
-    return "".join(parts), state
+    state["text"] = "".join(parts)
+    return state
 
 
 def read_chat_completions_event(event: dict[str, Any], state: StreamState) -> str | None:
@@ -173,27 +184,50 @@ def read_chat_completions_event(event: dict[str, Any], state: StreamState) -> st
         return None
     usage = event.get("usage") or {}
     if usage:
+        state["usage"] = usage
         state["input_tokens"] = int(usage.get("prompt_tokens", 0))
-        state["cached_input_tokens"] = int(
-            usage.get("cached_tokens") or (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
-        )
         state["output_tokens"] = int(usage.get("completion_tokens", 0))
     pieces = []
+    message = state.setdefault("message", {"content": "", "reasoning_content": "", "tool_calls": {}})
     for choice in event.get("choices") or []:
         state["finish_reason"] = choice.get("finish_reason") or state["finish_reason"]
-        pieces.append((choice.get("delta") or {}).get("content") or "")
-    return "".join(pieces)
+        delta = choice.get("delta") or {}
+        pieces.append(delta.get("content") or "")
+        message["reasoning_content"] += delta.get("reasoning_content") or ""
+        for part in delta.get("tool_calls") or []:
+            call = message["tool_calls"].setdefault(part.get("index", 0), {"id": "", "function": {"name": "", "arguments": ""}})
+            function = part.get("function") or {}
+            call["id"] = part.get("id") or call["id"]
+            call["function"]["name"] += function.get("name") or ""
+            call["function"]["arguments"] += function.get("arguments") or ""
+    text = "".join(pieces)
+    message["content"] += text
+    return text
+
+
+def chat_completions_body(state: StreamState) -> dict[str, Any]:
+    message = state.get("message") or {}
+    calls = message.get("tool_calls") or {}
+    return {
+        "choices": [
+            {"finish_reason": state["finish_reason"], "message": {**message, "tool_calls": [calls[index] for index in sorted(calls)]}}
+        ],
+        "usage": state.get("usage") or {},
+    }
 
 
 def read_responses_event(event: dict[str, Any], state: StreamState) -> str | None:
     if event.get("type") == "response.output_text.delta":
         return str(event.get("delta") or "")
     kind = event.get("type")
-    if kind in ("response.completed", "response.incomplete", "response.failed"):
+    if kind == "response.output_item.done":
+        state.setdefault("items", []).append(event.get("item") or {})
+    elif kind in ("response.completed", "response.incomplete", "response.failed"):
         response = event.get("response") or {}
+        state["response"] = response
+        state["finish_reason"] = "completed"
         usage = response.get("usage") or {}
         state["input_tokens"] = int(usage.get("input_tokens", 0))
-        state["cached_input_tokens"] = int((usage.get("input_tokens_details") or {}).get("cached_tokens") or 0)
         state["output_tokens"] = int(usage.get("output_tokens", 0))
         if kind == "response.incomplete":
             reason = str((response.get("incomplete_details") or {}).get("reason") or "incomplete")
@@ -206,6 +240,12 @@ def read_responses_event(event: dict[str, Any], state: StreamState) -> str | Non
     elif kind == "error":
         state["error"] = event.get("message") or event.get("error") or "stream error"
     return None
+
+
+def responses_body(state: StreamState) -> dict[str, Any]:
+    response = state.get("response") or {}
+    said = [{"type": "message", "content": [{"type": "output_text", "text": state.get("text", "")}]}]
+    return {**response, "output": response.get("output") or state.get("items") or said}
 
 
 def anthropic_input_tokens(usage: dict[str, Any]) -> int:
@@ -222,19 +262,46 @@ def anthropic_input_tokens(usage: dict[str, Any]) -> int:
     )
 
 
+_ANTHROPIC_DELTAS = {"text_delta": "text", "input_json_delta": "partial_json", "thinking_delta": "thinking", "signature_delta": "signature"}
+
+
 def read_anthropic_event(event: dict[str, Any], state: StreamState) -> str | None:
     kind = event.get("type")
     if kind == "message_start":
         usage = (event.get("message") or {}).get("usage") or {}
+        state["usage"] = dict(usage)
         state["input_tokens"] = anthropic_input_tokens(usage)
-        state["cached_input_tokens"] = int(usage.get("cache_read_input_tokens") or 0)
-        state["cache_write_input_tokens"] = int(usage.get("cache_creation_input_tokens") or 0)
     elif kind == "error":
         state["error"] = event.get("error") or "stream error"
     elif kind == "message_delta":
         state["output_tokens"] = int((event.get("usage") or {}).get("output_tokens", 0))
         state["finish_reason"] = (event.get("delta") or {}).get("stop_reason") or state["finish_reason"]
-    elif kind == "content_block_delta" and (event.get("delta") or {}).get("type") == "text_delta":
-        return str(event["delta"].get("text") or "")
+    elif kind == "content_block_start":
+        state.setdefault("blocks", {})[event.get("index", 0)] = dict(event.get("content_block") or {})
+    elif kind == "content_block_delta":
+        delta = event.get("delta") or {}
+        block = state.setdefault("blocks", {}).setdefault(event.get("index", 0), {"type": "text"})
+        field = _ANTHROPIC_DELTAS.get(str(delta.get("type")))
+        if field is not None:
+            block[field] = str(block.get(field) or "") + str(delta.get(field) or "")
+        if delta.get("type") == "text_delta":
+            return str(delta.get("text") or "")
     return None
+
+
+def anthropic_body(state: StreamState) -> dict[str, Any]:
+    blocks = state.get("blocks") or {}
+    content = []
+    for index in sorted(blocks):
+        block = dict(blocks[index])
+        arguments = block.pop("partial_json", "")
+        if block.get("type") == "tool_use":
+            block["input"] = parse_arguments(arguments) if arguments else block.get("input") or {}
+        if block.get("type") != "text" or block.get("text"):
+            content.append(block)
+    return {
+        "content": content,
+        "stop_reason": state["finish_reason"],
+        "usage": {**(state.get("usage") or {}), "output_tokens": state["output_tokens"]},
+    }
 

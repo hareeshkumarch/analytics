@@ -209,15 +209,18 @@ class TestTokenAccounting(unittest.TestCase):
             self.assertEqual((ctx.exception.code, ctx.exception.billed_tokens), ("provider_incomplete", (40, 1000)))
 
     def test_streams_record_cached_input_tokens(self) -> None:
-        state: dict = {}
         start = {"type": "message_start", "message": {"usage": {"input_tokens": 5, "cache_read_input_tokens": 95, "cache_creation_input_tokens": 20}}}
-        read_anthropic_event(start, state)
-        self.assertEqual((state["input_tokens"], state["cached_input_tokens"], state["cache_write_input_tokens"]), (120, 95, 20))
-        read_chat_completions_event({"usage": {"prompt_tokens": 50, "completion_tokens": 2, "prompt_tokens_details": {"cached_tokens": 30}}}, state)
-        self.assertEqual(state["cached_input_tokens"], 30)
+        stop = {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 3}}
+        chat = {"usage": {"prompt_tokens": 50, "completion_tokens": 2, "prompt_tokens_details": {"cached_tokens": 30}}}
         done = {"type": "response.completed", "response": {"usage": {"input_tokens": 60, "output_tokens": 3, "input_tokens_details": {"cached_tokens": 40}}}}
-        read_responses_event(done, state)
-        self.assertEqual(state["cached_input_tokens"], 40)
+        for cls, pid, api, events, expected in (
+            (AnthropicMessagesAdapter, ProviderId.ANTHROPIC, ApiProfile.ANTHROPIC_MESSAGES, [start, stop], (120, 95, 20)),
+            (GroqChatAdapter, ProviderId.GROQ, ApiProfile.GROQ_CHAT, [{"choices": [{"delta": {}, "finish_reason": "stop"}]}, chat], (50, 30, 0)),
+            (OpenAiResponsesAdapter, ProviderId.OPENAI, ApiProfile.OPENAI_RESPONSES, [done], (60, 40, 0)),
+        ):
+            with self.subTest(adapter=cls.__name__):
+                response = _streamed_reply(cls, pid, api, events)
+                self.assertEqual((response.input_tokens, response.cached_input_tokens, response.cache_write_input_tokens), expected)
 
     def test_openai_reasoning_tokens_are_not_counted_twice(self) -> None:
         body = {
@@ -250,9 +253,23 @@ class TestTokenAccounting(unittest.TestCase):
             self.assertEqual(int(c.budget_ledger.get_run_totals("run_cut")["total_tokens"]), 1040)
 
 
-def _stream(events: list[dict], reader) -> tuple[list[str], Exception | None]:
+def _event_stream(events: list[dict]) -> httpx.MockTransport:
     body = "".join(f"data: {json.dumps(e)}\n\n" for e in events).encode()
-    transport = httpx.MockTransport(lambda req: httpx.Response(200, content=body, headers={"content-type": "text/event-stream"}))
+    return httpx.MockTransport(lambda req: httpx.Response(200, content=body, headers={"content-type": "text/event-stream"}))
+
+
+def _streamed_reply(cls, pid: ProviderId, api: ApiProfile, events: list[dict]) -> ModelResponse:
+    request = ModelRequest("r", "run", AgentRole.DATA_SPECIALIST, "m", ({"role": "user", "content": "hi"},))
+    generator = cls(transport=_event_stream(events)).stream(request, ProviderProfile(pid, api, "p", "https://provider.example/v1"), _model(pid, api), "key")
+    try:
+        while True:
+            next(generator)
+    except StopIteration as done:
+        return done.value
+
+
+def _stream(events: list[dict], reader) -> tuple[list[str], Exception | None]:
+    transport = _event_stream(events)
     pieces: list[str] = []
     try:
         generator = stream_sse_text("https://provider.example/v1", {}, {}, 5, transport, "Provider", reader)
