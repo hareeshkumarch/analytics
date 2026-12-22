@@ -225,6 +225,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/dashboards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Dashboards */
+        get: operations["list_dashboards_api_v1_workspaces__workspace_id__dashboards_get"];
+        put?: never;
+        /** Create Dashboard */
+        post: operations["create_dashboard_api_v1_workspaces__workspace_id__dashboards_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Dashboard */
+        get: operations["get_dashboard_api_v1_workspaces__workspace_id__dashboards__dashboard_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Dashboard */
+        delete: operations["delete_dashboard_api_v1_workspaces__workspace_id__dashboards__dashboard_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Dashboard */
+        patch: operations["update_dashboard_api_v1_workspaces__workspace_id__dashboards__dashboard_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save Layout */
+        put: operations["save_layout_api_v1_workspaces__workspace_id__dashboards__dashboard_id__layout_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Versions */
+        get: operations["list_versions_api_v1_workspaces__workspace_id__dashboards__dashboard_id__versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/versions/{version}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Version */
+        post: operations["restore_version_api_v1_workspaces__workspace_id__dashboards__dashboard_id__versions__version__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/exports": {
         parameters: {
             query?: never;
@@ -1174,6 +1262,18 @@ export interface components {
             };
             family: components["schemas"]["ConnectorFamily"];
         };
+        /** CreateDashboardRequest */
+        CreateDashboardRequest: {
+            /** Copy Of */
+            copy_of?: string | null;
+            /**
+             * Description
+             * @default
+             */
+            description?: string;
+            /** Name */
+            name: string;
+        };
         /** CreateDatasetNoteRequest */
         CreateDatasetNoteRequest: {
             /** Text */
@@ -1215,6 +1315,10 @@ export interface components {
         };
         /** CreatePinRequest */
         CreatePinRequest: {
+            /** Dashboard Id */
+            dashboard_id?: string | null;
+            /** Part */
+            part?: string | null;
             /** Question Text */
             question_text: string;
             /** Run Id */
@@ -1280,6 +1384,72 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** DashboardListOut */
+        DashboardListOut: {
+            /** Dashboards */
+            dashboards: components["schemas"]["DashboardSummaryOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** DashboardOut */
+        DashboardOut: {
+            /** Card Count */
+            card_count: number;
+            /** Created At */
+            created_at: string;
+            /** Dashboard Id */
+            dashboard_id: string;
+            /** Description */
+            description: string;
+            /** Is Default */
+            is_default: boolean;
+            layout: components["schemas"]["LayoutOut"] | null;
+            /** Layout Version */
+            layout_version: number;
+            /** Name */
+            name: string;
+            /** Updated At */
+            updated_at: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DashboardSummaryOut */
+        DashboardSummaryOut: {
+            /** Card Count */
+            card_count: number;
+            /** Created At */
+            created_at: string;
+            /** Dashboard Id */
+            dashboard_id: string;
+            /** Description */
+            description: string;
+            /** Is Default */
+            is_default: boolean;
+            /** Name */
+            name: string;
+            /** Updated At */
+            updated_at: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DashboardVersionListOut */
+        DashboardVersionListOut: {
+            /** Versions */
+            versions: components["schemas"]["DashboardVersionOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** DashboardVersionOut */
+        DashboardVersionOut: {
+            /** Card Count */
+            card_count: number;
+            /** Saved At */
+            saved_at: string;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** DatasetNoteListOut */
         DatasetNoteListOut: {
             /** Limit */
@@ -1331,6 +1501,117 @@ export interface components {
             values?: {
                 [key: string]: string | boolean | number;
             };
+        };
+        /** ItemLayoutsIn */
+        ItemLayoutsIn: {
+            lg?: components["schemas"]["PlaceIn"] | null;
+            md?: components["schemas"]["PlaceIn"] | null;
+            sm?: components["schemas"]["PlaceIn"] | null;
+        };
+        /** ItemLayoutsOut */
+        ItemLayoutsOut: {
+            lg?: components["schemas"]["PlaceOut"] | null;
+            md?: components["schemas"]["PlaceOut"] | null;
+            sm?: components["schemas"]["PlaceOut"] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** LayoutIn */
+        LayoutIn: {
+            /** Tabs */
+            tabs: components["schemas"]["LayoutTabIn"][];
+        };
+        /** LayoutItemIn */
+        LayoutItemIn: {
+            /** Item Id */
+            item_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "card" | "text";
+            layouts?: components["schemas"]["ItemLayoutsIn"];
+            /** Pin Id */
+            pin_id?: string | null;
+            /** Text */
+            text?: string | null;
+        };
+        /** LayoutItemOut */
+        LayoutItemOut: {
+            /** Item Id */
+            item_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "card" | "text";
+            layouts: components["schemas"]["ItemLayoutsOut"];
+            /** Pin Id */
+            pin_id?: string | null;
+            /** Text */
+            text?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** LayoutOut */
+        LayoutOut: {
+            /** Tabs */
+            tabs: components["schemas"]["LayoutTabOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** LayoutSectionIn */
+        LayoutSectionIn: {
+            /**
+             * Collapsed
+             * @default false
+             */
+            collapsed?: boolean;
+            /** Items */
+            items?: components["schemas"]["LayoutItemIn"][];
+            /** Section Id */
+            section_id: string;
+            /**
+             * Title
+             * @default
+             */
+            title?: string;
+        };
+        /** LayoutSectionOut */
+        LayoutSectionOut: {
+            /** Collapsed */
+            collapsed: boolean;
+            /** Items */
+            items: components["schemas"]["LayoutItemOut"][];
+            /** Section Id */
+            section_id: string;
+            /** Title */
+            title: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** LayoutTabIn */
+        LayoutTabIn: {
+            /**
+             * Name
+             * @default
+             */
+            name?: string;
+            /** Sections */
+            sections: components["schemas"]["LayoutSectionIn"][];
+            /** Tab Id */
+            tab_id: string;
+        };
+        /** LayoutTabOut */
+        LayoutTabOut: {
+            /** Name */
+            name: string;
+            /** Sections */
+            sections: components["schemas"]["LayoutSectionOut"][];
+            /** Tab Id */
+            tab_id: string;
+        } & {
+            [key: string]: unknown;
         };
         /** MetricDefinitionEdit */
         MetricDefinitionEdit: {
@@ -1533,6 +1814,8 @@ export interface components {
             card?: components["schemas"]["CardOut"] | null;
             /** Created At */
             created_at: string;
+            /** Dashboard Id */
+            dashboard_id?: string | null;
             /** Headline Value */
             headline_value?: number | null;
             /** Latest Run Id */
@@ -1543,6 +1826,8 @@ export interface components {
             newer_version?: number | null;
             /** Next Run At */
             next_run_at?: string | null;
+            /** Part */
+            part?: string | null;
             /** Pin Id */
             pin_id: string;
             /** Question Text */
@@ -1555,6 +1840,8 @@ export interface components {
              * @enum {string}
              */
             schedule?: "off" | "daily" | "weekly";
+            /** Shown Part */
+            shown_part?: string | null;
             shown_run?: components["schemas"]["RunOut"] | null;
             snapshot?: components["schemas"]["SnapshotOut"] | null;
             /** Title */
@@ -1598,6 +1885,30 @@ export interface components {
             refresh_run_id: string | null;
             /** Status */
             status: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** PlaceIn */
+        PlaceIn: {
+            /** H */
+            h: number;
+            /** W */
+            w: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /** PlaceOut */
+        PlaceOut: {
+            /** H */
+            h: number;
+            /** W */
+            w: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
         } & {
             [key: string]: unknown;
         };
@@ -1675,6 +1986,11 @@ export interface components {
             };
         } & {
             [key: string]: unknown;
+        };
+        /** RestoreVersionRequest */
+        RestoreVersionRequest: {
+            /** Layout Version */
+            layout_version: number;
         };
         /** RoutingPolicyOut */
         RoutingPolicyOut: {
@@ -1788,6 +2104,14 @@ export interface components {
             used_attempts: number;
         } & {
             [key: string]: unknown;
+        };
+        /** SaveLayoutRequest */
+        SaveLayoutRequest: {
+            layout: components["schemas"]["LayoutIn"];
+            /** Layout Version */
+            layout_version: number;
+            /** Removed Pin Ids */
+            removed_pin_ids?: string[];
         };
         /** SaveProviderKeyRequest */
         SaveProviderKeyRequest: {
@@ -1981,6 +2305,15 @@ export interface components {
             /** Dates */
             dates?: ("rolling" | "fixed") | null;
         };
+        /** UpdateDashboardRequest */
+        UpdateDashboardRequest: {
+            /** Description */
+            description?: string | null;
+            /** Is Default */
+            is_default?: true | null;
+            /** Name */
+            name?: string | null;
+        };
         /** UpdatePinRequest */
         UpdatePinRequest: {
             alert?: components["schemas"]["PinAlertRequest"] | null;
@@ -1991,6 +2324,8 @@ export interface components {
              * @default false
              */
             clear_alert?: boolean;
+            /** Dashboard Id */
+            dashboard_id?: string | null;
             /** Schedule */
             schedule?: ("off" | "daily" | "weekly") | null;
             /** Title */
@@ -2512,6 +2847,279 @@ export interface operations {
             };
         };
     };
+    list_dashboards_api_v1_workspaces__workspace_id__dashboards_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_dashboard_api_v1_workspaces__workspace_id__dashboards_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDashboardRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_dashboard_api_v1_workspaces__workspace_id__dashboards__dashboard_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_dashboard_api_v1_workspaces__workspace_id__dashboards__dashboard_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_dashboard_api_v1_workspaces__workspace_id__dashboards__dashboard_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDashboardRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_layout_api_v1_workspaces__workspace_id__dashboards__dashboard_id__layout_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveLayoutRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_versions_api_v1_workspaces__workspace_id__dashboards__dashboard_id__versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardVersionListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_version_api_v1_workspaces__workspace_id__dashboards__dashboard_id__versions__version__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                dashboard_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_export_api_v1_workspaces__workspace_id__exports_post: {
         parameters: {
             query?: never;
@@ -2583,7 +3191,12 @@ export interface operations {
     };
     list_pins_api_v1_workspaces__workspace_id__pins_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only this dashboard's cards; `default` is the workspace's default one. */
+                dashboard_id?: string | null;
+                /** @description Only the cards on this tab. The others aren't loaded or run. */
+                tab_id?: string | null;
+            };
             header?: never;
             path: {
                 workspace_id: string;

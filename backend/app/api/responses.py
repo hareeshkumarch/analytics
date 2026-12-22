@@ -329,9 +329,14 @@ class CardOut(ApiResponse):
 
 class PinOut(ApiResponse):
     pin_id: str
+    dashboard_id: str | None = None
     title: str
     question_text: str
     run_id: str
+    # The evidence behind the one chart or figure that was pinned, when it wasn't the whole answer.
+    part: str | None = None
+    # The same for `shown_run`, whose evidence has other ids once the question was asked again.
+    shown_part: str | None = None
     version: int
     created_at: str
     auto_refresh: bool = False
@@ -369,6 +374,74 @@ class PinRefreshFailureOut(ApiResponse):
 class PinRefreshBatchOut(ApiResponse):
     refreshed: list[PinRefreshOut]
     failed: list[PinRefreshFailureOut] = []
+
+
+class PlaceOut(ApiResponse):
+    x: int
+    y: int
+    w: int
+    h: int
+
+
+class ItemLayoutsOut(ApiResponse):
+    lg: PlaceOut | None = None
+    md: PlaceOut | None = None
+    sm: PlaceOut | None = None
+
+
+class LayoutItemOut(ApiResponse):
+    item_id: str
+    kind: Literal["card", "text"]
+    pin_id: str | None = None
+    text: str | None = None
+    layouts: ItemLayoutsOut
+
+
+class LayoutSectionOut(ApiResponse):
+    section_id: str
+    title: str
+    collapsed: bool
+    items: list[LayoutItemOut]
+
+
+class LayoutTabOut(ApiResponse):
+    tab_id: str
+    name: str
+    sections: list[LayoutSectionOut]
+
+
+class LayoutOut(ApiResponse):
+    tabs: list[LayoutTabOut]
+
+
+class DashboardSummaryOut(ApiResponse):
+    dashboard_id: str
+    name: str
+    description: str
+    is_default: bool
+    card_count: int
+    created_at: str
+    updated_at: str
+
+
+class DashboardListOut(ApiResponse):
+    dashboards: list[DashboardSummaryOut]
+
+
+class DashboardOut(DashboardSummaryOut):
+    # Null until someone arranges the dashboard: its cards are then laid out automatically.
+    layout: LayoutOut | None
+    layout_version: int
+
+
+class DashboardVersionOut(ApiResponse):
+    version: int
+    saved_at: str
+    card_count: int
+
+
+class DashboardVersionListOut(ApiResponse):
+    versions: list[DashboardVersionOut]
 
 
 class RunUsageOut(ApiResponse):

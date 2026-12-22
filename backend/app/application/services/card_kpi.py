@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from app.application.services.analytics_tools import cell_number, matched_metric_ids
-from app.application.services.card_spec import CHANGE_COLUMNS, group_columns, table_kinds
+from app.application.services.card_spec import CHANGE_COLUMNS, group_columns, number_style, table_kinds
 from app.application.services.semantic_metrics import ROW_COUNT_FIELD, definition_filters, definition_polarity, metric_polarity
 from app.application.services.verification import restate_figure
 from app.domain.cards import CardCompare, CardFigure, CellRef
@@ -51,7 +51,6 @@ UNLIKELY = 0.01
 SUMMED = (AggregateFunction.SUM, AggregateFunction.COUNT)
 COUNTS_FROM_ZERO = (*SUMMED, AggregateFunction.COUNT_DISTINCT)
 CHANGES = ("difference", "percent_change")
-CURRENCY_SIGNS = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥"}
 GRAINS = ("day", "week", "month", "quarter", "year")
 
 Span = tuple[date, date]
@@ -421,9 +420,7 @@ class HeadlineKpi:
         if stated is not None:
             return _Style(stated["style"], stated["factor"])
         value, _ = self.run.cell(ref)
-        currency = self.run.sources[ref["source"]].evidence["currencies"].get(str(ref["column"]), "")
-        whole = value is None or abs(value) >= 100 or value == value.to_integral_value()
-        return _Style(CURRENCY_SIGNS.get(currency, f"{currency} " if currency else "") + ("1,234" if whole else "1.23"))
+        return _Style(number_style(value, self.run.sources[ref["source"]].evidence["currencies"].get(str(ref["column"]), "")))
 
     def _compare(self, subject: _Subject) -> CardCompare:
         chosen = self.run.spec.get("compare")

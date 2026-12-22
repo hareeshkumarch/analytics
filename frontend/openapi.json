@@ -1087,6 +1087,41 @@
         "title": "ConnectorProbeRequest",
         "type": "object"
       },
+      "CreateDashboardRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "copy_of": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copy Of"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CreateDashboardRequest",
+        "type": "object"
+      },
       "CreateDatasetNoteRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1150,6 +1185,32 @@
       "CreatePinRequest": {
         "additionalProperties": false,
         "properties": {
+          "dashboard_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dashboard Id"
+          },
+          "part": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part"
+          },
           "question_text": {
             "maxLength": 4000,
             "minLength": 1,
@@ -1310,6 +1371,168 @@
         "title": "CriterionOut",
         "type": "object"
       },
+      "DashboardListOut": {
+        "additionalProperties": true,
+        "properties": {
+          "dashboards": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardSummaryOut"
+            },
+            "title": "Dashboards",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dashboards"
+        ],
+        "title": "DashboardListOut",
+        "type": "object"
+      },
+      "DashboardOut": {
+        "additionalProperties": true,
+        "properties": {
+          "card_count": {
+            "title": "Card Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "dashboard_id": {
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LayoutOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "layout_version": {
+            "title": "Layout Version",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "name",
+          "description",
+          "is_default",
+          "card_count",
+          "created_at",
+          "updated_at",
+          "layout",
+          "layout_version"
+        ],
+        "title": "DashboardOut",
+        "type": "object"
+      },
+      "DashboardSummaryOut": {
+        "additionalProperties": true,
+        "properties": {
+          "card_count": {
+            "title": "Card Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "dashboard_id": {
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "name",
+          "description",
+          "is_default",
+          "card_count",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "DashboardSummaryOut",
+        "type": "object"
+      },
+      "DashboardVersionListOut": {
+        "additionalProperties": true,
+        "properties": {
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardVersionOut"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "versions"
+        ],
+        "title": "DashboardVersionListOut",
+        "type": "object"
+      },
+      "DashboardVersionOut": {
+        "additionalProperties": true,
+        "properties": {
+          "card_count": {
+            "title": "Card Count",
+            "type": "integer"
+          },
+          "saved_at": {
+            "title": "Saved At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "saved_at",
+          "card_count"
+        ],
+        "title": "DashboardVersionOut",
+        "type": "object"
+      },
       "DatasetNoteListOut": {
         "additionalProperties": true,
         "properties": {
@@ -1458,6 +1681,342 @@
           "connector_id"
         ],
         "title": "ImportForm",
+        "type": "object"
+      },
+      "ItemLayoutsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "lg": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "md": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "ItemLayoutsIn",
+        "type": "object"
+      },
+      "ItemLayoutsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "lg": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "md": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "ItemLayoutsOut",
+        "type": "object"
+      },
+      "LayoutIn": {
+        "additionalProperties": false,
+        "properties": {
+          "tabs": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutTabIn"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Tabs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tabs"
+        ],
+        "title": "LayoutIn",
+        "type": "object"
+      },
+      "LayoutItemIn": {
+        "additionalProperties": false,
+        "properties": {
+          "item_id": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "card",
+              "text"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "layouts": {
+            "$ref": "#/components/schemas/ItemLayoutsIn"
+          },
+          "pin_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pin Id"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "item_id",
+          "kind"
+        ],
+        "title": "LayoutItemIn",
+        "type": "object"
+      },
+      "LayoutItemOut": {
+        "additionalProperties": true,
+        "properties": {
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "card",
+              "text"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "layouts": {
+            "$ref": "#/components/schemas/ItemLayoutsOut"
+          },
+          "pin_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pin Id"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "item_id",
+          "kind",
+          "layouts"
+        ],
+        "title": "LayoutItemOut",
+        "type": "object"
+      },
+      "LayoutOut": {
+        "additionalProperties": true,
+        "properties": {
+          "tabs": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutTabOut"
+            },
+            "title": "Tabs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tabs"
+        ],
+        "title": "LayoutOut",
+        "type": "object"
+      },
+      "LayoutSectionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "collapsed": {
+            "default": false,
+            "title": "Collapsed",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutItemIn"
+            },
+            "maxItems": 200,
+            "title": "Items",
+            "type": "array"
+          },
+          "section_id": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Section Id",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "section_id"
+        ],
+        "title": "LayoutSectionIn",
+        "type": "object"
+      },
+      "LayoutSectionOut": {
+        "additionalProperties": true,
+        "properties": {
+          "collapsed": {
+            "title": "Collapsed",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "section_id": {
+            "title": "Section Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "section_id",
+          "title",
+          "collapsed",
+          "items"
+        ],
+        "title": "LayoutSectionOut",
+        "type": "object"
+      },
+      "LayoutTabIn": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "default": "",
+            "maxLength": 60,
+            "title": "Name",
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutSectionIn"
+            },
+            "maxItems": 60,
+            "minItems": 1,
+            "title": "Sections",
+            "type": "array"
+          },
+          "tab_id": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Tab Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tab_id",
+          "sections"
+        ],
+        "title": "LayoutTabIn",
+        "type": "object"
+      },
+      "LayoutTabOut": {
+        "additionalProperties": true,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutSectionOut"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "tab_id": {
+            "title": "Tab Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tab_id",
+          "name",
+          "sections"
+        ],
+        "title": "LayoutTabOut",
         "type": "object"
       },
       "MetricDefinitionEdit": {
@@ -2080,6 +2639,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "dashboard_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dashboard Id"
+          },
           "headline_value": {
             "anyOf": [
               {
@@ -2135,6 +2705,17 @@
             ],
             "title": "Next Run At"
           },
+          "part": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part"
+          },
           "pin_id": {
             "title": "Pin Id",
             "type": "string"
@@ -2156,6 +2737,17 @@
             ],
             "title": "Schedule",
             "type": "string"
+          },
+          "shown_part": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shown Part"
           },
           "shown_run": {
             "anyOf": [
@@ -2275,6 +2867,72 @@
           "status"
         ],
         "title": "PinRefreshOut",
+        "type": "object"
+      },
+      "PlaceIn": {
+        "additionalProperties": false,
+        "properties": {
+          "h": {
+            "maximum": 60.0,
+            "minimum": 1.0,
+            "title": "H",
+            "type": "integer"
+          },
+          "w": {
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "W",
+            "type": "integer"
+          },
+          "x": {
+            "maximum": 11.0,
+            "minimum": 0.0,
+            "title": "X",
+            "type": "integer"
+          },
+          "y": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Y",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "title": "PlaceIn",
+        "type": "object"
+      },
+      "PlaceOut": {
+        "additionalProperties": true,
+        "properties": {
+          "h": {
+            "title": "H",
+            "type": "integer"
+          },
+          "w": {
+            "title": "W",
+            "type": "integer"
+          },
+          "x": {
+            "title": "X",
+            "type": "integer"
+          },
+          "y": {
+            "title": "Y",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "title": "PlaceOut",
         "type": "object"
       },
       "PromptTemplateListOut": {
@@ -2476,6 +3134,21 @@
           "selected_tables"
         ],
         "title": "ReimportOut",
+        "type": "object"
+      },
+      "RestoreVersionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "layout_version": {
+            "minimum": 1.0,
+            "title": "Layout Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "layout_version"
+        ],
+        "title": "RestoreVersionRequest",
         "type": "object"
       },
       "RoutingPolicyOut": {
@@ -2912,6 +3585,33 @@
           "incomplete"
         ],
         "title": "RunUsageOut",
+        "type": "object"
+      },
+      "SaveLayoutRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "layout": {
+            "$ref": "#/components/schemas/LayoutIn"
+          },
+          "layout_version": {
+            "minimum": 1.0,
+            "title": "Layout Version",
+            "type": "integer"
+          },
+          "removed_pin_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Removed Pin Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "layout_version",
+          "layout"
+        ],
+        "title": "SaveLayoutRequest",
         "type": "object"
       },
       "SaveProviderKeyRequest": {
@@ -3513,6 +4213,50 @@
         "title": "UpdateCardRequest",
         "type": "object"
       },
+      "UpdateDashboardRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "is_default": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Default"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "UpdateDashboardRequest",
+        "type": "object"
+      },
       "UpdatePinRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3541,6 +4285,19 @@
             "default": false,
             "title": "Clear Alert",
             "type": "boolean"
+          },
+          "dashboard_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dashboard Id"
           },
           "schedule": {
             "anyOf": [
@@ -4466,6 +5223,417 @@
         "summary": "Probe Connector"
       }
     },
+    "/api/v1/workspaces/{workspace_id}/dashboards": {
+      "get": {
+        "operationId": "list_dashboards_api_v1_workspaces__workspace_id__dashboards_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Dashboards"
+      },
+      "post": {
+        "operationId": "create_dashboard_api_v1_workspaces__workspace_id__dashboards_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDashboardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Dashboard"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}": {
+      "delete": {
+        "operationId": "delete_dashboard_api_v1_workspaces__workspace_id__dashboards__dashboard_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Delete Dashboard Api V1 Workspaces  Workspace Id  Dashboards  Dashboard Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Dashboard"
+      },
+      "get": {
+        "operationId": "get_dashboard_api_v1_workspaces__workspace_id__dashboards__dashboard_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Dashboard"
+      },
+      "patch": {
+        "operationId": "update_dashboard_api_v1_workspaces__workspace_id__dashboards__dashboard_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDashboardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Dashboard"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/layout": {
+      "put": {
+        "operationId": "save_layout_api_v1_workspaces__workspace_id__dashboards__dashboard_id__layout_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveLayoutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Layout"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/versions": {
+      "get": {
+        "operationId": "list_versions_api_v1_workspaces__workspace_id__dashboards__dashboard_id__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardVersionListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Versions"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/versions/{version}/restore": {
+      "post": {
+        "operationId": "restore_version_api_v1_workspaces__workspace_id__dashboards__dashboard_id__versions__version__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Version"
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/exports": {
       "post": {
         "operationId": "create_export_api_v1_workspaces__workspace_id__exports_post",
@@ -4574,6 +5742,42 @@
             "schema": {
               "title": "Workspace Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Only this dashboard's cards; `default` is the workspace's default one.",
+            "in": "query",
+            "name": "dashboard_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this dashboard's cards; `default` is the workspace's default one.",
+              "title": "Dashboard Id"
+            }
+          },
+          {
+            "description": "Only the cards on this tab. The others aren't loaded or run.",
+            "in": "query",
+            "name": "tab_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the cards on this tab. The others aren't loaded or run.",
+              "title": "Tab Id"
             }
           }
         ],

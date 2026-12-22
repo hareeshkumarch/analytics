@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 from functools import partial
 import hashlib
 import os
@@ -49,7 +50,8 @@ def register(ctx: ApiContext) -> APIRouter:
         card = await asyncio.to_thread(app.state.repo_cards.get_card, workspace_id, payload.card_id) if payload.card_id else None
         if payload.card_id and card is None:
             raise HTTPException(status_code=404, detail="Card not found")
-        rerun = card["result"] if card and card["result"] and card["result"]["trigger"] != "pin" else None
+        part = card["part"] if card else ""
+        rerun = card["result"] if card and card["result"] and (part or card["result"]["trigger"] != "pin") else None
         ans = app.state.answers.get(run_id) if run_rec is not None else None
         if rerun is not None:
             ans = card_answer(run_id, rerun)
@@ -103,6 +105,9 @@ def register(ctx: ApiContext) -> APIRouter:
                 semantic_version_id=payload.semantic_version_id,
                 created_at=datetime.now(timezone.utc),
             )
+        alone = tuple(chart for chart in ans.charts if part and rerun is None and chart.evidence_id == part)
+        if alone:
+            ans = replace(ans, summary_markdown=f"{alone[0].title} [{part}]", claims=(), charts=alone)
         cited = {e for claim in ans.claims for e in claim.evidence_ids} | {ch.evidence_id for ch in ans.charts}
         cited |= set(EVIDENCE_ID_RE.findall(ans.summary_markdown))
         stored: list[dict[str, Any]] = []

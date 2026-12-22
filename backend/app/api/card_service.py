@@ -1,11 +1,12 @@
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from app.application.services.card_executor import CardRun, execute_card, fix_dates, refused
-from app.application.services.card_spec import as_moment, build_card_spec
+from app.application.services.card_executor import CardRun, execute_card, fix_dates, refused, same_rows
+from app.application.services.card_spec import as_moment, build_card_spec, part_evidence_id
 from app.application.services.orchestration_service import PRIOR_TURNS
 from app.application.services.verification import figure_factor, headline_figure
 from app.domain.cards import CardCompare, CardSpec, DatesMode
@@ -20,29 +21,56 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True, slots=True)
+class ShownAnswer:
+    run: dict[str, Any] | None
+    part: str
+
+
+def shown_answer(pin: dict[str, Any], pinned: dict[str, Any] | None, latest: dict[str, Any] | None) -> ShownAnswer:
+    """The newest finished answer is what a card shows; until one finishes, the pinned answer stays."""
+    if latest is None or latest["status"] != RunStatus.COMPLETED.value:
+        return ShownAnswer(pinned, pin["part"])
+    return ShownAnswer(latest, _part_in(latest, pinned, pin["part"]) if pin["part"] else "")
+
+
+def _part_in(newer: dict[str, Any], pinned: dict[str, Any] | None, part: str) -> str:
+    """The chart of a newer answer that takes the pinned one's place. Empty when all of that answer has to be shown."""
+    before, now = (((run or {}).get("answer") or {}).get("charts") or [] for run in (pinned, newer))
+    wanted = next((chart for chart in before if chart["evidence_id"] == part), None)
+    if wanted is None or not now:
+        return ""
+
+    def likeness(chart: dict[str, Any]) -> tuple[bool, ...]:
+        return tuple(chart.get(key) == wanted.get(key) for key in ("title", "y_fields", "x_field", "chart_type"))
+
+    return str(max(now, key=likeness)["evidence_id"])
+
+
 class CardService:
     def __init__(self, ctx: "ApiContext") -> None:
         self._ctx = ctx
         self._state = ctx.app.state
 
-    def cards_for(self, workspace_id: str, shown_runs: dict[str, dict[str, Any] | None]) -> dict[str, dict[str, Any]]:
+    def cards_for(self, workspace_id: str, shown: Mapping[str, ShownAnswer]) -> dict[str, dict[str, Any]]:
         """The card of each pin, rebuilt first where the pin shows a newer answer."""
-        cards: dict[str, dict[str, Any]] = self._state.repo_cards.cards_by_pin(workspace_id, list(shown_runs))
-        for pin_id, run in shown_runs.items():
-            card = cards.get(pin_id)
+        cards: dict[str, dict[str, Any]] = self._state.repo_cards.cards_by_pin(workspace_id, list(shown))
+        for pin_id, answer in shown.items():
+            run, card = answer.run, cards.get(pin_id)
             if run is None or run["status"] != RunStatus.COMPLETED.value or (card and card["run_id"] == run["run_id"]):
                 continue
             try:
-                cards[pin_id] = self._build(workspace_id, pin_id, run["run_id"])
+                cards[pin_id] = self._build(workspace_id, pin_id, run["run_id"], answer.part)
             except Exception:  # noqa: BLE001
                 logger.exception("Could not build the card of pin %s", pin_id)
         return cards
 
-    def _build(self, workspace_id: str, pin_id: str, run_id: str) -> dict[str, Any]:
+    def _build(self, workspace_id: str, pin_id: str, run_id: str, part: str) -> dict[str, Any]:
         run = self._state.repo_runs.get_run(run_id)
         snapshot = self._ctx.snapshot_record(run["snapshot_id"]) or {}
-        spec = self._spec_of(run, snapshot) if snapshot else None
-        baseline = self._baseline(spec, run, snapshot) if spec else None
+        evidence = self._state.repo_evidence.list_run(run_id)
+        spec = self._spec_of(run, evidence, snapshot, part) if snapshot else None
+        baseline = self._baseline(spec, run, evidence, snapshot, part) if spec else None
         if spec and baseline is None and not self._redefined_since(run):
             spec = None
         card: dict[str, Any] = self._state.repo_cards.save_card(
@@ -55,28 +83,32 @@ class CardService:
     def _redefined_since(self, run: dict[str, Any]) -> bool:
         return run.get("semantic_version_id") != self._ctx.semantics_for(run["snapshot_id"]).get("semantic_version_id")
 
-    def _spec_of(self, run: dict[str, Any], snapshot: dict[str, Any]) -> CardSpec | None:
+    def _spec_of(self, run: dict[str, Any], evidence: list[dict[str, Any]], snapshot: dict[str, Any], part: str) -> CardSpec | None:
         workspace_id, run_id = run["workspace_id"], run["run_id"]
         asked = " ".join(str(run.get(key) or "") for key in ("question", "clarification_answer"))
         turns = self._state.repo_runs.conversation_turns(workspace_id, str(run["conversation_id"]), run_id, PRIOR_TURNS)
         return build_card_spec(
             run,
-            self._state.repo_evidence.list_run(run_id),
+            evidence,
             snapshot,
             self._ctx.semantics_for(snapshot["snapshot_id"]),
             [asked, *(turn["question"] for turn in reversed(turns))],
             self._zone(workspace_id),
+            part,
         )
 
-    def _baseline(self, spec: CardSpec, run: dict[str, Any], snapshot: dict[str, Any]) -> CardRun | None:
-        """The card's queries on the answer's own data, or None when they don't lead to the figure the answer gave."""
+    def _baseline(
+        self, spec: CardSpec, run: dict[str, Any], evidence: list[dict[str, Any]], snapshot: dict[str, Any], part: str
+    ) -> CardRun | None:
+        """The card's queries on the answer's own data, or None when they don't lead to what the answer showed."""
         zone = self._zone(run["workspace_id"])
         try:
             baseline = self._execute(spec, snapshot, zone, business_date(as_moment(run["created_at"]), zone))
         except DomainError as exc:
             logger.warning("Could not repeat the queries of run %s: %s", run["run_id"], exc)
             return None
-        return baseline if _repeats_the_answer(run, baseline) else None
+        repeats = _repeats_the_part(evidence, part, baseline) if part else _repeats_the_answer(run, baseline)
+        return baseline if repeats else None
 
     def rerun(self, card: dict[str, Any], trigger: str) -> dict[str, Any]:
         """Run the card's saved queries on the newest data and keep the result. No model is involved."""
@@ -169,6 +201,13 @@ class CardService:
 
 def _changed_meanwhile() -> WriteConflictError:
     return WriteConflictError("This card changed while it was re-running.", remediation="Re-run it again.")
+
+
+def _repeats_the_part(evidence: list[dict[str, Any]], part: str, baseline: CardRun) -> bool:
+    result = baseline.result
+    answered = next(item for item in evidence if item["evidence_id"] == part_evidence_id(part))
+    shown = {item["evidence_id"] for item in (result["headline"], *result["charts"], *result["tables"]) if item}
+    return any(item["evidence_id"] in shown and same_rows(answered, item) for item in result["evidence"])
 
 
 def _repeats_the_answer(run: dict[str, Any], baseline: CardRun) -> bool:

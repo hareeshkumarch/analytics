@@ -1,9 +1,10 @@
 from datetime import date
-from typing import Any, Literal, Union
+from typing import Annotated, Any, Literal, Union, cast
 from decimal import Decimal
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.domain.cards import CompareMode
+from app.domain.dashboards import GRID_COLUMNS, Layout
 from app.domain.limits import DEFAULT_GLOBAL_LIMITS, DISPLAY_NAME_CHARS, IDENTIFIER_CHARS, MAX_CONNECTOR_FIELDS, MAX_CONNECTOR_VALUE_CHARS
 from app.domain.models import ConnectorFamily, RunMode
 from app.domain.polarity import Polarity
@@ -319,6 +320,9 @@ class CreatePinRequest(StrictApiModel):
     title: str = Field(..., min_length=1, max_length=DEFAULT_GLOBAL_LIMITS.max_pin_title_chars)
     question_text: str = Field(..., min_length=1, max_length=DEFAULT_GLOBAL_LIMITS.max_question_chars)
     run_id: str = Field(..., min_length=1, max_length=64)
+    dashboard_id: str | None = Field(default=None, min_length=1, max_length=IDENTIFIER_CHARS)
+    # The evidence behind one chart of the answer, to pin that chart alone.
+    part: str | None = Field(default=None, min_length=1, max_length=IDENTIFIER_CHARS)
 
 
 class SetOpsSwitchRequest(StrictApiModel):
@@ -335,6 +339,7 @@ class PinAlertRequest(StrictApiModel):
 class UpdatePinRequest(StrictApiModel):
     # Every field is optional: send only what should change.
     title: str | None = Field(default=None, min_length=1, max_length=DEFAULT_GLOBAL_LIMITS.max_pin_title_chars)
+    dashboard_id: str | None = Field(default=None, min_length=1, max_length=IDENTIFIER_CHARS)
     auto_refresh: bool | None = None
     schedule: Literal["off", "daily", "weekly"] | None = None
     alert: PinAlertRequest | None = None
@@ -383,6 +388,114 @@ class UpdateCardRequest(StrictApiModel):
 class RefreshPinsRequest(StrictApiModel):
     # Omit to re-run every pin whose dataset has a newer approved version.
     pin_ids: list[str] | None = Field(default=None, max_length=200)
+
+
+MAX_TABS = 12
+MAX_SECTIONS = 60
+MAX_ITEMS = 200
+LayoutId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
+
+
+class PlaceIn(StrictApiModel):
+    x: int = Field(..., ge=0, le=11)
+    y: int = Field(..., ge=0, le=10_000)
+    w: int = Field(..., ge=1, le=12)
+    h: int = Field(..., ge=1, le=60)
+
+
+class ItemLayoutsIn(StrictApiModel):
+    lg: PlaceIn | None = None
+    md: PlaceIn | None = None
+    sm: PlaceIn | None = None
+
+    @model_validator(mode="after")
+    def _fits_the_grid(self) -> "ItemLayoutsIn":
+        for breakpoint, columns in GRID_COLUMNS.items():
+            place: PlaceIn | None = getattr(self, breakpoint)
+            if place is not None and place.x + place.w > columns:
+                raise ValueError(f"An item reaches past the last of {columns} columns")
+        return self
+
+
+class LayoutItemIn(StrictApiModel):
+    item_id: LayoutId
+    kind: Literal["card", "text"]
+    pin_id: str | None = Field(default=None, min_length=1, max_length=IDENTIFIER_CHARS)
+    text: str | None = Field(default=None, min_length=1, max_length=4_000)
+    layouts: ItemLayoutsIn = Field(default_factory=ItemLayoutsIn)
+
+    @model_validator(mode="after")
+    def _shows_something(self) -> "LayoutItemIn":
+        if (self.kind == "card") != (self.pin_id is not None) or (self.kind == "text") != (self.text is not None):
+            raise ValueError("A card names its pin and a text item has its text")
+        return self
+
+
+class LayoutSectionIn(StrictApiModel):
+    section_id: LayoutId
+    title: str = Field(default="", max_length=DISPLAY_NAME_CHARS)
+    collapsed: bool = False
+    items: list[LayoutItemIn] = Field(default_factory=list, max_length=MAX_ITEMS)
+
+
+class LayoutTabIn(StrictApiModel):
+    tab_id: LayoutId
+    name: str = Field(default="", max_length=60)
+    sections: list[LayoutSectionIn] = Field(..., min_length=1, max_length=MAX_SECTIONS)
+
+
+class LayoutIn(StrictApiModel):
+    tabs: list[LayoutTabIn] = Field(..., min_length=1, max_length=MAX_TABS)
+
+    @model_validator(mode="after")
+    def _nothing_twice(self) -> "LayoutIn":
+        sections = [section for tab in self.tabs for section in tab.sections]
+        items = [item for section in sections for item in section.items]
+        if len(items) > MAX_ITEMS:
+            raise ValueError(f"A dashboard can have up to {MAX_ITEMS} items")
+        pins = [item.pin_id for item in items if item.pin_id]
+        for ids in ([t.tab_id for t in self.tabs], [s.section_id for s in sections], [i.item_id for i in items], pins):
+            if len(set(ids)) < len(ids):
+                raise ValueError("The same tab, section or item is in the layout twice")
+        if len(self.tabs) > 1 and any(not tab.name.strip() for tab in self.tabs):
+            raise ValueError("Every tab needs a name")
+        return self
+
+    def to_domain(self) -> Layout:
+        return cast(Layout, self.model_dump(exclude_none=True))
+
+
+class SaveLayoutRequest(StrictApiModel):
+    # The version this layout was edited from. A newer one on the server means someone else saved in between.
+    layout_version: int = Field(..., ge=1)
+    layout: LayoutIn
+    removed_pin_ids: list[str] = Field(default_factory=list, max_length=500)
+
+
+class RestoreVersionRequest(StrictApiModel):
+    layout_version: int = Field(..., ge=1)
+
+
+def _clean_name(name: str) -> str:
+    clean = " ".join(name.split())
+    if not clean:
+        raise ValueError("A dashboard needs a name")
+    return clean
+
+
+DashboardName = Annotated[str, Field(min_length=1, max_length=DISPLAY_NAME_CHARS), AfterValidator(_clean_name)]
+
+
+class CreateDashboardRequest(StrictApiModel):
+    name: DashboardName
+    description: str = Field(default="", max_length=500)
+    copy_of: str | None = Field(default=None, min_length=1, max_length=IDENTIFIER_CHARS)
+
+
+class UpdateDashboardRequest(StrictApiModel):
+    name: DashboardName | None = None
+    description: str | None = Field(default=None, max_length=500)
+    is_default: Literal[True] | None = None
 
 
 class CreateExportRequest(StrictApiModel):

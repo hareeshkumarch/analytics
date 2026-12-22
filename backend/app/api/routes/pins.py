@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.schemas import (
@@ -16,9 +16,11 @@ from app.api.schemas import (
     UpdatePinRequest,
     CreateRunRequest,
 )
+from app.domain.dashboards import DEFAULT_DASHBOARD, pins_on_tab
 from app.domain.errors import DomainError, public_message
 from app.domain.models import RunMode, RunStatus
 
+from app.api.card_service import ShownAnswer, shown_answer
 from app.api.context import ApiContext
 from app.api.responses import PinListOut, PinOut, PinRefreshBatchOut, PinRefreshOut
 from app.api.routes.cards import public_card
@@ -54,13 +56,15 @@ def register(ctx: ApiContext) -> APIRouter:
     _snapshot_record = ctx.snapshot_record
     _newest_approved_in_source = ctx.newest_approved_in_source
 
-    def _alert_state(pin: dict[str, Any], shown: dict[str, Any] | None, result: dict[str, Any] | None) -> dict[str, Any]:
+    def _alert_state(pin: dict[str, Any], shown: ShownAnswer, result: dict[str, Any] | None) -> dict[str, Any]:
         """The headline figure on display, and whether it crosses the pin's threshold."""
         if result:
             value = (result["headline"] or {}).get("value")
             figure = None if value is None else Decimal(str(value))
+        elif shown.part:
+            figure = None
         else:
-            figure = headline_value(str(((shown or {}).get("answer") or {}).get("summary_markdown") or ""))
+            figure = headline_value(str(((shown.run or {}).get("answer") or {}).get("summary_markdown") or ""))
         alert = pin.get("alert") if isinstance(pin.get("alert"), dict) else None
         triggered: bool | None = None
         if alert and figure is not None:
@@ -77,31 +81,27 @@ def register(ctx: ApiContext) -> APIRouter:
             return None
         return str(latest["status"])
 
-    def _shown_run(latest: dict[str, Any] | None, pinned: dict[str, Any] | None) -> dict[str, Any] | None:
-        # The newest finished answer is what the card shows; until one finishes, the pinned answer stays.
-        return latest if latest and latest["status"] == RunStatus.COMPLETED.value else pinned
-
     def _describe_pins(workspace_id: str, pins: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Add what a dashboard card shows: the answer and figures on display, their dataset, and whether newer data exists."""
         run_ids = {p["run_id"] for p in pins} | {p["latest_run_id"] for p in pins if p.get("latest_run_id")}
         runs = app.state.repo_runs.get_runs_by_ids(sorted(run_ids)) if run_ids else {}
         snapshots = app.state.repo_snapshots.list_snapshots(workspace_id) if pins else []
         by_id = {s["snapshot_id"]: s for s in snapshots}
-        shown_runs = {p["pin_id"]: _shown_run(runs.get(p.get("latest_run_id") or ""), runs.get(p["run_id"])) for p in pins}
-        cards = ctx.cards.cards_for(workspace_id, shown_runs) if pins else {}
+        answers = {p["pin_id"]: shown_answer(p, runs.get(p["run_id"]), runs.get(p.get("latest_run_id") or "")) for p in pins}
+        cards = ctx.cards.cards_for(workspace_id, answers) if pins else {}
         described = []
         for pin in pins:
             latest = runs.get(pin.get("latest_run_id") or "")
-            shown, card = shown_runs[pin["pin_id"]], cards.get(pin["pin_id"])
-            result = card["result"] if card else None
-            snapshot = by_id.get((result or shown or {}).get("snapshot_id") or "")
+            shown, card = answers[pin["pin_id"]], cards.get(pin["pin_id"])
+            run, result = shown.run, card["result"] if card else None
+            snapshot = by_id.get((result or run or {}).get("snapshot_id") or "")
             described.append(
                 {
                     **pin,
+                    "part": pin["part"] or None,
+                    "shown_part": shown.part or None,
                     "shown_run": (
-                        {**shown, "answer": {k: shown["answer"][k] for k in RUN_LIST_ANSWER_KEYS if k in shown["answer"]}}
-                        if shown
-                        else None
+                        {**run, "answer": {k: run["answer"][k] for k in RUN_LIST_ANSWER_KEYS if k in run["answer"]}} if run else None
                     ),
                     "latest_run_status": _latest_status(latest, result),
                     "snapshot": snapshot,
@@ -112,10 +112,33 @@ def register(ctx: ApiContext) -> APIRouter:
             )
         return described
 
+    def _dashboard(workspace_id: str, dashboard_id: str) -> dict[str, Any]:
+        dashboard: dict[str, Any] | None = app.state.repo_dashboards.get_dashboard(workspace_id, dashboard_id)
+        if dashboard is None:
+            raise HTTPException(status_code=404, detail="Dashboard not found")
+        return dashboard
+
+    def _same_pin(workspace_id: str, dashboard_id: str, run_id: str, part: str) -> dict[str, Any] | None:
+        pins: list[dict[str, Any]] = app.state.repo_pins.list_pins(workspace_id, dashboard_id)
+        return next((pin for pin in pins if (pin["run_id"], pin["part"]) == (run_id, part)), None)
+
     @router.get("/api/v1/workspaces/{workspace_id}/pins", response_model=PinListOut, response_model_exclude_unset=True)
-    def list_pins(workspace_id: str) -> dict[str, Any]:
+    def list_pins(
+        workspace_id: str,
+        dashboard_id: str | None = Query(None, description="Only this dashboard's cards; `default` is the workspace's default one."),
+        tab_id: str | None = Query(None, description="Only the cards on this tab. The others aren't loaded or run."),
+    ) -> dict[str, Any]:
         try:
-            return {"pins": _describe_pins(workspace_id, app.state.repo_pins.list_pins(workspace_id))}
+            if dashboard_id is None:
+                return {"pins": _describe_pins(workspace_id, app.state.repo_pins.list_pins(workspace_id))}
+            dashboard = _dashboard(workspace_id, dashboard_id)
+            pins = app.state.repo_pins.list_pins(workspace_id, dashboard["dashboard_id"])
+            if tab_id is not None:
+                on_tab = pins_on_tab(dashboard["layout"], tab_id, [pin["pin_id"] for pin in pins])
+                if on_tab is None:
+                    raise HTTPException(status_code=404, detail="This tab is no longer on the dashboard")
+                pins = [pin for pin in pins if pin["pin_id"] in on_tab]
+            return {"pins": _describe_pins(workspace_id, pins)}
         except SQLAlchemyError as exc:
             logger.exception("Failed to query pins from DB")
             raise _db_unavailable("load pinned answers") from exc
@@ -131,12 +154,15 @@ def register(ctx: ApiContext) -> APIRouter:
             raise HTTPException(status_code=404, detail="Run not found in this workspace")
         if run_rec.get("status") != RunStatus.COMPLETED.value:
             raise HTTPException(status_code=409, detail="Only completed runs can be pinned")
+        part, charts = payload.part or "", (run_rec.get("answer") or {}).get("charts") or []
+        if part and part not in {str(chart["evidence_id"]) for chart in charts}:
+            raise HTTPException(status_code=422, detail="That chart isn't in this answer")
         try:
-            existing_pins = app.state.repo_pins.list_pins(workspace_id)
+            dashboard = _dashboard(workspace_id, payload.dashboard_id or DEFAULT_DASHBOARD)
+            existing = _same_pin(workspace_id, dashboard["dashboard_id"], payload.run_id, part)
         except SQLAlchemyError as exc:
             logger.exception("Failed to check existing pins in DB")
             raise _db_unavailable("check existing pins") from exc
-        existing = next((pin for pin in existing_pins if pin.get("run_id") == payload.run_id), None)
         if existing:
             return _describe_pins(workspace_id, [existing])[0]
         pin_id = f"pin_{uuid.uuid4().hex[:10]}"
@@ -148,6 +174,8 @@ def register(ctx: ApiContext) -> APIRouter:
                 # The question the pinned run actually answered; the client's copy is only a fallback.
                 question_text=str(run_rec.get("question") or "").strip() or payload.question_text,
                 run_id=payload.run_id,
+                dashboard_id=dashboard["dashboard_id"],
+                part=part,
             )
         except SQLAlchemyError as exc:
             logger.exception("Failed to create pin in DB")
@@ -164,6 +192,16 @@ def register(ctx: ApiContext) -> APIRouter:
         if not removed:
             raise HTTPException(status_code=404, detail="Pin not found")
         return {"pin_id": pin_id, "deleted": True}
+
+    def _destination(workspace_id: str, pin_id: str, dashboard_id: str) -> str:
+        dashboard = _dashboard(workspace_id, dashboard_id)
+        moved = next((p for p in app.state.repo_pins.list_pins(workspace_id) if p["pin_id"] == pin_id), None)
+        if moved is None:
+            raise HTTPException(status_code=404, detail="Pin not found")
+        there = _same_pin(workspace_id, dashboard["dashboard_id"], moved["run_id"], moved["part"])
+        if there and there["pin_id"] != pin_id:
+            raise HTTPException(status_code=409, detail=f"This is already on “{dashboard['name']}”.")
+        return str(dashboard["dashboard_id"])
 
     @router.patch("/api/v1/workspaces/{workspace_id}/pins/{pin_id}", response_model=PinOut, response_model_exclude_unset=True)
     def update_pin(workspace_id: str, pin_id: str, payload: UpdatePinRequest) -> dict[str, Any]:
@@ -186,9 +224,13 @@ def register(ctx: ApiContext) -> APIRouter:
         elif payload.clear_alert:
             changes["alert"] = None
         try:
+            if payload.dashboard_id is not None:
+                changes["dashboard_id"] = _destination(workspace_id, pin_id, payload.dashboard_id)
             if not app.state.repo_pins.update_pin_state(workspace_id, pin_id, changes):
                 raise HTTPException(status_code=404, detail="Pin not found")
             pins = [p for p in app.state.repo_pins.list_pins(workspace_id) if p["pin_id"] == pin_id]
+            if not pins:
+                raise HTTPException(status_code=404, detail="Pin not found")
             return _describe_pins(workspace_id, pins)[0]
         except SQLAlchemyError as exc:
             logger.exception("Failed to update pin")
@@ -201,8 +243,8 @@ def register(ctx: ApiContext) -> APIRouter:
         latest = await asyncio.to_thread(app.state.repo_runs.get_run, latest_id) if latest_id else None
         original_run = await asyncio.to_thread(app.state.repo_runs.get_run, pin["run_id"])
         if not ask_again:
-            shown_runs = {pin_id: _shown_run(latest, original_run)}
-            card = (await asyncio.to_thread(ctx.cards.cards_for, workspace_id, shown_runs)).get(pin_id)
+            shown = {pin_id: shown_answer(pin, original_run, latest)}
+            card = (await asyncio.to_thread(ctx.cards.cards_for, workspace_id, shown)).get(pin_id)
             if card is not None and card["spec"] is not None:
                 await asyncio.to_thread(ctx.cards.rerun, card, trigger)
                 return {"pin_id": pin_id, "refresh_run_id": None, "status": RunStatus.COMPLETED.value, "already_running": False}
@@ -278,14 +320,15 @@ def register(ctx: ApiContext) -> APIRouter:
 
     @router.post("/api/v1/workspaces/{workspace_id}/pins/refresh", status_code=202, response_model=PinRefreshBatchOut)
     async def refresh_pins(workspace_id: str, payload: RefreshPinsRequest) -> dict[str, Any]:
+        wanted = set(payload.pin_ids) if payload.pin_ids is not None else None
         try:
             pins = await asyncio.to_thread(app.state.repo_pins.list_pins, workspace_id)
-            described = await asyncio.to_thread(_describe_pins, workspace_id, pins)
+            named = [pin for pin in pins if wanted is None or pin["pin_id"] in wanted]
+            described = await asyncio.to_thread(_describe_pins, workspace_id, named)
         except SQLAlchemyError as exc:
             logger.exception("Failed to load pins for a batch refresh")
             raise _db_unavailable("re-run pinned answers") from exc
-        wanted = set(payload.pin_ids) if payload.pin_ids is not None else None
-        targets = [p for p in described if (p["pin_id"] in wanted if wanted is not None else p["newer_version"] is not None)]
+        targets = [p for p in described if wanted is not None or p["newer_version"] is not None]
         return await _refresh_each(workspace_id, targets, "manual")
 
     async def _refresh_pin(workspace_id: str, pin_id: str, trigger: str, *, ask_again: bool = False) -> dict[str, Any]:

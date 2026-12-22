@@ -1,10 +1,12 @@
 import json
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any
 
 from app.application.services.analytics_tools import CALCULATED_PREFIX, cell_number
+from app.application.services.charts import build_answer_charts
 from app.application.services.semantic_metrics import ROW_COUNT_FIELD, metric_specs, resolve_metric_refs
 from app.application.services.text_utils import EVIDENCE_ID_RE
 from app.application.services.verification import StatedFigure, cited_figures, figure_factor, headline_figure
@@ -39,12 +41,31 @@ MAX_TABLES = 2
 MIN_ROWS_FOR_EXTREME = 3
 CHANGE_COLUMNS = frozenset({"change", "growth"})
 CHANGE_OPERATIONS = frozenset({f"{CALCULATED_PREFIX}difference", f"{CALCULATED_PREFIX}percent_change"})
+CURRENCY_SIGNS = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥"}
+PART_SEPARATOR = "/"
 
 ColumnKinds = dict[str, dict[str, ColumnKind]]
 
 
 class NotRepeatableError(Exception):
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class _Contents:
+    headline: CardFigure | None
+    figures: list[CardFigure]
+    charts: list[str]
+    tables: list[str]
+
+
+def part_evidence_id(part: str) -> str:
+    return part.partition(PART_SEPARATOR)[0]
+
+
+def number_style(value: Decimal | None, currency: str = "") -> str:
+    whole = value is None or abs(value) >= 100 or value == value.to_integral_value()
+    return CURRENCY_SIGNS.get(currency, f"{currency} " if currency else "") + ("1,234" if whole else "1.23")
 
 
 def column_kinds(snapshot: dict[str, Any]) -> ColumnKinds:
@@ -254,6 +275,32 @@ class _SpecBuilder:
                 }
         return None
 
+    def only_figure(self, evidence_id: str, wanted: str = "") -> CardFigure:
+        cells = {column: (row, number) for row, column, number in self._cells(evidence_id)}
+        column = wanted or ("current_value" if "current_value" in cells else next(iter(cells), ""))
+        if column not in cells:
+            raise NotRepeatableError(evidence_id)
+        row, number = cells[column]
+        operation = self.items[evidence_id].get("operation")
+        percent = operation == f"{CALCULATED_PREFIX}percent_change"
+        return {
+            "source": self.source(evidence_id),
+            "column": column,
+            "row": self.row_pick(evidence_id, row, column, ranked=False),
+            "style": "1.2%" if percent else number_style(number, self._currency(evidence_id, column)),
+            "factor": 1,
+            "signed": operation in CHANGE_OPERATIONS,
+        }
+
+    def _currency(self, evidence_id: str, column: str) -> str:
+        item = self.items[evidence_id]
+        if not self.is_calculated(evidence_id):
+            return str((item.get("currencies") or {}).get(column) or "")
+        if str(item["operation"]) == f"{CALCULATED_PREFIX}ratio":
+            return ""
+        found = {self._currency(str(cell["evidence_id"]), str(cell["column"])) for cell in item["inputs"]}
+        return found.pop() if len(found) == 1 else ""
+
     def _counts_every_row(self, evidence_id: str) -> bool:
         item = self.items[evidence_id]
         if self.is_calculated(evidence_id) or item.get("truncated") or item.get("row_count") is None:
@@ -323,6 +370,33 @@ def _supporting_figures(builder: _SpecBuilder, markdown: str, cited: Sequence[st
     return figures
 
 
+def _whole_answer(builder: _SpecBuilder, answer: dict[str, Any]) -> _Contents:
+    markdown = str(answer.get("summary_markdown") or "")
+    mentioned = [i for i in dict.fromkeys(EVIDENCE_ID_RE.findall(markdown)) if i in builder.items]
+    claimed = [str(i) for claim in answer.get("claims") or [] for i in claim.get("evidence_ids") or []]
+    cited = list(dict.fromkeys([*mentioned, *(i for i in claimed if i in builder.items)]))
+    charted = [str(c["evidence_id"]) for c in answer.get("charts") or [] if c.get("evidence_id")]
+    lead = headline_figure(markdown)
+    headline = builder.figure(lead[0], [*lead[1], *cited]) if lead else None
+    if lead and headline is None:
+        raise NotRepeatableError(lead[0].text)
+    charts = [builder.source(evidence_id) for evidence_id in charted]
+    figures = _supporting_figures(builder, markdown, cited, headline)
+    tables = [builder.source(i) for i in mentioned if i not in charted and builder.is_table(i)][:MAX_TABLES]
+    return _Contents(headline, figures, charts, tables)
+
+
+def _single_part(builder: _SpecBuilder, part: str) -> _Contents:
+    evidence_id, _, column = part.partition(PART_SEPARATOR)
+    if evidence_id not in builder.items:
+        raise NotRepeatableError(evidence_id)
+    if not builder.is_table(evidence_id):
+        return _Contents(builder.only_figure(evidence_id, column), [], [], [])
+    source = [builder.source(evidence_id)]
+    drawn = bool(build_answer_charts([builder.items[evidence_id]], {evidence_id}))
+    return _Contents(None, [], source if drawn else [], [] if drawn else source)
+
+
 def build_card_spec(
     run: dict[str, Any],
     evidence: Sequence[dict[str, Any]],
@@ -330,27 +404,17 @@ def build_card_spec(
     semantics: dict[str, Any] | None,
     questions: Sequence[str],
     business_timezone: str,
+    part: str = "",
 ) -> CardSpec | None:
-    answer = run.get("answer") or {}
-    markdown = str(answer.get("summary_markdown") or "")
     kinds = column_kinds(snapshot)
     builder = _SpecBuilder(evidence, kinds)
-    mentioned = [i for i in dict.fromkeys(EVIDENCE_ID_RE.findall(markdown)) if i in builder.items]
-    claimed = [str(i) for claim in answer.get("claims") or [] for i in claim.get("evidence_ids") or []]
-    cited = list(dict.fromkeys([*mentioned, *(i for i in claimed if i in builder.items)]))
-    charted = [str(c["evidence_id"]) for c in answer.get("charts") or [] if c.get("evidence_id")]
-    wording = _wording(questions)
+    purpose = str((builder.items.get(part_evidence_id(part)) or {}).get("purpose") or "")
+    wording = _wording([*questions, purpose])
     zones = [str(item["business_timezone"]) for item in evidence if item.get("business_timezone")]
     today = business_date(as_moment(run["created_at"]), zones[0] if zones else business_timezone)
     columns: ColumnKinds = {}
     try:
-        lead = headline_figure(markdown)
-        headline = builder.figure(lead[0], [*lead[1], *cited]) if lead else None
-        if lead and headline is None:
-            return None
-        charts = [builder.source(evidence_id) for evidence_id in charted]
-        figures = _supporting_figures(builder, markdown, cited, headline)
-        tables = [builder.source(i) for i in mentioned if i not in charted and builder.is_table(i)][:MAX_TABLES]
+        shown = _single_part(builder, part) if part else _whole_answer(builder, run.get("answer") or {})
         irs = [parse_query_ir(query["ir"]) for query in builder.queries]
         slots, complete = _date_slots(irs, kinds, today, wording)
         for query, ir, dates in zip(builder.queries, irs, slots):
@@ -369,10 +433,10 @@ def build_card_spec(
         "run_id": str(run["run_id"]),
         "queries": builder.queries,
         "derived": builder.derived,
-        "headline": headline,
-        "figures": figures,
-        "charts": charts,
-        "tables": tables,
+        "headline": shown.headline,
+        "figures": shown.figures,
+        "charts": shown.charts,
+        "tables": shown.tables,
         "columns": columns,
         "dates": {
             "mode": "rolling" if can_roll and wording.rolls_forward else "none" if complete and not has_dates else "fixed",

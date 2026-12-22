@@ -50,6 +50,7 @@ from app.domain.query_ir import (
 from app.domain.timezone import business_date
 
 MAX_TABLE_ROWS = 5
+MAX_LONE_TABLE_ROWS = 20
 MAX_LABEL_CHARS = 80
 MAX_REASON_CHARS = 300
 NO_DATA = "No data"
@@ -282,11 +283,11 @@ class CardExecution:
 
     def row_label(self, source: Source, row: int) -> str:
         ir = source.ir
-        if ir is None or len(source.rows) <= 1:
+        if ir is None:
             return ""
         columns = [g for g in group_columns(ir) if g in source.evidence["columns"]]
         values = [source.rows[row][source.at(g)] for g in columns]
-        if is_chronological(ir, self.kinds):
+        if values and is_chronological(ir, self.kinds):
             return period_text(values[0], getattr(ir, "grain", "day"))
         return ", ".join("(blank)" if v in (None, "") else str(v) for v in values)
 
@@ -351,11 +352,12 @@ class CardExecution:
         }
 
     def table(self, key: str) -> dict[str, Any]:
-        evidence = self.sources[key].evidence
+        evidence, spec = self.sources[key].evidence, self.spec
+        alone = not (spec["headline"] or spec["figures"] or spec["charts"]) and len(spec["tables"]) == 1
         return {
             "title": evidence["purpose"],
             "columns": evidence["columns"],
-            "rows": evidence["rows"][:MAX_TABLE_ROWS],
+            "rows": evidence["rows"][: MAX_LONE_TABLE_ROWS if alone else MAX_TABLE_ROWS],
             "row_count": evidence["row_count"],
             "currencies": evidence["currencies"],
             "evidence_id": evidence["evidence_id"],
@@ -406,6 +408,13 @@ class CardExecution:
 
 def _canonical(value: Any) -> Any:
     return format(value, ".12g") if isinstance(value, float) else value
+
+
+def same_rows(one: dict[str, Any], other: dict[str, Any]) -> bool:
+    def content(evidence: dict[str, Any]) -> tuple[list[str], list[str]]:
+        return evidence["columns"], sorted(json.dumps([_canonical(value) for value in row], default=str) for row in evidence["rows"])
+
+    return content(one) == content(other)
 
 
 def _result_hash(sources: dict[str, Source]) -> str:

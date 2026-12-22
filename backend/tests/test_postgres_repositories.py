@@ -1,22 +1,27 @@
 import os
+import subprocess
+import sys
+import threading
 import unittest
 import uuid
 from decimal import Decimal
+from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.orm import sessionmaker
 
 from app.adapters.persistence.orm_models import Base
 from app.adapters.persistence.pg_repositories import (
     PgBudgetLedger,
     PgCardRepository,
+    PgDashboardRepository,
     PgPinRepository,
     PgRunRepository,
     PgToolExecutionLedger,
     PgWorkspaceSettings,
 )
 from app.application.ports.tools import ToolExecution
-from app.domain.errors import ValidationError
+from app.domain.errors import ValidationError, VersionConflictError
 
 PG_URL = os.environ.get("TEST_POSTGRES_URL", "")
 
@@ -67,9 +72,48 @@ class TestRepositoriesOnPostgres(unittest.TestCase):
         with self.assertRaises(ValidationError):
             settings.set_business_timezone(ws, "Nowhere/Land")
 
-    def test_a_pin_gets_one_card_which_keeps_its_results(self) -> None:
-        import threading
+    def _all_at_once(self, count: int, work) -> list:
+        together, done = threading.Barrier(count), []
 
+        def run() -> None:
+            together.wait()
+            try:
+                done.append(work())
+            except VersionConflictError as exc:
+                done.append(exc)
+
+        threads = [threading.Thread(target=run) for _ in range(count)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        return done
+
+    def test_a_workspace_gets_one_default_dashboard(self) -> None:
+        ws, dashboards = f"ws_{uuid.uuid4().hex[:8]}", PgDashboardRepository(self.sf)
+        found = self._all_at_once(4, lambda: dashboards.list_dashboards(ws))
+        self.assertEqual(len({d["dashboard_id"] for listed in found for d in listed}), 1)
+        self.assertEqual(len(dashboards.list_dashboards(ws)), 1)
+
+    def test_only_one_of_two_edits_made_at_once_is_saved(self) -> None:
+        dashboards = PgDashboardRepository(self.sf)
+        made = dashboards.create_dashboard("ws_pg", f"Sales {uuid.uuid4().hex[:6]}")
+        layout = {"tabs": [{"tab_id": "t", "name": "", "sections": [{"section_id": "s", "title": "", "collapsed": False, "items": []}]}]}
+        found = self._all_at_once(2, lambda: dashboards.save_layout("ws_pg", made["dashboard_id"], 1, layout))
+        self.assertEqual(sorted(type(item).__name__ for item in found), ["VersionConflictError", "dict"])
+        saved = dashboards.get_dashboard("ws_pg", made["dashboard_id"])
+        self.assertEqual((saved["layout"], saved["layout_version"]), (layout, 2))
+        restored = dashboards.restore_version("ws_pg", made["dashboard_id"], 1, 2)
+        self.assertEqual((restored["layout"], [v["version"] for v in dashboards.list_versions("ws_pg", made["dashboard_id"])]), (None, [2, 1]))
+
+    def test_another_dashboard_can_become_the_default(self) -> None:
+        ws, dashboards = f"ws_{uuid.uuid4().hex[:8]}", PgDashboardRepository(self.sf)
+        first, second = dashboards.get_dashboard(ws, "default"), dashboards.create_dashboard(ws, "Sales")
+        dashboards.update_dashboard(ws, second["dashboard_id"], {"is_default": True})
+        self.assertEqual(dashboards.get_dashboard(ws, "default")["dashboard_id"], second["dashboard_id"])
+        self.assertTrue(dashboards.delete_dashboard(ws, first["dashboard_id"]))
+
+    def test_a_pin_gets_one_card_which_keeps_its_results(self) -> None:
         run_id, pin_id = self._run(), f"pin_{uuid.uuid4().hex[:10]}"
         pins, cards = PgPinRepository(self.sf), PgCardRepository(self.sf)
         pins.create_pin(pin_id=pin_id, workspace_id="ws_pg", title="t", question_text="q", run_id=run_id)
@@ -176,6 +220,73 @@ class TestRepositoriesOnPostgres(unittest.TestCase):
         self.assertEqual((len(created), len(taken)), (1, 3))
         self.assertEqual([r["run_id"] for r in repo.list_runs(workspace, limit=10)], created)
         self.assertEqual(repo.get_idempotent_response(key, 24), ("h", 202, {"run_id": created[0]}))
+
+
+
+@unittest.skipUnless(PG_URL, "set TEST_POSTGRES_URL to run against a real PostgreSQL")
+class TestDashboardsMigration(unittest.TestCase):
+    def setUp(self) -> None:
+        self.name = f"stitch_migration_{uuid.uuid4().hex[:8]}"
+        self.admin = create_engine(PG_URL, isolation_level="AUTOCOMMIT")
+        self._execute(f"CREATE DATABASE {self.name}")
+        self.url = make_url(PG_URL).set(database=self.name).render_as_string(hide_password=False)
+        self.engine = create_engine(self.url)
+        self.sf = sessionmaker(bind=self.engine)
+
+    def tearDown(self) -> None:
+        self.engine.dispose()
+        self._execute(f"DROP DATABASE {self.name} WITH (FORCE)")
+        self.admin.dispose()
+
+    def _execute(self, statement: str) -> None:
+        with self.admin.connect() as connection:
+            connection.execute(text(statement))
+
+    def _migrate(self, direction: str, revision: str) -> None:
+        env = {**os.environ, "DATABASE_URL": self.url}
+        subprocess.run(
+            [sys.executable, "-m", "alembic", direction, revision], cwd=Path(__file__).parents[1], env=env, check=True, capture_output=True
+        )
+
+    def _pin_ids(self) -> list[str]:
+        with self.engine.connect() as connection:
+            return list(connection.scalars(text("SELECT pin_id FROM pins ORDER BY created_at DESC")))
+
+    def test_pins_keep_their_order_on_a_default_dashboard(self) -> None:
+        self._migrate("upgrade", "0019_dashboard_cards")
+        runs = PgRunRepository(self.sf)
+        for i, ws in enumerate(["ws_a", "ws_b", "ws_a", "ws_a"]):
+            runs.create_run(run_id=f"run_{i}", workspace_id=ws, conversation_id=f"c_{i}", mode="quick", status="completed", question="q")
+        with self.engine.begin() as connection:
+            for i, ws in enumerate(["ws_a", "ws_b", "ws_a", "ws_a"]):
+                connection.execute(
+                    text(
+                        "INSERT INTO pins (pin_id, workspace_id, title, question_text, run_id, version, artifact_json, created_at) "
+                        "VALUES (:pin, :ws, 't', 'q', :run, 1, '{\"schedule\": \"daily\"}', now() + make_interval(mins => :i))"
+                    ),
+                    {"pin": f"pin_{i}", "ws": ws, "run": f"run_{i}", "i": i * 7 % 4},
+                )
+        before = self._pin_ids()
+
+        self._migrate("upgrade", "head")
+        self.assertEqual(self._pin_ids(), before)
+        dashboards, pins = PgDashboardRepository(self.sf), PgPinRepository(self.sf)
+        for ws in ("ws_a", "ws_b"):
+            (only,) = dashboards.list_dashboards(ws)
+            on_it = [pin["pin_id"] for pin in pins.list_pins(ws, only["dashboard_id"])]
+            self.assertEqual((only["name"], only["is_default"]), ("Dashboard", True))
+            self.assertEqual(on_it, [pin["pin_id"] for pin in pins.list_pins(ws)])
+            self.assertEqual(on_it, [pin_id for pin_id in before if (pin_id == "pin_1") == (ws == "ws_b")])
+        self.assertEqual({pin["schedule"] for pin in pins.list_pins("ws_a")}, {"daily"})
+
+        sales = dashboards.create_dashboard("ws_a", "Sales")
+        pins.create_pin("pin_again", "ws_a", "t", "q", "run_0", dashboard_id=sales["dashboard_id"])
+        pins.create_pin("pin_part", "ws_a", "t", "q", "run_0", part="ev_1")
+        PgCardRepository(self.sf).save_card(workspace_id="ws_a", pin_id="pin_part", run_id="run_0", source_id="s", spec=None)
+        self._migrate("downgrade", "0019_dashboard_cards")
+        self.assertEqual(self._pin_ids(), before)
+        self._migrate("upgrade", "head")
+        self.assertEqual(self._pin_ids(), before)
 
 
 if __name__ == "__main__":

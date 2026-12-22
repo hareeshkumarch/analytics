@@ -1,20 +1,29 @@
+from collections.abc import Sequence
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import uuid
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import and_, case, delete, func, inspect, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, defer, sessionmaker
 
-from app.adapters.persistence.database import ensure_conversation, ensure_workspace
+from app.adapters.persistence.database import (
+    ensure_conversation,
+    ensure_default_dashboard,
+    ensure_workspace,
+    new_dashboard_id,
+)
 from app.adapters.persistence.orm_models import (
+    Base,
     DatasetNoteRow,
     BudgetReservationRow,
     CardResultRow,
     CredentialRefRow,
     DashboardCardRow,
+    DashboardRow,
+    DashboardVersionRow,
     ExportArtifactRow,
     IdempotencyKeyRow,
     OpsSwitchChangeRow,
@@ -33,6 +42,7 @@ from app.adapters.persistence.orm_models import (
     WorkspaceRow,
 )
 from app.application.ports.tools import ToolExecution
+from app.domain.dashboards import DEFAULT_DASHBOARD, Layout, keep_cards, rename_pins
 from app.domain.errors import (
     BudgetExhaustedError,
     IdempotencyKeyTaken,
@@ -413,9 +423,7 @@ class PgRunRepository:
                     return False
                 for model in (RunEventRow, RunEvidenceRow, RunTaskRow):
                     db.execute(delete(model).where(model.run_id == run_id))
-                pins = and_(PinRow.workspace_id == workspace_id, PinRow.run_id == run_id)
-                _delete_cards_of_pins(db, pins)
-                db.execute(delete(PinRow).where(pins))
+                _delete_pins(db, and_(PinRow.workspace_id == workspace_id, PinRow.run_id == run_id))
                 checkpoint_tables = {"checkpoint_writes", "checkpoint_blobs", "checkpoints"} & set(
                     inspect(db.connection()).get_table_names()
                 )
@@ -1153,6 +1161,7 @@ class PgSnapshotRepository:
                     .outerjoin(CardResultRow, CardResultRow.result_id == DashboardCardRow.result_id)
                     .where(
                         PinRow.workspace_id == workspace_id,
+                        PinRow.dashboard_id.is_not(None),
                         or_(RunRow.snapshot_id == snapshot_id, CardResultRow.snapshot_id == snapshot_id),
                     )
                 )
@@ -1277,6 +1286,26 @@ class PgSnapshotRepository:
             raise VersionConflictError("Semantic version conflict") from exc
 
 
+def _pin_from_row(p: PinRow) -> dict[str, Any]:
+    state = p.artifact_json or {}
+    return {
+        "pin_id": p.pin_id,
+        "workspace_id": p.workspace_id,
+        "dashboard_id": p.dashboard_id,
+        "title": p.title,
+        "question_text": p.question_text,
+        "run_id": p.run_id,
+        "part": p.part,
+        "version": p.version,
+        "created_at": _aware(p.created_at).isoformat(),
+        "auto_refresh": bool(state.get("auto_refresh")),
+        "latest_run_id": state.get("latest_run_id"),
+        "schedule": state.get("schedule") or "off",
+        "next_run_at": state.get("next_run_at"),
+        "alert": state.get("alert"),
+    }
+
+
 class PgPinRepository:
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._sf = session_factory
@@ -1289,71 +1318,48 @@ class PgPinRepository:
         question_text: str,
         run_id: str,
         artifact_json: dict[str, Any] | None = None,
+        *,
+        dashboard_id: str = DEFAULT_DASHBOARD,
+        part: str = "",
     ) -> dict[str, Any]:
         try:
             with self._sf() as db:
                 with db.begin():
-                    ensure_workspace(db, workspace_id)
-                    now = datetime.now(timezone.utc)
+                    if dashboard_id == DEFAULT_DASHBOARD:
+                        dashboard_id = ensure_default_dashboard(db, workspace_id)
                     pin = PinRow(
                         pin_id=pin_id,
                         workspace_id=workspace_id,
+                        dashboard_id=dashboard_id,
                         title=title,
                         question_text=question_text,
                         run_id=run_id,
+                        part=part,
                         version=1,
                         artifact_json=artifact_json or {},
-                        created_at=now,
+                        created_at=datetime.now(timezone.utc),
                     )
                     db.add(pin)
                     db.flush()
-                    return {
-                        "pin_id": pin_id,
-                        "workspace_id": workspace_id,
-                        "title": title,
-                        "question_text": question_text,
-                        "run_id": run_id,
-                        "version": 1,
-                        "created_at": now.isoformat(),
-                        "auto_refresh": bool((artifact_json or {}).get("auto_refresh")),
-                        "latest_run_id": None,
-                    }
+                    return _pin_from_row(pin)
         except IntegrityError:
-            # uq_pins_ws_run: a concurrent request already pinned this run; return that pin.
-            existing = next((p for p in self.list_pins(workspace_id) if p["run_id"] == run_id), None)
+            # uq_pins_dashboard_run_part: a concurrent request already pinned this to the same dashboard; return that pin.
+            pinned = self.list_pins(workspace_id, dashboard_id)
+            existing = next((p for p in pinned if (p["run_id"], p["part"]) == (run_id, part)), None)
             if existing is None:
                 raise
             return existing
 
-    def list_pins(self, workspace_id: str) -> list[dict[str, Any]]:
+    def list_pins(self, workspace_id: str, dashboard_id: str | None = None) -> list[dict[str, Any]]:
+        where = PinRow.dashboard_id == dashboard_id if dashboard_id else PinRow.dashboard_id.is_not(None)
         with self._sf() as db:
-            pins = db.scalars(
-                select(PinRow)
-                .where(PinRow.workspace_id == workspace_id)
-                .order_by(PinRow.created_at.desc())
-            ).all()
-            return [
-                {
-                    "pin_id": p.pin_id,
-                    "workspace_id": p.workspace_id,
-                    "title": p.title,
-                    "question_text": p.question_text,
-                    "run_id": p.run_id,
-                    "version": p.version,
-                    "created_at": p.created_at.isoformat(),
-                    "auto_refresh": bool((p.artifact_json or {}).get("auto_refresh")),
-                    "latest_run_id": (p.artifact_json or {}).get("latest_run_id"),
-                    "schedule": (p.artifact_json or {}).get("schedule") or "off",
-                    "next_run_at": (p.artifact_json or {}).get("next_run_at"),
-                    "alert": (p.artifact_json or {}).get("alert"),
-                }
-                for p in pins
-            ]
+            pins = db.scalars(select(PinRow).where(PinRow.workspace_id == workspace_id, where).order_by(PinRow.created_at.desc())).all()
+            return [_pin_from_row(p) for p in pins]
 
     def due_pins(self, now: datetime) -> list[dict[str, Any]]:
         """Pins on a schedule whose next run time has passed, across every workspace."""
         with self._sf() as db:
-            rows = db.scalars(select(PinRow)).all()
+            rows = db.scalars(select(PinRow).where(PinRow.dashboard_id.is_not(None))).all()
             due = []
             for p in rows:
                 state = p.artifact_json or {}
@@ -1373,7 +1379,7 @@ class PgPinRepository:
 
     def update_pin_state(self, workspace_id: str, pin_id: str, changes: dict[str, Any]) -> bool:
         updates = dict(changes)
-        new_title = updates.pop("title", None)
+        new_title, new_dashboard = updates.pop("title", None), updates.pop("dashboard_id", None)
         with self._sf() as db:
             with db.begin():
                 pin = db.get(PinRow, pin_id, with_for_update=True)
@@ -1381,6 +1387,8 @@ class PgPinRepository:
                     return False
                 if new_title is not None:
                     pin.title = str(new_title)
+                if new_dashboard is not None:
+                    pin.dashboard_id = str(new_dashboard)
                 if updates:
                     pin.artifact_json = {**(pin.artifact_json or {}), **updates}
                 return True
@@ -1388,27 +1396,28 @@ class PgPinRepository:
     def delete_pin(self, workspace_id: str, pin_id: str) -> bool:
         with self._sf() as db:
             with db.begin():
-                pin = and_(PinRow.workspace_id == workspace_id, PinRow.pin_id == pin_id)
-                _delete_cards_of_pins(db, pin)
-                res = db.execute(delete(PinRow).where(pin))
-                return res.rowcount > 0
+                return _delete_pins(db, and_(PinRow.workspace_id == workspace_id, PinRow.pin_id == pin_id)) > 0
 
 
 MAX_RESULTS_PER_CARD = 400
 MAX_RESULTS_WITH_EVIDENCE = 30
 
 
-def _delete_cards_of_pins(db: Session, pins: Any) -> None:
-    cards = select(DashboardCardRow.card_id).where(DashboardCardRow.pin_id.in_(select(PinRow.pin_id).where(pins)))
+def _delete_pins(db: Session, pins: Any) -> int:
+    ids = db.scalars(select(PinRow.pin_id).where(pins)).all()
+    cards = db.scalars(select(DashboardCardRow.card_id).where(DashboardCardRow.pin_id.in_(ids))).all()
     db.execute(delete(CardResultRow).where(CardResultRow.card_id.in_(cards)))
     db.execute(delete(DashboardCardRow).where(DashboardCardRow.card_id.in_(cards)))
+    db.execute(delete(PinRow).where(PinRow.pin_id.in_(ids)))
+    return len(ids)
 
 
-def _card_from_row(row: DashboardCardRow, result: CardResultRow | None) -> dict[str, Any]:
+def _card_from_row(row: DashboardCardRow, part: str, result: CardResultRow | None) -> dict[str, Any]:
     return {
         "card_id": row.card_id,
         "workspace_id": row.workspace_id,
         "pin_id": row.pin_id,
+        "part": part,
         "run_id": row.run_id,
         "source_id": row.source_id,
         "spec_version": row.spec_version,
@@ -1439,11 +1448,12 @@ class PgCardRepository:
     def _load(self, *conditions: Any) -> list[dict[str, Any]]:
         with self._sf() as db:
             rows = db.execute(
-                select(DashboardCardRow, CardResultRow)
+                select(DashboardCardRow, PinRow.part, CardResultRow)
+                .join(PinRow, PinRow.pin_id == DashboardCardRow.pin_id)
                 .outerjoin(CardResultRow, CardResultRow.result_id == DashboardCardRow.result_id)
                 .where(*conditions)
             ).all()
-            return [_card_from_row(card, result) for card, result in rows]
+            return [_card_from_row(card, part, result) for card, part, result in rows]
 
     def cards_by_pin(self, workspace_id: str, pin_ids: list[str]) -> dict[str, dict[str, Any]]:
         found = self._load(DashboardCardRow.workspace_id == workspace_id, DashboardCardRow.pin_id.in_(pin_ids))
@@ -1559,6 +1569,231 @@ class PgCardRepository:
                 )
             ).first()
             return (row[0] or []) if row is not None else None
+
+
+MAX_DASHBOARD_VERSIONS = 20
+_COSTS_AI_CALLS = ("schedule", "next_run_at", "auto_refresh")
+
+
+class PgDashboardRepository:
+    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+        self._sf = session_factory
+
+    @staticmethod
+    def _find(db: Session, workspace_id: str, dashboard_id: str, *, lock: bool = False) -> DashboardRow | None:
+        if dashboard_id == DEFAULT_DASHBOARD:
+            dashboard_id = ensure_default_dashboard(db, workspace_id)
+        row = db.get(DashboardRow, dashboard_id, with_for_update=lock)
+        return row if row is not None and row.workspace_id == workspace_id else None
+
+    @staticmethod
+    def _pin_ids(db: Session, dashboard_id: str) -> list[str]:
+        return list(db.scalars(select(PinRow.pin_id).where(PinRow.dashboard_id == dashboard_id).order_by(PinRow.created_at.desc())))
+
+    @staticmethod
+    def _summary(row: DashboardRow, card_count: int) -> dict[str, Any]:
+        return {
+            "dashboard_id": row.dashboard_id,
+            "workspace_id": row.workspace_id,
+            "name": row.name,
+            "description": row.description,
+            "is_default": row.is_default,
+            "card_count": card_count,
+            "created_at": _aware(row.created_at).isoformat(),
+            "updated_at": _aware(row.updated_at).isoformat(),
+        }
+
+    def _described(self, db: Session, row: DashboardRow) -> dict[str, Any]:
+        pin_ids = self._pin_ids(db, row.dashboard_id)
+        layout = keep_cards(cast(Layout, row.layout_json), pin_ids) if row.layout_json else None
+        return {**self._summary(row, len(pin_ids)), "layout": layout, "layout_version": row.layout_version}
+
+    def list_dashboards(self, workspace_id: str) -> list[dict[str, Any]]:
+        with self._sf() as db:
+            with db.begin():
+                ensure_default_dashboard(db, workspace_id)
+                counted = select(PinRow.dashboard_id, func.count()).where(PinRow.workspace_id == workspace_id).group_by(PinRow.dashboard_id)
+                counts = {dashboard_id: int(count) for dashboard_id, count in db.execute(counted)}
+                rows = db.scalars(
+                    select(DashboardRow)
+                    .options(defer(DashboardRow.layout_json))
+                    .where(DashboardRow.workspace_id == workspace_id)
+                    .order_by(DashboardRow.is_default.desc(), DashboardRow.created_at, DashboardRow.dashboard_id)
+                ).all()
+                return [self._summary(row, counts.get(row.dashboard_id, 0)) for row in rows]
+
+    def get_dashboard(self, workspace_id: str, dashboard_id: str) -> dict[str, Any] | None:
+        with self._sf() as db:
+            with db.begin():
+                row = self._find(db, workspace_id, dashboard_id)
+                return self._described(db, row) if row is not None else None
+
+    def create_dashboard(
+        self,
+        workspace_id: str,
+        name: str,
+        description: str = "",
+        pins: Sequence[dict[str, Any]] = (),
+        layout: Layout | None = None,
+    ) -> dict[str, Any]:
+        with self._sf() as db:
+            with db.begin():
+                ensure_workspace(db, workspace_id)
+                row = DashboardRow(
+                    dashboard_id=new_dashboard_id(), workspace_id=workspace_id, name=name, description=description, layout_version=1
+                )
+                row.layout_json = dict(layout) if layout else None
+                db.add(row)
+                db.flush()
+                now = datetime.now(timezone.utc)
+                for index, pin in enumerate(pins):
+                    made = now - timedelta(milliseconds=index)
+                    db.add(PinRow(**pin, workspace_id=workspace_id, dashboard_id=row.dashboard_id, version=1, artifact_json={}, created_at=made))
+                db.flush()
+                return self._described(db, row)
+
+    def update_dashboard(self, workspace_id: str, dashboard_id: str, changes: dict[str, Any]) -> dict[str, Any] | None:
+        with self._sf() as db:
+            with db.begin():
+                row = self._find(db, workspace_id, dashboard_id, lock=True)
+                if row is None:
+                    return None
+                if changes.get("is_default"):
+                    others = and_(DashboardRow.workspace_id == workspace_id, DashboardRow.is_default, DashboardRow.dashboard_id != row.dashboard_id)
+                    db.execute(update(DashboardRow).where(others).values(is_default=False))
+                for column, value in changes.items():
+                    setattr(row, column, value)
+                row.updated_at = datetime.now(timezone.utc)
+                db.flush()
+                return self._described(db, row)
+
+    def delete_dashboard(self, workspace_id: str, dashboard_id: str) -> bool:
+        with self._sf() as db:
+            with db.begin():
+                row = self._find(db, workspace_id, dashboard_id, lock=True)
+                if row is None or row.is_default:
+                    return False
+                versions = db.scalars(select(DashboardVersionRow).where(DashboardVersionRow.dashboard_id == row.dashboard_id)).all()
+                taken_off = and_(PinRow.dashboard_id.is_(None), PinRow.pin_id.in_({pin_id for v in versions for pin_id in v.pin_ids}))
+                _delete_pins(db, and_(PinRow.workspace_id == workspace_id, or_(PinRow.dashboard_id == row.dashboard_id, taken_off)))
+                db.execute(delete(DashboardVersionRow).where(DashboardVersionRow.dashboard_id == row.dashboard_id))
+                db.delete(row)
+                return True
+
+    def _editable(self, db: Session, workspace_id: str, dashboard_id: str, expected_version: int) -> DashboardRow | None:
+        row = self._find(db, workspace_id, dashboard_id, lock=True)
+        if row is not None and row.layout_version != expected_version:
+            raise VersionConflictError(
+                "This dashboard changed in another tab. Reload to see it.", remediation="Reload the dashboard, then make your changes again."
+            )
+        return row
+
+    def _keep_version(self, db: Session, row: DashboardRow) -> None:
+        db.add(
+            DashboardVersionRow(
+                dashboard_id=row.dashboard_id,
+                version=row.layout_version,
+                layout_json=row.layout_json,
+                pin_ids=self._pin_ids(db, row.dashboard_id),
+                saved_at=row.layout_saved_at,
+            )
+        )
+
+    def _set_layout(self, db: Session, row: DashboardRow, layout: Layout | None) -> dict[str, Any]:
+        row.layout_json = dict(keep_cards(layout, self._pin_ids(db, row.dashboard_id))) if layout else None
+        row.layout_version += 1
+        row.layout_saved_at = row.updated_at = datetime.now(timezone.utc)
+        db.flush()
+        newest_first = select(DashboardVersionRow).where(DashboardVersionRow.dashboard_id == row.dashboard_id).order_by(DashboardVersionRow.version.desc())
+        versions = db.scalars(newest_first).all()
+        expired = versions[MAX_DASHBOARD_VERSIONS:]
+        if expired:
+            kept = {pin_id for version in versions[:MAX_DASHBOARD_VERSIONS] for pin_id in version.pin_ids}
+            lost = {pin_id for version in expired for pin_id in version.pin_ids} - kept
+            _delete_pins(db, and_(PinRow.workspace_id == row.workspace_id, PinRow.dashboard_id.is_(None), PinRow.pin_id.in_(lost)))
+            for version in expired:
+                db.delete(version)
+        return self._described(db, row)
+
+    def save_layout(
+        self, workspace_id: str, dashboard_id: str, expected_version: int, layout: Layout, removed_pin_ids: Sequence[str] = ()
+    ) -> dict[str, Any] | None:
+        with self._sf() as db:
+            with db.begin():
+                row = self._editable(db, workspace_id, dashboard_id, expected_version)
+                if row is None:
+                    return None
+                self._keep_version(db, row)
+                db.execute(
+                    update(PinRow).where(PinRow.dashboard_id == row.dashboard_id, PinRow.pin_id.in_(removed_pin_ids)).values(dashboard_id=None)
+                )
+                return self._set_layout(db, row, layout)
+
+    def list_versions(self, workspace_id: str, dashboard_id: str) -> list[dict[str, Any]] | None:
+        with self._sf() as db:
+            with db.begin():
+                row = self._find(db, workspace_id, dashboard_id)
+                if row is None:
+                    return None
+                newest_first = select(DashboardVersionRow).where(DashboardVersionRow.dashboard_id == row.dashboard_id).order_by(DashboardVersionRow.version.desc())
+                return [
+                    {"version": v.version, "saved_at": _aware(v.saved_at).isoformat(), "card_count": len(v.pin_ids)} for v in db.scalars(newest_first)
+                ]
+
+    def restore_version(self, workspace_id: str, dashboard_id: str, version: int, expected_version: int) -> dict[str, Any] | None:
+        with self._sf() as db:
+            with db.begin():
+                row = self._editable(db, workspace_id, dashboard_id, expected_version)
+                earlier = db.get(DashboardVersionRow, (row.dashboard_id, version)) if row is not None else None
+                if row is None or earlier is None:
+                    return None
+                self._keep_version(db, row)
+                shown = {(run_id, part) for run_id, part in db.execute(select(PinRow.run_id, PinRow.part).where(PinRow.dashboard_id == row.dashboard_id))}
+                taken_off = and_(PinRow.workspace_id == workspace_id, PinRow.dashboard_id.is_(None), PinRow.pin_id.in_(earlier.pin_ids))
+                for pin in db.scalars(select(PinRow).where(taken_off)).all():
+                    if (pin.run_id, pin.part) not in shown:
+                        pin.dashboard_id = row.dashboard_id
+                db.flush()
+                return self._set_layout(db, row, cast(Layout | None, earlier.layout_json))
+
+    def duplicate_dashboard(self, workspace_id: str, dashboard_id: str, name: str) -> dict[str, Any] | None:
+        """A copy with its own cards, showing the same figures. Re-runs that would ask the AI aren't scheduled twice."""
+        with self._sf() as db:
+            with db.begin():
+                source = self._find(db, workspace_id, dashboard_id)
+                if source is None:
+                    return None
+                copy = DashboardRow(
+                    dashboard_id=new_dashboard_id(), workspace_id=workspace_id, name=name, description=source.description, layout_version=1
+                )
+                db.add(copy)
+                db.flush()
+                new_ids: dict[str, str] = {}
+                pins = db.scalars(select(PinRow).where(PinRow.dashboard_id == source.dashboard_id)).all()
+                cards = {c.pin_id: c for c in db.scalars(select(DashboardCardRow).where(DashboardCardRow.pin_id.in_([p.pin_id for p in pins])))}
+                for pin in pins:
+                    card = cards.get(pin.pin_id)
+                    free = card is not None and card.spec_json is not None
+                    state = {key: value for key, value in (pin.artifact_json or {}).items() if free or key not in _COSTS_AI_CALLS}
+                    new_ids[pin.pin_id] = pin_id = f"pin_{uuid.uuid4().hex[:10]}"
+                    db.add(_copied(pin, pin_id=pin_id, dashboard_id=copy.dashboard_id, artifact_json=state))
+                    db.flush()
+                    if card is not None:
+                        card_id = f"card_{uuid.uuid4().hex[:10]}"
+                        result = db.get(CardResultRow, card.result_id) if card.result_id else None
+                        result_id = f"cres_{uuid.uuid4().hex[:12]}" if result is not None else None
+                        db.add(_copied(card, card_id=card_id, pin_id=pin_id, result_id=result_id))
+                        db.flush()
+                        if result is not None:
+                            db.add(_copied(result, result_id=result_id, card_id=card_id))
+                copy.layout_json = dict(rename_pins(keep_cards(cast(Layout, source.layout_json), new_ids), new_ids)) if source.layout_json else None
+                db.flush()
+                return self._described(db, copy)
+
+
+def _copied(row: Base, **changes: Any) -> Any:
+    values = {column.key: getattr(row, column.key) for column in inspect(type(row)).column_attrs}
+    return type(row)(**{**values, **changes})
 
 
 class PgWorkspaceQuota:

@@ -30,6 +30,7 @@ from app.adapters.persistence.pg_repositories import (
     PgEventLog,
     PgEvidenceRepository,
     PgCardRepository,
+    PgDashboardRepository,
     PgPinRepository,
     PgWorkspaceQuota,
     PgWorkspaceSettings,
@@ -63,7 +64,7 @@ from app.api.support import (
     MAX_RUN_LOCKS,
     all_workspaces_daily_quota,
 )
-from app.api.routes import cards, connectors, exports, pins, runs, settings, snapshots, system, usage
+from app.api.routes import cards, connectors, dashboards, exports, pins, runs, settings, snapshots, system, usage
 
 ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "testserver", "api", "edge"})
 DEFAULT_CORS_ORIGINS = "http://127.0.0.1:3000,http://localhost:3000,http://127.0.0.1:8080,http://localhost:8080"
@@ -150,6 +151,7 @@ def create_app(
     app.state.repo_snapshots = PgSnapshotRepository(sf)
     app.state.repo_pins = PgPinRepository(sf)
     app.state.repo_cards = PgCardRepository(sf)
+    app.state.repo_dashboards = PgDashboardRepository(sf)
     app.state.repo_quota = PgWorkspaceQuota(sf)
     app.state.repo_workspace_settings = PgWorkspaceSettings(sf)
     app.state.repo_artifacts = PgArtifactRepository(sf)
@@ -337,6 +339,6 @@ def create_app(
     app.state.api_context = ctx
     ctx.cards = CardService(ctx)
     run_service.register(ctx)
-    for area in (system, connectors, snapshots, settings, runs, pins, cards, exports, usage):
+    for area in (system, connectors, snapshots, settings, runs, dashboards, pins, cards, exports, usage):
         app.include_router(area.register(ctx))
     return app
