@@ -104,23 +104,29 @@ export function RerunNotes({ notes, writtenAt, writtenText }: { notes: string[];
 }
 
 /** The rows a card is about when they aren't a chart: the first few of each table, with the query behind them. */
-export function CardTables({ tables, contextTitle }: { tables: CardTableOut[]; contextTitle: string }) {
+export function CardTables({ tables, contextTitle, fill }: { tables: CardTableOut[]; contextTitle: string; fill: boolean }) {
   const openEvidence = useContext(EvidenceContext);
   if (tables.length === 0) return null;
+  const stretch = fill && tables.length === 1;
   return (
-    <div className="space-y-4">
+    <div className={stretch ? "flex flex-1 flex-col" : "space-y-4"}>
       {tables.map((table) => {
         const columns = describeColumns(table);
         const titled = table.title.trim().toLowerCase() !== contextTitle.trim().toLowerCase();
         return (
-          <figure key={table.evidence_id}>
+          <figure key={table.evidence_id} className={stretch ? "flex flex-1 flex-col" : undefined}>
             {titled && <figcaption className="mb-2 text-sm font-medium text-ink">{table.title}</figcaption>}
-            <HScroll bar className="rounded-lg border border-border" label={table.title}>
+            <HScroll
+              bar
+              className={cx("rounded-lg border border-border", stretch && "min-h-32 flex-1")}
+              scrollClassName={stretch ? "absolute inset-0" : "relative max-h-80"}
+              label={table.title}
+            >
               <table className="w-full border-collapse text-left text-sm tabular-nums">
                 <thead>
                   <tr className={tableHeadCls}>
                     {columns.map((column, c) => (
-                      <th key={c} scope="col" className={cx("whitespace-nowrap px-3 py-2 font-medium", column.numeric && "text-right")}>
+                      <th key={c} scope="col" className={cx("sticky top-0 whitespace-nowrap bg-panel px-3 py-2 font-medium", column.numeric && "text-right")}>
                         {column.title}
                       </th>
                     ))}

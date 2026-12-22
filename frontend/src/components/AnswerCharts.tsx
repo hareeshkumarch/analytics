@@ -64,8 +64,8 @@ function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boo
   const tableId = `${chart.chart_id}-data`;
 
   return (
-    // On the Dashboard the card is the frame, so the chart doesn't draw a second one.
-    <figure className={small ? undefined : "rounded-xl border border-border bg-surface p-3.5"}>
+    // On the Dashboard the card is the frame, so the chart doesn't draw a second one, and grows with the card.
+    <figure className={small ? "flex min-w-0 flex-1 flex-col" : "rounded-xl border border-border bg-surface p-3.5"}>
       {(showTitle || keys.length > 1) && (
         <figcaption className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           {showTitle && <span className="text-sm font-medium text-ink">{chart.title}</span>}
@@ -81,8 +81,10 @@ function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boo
           )}
         </figcaption>
       )}
-      <div className={small ? "h-36 w-full" : "h-52 w-full"} role="img" aria-label={label}>
-        <ChartPlot chart={chart} data={data} keys={keys} names={names} colors={palette} formats={formats} dates={dates} points={points.length} />
+      <div className={small ? "relative min-h-36 flex-1" : "h-52"} role="img" aria-label={label}>
+        <div className={small ? "absolute inset-0" : "h-full"}>
+          <ChartPlot chart={chart} data={data} keys={keys} names={names} colors={palette} formats={formats} dates={dates} points={points.length} />
+        </div>
       </div>
       {/* One footer row: the data behind the chart, and the query it came from. */}
       {(!small || openEvidence || chart.truncated) && (
@@ -140,13 +142,12 @@ const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().
 
 export function AnswerCharts({ charts, small = false, contextTitle }: { charts?: AnswerChart[] | null; small?: boolean; contextTitle?: string }) {
   if (!charts?.length) return null;
+  const several = charts.length > 1;
   const layout = small
-    ? charts.length > 1 && cx("grid gap-x-6 gap-y-5 lg:grid-cols-2", charts.length > 2 && "xl:grid-cols-3")
-    : charts.length > 1
-      ? "mt-4 grid gap-3 lg:grid-cols-2"
-      : "mt-4";
+    ? cx("flex-1", several ? "grid auto-rows-fr grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-x-6 gap-y-5" : "flex flex-col")
+    : cx("mt-4", several && "grid gap-3 lg:grid-cols-2");
   return (
-    <div className={layout || undefined}>
+    <div className={layout}>
       {charts.map((chart) => (
         <ChartCard key={chart.chart_id} chart={chart} small={small} showTitle={!contextTitle || !sameTitle(chart.title, contextTitle)} />
       ))}

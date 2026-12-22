@@ -90,7 +90,7 @@ export function ActionMenu({
   const item = (action: MenuAction, index: number) => {
     const toggle = action.checked !== undefined;
     return (
-      <React.Fragment key={action.label}>
+      <React.Fragment key={index}>
         {action.separatorAbove && index > 0 && <div role="separator" className="-mx-1 my-1 border-t border-ink/[0.08]" />}
         <button
           type="button"
@@ -98,13 +98,8 @@ export function ActionMenu({
           aria-checked={toggle ? action.checked : undefined}
           onClick={() => {
             setOpen(false);
+            trigger.current?.focus();
             action.onSelect();
-            // The chosen item unmounts with the menu, which drops focus to <body>. Put it back on the trigger
-            // unless the action moved it somewhere on purpose (a dialog, a rename field) or removed the trigger.
-            requestAnimationFrame(() => {
-              const now = document.activeElement;
-              if ((!now || now === document.body) && trigger.current?.isConnected) trigger.current.focus();
-            });
           }}
           className={action.danger ? menuItemDangerCls : menuItemCls}
         >

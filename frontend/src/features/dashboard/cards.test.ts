@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { CardFigureOut, CardKpiOut, CardResultOut, ChartOut, PinOut } from "@/lib/api/types";
 import {
+  answerText,
+  cardKind,
   comparedPeriods,
   evidenceSource,
   figureLabel,
+  formatLike,
   headlineLabel,
   isOverTime,
+  onlyRestates,
   rerunResult,
-  shownBlocks,
   shownCharts,
   shownHeadline,
   shownSnapshotId,
@@ -102,10 +105,57 @@ describe("what a card shows", () => {
     expect(shownHeadline(pin(result({ headline: null })))).toBeNull();
   });
 
-  it("counts charts and tables", () => {
+  it("tells what the card mostly holds", () => {
     const table = { title: "Latest", columns: ["a"], rows: [["x"]], row_count: 1, currencies: {}, evidence_id: "ev_1" };
-    expect(shownBlocks(pin(result()))).toBe(0);
-    expect(shownBlocks(pin(result({ tables: [table, table] })))).toBe(2);
+    expect(cardKind(pin(result()))).toBe("figure");
+    expect(cardKind(pin(result({ charts: [chart()] })))).toBe("chart");
+    expect(cardKind(pin(result({ tables: [table] })))).toBe("table");
+    expect(cardKind(pin(result({ charts: [chart()], tables: [table] })))).toBe("set");
+  });
+});
+
+describe("one chart of an answer", () => {
+  const regions = chart({ title: "By region", x_field: "region", rows: [["North", 1], ["South", 2], ["East", 3]], evidence_id: "ev_regions" });
+  const months = chart({ title: "By month", evidence_id: "ev_months" });
+  const part = (cardResult: CardResultOut | null): PinOut => {
+    const card = { ...pin(cardResult), part: "ev_regions", shown_part: "ev_regions" };
+    card.shown_run!.answer = { summary_markdown: "Net sales were **₹2,400**.", charts: [months, regions] };
+    return card;
+  };
+
+  it("shows that chart alone, without the answer's text or headline", () => {
+    const written = part(null);
+    expect(shownCharts(written).map((c) => c.title)).toEqual(["By region"]);
+    expect(shownHeadline(written)).toBeNull();
+    expect(answerText(written)).toBe("");
+    expect(answerText(pin(null))).toBe("Net sales were ₹2,400.");
+  });
+
+  it("shows its own query's result from the start", () => {
+    const own = part(result({ trigger: "pin", headline: null, charts: [regions] }));
+    expect(rerunResult(own)?.charts).toEqual([regions]);
+    expect(cardKind(own)).toBe("chart");
+  });
+
+  it("shows the whole answer when a newer one no longer has that chart", () => {
+    const whole = { ...part(null), shown_part: null };
+    expect(shownCharts(whole)).toHaveLength(2);
+    expect(shownHeadline(whole)).toBe("₹2,400");
+  });
+});
+
+describe("figures in words", () => {
+  it("writes a threshold like the figure it is compared with", () => {
+    expect(formatLike("₹2,600", 2000)).toBe("₹2,000");
+    expect(formatLike("−$40", -12.5)).toBe("−$12.5");
+    expect(formatLike("12%", 10)).toBe("10%");
+    expect(formatLike(null, 1500)).toBe("1,500");
+  });
+
+  it("spots a sentence that only repeats the figure", () => {
+    expect(onlyRestates("Payouts total ₹2,600.", "₹2,600")).toBe(true);
+    expect(onlyRestates("Payouts total ₹2,600, a third more than in October.", "₹2,600")).toBe(false);
+    expect(onlyRestates("Nothing to see.", "₹2,600")).toBe(false);
   });
 });
 
@@ -124,7 +174,7 @@ describe("a comparison with an earlier period", () => {
     const written = pin({ ...compared, trigger: "pin" });
     written.shown_run!.answer = { charts: [chart({ evidence_id: "ev_of_the_run" })] };
     expect(shownCharts(written)).toEqual([]);
-    expect(shownBlocks(written)).toBe(0);
+    expect(cardKind(written)).toBe("figure");
   });
 
   it("knows a chart over time from one over groups", () => {

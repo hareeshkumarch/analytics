@@ -8,6 +8,7 @@ export function HScroll({
   fadeFrom = "from-surface",
   label,
   bar = false,
+  scrollClassName = "",
 }: {
   children: React.ReactNode;
   className?: string;
@@ -16,16 +17,18 @@ export function HScroll({
   label?: string;
   /** Keep a thin scrollbar for mouse users. Use it for tables and code; leave it off for tab strips. */
   bar?: boolean;
+  scrollClassName?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [edges, setEdges] = useState({ left: false, right: false });
+  const [edges, setEdges] = useState({ left: false, right: false, down: false });
 
   const update = useCallback(() => {
     const el = ref.current;
     if (!el) return;
     const left = el.scrollLeft > 2;
     const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
-    setEdges((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+    const down = el.scrollHeight > el.clientHeight + 2;
+    setEdges((prev) => (prev.left === left && prev.right === right && prev.down === down ? prev : { left, right, down }));
   }, []);
 
   useLayoutEffect(update);
@@ -43,13 +46,13 @@ export function HScroll({
     };
   }, [update]);
 
-  const scrollable = edges.left || edges.right;
+  const scrollable = edges.left || edges.right || edges.down;
 
   return (
     <div className={`relative overflow-hidden ${className}`}>
       <div
         ref={ref}
-        className={`${bar ? "scrollbar-touch-none" : "scrollbar-none"} relative overflow-x-auto overscroll-x-contain`}
+        className={`${bar ? "scrollbar-touch-none" : "scrollbar-none"} ${scrollClassName || "relative"} overflow-x-auto overscroll-x-contain`}
         tabIndex={scrollable ? 0 : undefined}
         role={scrollable ? "region" : undefined}
         aria-label={scrollable ? label ?? "Scrollable content" : undefined}
