@@ -1,9 +1,12 @@
+from datetime import date
 from typing import Any, Literal, Union
 from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.domain.cards import CompareMode
 from app.domain.limits import DEFAULT_GLOBAL_LIMITS, DISPLAY_NAME_CHARS, IDENTIFIER_CHARS, MAX_CONNECTOR_FIELDS, MAX_CONNECTOR_VALUE_CHARS
 from app.domain.models import ConnectorFamily, RunMode
+from app.domain.polarity import Polarity
 from app.domain.providers import ProviderId, RoutingPreset
 from app.domain.query_ir import (
     DEFAULT_BUCKETS,
@@ -247,6 +250,7 @@ class MetricDefinitionEdit(StrictApiModel):
     display_name: str = Field(..., min_length=1, max_length=DISPLAY_NAME_CHARS)
     unit: str | None = Field(default=None, max_length=32)
     currency: str | None = Field(default=None, max_length=16)
+    polarity: Polarity | None = None
 
 
 METRIC_COLUMN_CHARS = 128
@@ -268,6 +272,7 @@ class NewMetricDefinition(StrictApiModel):
     filters: list[MetricFilterIn] = Field(default_factory=list, max_length=5)
     unit: str | None = Field(default=None, max_length=32)
     currency: str | None = Field(default=None, max_length=16)
+    polarity: Polarity | None = None
 
 
 class UpdateSemanticsRequest(StrictApiModel):
@@ -348,8 +353,31 @@ class ExecuteCardRequest(StrictApiModel):
     filters: list[FilterPredicateSchema] = Field(default_factory=list, max_length=10)
 
 
+class CardCompareIn(StrictApiModel):
+    mode: CompareMode
+    start: date | None = None
+    end: date | None = None
+
+    @model_validator(mode="after")
+    def _baseline_names_its_days(self) -> "CardCompareIn":
+        if self.mode != "baseline":
+            return self
+        if self.start is None or self.end is None:
+            raise ValueError("Give the first and the last day to compare with")
+        if self.start > self.end:
+            raise ValueError("The first day to compare with comes after the last")
+        return self
+
+
 class UpdateCardRequest(StrictApiModel):
-    dates: Literal["rolling", "fixed"]
+    dates: Literal["rolling", "fixed"] | None = None
+    compare: CardCompareIn | None = None
+
+    @model_validator(mode="after")
+    def _changes_something(self) -> "UpdateCardRequest":
+        if self.dates is None and self.compare is None:
+            raise ValueError("Nothing to change")
+        return self
 
 
 class RefreshPinsRequest(StrictApiModel):

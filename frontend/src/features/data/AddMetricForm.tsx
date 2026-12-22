@@ -3,7 +3,8 @@
 import React, { useId, useMemo, useState } from "react";
 import { RichSelect } from "@/components/RichSelect";
 import { btn, cx, inputCls } from "@/components/ui";
-import type { FilterOp, MetricFilter, MetricFunc, NewMetric } from "@/lib/api/semantics";
+import { RISE_OPTIONS } from "@/features/data/polarity";
+import type { FilterOp, MetricFilter, MetricFunc, NewMetric, Polarity } from "@/lib/api/semantics";
 import type { SnapshotSummary } from "@/lib/workspace";
 
 export type TableDetail = NonNullable<SnapshotSummary["table_details"]>[number];
@@ -34,6 +35,7 @@ const OPERATORS: { value: FilterOp; label: string }[] = [
 ];
 const NO_VALUE: FilterOp[] = ["is_null", "is_not_null"];
 const MAX_CONDITIONS = 3;
+const FROM_NAME = { value: "", label: "Decide from the name", sublabel: "More sales are good, more refunds are bad" };
 
 const isNumericType = (type: string | undefined) => /int|decimal|float|double|numeric|real/i.test(type ?? "");
 
@@ -82,6 +84,7 @@ export function AddMetricForm({ tables, onAdd }: { tables: TableDetail[]; onAdd:
   const [field, setField] = useState("");
   const [conditions, setConditions] = useState<Condition[]>([]);
   const [currency, setCurrency] = useState("");
+  const [polarity, setPolarity] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const columns = useMemo(() => tables.find((t) => t.name === table)?.columns ?? [], [tables, table]);
@@ -96,6 +99,7 @@ export function AddMetricForm({ tables, onAdd }: { tables: TableDetail[]; onAdd:
     setField("");
     setConditions([]);
     setCurrency("");
+    setPolarity("");
     setError(null);
   }
 
@@ -124,6 +128,7 @@ export function AddMetricForm({ tables, onAdd }: { tables: TableDetail[]; onAdd:
       field_id: calculation === "count_rows" ? "*" : field,
       filters,
       currency: currency.trim() || null,
+      ...(polarity ? { polarity: polarity as Polarity } : {}),
     });
     reset();
   }
@@ -189,6 +194,7 @@ export function AddMetricForm({ tables, onAdd }: { tables: TableDetail[]; onAdd:
             className={cx(inputCls, "font-mono uppercase")}
           />
         </label>
+        <RichSelect label="If it goes up" value={polarity} options={[FROM_NAME, ...RISE_OPTIONS]} onChange={setPolarity} />
       </div>
 
       {conditions.length > 0 && (

@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
-import type { CardFigureOut, CardResultOut, PinOut } from "@/lib/api/types";
-import { evidenceSource, figureLabel, headlineLabel, rerunResult, shownBlocks, shownHeadline, shownSnapshotId } from "./cards";
+import type { CardFigureOut, CardKpiOut, CardResultOut, ChartOut, PinOut } from "@/lib/api/types";
+import {
+  comparedPeriods,
+  evidenceSource,
+  figureLabel,
+  headlineLabel,
+  isOverTime,
+  rerunResult,
+  shownBlocks,
+  shownCharts,
+  shownHeadline,
+  shownSnapshotId,
+  trendSummary,
+} from "./cards";
 
 const figure = (changes: Partial<CardFigureOut> = {}): CardFigureOut => ({
   label: "Net sales",
@@ -27,6 +39,39 @@ const result = (changes: Partial<CardResultOut> = {}): CardResultOut => ({
   tables: [],
   periods: [{ role: "current", label: "last month", text: "Nov 2026", start: "2026-11-01", end: "2026-11-30" }],
   notes: [],
+  ...changes,
+});
+
+const kpi = (changes: Partial<CardKpiOut> = {}): CardKpiOut => ({
+  label: "Net sales",
+  text: "₹3,680",
+  start: "2026-12-01",
+  end: "2026-12-20",
+  period: "1–20 Dec 2026",
+  so_far: true,
+  evidence_id: "ev_now",
+  is_change: false,
+  polarity: "higher_is_better",
+  compare: "previous_period",
+  answer_compared: false,
+  previous: { text: "₹3,640", start: "2026-11-01", end: "2026-11-20", period: "1–20 Nov 2026", evidence_id: "ev_before" },
+  change: { direction: "up", text: "1.1%", difference: "+₹40", tone: "good" },
+  note: null,
+  summary: "",
+  trend: null,
+  ...changes,
+});
+
+const chart = (changes: Partial<ChartOut> = {}): ChartOut => ({
+  chart_id: "chart_1",
+  chart_type: "bar",
+  title: "Net sales last month",
+  x_field: "period",
+  y_fields: ["value"],
+  rows: [["Previous period", 5580], ["Current period", 5460]],
+  evidence_id: "ev_before",
+  currency: "INR",
+  truncated: false,
   ...changes,
 });
 
@@ -61,6 +106,39 @@ describe("what a card shows", () => {
     const table = { title: "Latest", columns: ["a"], rows: [["x"]], row_count: 1, currencies: {}, evidence_id: "ev_1" };
     expect(shownBlocks(pin(result()))).toBe(0);
     expect(shownBlocks(pin(result({ tables: [table, table] })))).toBe(2);
+  });
+});
+
+describe("a comparison with an earlier period", () => {
+  it("names both ranges", () => {
+    expect(comparedPeriods(kpi())).toBe("1–20 Dec 2026 so far, compared with 1–20 Nov 2026");
+    expect(comparedPeriods(kpi({ period: "Nov 2026", so_far: false }))).toBe("Nov 2026 compared with 1–20 Nov 2026");
+    expect(comparedPeriods(kpi({ previous: null }))).toBe("1–20 Dec 2026 so far");
+  });
+
+  it("takes the place of the bars that show the same two figures", () => {
+    const regions = chart({ title: "By region", x_field: "region", rows: [["North", 1], ["South", 2]], evidence_id: "ev_regions" });
+    const compared = result({ kpi: kpi(), charts: [chart(), regions] });
+    expect(shownCharts(pin(compared)).map((c) => c.title)).toEqual(["By region"]);
+    expect(shownCharts(pin(result({ charts: [chart(), regions] })))).toHaveLength(2);
+    const written = pin({ ...compared, trigger: "pin" });
+    written.shown_run!.answer = { charts: [chart({ evidence_id: "ev_of_the_run" })] };
+    expect(shownCharts(written)).toEqual([]);
+    expect(shownBlocks(written)).toBe(0);
+  });
+
+  it("knows a chart over time from one over groups", () => {
+    expect(isOverTime(chart({ rows: [["2026-10-01", 1], ["2026-11-01", 2]] }))).toBe(true);
+    expect(isOverTime(chart({ chart_type: "line", rows: [["Q1", 1]] }))).toBe(true);
+    expect(isOverTime(chart())).toBe(false);
+  });
+
+  it("puts the trend in words", () => {
+    const point = (label: string, value: number | null) => ({ start: "", label, value, text: value === null ? null : `₹${value}`, current: false, partial: false });
+    const points = [point("Sep 2026", 40), point("Oct 2026", null), point("Nov 2026", 90), point("Dec 2026", 10)];
+    expect(trendSummary(kpi(), { grain: "month", points, evidence_id: "ev_trend" })).toBe(
+      "Net sales by month, Sep 2026 – Dec 2026. Lowest: ₹10 in Dec 2026. Highest: ₹90 in Nov 2026.",
+    );
   });
 });
 

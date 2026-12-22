@@ -254,6 +254,44 @@ class TestCardDates(CardApiCase):
         self.assertEqual(self.client.patch(f"{B}/cards/{card['card_id']}", json={"dates": "rolling"}).status_code, 409)
 
 
+class TestCardComparisons(CardApiCase):
+    def recent_pin(self) -> dict[str, Any]:
+        self.start = (self.today - timedelta(days=6)).isoformat()
+        call = {**TOTAL, "filters": [{"field_id": "order_date", "op": "gte", "value": self.start}]}
+        published = self.publish(order_rows(self.today, 10))
+        return self.pin(published, "Net sales in the last 7 days?", [call], "Net sales are **{0:net_sales|0|,.0f}** {0}.")
+
+    def test_a_new_card_shows_its_change_and_trend_at_once(self) -> None:
+        pin = self.recent_pin()
+        kpi = pin["card"]["result"]["kpi"]
+        before = (self.today - timedelta(days=13)).isoformat(), (self.today - timedelta(days=7)).isoformat()
+        self.assertEqual((kpi["start"], kpi["previous"]["start"], kpi["previous"]["end"]), (self.start, *before))
+        self.assertEqual((kpi["text"], kpi["previous"]["text"], kpi["change"]["direction"], len(kpi["trend"]["points"])), ("140", "140", "flat", 14))
+        self.assertIsNone(pin["card"]["compare"])
+        card, result = pin["card"], pin["card"]["result"]
+        for evidence_id in (kpi["previous"]["evidence_id"], kpi["trend"]["evidence_id"]):
+            found = self.client.get(f"{B}/cards/{card['card_id']}/results/{result['result_id']}/evidence/{evidence_id}")
+            self.assertTrue(found.json()["sql"])
+
+    def test_what_a_card_compares_with_can_be_changed(self) -> None:
+        pin = self.recent_pin()
+        url = f"{B}/cards/{pin['card']['card_id']}"
+        changed = self.client.patch(url, json={"compare": {"mode": "none"}}).json()
+        self.assertEqual((changed["compare"]["mode"], changed["result"]["kpi"]["previous"], changed["result"]["trigger"]), ("none", None, "edit"))
+        baseline = {"mode": "baseline", "start": (self.today - timedelta(days=60)).isoformat(), "end": (self.today - timedelta(days=54)).isoformat()}
+        changed = self.client.patch(url, json={"compare": baseline}).json()
+        self.assertEqual((changed["compare"], changed["result"]["kpi"]["previous"]["start"]), (baseline, baseline["start"]))
+        self.assertEqual(self.listed(pin)["card"]["compare"], baseline)
+        self.assertEqual(self.refresh(pin).status_code, 202)
+        kpi = self.listed(pin)["card"]["result"]["kpi"]
+        self.assertEqual(kpi["compare"], "baseline")
+        body = {"run_id": pin["run_id"], "card_id": pin["card"]["card_id"], "format": "html"}
+        exported = self.client.get(self.client.post(f"{B}/exports", json=body).json()["download_url"]).text
+        self.assertIn(f"About the same as 140, {kpi['period']} compared with {kpi['previous']['period']}.", exported)
+        for refused in ({}, {"compare": {"mode": "baseline"}}, {"compare": {**baseline, "end": "2020-01-01"}}, {"compare": {"mode": "never"}}):
+            self.assertEqual(self.client.patch(url, json=refused).status_code, 422, refused)
+
+
 class TestCardStorage(CardApiCase):
     def count(self, row_type: type) -> int:
         with self.app.state.repo_cards._sf() as db:

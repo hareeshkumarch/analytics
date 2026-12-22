@@ -2,7 +2,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from app.domain.cards import CompareMode
 from app.domain.models import RunMode
+from app.domain.polarity import Polarity
 from app.domain.providers import ProviderId, RoutingPreset
 
 
@@ -214,6 +216,7 @@ class CardFigureOut(ApiResponse):
     percent: bool
     change: bool
     evidence_id: str | None
+    in_kpi: bool = False
 
 
 class CardPeriodOut(ApiResponse):
@@ -233,6 +236,55 @@ class CardTableOut(ApiResponse):
     evidence_id: str
 
 
+class CardKpiPreviousOut(ApiResponse):
+    text: str
+    start: str
+    end: str
+    period: str
+    evidence_id: str | None
+
+
+class CardKpiChangeOut(ApiResponse):
+    direction: Literal["up", "down", "flat", "new"]
+    text: str
+    difference: str
+    tone: Literal["good", "bad", "neutral"]
+
+
+class CardKpiPointOut(ApiResponse):
+    start: str
+    label: str
+    value: float | None
+    text: str | None
+    current: bool
+    partial: bool
+
+
+class CardKpiTrendOut(ApiResponse):
+    grain: Literal["day", "week", "month", "quarter", "year"]
+    points: list[CardKpiPointOut]
+    evidence_id: str
+
+
+class CardKpiOut(ApiResponse):
+    label: str
+    text: str | None
+    start: str
+    end: str
+    period: str
+    so_far: bool
+    evidence_id: str | None
+    is_change: bool
+    polarity: Polarity
+    compare: CompareMode
+    answer_compared: bool
+    previous: CardKpiPreviousOut | None
+    change: CardKpiChangeOut | None
+    note: str | None
+    summary: str
+    trend: CardKpiTrendOut | None
+
+
 class CardResultOut(ApiResponse):
     result_id: str | None = None
     card_id: str
@@ -242,6 +294,7 @@ class CardResultOut(ApiResponse):
     duration_ms: int
     result_hash: str
     headline: CardFigureOut | None
+    kpi: CardKpiOut | None = None
     figures: list[CardFigureOut]
     charts: list[ChartOut]
     tables: list[CardTableOut]
@@ -259,10 +312,17 @@ class CardDatesOut(ApiResponse):
     can_roll: bool
 
 
+class CardCompareOut(ApiResponse):
+    mode: CompareMode
+    start: str | None = None
+    end: str | None = None
+
+
 class CardOut(ApiResponse):
     card_id: str
     repeatable: bool
     dates: CardDatesOut | None = None
+    compare: CardCompareOut | None = None
     result: CardResultOut | None = None
     error: str | None = None
 

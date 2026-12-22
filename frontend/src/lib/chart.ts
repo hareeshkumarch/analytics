@@ -18,6 +18,15 @@ export function tickDomain(ticks: number[], values: number[]): [number, number] 
   return [ticks[0], Math.max(ticks[ticks.length - 1], hi * 1.06)];
 }
 
+/** The range a trend line without an axis is drawn in: a move of a few percent stays a small move, never a cliff. */
+export function sparklineDomain(values: number[]): [number, number] {
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const spread = Math.max(hi - lo, 0.25 * Math.max(Math.abs(lo), Math.abs(hi))) || 1;
+  const spare = (spread - (hi - lo)) / 2;
+  return [lo - spare, hi + spare];
+}
+
 const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const ISO_MONTH = /^(\d{4})-(\d{2})$/;
 

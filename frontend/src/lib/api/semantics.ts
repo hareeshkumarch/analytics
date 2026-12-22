@@ -6,6 +6,7 @@ import { useWorkspace } from "@/lib/workspace";
 import type { ApproveSemanticsRequest } from "@/lib/api/types";
 
 export type MetricFunc = "sum" | "avg" | "min" | "max" | "count" | "count_distinct";
+export type Polarity = "higher_is_better" | "lower_is_better" | "neutral";
 export type FilterOp = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "in" | "is_null" | "is_not_null";
 
 export interface MetricFilter {
@@ -25,6 +26,7 @@ interface MetricDefinition {
   func?: string;
   field_id?: string;
   filters?: MetricFilter[];
+  polarity: Polarity;
   user_defined?: boolean;
 }
 
@@ -37,6 +39,8 @@ export interface NewMetric {
   filters: MetricFilter[];
   unit?: string | null;
   currency?: string | null;
+  /** Left out, it is read from the name: more sales are good, more refunds are not. */
+  polarity?: Polarity;
 }
 
 export interface SemanticVersion {
@@ -70,7 +74,7 @@ export function useUpdateSemantics(snapshotId: string) {
   return useMutation({
     mutationFn: (payload: {
       expected_version: number;
-      metrics: { metric_id: string; display_name: string; unit?: string | null; currency?: string | null }[];
+      metrics: { metric_id: string; display_name: string; unit?: string | null; currency?: string | null; polarity?: Polarity }[];
       remove_metric_ids?: string[];
       add_metrics?: NewMetric[];
     }) =>

@@ -17,7 +17,7 @@ from app.api.schemas import (
 from app.application.ports.connectors import ExtractionRequest
 from app.application.services.ingestion import table_artifact_id, table_key
 from app.application.services.profiling import propose_metrics_from_schema
-from app.application.services.semantic_metrics import MetricDefinitionError, carry_over_definitions, metric_parts
+from app.application.services.semantic_metrics import MetricDefinitionError, carry_over_definitions, metric_parts, with_polarity
 from app.bootstrap.container import AppContainer
 from app.domain.errors import (
     DomainError,
@@ -313,7 +313,7 @@ def register(ctx: ApiContext) -> APIRouter:
 
         return {
             "snapshot": snap_dict,
-            "semantics": sem_dict,
+            "semantics": with_polarity(sem_dict),
         }
 
     @router.post("/api/v1/workspaces/{workspace_id}/samples/{sample_name}/import", status_code=201)

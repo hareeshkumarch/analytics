@@ -3,7 +3,7 @@ import json
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal, DivisionByZero, InvalidOperation
 from typing import Any
 
@@ -19,6 +19,7 @@ from app.application.services.card_spec import (
     query_tables,
     table_kinds,
 )
+from app.application.services.card_kpi import HeadlineKpi
 from app.application.services.charts import build_answer_charts, chart_from_dict
 from app.application.services.semantic_metrics import (
     ROW_COUNT_FIELD,
@@ -31,9 +32,9 @@ from app.application.services.semantic_metrics import (
 from app.application.services.verification import restate_figure
 from app.domain.cards import CardFigure, CardQuery, CardSpec, CellRef, DerivedValue, RowPick
 from app.domain.column_types import ColumnKind
-from app.domain.errors import CardRefusedError, QueryValidationError
+from app.domain.errors import CardRefusedError, DomainError, QueryValidationError
 from app.domain.models import Answer
-from app.domain.periods import RelativePeriod, describe_range, read_date_wording, shift_units
+from app.domain.periods import RelativePeriod, describe_range, describe_unit, read_date_wording
 from app.domain.query_dates import DateRange, query_date_ranges, with_date_range
 from app.domain.query_ir import (
     MAX_QUERY_ROWS,
@@ -50,6 +51,7 @@ from app.domain.timezone import business_date
 
 MAX_TABLE_ROWS = 5
 MAX_LABEL_CHARS = 80
+MAX_REASON_CHARS = 300
 NO_DATA = "No data"
 NO_BASELINE = "n/a"
 ASK_AGAIN = "Ask the question again to rebuild this card."
@@ -77,16 +79,13 @@ def readable_name(identifier: str) -> str:
 
 def period_text(value: Any, grain: str) -> str:
     try:
-        day = date.fromisoformat(str(value)[:10])
+        return describe_unit(date.fromisoformat(str(value)[:10]), grain)
     except ValueError:
         return str(value)
-    if grain == "week":
-        return f"week of {describe_range(day, day)}"
-    return describe_range(day, shift_units(day, grain, 1) - timedelta(days=1))
 
 
 @dataclass(frozen=True, slots=True)
-class _Source:
+class Source:
     evidence: dict[str, Any]
     ir: QueryIR | None = None
     query: CardQuery | None = None
@@ -99,17 +98,62 @@ class _Source:
         return int(self.evidence["columns"].index(column))
 
 
-class _CardExecution:
-    def __init__(self, spec: CardSpec, snapshot: dict[str, Any], semantics: dict[str, Any]) -> None:
+class CardExecution:
+    def __init__(
+        self,
+        spec: CardSpec,
+        snapshot: dict[str, Any],
+        semantics: dict[str, Any],
+        engine: SnapshotQueryPort,
+        today: date,
+        business_timezone: str,
+    ) -> None:
         self.spec = spec
         self.snapshot = snapshot
         self.semantics = semantics
+        self.engine = engine
+        self.today = today
+        self.business_timezone = business_timezone
         self.rolling = spec["dates"]["mode"] == "rolling"
         self.kinds = column_kinds(snapshot)
         self.names = {str(m.get("metric_id")): str(m.get("display_name") or "") for m in semantics.get("metrics") or []}
-        self.sources: dict[str, _Source] = {}
+        self.sources: dict[str, Source] = {}
         self.derived = {item["key"]: item for item in spec["derived"]}
         self.without_baseline: set[str] = set()
+
+    def query(
+        self, key: str, requested: QueryIR, resolved: QueryIR, query: CardQuery | None = None, max_rows: int = MAX_ROWS_TO_MODEL
+    ) -> Source:
+        version = str(self.semantics.get("semantic_version_id") or "")
+        result, sql = self.engine.run(self.snapshot, resolved, version, MAX_QUERY_ROWS, business_timezone=self.business_timezone)
+        evidence = query_evidence(
+            requested,
+            resolved,
+            result,
+            sql,
+            snapshot=self.snapshot,
+            semantics=self.semantics,
+            business_timezone=self.business_timezone,
+            max_rows=max_rows,
+            limit_requested=query is None or "limit" in query["ir"],
+        )
+        return Source({**evidence, "key": key}, resolved, query)
+
+    def imported_on(self) -> date | None:
+        created = self.snapshot.get("created_at")
+        return business_date(as_moment(created), self.business_timezone) if created else None
+
+    def cell(self, ref: CellRef) -> tuple[Decimal | None, str | None]:
+        source, column = self.sources.get(ref["source"]), str(ref["column"])
+        if source is None:
+            return None, None
+        row = next(iter(self.pick_rows(source, column, ref["row"])), None)
+        value = cell_number(source.rows[row][source.at(column)]) if row is not None else None
+        return value, str(source.evidence["evidence_id"])
+
+    def label_of(self, ref: CellRef) -> str:
+        derived = self.derived.get(ref["source"])
+        return self._derived_label(derived)[0] if derived else self._column_label(self.sources[ref["source"]], str(ref["column"]))
 
     def rebind(self, requested: QueryIR) -> QueryIR:
         for table in query_tables(requested):
@@ -160,7 +204,7 @@ class _CardExecution:
         spans = " against ".join(describe_range(r.start, r.end) for r in dates if r.start and r.end)
         return replace(ir, purpose=f"{title}, {spans}" if spans else title)
 
-    def pick_rows(self, source: _Source, column: str | None, pick: RowPick) -> list[int]:
+    def pick_rows(self, source: Source, column: str | None, pick: RowPick) -> list[int]:
         total = len(source.rows)
         by, index, count = pick["by"], pick.get("index", 0), pick.get("count", 0)
         if by == "all":
@@ -200,7 +244,7 @@ class _CardExecution:
         except (DivisionByZero, InvalidOperation):
             self.without_baseline.add(derived["key"])
             return
-        self.sources[derived["key"]] = _Source({**evidence, "key": derived["key"]})
+        self.sources[derived["key"]] = Source({**evidence, "key": derived["key"]})
 
     def metric_label(self, ir: QueryIR, alias: str = "") -> str:
         spec = next((m for m in metric_specs(ir) if not alias or m.alias == alias), None)
@@ -212,7 +256,7 @@ class _CardExecution:
             return readable_name(f"{spec.alias} {query_tables(ir)[0] if spec.field_id == ROW_COUNT_FIELD else spec.field_id}")
         return readable_name(spec.alias)
 
-    def _ranges(self, source: _Source) -> list[tuple[DateRange, str]]:
+    def _ranges(self, source: Source) -> list[tuple[DateRange, str]]:
         assert source.ir is not None and source.query is not None
         labels = {(s["target"], s["lower"], s["upper"]): str(s["period"]["label"]) for s in source.query["dates"]} if self.rolling else {}
         found = query_date_ranges(source.ir, table_kinds(source.ir, self.kinds))[0]
@@ -220,10 +264,10 @@ class _CardExecution:
             (r, labels.get((r.target, r.lower, r.upper)) or (describe_range(r.start, r.end) if r.start and r.end else "")) for r in found
         ]
 
-    def _period_label(self, source: _Source, target: str) -> str:
+    def _period_label(self, source: Source, target: str) -> str:
         return next((label for r, label in self._ranges(source) if r.target == target), "")
 
-    def _column_label(self, source: _Source, column: str) -> str:
+    def _column_label(self, source: Source, column: str) -> str:
         ir = source.ir
         if isinstance(ir, ComparePeriodsQueryIR) and column in ("current_value", "previous_value"):
             name = self.metric_label(ir)
@@ -236,7 +280,7 @@ class _CardExecution:
             return readable_name(f"{column} of {ir.field_id}")
         return self.metric_label(ir, column) if ir is not None else readable_name(column)
 
-    def _row_label(self, source: _Source, row: int) -> str:
+    def row_label(self, source: Source, row: int) -> str:
         ir = source.ir
         if ir is None or len(source.rows) <= 1:
             return ""
@@ -266,7 +310,7 @@ class _CardExecution:
             rows = [self.pick_rows(first, ref["column"], ref["row"]) for ref in inputs]
             if not all(rows) or rows[0] == rows[1]:
                 return fallback
-            labels = [self._row_label(first, picked[0]) for picked in rows]
+            labels = [self.row_label(first, picked[0]) for picked in rows]
             name = "Change" if change and is_chronological(first.ir, self.kinds) else readable_name(operation)
             return name, f" {_PAIR_SIGNS[operation]} ".join(labels)
         earlier = self._period_label(last, "filters")
@@ -290,7 +334,7 @@ class _CardExecution:
             if derived is None:
                 label = self._column_label(source, str(column))
                 wanted = ", ".join(str(v) for v in figure["row"].get("labels", {}).values())
-                detail = self._row_label(source, row) if row is not None else wanted
+                detail = self.row_label(source, row) if row is not None else wanted
                 detail += {"max": ", the highest", "min": ", the lowest"}.get(figure["row"]["by"], "")
         shown = None if value is None else value * figure["factor"]
         missing = NO_BASELINE if figure["source"] in self.without_baseline else NO_DATA
@@ -346,21 +390,25 @@ class _CardExecution:
             if d.get("metric_id") in used
         }
 
-    def stale_data_note(self, business_timezone: str) -> list[str]:
-        if not self.rolling or not self.snapshot.get("created_at"):
+    def stale_data_note(self, data_ends: date | None) -> list[str]:
+        imported = self.imported_on()
+        asked = next((p for p in self.periods() if p["role"] == "current" and p["end"]), None)
+        if asked is None:
             return []
-        imported = business_date(as_moment(self.snapshot["created_at"]), business_timezone)
-        late = next((p for p in self.periods() if p["role"] == "current" and p["end"] and date.fromisoformat(p["end"]) > imported), None)
-        if late is None:
-            return []
-        return [f"The data was imported on {describe_range(imported, imported)}, so it may not cover all of {late['text'] or late['label']}."]
+        wanted, period = min(date.fromisoformat(asked["end"]), self.today), asked["text"] or asked["label"]
+        if data_ends and (wanted - data_ends).days > 1:
+            part = "" if asked["start"] and data_ends.isoformat() < asked["start"] else "all of "
+            return [f"The data ends on {describe_range(data_ends, data_ends)}, so it doesn't cover {part}{period}."]
+        if self.rolling and imported and wanted > imported:
+            return [f"The data was imported on {describe_range(imported, imported)}, so it may not cover all of {period}."]
+        return []
 
 
 def _canonical(value: Any) -> Any:
     return format(value, ".12g") if isinstance(value, float) else value
 
 
-def _result_hash(sources: dict[str, _Source]) -> str:
+def _result_hash(sources: dict[str, Source]) -> str:
     content = {
         key: [s.evidence["columns"], [[_canonical(v) for v in row] for row in s.rows], s.evidence["row_count"], s.evidence["truncated"]]
         for key, s in sources.items()
@@ -410,7 +458,10 @@ def card_markdown(result: dict[str, Any]) -> str:
 
     span = next((p["text"] for p in result["periods"] if p["role"] == "current"), "")
     parts = [line(result["headline"], span)] if result["headline"] else [span] if span else []
-    parts += ["\n".join(f"- {line(figure)}" for figure in result["figures"])] if result["figures"] else []
+    compared = (result.get("kpi") or {}).get("previous")
+    parts += [f"{result['kpi']['summary']} [{compared['evidence_id']}]"] if compared else []
+    figures = [figure for figure in result["figures"] if not figure.get("in_kpi")]
+    parts += ["\n".join(f"- {line(figure)}" for figure in figures)] if figures else []
     for table in result["tables"]:
         rows = [table["columns"], ["---"] * len(table["columns"]), *table["rows"]]
         lines = ["| " + " | ".join("" if cell is None else str(cell) for cell in row) + " |" for row in rows]
@@ -448,7 +499,7 @@ def execute_card(
     if snapshot.get("unavailable_tables"):
         missing = ", ".join(snapshot["unavailable_tables"])
         raise refused(f"this dataset is missing files for {missing} after a restore; re-import it on the Data page")
-    execution = _CardExecution(spec, snapshot, semantics or {})
+    execution = CardExecution(spec, snapshot, semantics or {}, engine, today, business_timezone)
     unfiltered: list[str] = []
     for query in spec["queries"]:
         requested = _on_calendar(query, today) if execution.rolling else parse_query_ir(query["ir"])
@@ -460,41 +511,30 @@ def execute_card(
         requested = replace(requested, filters=(*requested.filters, *applied))
         resolved = execution.rebind(requested)
         try:
-            result, sql = engine.run(
-                snapshot,
-                resolved,
-                str((semantics or {}).get("semantic_version_id") or ""),
-                MAX_QUERY_ROWS,
-                business_timezone=business_timezone,
-            )
+            execution.sources[query["key"]] = execution.query(query["key"], requested, resolved, query)
         except QueryValidationError as exc:
             raise refused(str(exc).rstrip(".")) from exc
-        evidence = query_evidence(
-            requested,
-            resolved,
-            result,
-            sql,
-            snapshot=snapshot,
-            semantics=semantics,
-            business_timezone=business_timezone,
-            max_rows=MAX_ROWS_TO_MODEL,
-            limit_requested="limit" in query["ir"],
-        )
-        execution.sources[query["key"]] = _Source({**evidence, "key": query["key"]}, resolved, query)
+        except DomainError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise refused(f"a query failed: {' '.join(str(exc).split())}"[:MAX_REASON_CHARS].rstrip(".")) from exc
     for derived in spec["derived"]:
         execution.derive(derived)
+    comparison = HeadlineKpi(execution)
+    kpi = comparison.build()
     charted = [execution.sources[key].evidence for key in spec["charts"]]
     definitions = execution.definitions()
     result_json = {
         "as_of": today.isoformat(),
         "semantic_version_id": str((semantics or {}).get("semantic_version_id") or ""),
         "headline": execution.figure(spec["headline"]) if spec["headline"] else None,
-        "figures": [execution.figure(item) for item in spec["figures"]],
+        "kpi": kpi,
+        "figures": [{**execution.figure(item), "in_kpi": comparison.tells(item)} for item in spec["figures"]],
         "charts": [asdict(chart) for chart in build_answer_charts(charted, {str(e["evidence_id"]) for e in charted})],
         "tables": [execution.table(key) for key in spec["tables"]],
         "periods": execution.periods(),
         "definitions": definitions,
-        "notes": [*execution.stale_data_note(business_timezone), *_definition_changes(previous_definitions or {}, definitions)],
+        "notes": [*execution.stale_data_note(comparison.data_ends), *_definition_changes(previous_definitions or {}, definitions)],
         "unfiltered": unfiltered,
         "evidence": [source.evidence for source in execution.sources.values()],
     }

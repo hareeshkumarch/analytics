@@ -1,14 +1,15 @@
 import tempfile
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
+from unittest.mock import patch
 
 import pyarrow as pa
 
 from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
-from app.application.services.card_executor import CardRun, execute_card
+from app.application.services.card_executor import CardRun, card_markdown, execute_card
 from app.application.services.card_spec import build_card_spec
 from app.bootstrap.container import build_container
 from app.domain.cards import CardSpec
@@ -71,8 +72,9 @@ class CardCase(unittest.TestCase):
         return spec
 
     def execute(self, spec: CardSpec, snapshot: dict[str, Any] | None = None, today: date = ASKED_ON, **options: Any) -> CardRun:
+        zone = options.pop("business_timezone", "UTC")
         return execute_card(
-            spec, snapshot or self.snapshot, options.pop("semantics", None), self.engine, today=today, business_timezone="UTC", **options
+            spec, snapshot or self.snapshot, options.pop("semantics", None), self.engine, today=today, business_timezone=zone, **options
         )
 
 
@@ -176,11 +178,14 @@ class TestCardFollowsTheCalendar(CardCase):
 
     def test_data_imported_before_the_period_ended_is_pointed_out(self) -> None:
         spec = self.spec("Net sales last month?", [NOVEMBER_V_OCTOBER], "**₹{0:current_value|0|,.0f}** {0}")
-        imported = {**self.snapshot, "created_at": "2026-12-22T05:00:00+00:00"}
+        imported = {**self.publish(orders(date(2026, 12, 22))), "created_at": "2026-12-22T05:00:00+00:00"}
         self.assertEqual(self.execute(spec, imported).result["notes"], [])
         self.assertEqual(
             self.execute(spec, imported, date(2027, 1, 4)).result["notes"],
             ["The data was imported on 22 Dec 2026, so it may not cover all of Dec 2026."],
+        )
+        self.assertEqual(
+            self.execute(spec, today=date(2027, 1, 4)).result["notes"], ["The data ends on 21 Dec 2026, so it doesn't cover all of Dec 2026."]
         )
 
 
@@ -275,6 +280,254 @@ class TestWhenACardCannotBeRepeated(CardCase):
         both = self.publish(table.append_column("net_amount", table["amount"]))
         changed = self.execute(self.card, both, semantics=semantics("net_amount"), previous_definitions=first.result["definitions"])
         self.assertEqual(changed.result["notes"], ["Net sales is now SUM(net_amount); it was SUM(amount)."])
+
+
+def sales_between(start: str, end: str | None = None, *filters: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    dates = [{"field_id": "order_date", "op": "gte", "value": start}, *([{"field_id": "order_date", "op": "lt", "value": end}] if end else [])]
+    return {
+        "operation": "aggregate",
+        "purpose": "Net sales",
+        "table_id": "orders",
+        "metrics": [NET_SALES],
+        "filters": [*dates, *filters],
+        **changes,
+    }
+
+
+def table_of(rows: list[tuple[str, int]], **columns: list[str]) -> pa.Table:
+    days, amounts = [date.fromisoformat(day) for day, _ in rows], [Decimal(amount) for _, amount in rows]
+    return pa.table({"order_date": pa.array(days, pa.date32()), "amount": pa.array(amounts, pa.decimal128(18, 2)), **columns})
+
+
+class TestNumberCards(CardCase):
+    SALES = "**₹{0:net_sales|0|,.0f}** {0}"
+
+    def number(self, query: dict[str, Any], question: str = "Net sales?", markdown: str = SALES, **options: Any) -> dict[str, Any]:
+        self.card = self.spec(question, [query] if isinstance(query, dict) else query, markdown)
+        self.result = self.execute(self.card, **options).result
+        kpi: dict[str, Any] = self.result["kpi"]
+        return kpi
+
+    def told(self, kpi: dict[str, Any]) -> tuple[Any, ...]:
+        change = kpi["change"] or {}
+        return kpi["period"], (kpi["previous"] or {}).get("period"), change.get("direction"), change.get("text"), change.get("tone")
+
+    def test_month_to_date_is_set_against_the_same_days_of_the_month_before(self) -> None:
+        self.snapshot = self.publish(orders(date(2026, 12, 20)))
+        kpi = self.number(sales_between("2026-12-01", "2026-12-21"), "Net sales this month so far?", today=date(2026, 12, 20))
+        self.assertEqual(self.told(kpi), ("1–20 Dec 2026", "1–20 Nov 2026", "up", "1.1%", "good"))
+        self.assertEqual((kpi["text"], kpi["previous"]["text"], kpi["change"]["difference"], kpi["so_far"]), ("₹3,680", "₹3,640", "+₹40", True))
+        self.assertEqual(kpi["summary"], "Up 1.1% from ₹3,640, 1–20 Dec 2026 so far compared with 1–20 Nov 2026.")
+        trend = kpi["trend"]
+        self.assertEqual((trend["grain"], len(trend["points"]), trend["points"][0]["label"]), ("month", 12, "Jan 2026"))
+        self.assertEqual([p["label"] for p in trend["points"] if p["current"]], ["Dec 2026"])
+        self.assertEqual((trend["points"][-1]["text"], trend["points"][-1]["partial"], trend["points"][-2]["partial"]), ("₹3,680", True, False))
+        evidence = {item["evidence_id"]: item for item in self.result["evidence"]}
+        previous, history = evidence[kpi["previous"]["evidence_id"]], evidence[trend["evidence_id"]]
+        self.assertEqual((previous["rows"], previous["purpose"]), ([[3640]], "Net sales, 1–20 Nov 2026"))
+        self.assertEqual((len(history["rows"]), history["truncated"]), (12, False))
+
+    def test_the_whole_month_is_compared_only_when_it_is_over(self) -> None:
+        december = sales_between("2026-12-01", "2027-01-01")
+        self.snapshot = self.publish(orders(date(2026, 12, 22)))
+        self.assertEqual(self.told(self.number(december))[:2], ("1–22 Dec 2026", "1–22 Nov 2026"))
+        self.assertEqual(self.told(self.number(sales_between("2026-11-01", "2026-12-01")))[:2], ("Nov 2026", "Oct 2026"))
+        planned = self.publish(orders(date(2026, 12, 31)))
+        self.assertEqual(self.told(self.execute(self.spec("Net sales?", [december], self.SALES), planned).result["kpi"])[:2], ("Dec 2026", "Nov 2026"))
+
+    def test_leap_days_and_long_spans_are_compared_in_step(self) -> None:
+        cases = [
+            (sales_between("2026-02-01", "2026-03-01"), "Feb 2026", "Jan 2026", "month", 12),
+            (sales_between("2026-01-01"), "1 Jan – 22 Dec 2026", "1 Jan – 22 Dec 2025", "month", 24),
+            (sales_between("2026-07-01", "2026-10-01"), "Q3 2026", "Q2 2026", "quarter", 7),
+            (sales_between("2026-12-14", "2026-12-21"), "14–20 Dec 2026", "7–13 Dec 2026", "week", 12),
+            (sales_between("2026-11-23", "2026-12-23"), "23 Nov – 22 Dec 2026", "24 Oct – 22 Nov 2026", "day", 60),
+            (sales_between("2026-09-24", "2026-12-23"), "24 Sep – 22 Dec 2026", "26 Jun – 23 Sep 2026", "week", 27),
+        ]
+        self.snapshot = self.publish(orders(date(2026, 12, 22)))
+        questions = ["in February 2026", "this year", "last quarter", "last week", "in the last 30 days", "in the last 90 days"]
+        for question, (query, now, then, grain, points) in zip(questions, cases):
+            with self.subTest(question):
+                kpi = self.number(query, f"Net sales {question}?")
+                self.assertEqual(self.told(kpi)[:2], (now, then))
+                self.assertEqual((kpi["trend"]["grain"], len(kpi["trend"]["points"])), (grain, points))
+
+    def test_days_without_rows_only_count_as_missing_data_when_that_is_unusual(self) -> None:
+        december = sales_between("2026-12-01", "2027-01-01")
+        self.assertEqual(self.told(self.number(december))[:2], ("1–21 Dec 2026", "1–21 Nov 2026"))
+        stopped = self.publish(orders(date(2026, 12, 10)))
+        run = self.execute(self.card, stopped).result
+        self.assertEqual(self.told(run["kpi"])[:2], ("1–10 Dec 2026", "1–10 Nov 2026"))
+        self.assertEqual(run["notes"], ["The data ends on 10 Dec 2026, so it doesn't cover all of Dec 2026."])
+        rare = table_of([(day, 10) for day in ("2026-08-03", "2026-09-21", "2026-10-12", "2026-11-05", "2026-11-19", "2026-12-04")])
+        run = self.execute(self.card, self.publish(rare)).result
+        self.assertEqual(self.told(run["kpi"])[:4], ("1–22 Dec 2026", "1–22 Nov 2026", "down", "50%"))
+        self.assertEqual(run["notes"], [])
+
+    def test_data_that_stopped_before_the_period_gives_no_comparison(self) -> None:
+        self.number(sales_between("2026-11-01", "2026-12-01"), "Net sales last month?")
+        later = self.execute(self.card, today=date(2027, 2, 3)).result
+        self.assertIsNone(later["kpi"])
+        self.assertEqual(later["notes"], ["The data ends on 21 Dec 2026, so it doesn't cover Jan 2027."])
+
+    def test_a_rise_in_refunds_is_bad_news(self) -> None:
+        rows = [("2026-11-03", 10), ("2026-11-04", 90), ("2026-12-03", 30), ("2026-12-04", 95)]
+        self.snapshot = self.publish(table_of(rows, status=pa.array(["refunded", "paid"] * 2)))
+        december = sales_between("2026-12-01", "2027-01-01")
+        self.assertEqual(self.told(self.number(december))[2:], ("up", "25%", "good"))
+        refunded = sales_between("2026-12-01", "2027-01-01", {"field_id": "status", "op": "eq", "value": "refunded"})
+        kpi = self.number(refunded)
+        self.assertEqual((kpi["polarity"], self.told(kpi)[2:]), ("lower_is_better", ("up", "200%", "bad")))
+        heads = {**december, "metrics": [{"alias": "visits_logged", "func": "count", "field_id": "*"}]}
+        self.assertEqual(self.told(self.number(heads, markdown="**{0:visits_logged|0|,.0f}** {0}"))[2:], ("flat", "", "neutral"))
+
+    def test_what_people_said_about_a_metric_decides_its_colour(self) -> None:
+        def semantics(**changes: Any) -> dict[str, Any]:
+            metric = {"metric_id": "net", "display_name": "Net sales", "func": "sum", "field_id": "amount", "grain": "orders", **changes}
+            return {"approved": True, "semantic_version_id": "sem_1", "metrics": [metric]}
+
+        self.number(sales_between("2026-12-01", "2027-01-01"))
+        for polarity, tone in ((None, "good"), ("lower_is_better", "bad"), ("neutral", "neutral")):
+            kpi = self.execute(self.card, semantics=semantics(**({"polarity": polarity} if polarity else {}))).result["kpi"]
+            self.assertEqual((kpi["polarity"], kpi["change"]["tone"]), (polarity or "higher_is_better", tone))
+
+    def test_nothing_before_is_new_and_a_small_or_negative_start_has_no_percentage(self) -> None:
+        cases = [
+            ([], [50], "new", "", "New, up from ₹0"),
+            ([0], [0], "flat", "", "About the same as ₹0"),
+            ([1], [500], "up", "₹499", "Up ₹499 from ₹1"),
+            ([-40], [60], "up", "₹100", "Up ₹100 from -₹40"),
+            ([1000], [1000], "flat", "", "About the same as ₹1,000"),
+            ([100000], [100030], "flat", "", "About the same as ₹100,000"),
+        ]
+        for before, now, direction, text, summary in cases:
+            rows = [*(("2026-11-05", amount) for amount in before), *(("2026-12-05", amount) for amount in now)]
+            history = [("2026-09-01", 1), ("2026-10-01", 1)]
+            self.snapshot = self.publish(table_of([*history, *rows]))
+            with self.subTest(summary):
+                kpi = self.number(sales_between("2026-12-01", "2026-12-23"))
+                self.assertEqual((kpi["change"]["direction"], kpi["change"]["text"]), (direction, text))
+                self.assertTrue(kpi["summary"].startswith(f"{summary}, "), kpi["summary"])
+
+    def test_a_share_moves_in_points(self) -> None:
+        rate = {"alias": "conversion_rate", "func": "avg", "field_id": "amount"}
+        for before, now, expected in ((4, 6, ("up", "2.0 pts", "good")), (0, 3, ("up", "3.0 pts", "good")), (5, 5, ("flat", "", "neutral"))):
+            self.snapshot = self.publish(table_of([("2026-10-05", 1), ("2026-11-05", before), ("2026-12-05", now)]))
+            query = sales_between("2026-12-01", "2026-12-23", metrics=[rate])
+            kpi = self.number(query, markdown="**{0:conversion_rate|0|.1f}%** {0}")
+            self.assertEqual(self.told(kpi)[2:], expected)
+
+    def test_a_comparison_the_answer_made_is_kept(self) -> None:
+        kpi = self.number(NOVEMBER_V_OCTOBER, markdown="**₹{0:current_value|0|,.0f}** {0}")
+        self.assertEqual((self.told(kpi)[:4], kpi["compare"], kpi["answer_compared"]), (("Nov 2026", "Oct 2026", "down", "2.2%"), "answer", True))
+        self.assertEqual(kpi["previous"]["evidence_id"], self.result["headline"]["evidence_id"])
+        self.assertEqual([item["key"] for item in self.result["evidence"]], ["q1", "kpi_trend"])
+        year = {**NOVEMBER_V_OCTOBER, "previous_start": "2025-11-01", "previous_end": "2025-11-30", "purpose": "Against November 2025"}
+        self.assertEqual(self.told(self.number(year, markdown="**₹{0:current_value|0|,.0f}** {0}"))[1], "Nov 2025")
+
+    def test_an_unfinished_month_against_a_whole_one_is_put_right_or_pointed_out(self) -> None:
+        dates = {"current_start": "2026-12-01", "current_end": "2026-12-31", "previous_start": "2026-11-01", "previous_end": "2026-11-30"}
+        december = {**NOVEMBER_V_OCTOBER, **dates, "purpose": "This month against last month"}
+        kpi = self.number(december, markdown="**₹{0:current_value|0|,.0f}** {0}")
+        self.assertEqual((self.told(kpi)[:4], kpi["note"]), (("1–21 Dec 2026", "1–21 Nov 2026", "up", "1.1%"), None))
+        kpi = self.number([december, CHANGE], markdown="**₹{0:current_value|0|,.0f}** {0}, {1:result|0|+.1f}% {1} from ₹{0:previous_value|0|,.0f} {0}")
+        self.assertEqual([(f["text"], f["in_kpi"]) for f in self.result["figures"]], [("-29.2%", True), ("₹5,460", False)])
+        kpi = self.number([december, CHANGE], markdown="Sales moved **{1:result|0|.1f}%** {1}")
+        self.assertEqual(self.told(kpi), ("1–21 Dec 2026", "Nov 2026", "down", "29.2%", "neutral"))
+        self.assertEqual((kpi["note"], kpi["is_change"], kpi["text"]), ("This compares 21 days with 30.", True, "₹3,864"))
+
+    def test_a_headline_that_is_a_change_keeps_the_figures_behind_it(self) -> None:
+        monthly = {"operation": "trend", "purpose": "Net sales by month", "table_id": "orders", "date_field": "order_date", "metric": NET_SALES}
+        for calls, markdown in (
+            ([NOVEMBER_V_OCTOBER, CHANGE], "Sales fell **{1:result|0|.1f}%** {1} to ₹{0:current_value|0|,.0f} {0}"),
+            ([{**monthly, "grain": "month", "limit": 24}], "Sales fell **{0:growth|22|.1%}** {0} in November"),
+        ):
+            kpi = self.number(calls, markdown=markdown)
+            self.assertEqual((self.told(kpi), kpi["is_change"]), (("Nov 2026", "Oct 2026", "down", "2.2%", "bad"), True))
+            self.assertEqual((kpi["text"], kpi["previous"]["text"]), ("₹5,460", "₹5,580"))
+
+    def test_figures_the_comparison_shows_are_marked(self) -> None:
+        written = "**₹{0:current_value|0|,.0f}** {0}, {1:result|0|+.1f}% {1} from ₹{0:previous_value|0|,.0f} {0}"
+        self.number([NOVEMBER_V_OCTOBER, CHANGE], markdown=written)
+        self.assertEqual([(f["text"], f["in_kpi"]) for f in self.result["figures"]], [("-2.2%", True), ("₹5,580", True)])
+        self.assertNotIn("Change", card_markdown(self.result))
+        a_year_before = self.execute({**self.card, "compare": {"mode": "previous_year"}}).result
+        self.assertEqual([f["in_kpi"] for f in a_year_before["figures"]], [False, False])
+        self.assertIn("- Change, vs Oct 2026: **-2.2%**", card_markdown(a_year_before))
+        self.number([NOVEMBER_V_OCTOBER, CHANGE], markdown="Sales fell **{1:result|0|.1f}%** {1} to ₹{0:current_value|0|,.0f} {0}")
+        self.assertEqual([(f["text"], f["in_kpi"]) for f in self.result["figures"]], [("₹5,460", True)])
+
+    def test_one_group_and_a_sum_of_groups_compare_with_themselves(self) -> None:
+        by_region = sales_between("2026-11-01", "2026-12-01", group_by=["region"])
+        kpi = self.number(by_region, markdown="The south sold **₹{0:net_sales|1|,.0f}** {0}")
+        self.assertEqual((kpi["label"], kpi["text"], kpi["previous"]["text"]), ("Net sales, south", "₹2,130", "₹2,170"))
+        total = {"operation": "sum", "purpose": "All regions", "values": [{"evidence_id": 0, "row": row, "column": "net_sales"} for row in (0, 1)]}
+        kpi = self.number([by_region, total], markdown="Sales total **₹{1:result|0|,.0f}** {1}")
+        self.assertEqual((kpi["text"], kpi["previous"]["text"]), ("₹5,460", "₹5,580"))
+
+    def test_another_comparison_can_be_chosen(self) -> None:
+        self.number(sales_between("2026-11-01", "2026-12-01"))
+        for compare, then in (
+            ({"mode": "previous_year"}, "Nov 2025"),
+            ({"mode": "previous_period"}, "Oct 2026"),
+            ({"mode": "answer"}, "Oct 2026"),
+            ({"mode": "baseline", "start": "2026-04-01", "end": "2026-04-30"}, "Apr 2026"),
+        ):
+            kpi = self.execute({**self.card, "compare": compare}).result["kpi"]
+            self.assertEqual(kpi["previous"]["period"], then)
+            self.assertIsNone(kpi["note"])
+        launch_week = self.execute({**self.card, "compare": {"mode": "baseline", "start": "2026-04-06", "end": "2026-04-12"}}).result["kpi"]
+        self.assertEqual((launch_week["note"], launch_week["change"]["tone"]), ("This compares 30 days with 7.", "neutral"))
+        alone = self.execute({**self.card, "compare": {"mode": "none"}}).result["kpi"]
+        self.assertEqual((alone["previous"], alone["change"], alone["summary"], len(alone["trend"]["points"])), (None, None, "", 12))
+
+    def test_dates_the_data_does_not_reach_are_not_compared(self) -> None:
+        self.snapshot = self.publish(orders(date(2026, 12, 22)).filter(pa.compute.field("order_date") >= date(2026, 11, 10)))
+        kpi = self.number(sales_between("2026-12-01", "2026-12-23"))
+        self.assertEqual((kpi["change"], kpi["trend"]), (None, None))
+        self.assertEqual(kpi["note"], "The data starts on 10 Nov 2026, too late to compare with 1–22 Nov 2026.")
+        ahead = self.execute({**self.card, "compare": {"mode": "baseline", "start": "2027-01-01", "end": "2027-01-31"}}).result["kpi"]
+        self.assertEqual(ahead["note"], "The data ends on 22 Dec 2026, before the end of Jan 2027.")
+
+    def test_figures_without_one_metric_and_one_period_have_no_comparison(self) -> None:
+        everything = {**sales_between("2026-12-01"), "filters": []}
+        self.assertIsNone(self.number(everything))
+        by_region = sales_between("2026-11-01", "2026-12-01", group_by=["region"])
+        self.assertIsNone(self.number(by_region, markdown="There are **2** regions {0}"))
+        monthly = {"operation": "trend", "purpose": "By month", "table_id": "orders", "date_field": "order_date", "metric": NET_SALES, "limit": 10}
+        self.assertIsNone(self.number(monthly, markdown="October 2026 was best at **₹{0:net_sales|7|,.0f}** {0}"))
+
+    def test_a_page_filter_narrows_the_comparison_too(self) -> None:
+        self.number(sales_between("2026-11-01", "2026-12-01"))
+        north = [FilterPredicate("region", FilterOperator.EQ, "north")]
+        kpi = self.execute(self.card, extra_filters=north).result["kpi"]
+        self.assertEqual((kpi["text"], kpi["previous"]["text"], kpi["trend"]["points"][-1]["text"]), ("₹3,330", "₹3,410", "₹3,330"))
+
+    def test_a_failed_comparison_leaves_the_card_standing(self) -> None:
+        self.number(sales_between("2026-11-01", "2026-12-01"))
+        run = self.engine.run
+
+        def broken(snapshot: dict[str, Any], ir: Any, *args: Any, **options: Any) -> Any:
+            if ir.purpose != "Net sales":
+                raise RuntimeError("out of memory")
+            return run(snapshot, ir, *args, **options)
+
+        with patch.object(self.engine, "run", broken), self.assertLogs("app.application.services.card_kpi", "ERROR"):
+            result = self.execute(self.card).result
+        self.assertEqual((result["headline"]["text"], result["kpi"]), ("₹5,460", None))
+
+    def test_days_are_counted_in_the_business_time_zone(self) -> None:
+        zone = "Pacific/Kiritimati"
+        sold = [(datetime(2026, month, 1, hour, tzinfo=timezone.utc) - timedelta(days=1), month) for month in range(8, 13) for hour in (9, 11, 23)]
+        columns = {
+            "order_date": pa.array([moment for moment, _ in sold], pa.timestamp("us", tz="UTC")),
+            "amount": pa.array([Decimal(month) for _, month in sold], pa.decimal128(18, 2)),
+        }
+        self.snapshot = self.publish(pa.table(columns))
+        card = self.spec("Net sales?", [sales_between("2026-11-01", "2026-12-01")], self.SALES, business_timezone=zone)
+        kpi = self.execute(card, today=date(2026, 12, 1), business_timezone=zone).result["kpi"]
+        self.assertEqual((kpi["text"], kpi["previous"]["text"]), ("₹34", "₹31"))
+        self.assertEqual([p["text"] for p in kpi["trend"]["points"]], ["₹25", "₹28", "₹31", "₹34"])
 
 
 class TestExtraFilters(CardCase):

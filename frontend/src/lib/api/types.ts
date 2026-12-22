@@ -20,7 +20,10 @@ export type UpdatePinRequest = Schemas["UpdatePinRequest"];
 export type UpdateRoutingRequest = Schemas["UpdateRoutingRequest"];
 export type UpdateWorkspaceSettingsRequest = Schemas["UpdateWorkspaceSettingsRequest"];
 
+export type CardCompareIn = Schemas["CardCompareIn"];
 export type CardFigureOut = Schemas["CardFigureOut"];
+export type CardKpiOut = Schemas["CardKpiOut"];
+export type CardKpiTrendOut = Schemas["CardKpiTrendOut"];
 export type CardResultOut = Schemas["CardResultOut"];
 export type CardTableOut = Schemas["CardTableOut"];
 export type ChartOut = Schemas["ChartOut"];

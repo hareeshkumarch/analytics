@@ -13,6 +13,7 @@ Each metric in a semantic version (`definitions_json.metrics[]`) has:
 | `grain` | The table the metric is computed over. |
 | `func`, `field_id` | The aggregate: `sum`, `avg`, `min`, `max`, `count`, `count_distinct`, over a column, or `count` over `*` for a row count. Older definitions only have `expression`; it is parsed (`SUM(col)`, `COUNT(DISTINCT col)`, `COUNT(*)`). |
 | `filters` | Built-in conditions, AND-joined, in the query IR's filter shape (`field_id`, `op`, `value`). For example net sales = `sum(amount)` where `status = paid`. |
+| `polarity` | Whether a rise is good news: `higher_is_better`, `lower_is_better` or `neutral`. Stored when someone sets it under "If it goes up" on the Data page; until then it is read from the name, the table and the filters (`app/domain/polarity.py`). |
 | `expression` | Readable form shown in the Data page, e.g. `SUM(amount_inr) WHERE status = 'paid'`. |
 
 ## How queries use them
@@ -26,7 +27,7 @@ Each metric in a semantic version (`definitions_json.metrics[]`) has:
 
 ## Editing
 
-`PATCH /api/v1/workspaces/{ws}/semantics/{snapshot_id}` accepts, besides renames and removals, `add_metrics[]`: name, table, func, column (or `*` for counting rows), up to 5 filters, unit and currency. Each new metric is compiled against the snapshot's schema before it is saved, so an unknown column, a sum of text or a bad filter is refused with a message. Any edit makes a new, unapproved version, as before.
+`PATCH /api/v1/workspaces/{ws}/semantics/{snapshot_id}` accepts, besides renames and removals, `add_metrics[]`: name, table, func, column (or `*` for counting rows), up to 5 filters, unit, currency and polarity. Each new metric is compiled against the snapshot's schema before it is saved, so an unknown column, a sum of text or a bad filter is refused with a message. Any edit makes a new, unapproved version, as before.
 
 ## Re-import
 

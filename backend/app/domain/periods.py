@@ -30,6 +30,30 @@ def unit_start(day: date, unit: str) -> date:
     return day
 
 
+def shift_range(start: date, end: date, unit: str, count: int, *, finished: bool) -> tuple[date, date]:
+    """The same range `count` units earlier. Whole months stay whole; an unfinished one keeps its number of days."""
+    following = end + timedelta(days=1)
+    if finished and unit in MONTHS_IN and following.day == 1:
+        moved = shift_units(following, unit, -count) - timedelta(days=1)
+    else:
+        moved = shift_units(end, unit, -count)
+    return shift_units(start, unit, -count), moved
+
+
+def year_earlier(start: date, end: date, unit: str, *, finished: bool) -> tuple[date, date]:
+    if unit == "week":
+        return shift_range(start, end, "week", UNITS_IN_YEAR["week"], finished=finished)
+    return shift_range(start, end, "year", 1, finished=finished)
+
+
+def range_step(start: date, end: date) -> tuple[str, int]:
+    """How far apart such ranges follow each other: 3 months for 1 Jan – 31 Mar and for 1 Jan – 15 Mar, 10 days for 5–14 May."""
+    days = (end - start).days + 1
+    if start.day == 1 and days > 1:
+        return "month", (end.year - start.year) * 12 + end.month - start.month + 1
+    return ("week", days // 7) if days % 7 == 0 and start.weekday() == 0 else ("day", days)
+
+
 def describe_range(start: date, end: date) -> str:
     months = (end.year - start.year) * 12 + end.month - start.month + 1
     if start.day == 1 and end == shift_months(start, months) - timedelta(days=1):
@@ -45,6 +69,12 @@ def describe_range(start: date, end: date) -> str:
     if months == 1:
         return f"{start.day}–{last}"
     return f"{start.day} {start:%b} – {last}" if start.year == end.year else f"{start.day} {start:%b %Y} – {last}"
+
+
+def describe_unit(day: date, unit: str) -> str:
+    if unit == "week":
+        return f"week of {describe_range(day, day)}"
+    return describe_range(day, shift_units(day, unit, 1) - timedelta(days=1))
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +112,12 @@ class RelativePeriod:
 
     def back(self, unit: str, count: int, label: str) -> "RelativePeriod":
         return RelativePeriod(label, self.start.back(unit, count), self.end.back(unit, count))
+
+    @property
+    def step(self) -> tuple[str, int] | None:
+        unit, last = self.start.unit, self.end.offset if self.end.unit == self.start.unit else 0
+        count = last - self.start.offset + (1 if unit == "day" or self.start.edge == "start" else 0)
+        return (unit, count) if count > 0 and self.end.unit in (unit, "day") else None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

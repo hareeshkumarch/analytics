@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { columnCurrency, columnTitle, dateUnit, fillMissingDays, niceTicks, parseIsoDate, periodUnit, tickDomain } from "./chart";
+import { columnCurrency, columnTitle, dateUnit, fillMissingDays, niceTicks, parseIsoDate, periodUnit, sparklineDomain, tickDomain } from "./chart";
 
 describe("niceTicks", () => {
   it("steps in round numbers from zero", () => {
@@ -17,6 +17,19 @@ describe("niceTicks", () => {
   it("leaves room above the tallest mark", () => {
     expect(tickDomain([0, 1000, 2000, 3000], [3000])).toEqual([0, 3180]);
     expect(tickDomain([0, 10, 20, 30, 40], [33])).toEqual([0, 40]);
+  });
+});
+
+describe("sparklineDomain", () => {
+  it("fills the height with a real move and keeps a small one small", () => {
+    expect(sparklineDomain([50, 100])).toEqual([50, 100]);
+    expect(sparklineDomain([98, 100])).toEqual([86.5, 111.5]);
+    expect(sparklineDomain([-100, -98])).toEqual([-111.5, -86.5]);
+  });
+
+  it("still has a height when nothing moves", () => {
+    expect(sparklineDomain([80, 80])).toEqual([70, 90]);
+    expect(sparklineDomain([0, 0])).toEqual([-0.5, 0.5]);
   });
 });
 

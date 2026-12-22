@@ -820,6 +820,32 @@ export interface components {
             /** Expected Version */
             expected_version: number;
         };
+        /** CardCompareIn */
+        CardCompareIn: {
+            /** End */
+            end?: string | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "answer" | "previous_period" | "previous_year" | "baseline" | "none";
+            /** Start */
+            start?: string | null;
+        };
+        /** CardCompareOut */
+        CardCompareOut: {
+            /** End */
+            end?: string | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "answer" | "previous_period" | "previous_year" | "baseline" | "none";
+            /** Start */
+            start?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** CardDatesOut */
         CardDatesOut: {
             /** Can Roll */
@@ -840,6 +866,11 @@ export interface components {
             detail: string;
             /** Evidence Id */
             evidence_id: string | null;
+            /**
+             * In Kpi
+             * @default false
+             */
+            in_kpi?: boolean;
             /** Label */
             label: string;
             /** Percent */
@@ -851,10 +882,116 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** CardKpiChangeOut */
+        CardKpiChangeOut: {
+            /** Difference */
+            difference: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "up" | "down" | "flat" | "new";
+            /** Text */
+            text: string;
+            /**
+             * Tone
+             * @enum {string}
+             */
+            tone: "good" | "bad" | "neutral";
+        } & {
+            [key: string]: unknown;
+        };
+        /** CardKpiOut */
+        CardKpiOut: {
+            /** Answer Compared */
+            answer_compared: boolean;
+            change: components["schemas"]["CardKpiChangeOut"] | null;
+            /**
+             * Compare
+             * @enum {string}
+             */
+            compare: "answer" | "previous_period" | "previous_year" | "baseline" | "none";
+            /** End */
+            end: string;
+            /** Evidence Id */
+            evidence_id: string | null;
+            /** Is Change */
+            is_change: boolean;
+            /** Label */
+            label: string;
+            /** Note */
+            note: string | null;
+            /** Period */
+            period: string;
+            /**
+             * Polarity
+             * @enum {string}
+             */
+            polarity: "higher_is_better" | "lower_is_better" | "neutral";
+            previous: components["schemas"]["CardKpiPreviousOut"] | null;
+            /** So Far */
+            so_far: boolean;
+            /** Start */
+            start: string;
+            /** Summary */
+            summary: string;
+            /** Text */
+            text: string | null;
+            trend: components["schemas"]["CardKpiTrendOut"] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** CardKpiPointOut */
+        CardKpiPointOut: {
+            /** Current */
+            current: boolean;
+            /** Label */
+            label: string;
+            /** Partial */
+            partial: boolean;
+            /** Start */
+            start: string;
+            /** Text */
+            text: string | null;
+            /** Value */
+            value: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** CardKpiPreviousOut */
+        CardKpiPreviousOut: {
+            /** End */
+            end: string;
+            /** Evidence Id */
+            evidence_id: string | null;
+            /** Period */
+            period: string;
+            /** Start */
+            start: string;
+            /** Text */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** CardKpiTrendOut */
+        CardKpiTrendOut: {
+            /** Evidence Id */
+            evidence_id: string;
+            /**
+             * Grain
+             * @enum {string}
+             */
+            grain: "day" | "week" | "month" | "quarter" | "year";
+            /** Points */
+            points: components["schemas"]["CardKpiPointOut"][];
+        } & {
+            [key: string]: unknown;
+        };
         /** CardOut */
         CardOut: {
             /** Card Id */
             card_id: string;
+            compare?: components["schemas"]["CardCompareOut"] | null;
             dates?: components["schemas"]["CardDatesOut"] | null;
             /** Error */
             error?: string | null;
@@ -902,6 +1039,7 @@ export interface components {
             /** Figures */
             figures: components["schemas"]["CardFigureOut"][];
             headline: components["schemas"]["CardFigureOut"] | null;
+            kpi?: components["schemas"]["CardKpiOut"] | null;
             /** Notes */
             notes: string[];
             /** Periods */
@@ -1202,6 +1340,8 @@ export interface components {
             display_name: string;
             /** Metric Id */
             metric_id: string;
+            /** Polarity */
+            polarity?: ("higher_is_better" | "lower_is_better" | "neutral") | null;
             /** Unit */
             unit?: string | null;
         };
@@ -1320,6 +1460,8 @@ export interface components {
              * @enum {string}
              */
             func: "sum" | "avg" | "min" | "max" | "count" | "count_distinct";
+            /** Polarity */
+            polarity?: ("higher_is_better" | "lower_is_better" | "neutral") | null;
             /** Table */
             table: string;
             /** Unit */
@@ -1835,11 +1977,9 @@ export interface components {
         };
         /** UpdateCardRequest */
         UpdateCardRequest: {
-            /**
-             * Dates
-             * @enum {string}
-             */
-            dates: "rolling" | "fixed";
+            compare?: components["schemas"]["CardCompareIn"] | null;
+            /** Dates */
+            dates?: ("rolling" | "fixed") | null;
         };
         /** UpdatePinRequest */
         UpdatePinRequest: {

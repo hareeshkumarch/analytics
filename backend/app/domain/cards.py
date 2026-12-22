@@ -3,6 +3,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 from app.domain.column_types import ColumnKind
 
 DatesMode = Literal["rolling", "fixed", "none"]
+CompareMode = Literal["answer", "previous_period", "previous_year", "baseline", "none"]
 
 
 class RowPick(TypedDict):
@@ -49,6 +50,12 @@ class CardDates(TypedDict):
     can_roll: bool
 
 
+class CardCompare(TypedDict):
+    mode: CompareMode
+    start: NotRequired[str]
+    end: NotRequired[str]
+
+
 class CardSpec(TypedDict):
     run_id: str
     queries: list[CardQuery]
@@ -59,3 +66,4 @@ class CardSpec(TypedDict):
     tables: list[str]
     columns: dict[str, dict[str, ColumnKind]]
     dates: CardDates
+    compare: NotRequired[CardCompare]

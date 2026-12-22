@@ -112,8 +112,8 @@ test("data definitions can be filtered and edited, preview cells open modal, and
     version: 1,
     approved: false,
     metrics: [
-      { metric_id: "m_rev", display_name: "Gross Revenue", expression: "SUM(amount)", grain: "orders", unit: "USD", currency: "USD" },
-      { metric_id: "m_cnt", display_name: "Order Count", expression: "COUNT(*)", grain: "orders", unit: "orders", currency: null },
+      { metric_id: "m_rev", display_name: "Gross Revenue", expression: "SUM(amount)", grain: "orders", unit: "USD", currency: "USD", polarity: "higher_is_better" },
+      { metric_id: "m_cnt", display_name: "Order Count", expression: "COUNT(*)", grain: "orders", unit: "orders", currency: null, polarity: "higher_is_better" },
     ],
   };
 
@@ -131,7 +131,7 @@ test("data definitions can be filtered and edited, preview cells open modal, and
         version: 2,
         metrics: semantics.metrics.map((m) => {
           const edit = (body.metrics ?? []).find((e: { metric_id: string }) => e.metric_id === m.metric_id);
-          return edit ? { ...m, display_name: edit.display_name, unit: edit.unit, currency: edit.currency } : m;
+          return edit ? { ...m, display_name: edit.display_name, unit: edit.unit, currency: edit.currency, polarity: edit.polarity ?? m.polarity } : m;
         }),
       };
       return route.fulfill({ json: semantics });
@@ -157,8 +157,11 @@ test("data definitions can be filtered and edited, preview cells open modal, and
 
   await page.getByRole("button", { name: "Edit definitions" }).click();
   await page.getByLabel("Metric name for Gross Revenue").fill("Net Revenue");
+  await page.getByRole("radiogroup", { name: "If Order Count goes up" }).getByRole("radio", { name: "Neither" }).click();
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Net Revenue")).toBeVisible();
+  await expect(page.getByRole("row", { name: /Order Count/ }).getByRole("cell", { name: "Neither" })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Net Revenue/ }).getByRole("cell", { name: "Good" })).toBeVisible();
 
   await page.getByRole("tab", { name: "Your data" }).click();
   await page.getByRole("button", { name: /stripe/ }).click();

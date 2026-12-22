@@ -1245,6 +1245,8 @@ class PgSnapshotRepository:
                                 updated["unit"] = edit["unit"]
                             if "currency" in edit:
                                 updated["currency"] = edit["currency"]
+                            if edit.get("polarity"):
+                                updated["polarity"] = edit["polarity"]
                         next_metrics.append(updated)
                     next_metrics.extend(dict(m) for m in add_metrics or ())
                     next_version = current.version + 1

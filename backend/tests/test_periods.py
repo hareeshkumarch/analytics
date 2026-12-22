@@ -6,9 +6,12 @@ from app.domain.periods import (
     describe_range,
     match_comparison,
     match_period,
+    range_step,
     read_date_wording,
     shift_months,
+    shift_range,
     unit_start,
+    year_earlier,
 )
 from app.domain.query_dates import query_date_ranges, with_date_range
 from app.domain.query_ir import parse_query_ir
@@ -48,6 +51,57 @@ class TestCalendarSteps(unittest.TestCase):
         }
         for (start, end), text in cases.items():
             self.assertEqual(describe_range(date.fromisoformat(start), date.fromisoformat(end)), text)
+
+
+class TestEarlierRanges(unittest.TestCase):
+    def assert_moved(self, moved: tuple[date, date], start: str, end: str) -> None:
+        self.assertEqual(moved, (date.fromisoformat(start), date.fromisoformat(end)))
+
+    def test_whole_months_stay_whole(self) -> None:
+        self.assert_moved(shift_range(date(2026, 11, 1), date(2026, 11, 30), "month", 1, finished=True), "2026-10-01", "2026-10-31")
+        self.assert_moved(shift_range(date(2028, 3, 1), date(2028, 3, 31), "month", 1, finished=True), "2028-02-01", "2028-02-29")
+        self.assert_moved(shift_range(date(2026, 7, 1), date(2026, 9, 30), "quarter", 1, finished=True), "2026-04-01", "2026-06-30")
+
+    def test_an_unfinished_period_keeps_its_number_of_days(self) -> None:
+        self.assert_moved(shift_range(date(2026, 12, 1), date(2026, 12, 20), "month", 1, finished=False), "2026-11-01", "2026-11-20")
+        self.assert_moved(shift_range(date(2026, 12, 1), date(2026, 12, 30), "month", 1, finished=False), "2026-11-01", "2026-11-30")
+        self.assert_moved(shift_range(date(2026, 3, 1), date(2026, 3, 30), "month", 1, finished=False), "2026-02-01", "2026-02-28")
+        self.assert_moved(shift_range(date(2026, 10, 1), date(2026, 12, 20), "quarter", 1, finished=False), "2026-07-01", "2026-09-20")
+        self.assert_moved(shift_range(date(2026, 12, 9), date(2026, 12, 15), "day", 7, finished=False), "2026-12-02", "2026-12-08")
+
+    def test_a_year_earlier_allows_for_leap_days_and_weekdays(self) -> None:
+        self.assert_moved(year_earlier(date(2029, 2, 1), date(2029, 2, 28), "month", finished=True), "2028-02-01", "2028-02-29")
+        self.assert_moved(year_earlier(date(2028, 2, 1), date(2028, 2, 29), "month", finished=False), "2027-02-01", "2027-02-28")
+        start, end = year_earlier(date(2026, 12, 14), date(2026, 12, 20), "week", finished=True)
+        self.assertEqual((start.weekday(), (end - start).days, (date(2026, 12, 14) - start).days), (0, 6, 364))
+
+    def test_a_range_tells_how_often_it_repeats(self) -> None:
+        cases = {
+            ("2026-11-01", "2026-11-30"): ("month", 1),
+            ("2026-01-01", "2026-03-15"): ("month", 3),
+            ("2026-12-14", "2026-12-20"): ("week", 1),
+            ("2026-12-10", "2026-12-16"): ("day", 7),
+            ("2026-12-01", "2026-12-01"): ("day", 1),
+        }
+        for (start, end), step in cases.items():
+            self.assertEqual(range_step(date.fromisoformat(start), date.fromisoformat(end)), step)
+
+    def test_a_named_period_tells_how_often_it_repeats(self) -> None:
+        cases = {
+            ("this month so far", "2026-12-01", "2026-12-22"): ("month", 1),
+            ("this month", "2026-12-01", "2026-12-31"): ("month", 1),
+            ("last 3 months", "2026-09-01", "2026-11-30"): ("month", 3),
+            ("last 3 months", "2026-10-01", "2026-12-22"): ("month", 3),
+            ("last 7 days", "2026-12-16", "2026-12-22"): ("day", 7),
+            ("yesterday", "2026-12-21", "2026-12-21"): ("day", 1),
+            ("this year", "2026-01-01", "2026-12-22"): ("year", 1),
+            ("last week", "2026-12-14", "2026-12-20"): ("week", 1),
+        }
+        for (asked, start, end), step in cases.items():
+            with self.subTest(asked):
+                found = match_period(date.fromisoformat(start), date.fromisoformat(end), TODAY, read_date_wording(asked))[0]
+                self.assertEqual(found.period.step, step)
+                self.assertIsNone(found.period.back("year", 1, "a year earlier").step if found.unit == "day" else None)
 
 
 class TestReadingPeriods(unittest.TestCase):

@@ -16,6 +16,94 @@
         "title": "ApproveSemanticsRequest",
         "type": "object"
       },
+      "CardCompareIn": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "mode": {
+            "enum": [
+              "answer",
+              "previous_period",
+              "previous_year",
+              "baseline",
+              "none"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "CardCompareIn",
+        "type": "object"
+      },
+      "CardCompareOut": {
+        "additionalProperties": true,
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "mode": {
+            "enum": [
+              "answer",
+              "previous_period",
+              "previous_year",
+              "baseline",
+              "none"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "CardCompareOut",
+        "type": "object"
+      },
       "CardDatesOut": {
         "additionalProperties": true,
         "properties": {
@@ -62,6 +150,11 @@
             ],
             "title": "Evidence Id"
           },
+          "in_kpi": {
+            "default": false,
+            "title": "In Kpi",
+            "type": "boolean"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -98,12 +191,330 @@
         "title": "CardFigureOut",
         "type": "object"
       },
+      "CardKpiChangeOut": {
+        "additionalProperties": true,
+        "properties": {
+          "difference": {
+            "title": "Difference",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "up",
+              "down",
+              "flat",
+              "new"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "tone": {
+            "enum": [
+              "good",
+              "bad",
+              "neutral"
+            ],
+            "title": "Tone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "direction",
+          "text",
+          "difference",
+          "tone"
+        ],
+        "title": "CardKpiChangeOut",
+        "type": "object"
+      },
+      "CardKpiOut": {
+        "additionalProperties": true,
+        "properties": {
+          "answer_compared": {
+            "title": "Answer Compared",
+            "type": "boolean"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardKpiChangeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "compare": {
+            "enum": [
+              "answer",
+              "previous_period",
+              "previous_year",
+              "baseline",
+              "none"
+            ],
+            "title": "Compare",
+            "type": "string"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "evidence_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Id"
+          },
+          "is_change": {
+            "title": "Is Change",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "polarity": {
+            "enum": [
+              "higher_is_better",
+              "lower_is_better",
+              "neutral"
+            ],
+            "title": "Polarity",
+            "type": "string"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardKpiPreviousOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "so_far": {
+            "title": "So Far",
+            "type": "boolean"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "trend": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardKpiTrendOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "text",
+          "start",
+          "end",
+          "period",
+          "so_far",
+          "evidence_id",
+          "is_change",
+          "polarity",
+          "compare",
+          "answer_compared",
+          "previous",
+          "change",
+          "note",
+          "summary",
+          "trend"
+        ],
+        "title": "CardKpiOut",
+        "type": "object"
+      },
+      "CardKpiPointOut": {
+        "additionalProperties": true,
+        "properties": {
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "partial": {
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "start",
+          "label",
+          "value",
+          "text",
+          "current",
+          "partial"
+        ],
+        "title": "CardKpiPointOut",
+        "type": "object"
+      },
+      "CardKpiPreviousOut": {
+        "additionalProperties": true,
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "evidence_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Id"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "start",
+          "end",
+          "period",
+          "evidence_id"
+        ],
+        "title": "CardKpiPreviousOut",
+        "type": "object"
+      },
+      "CardKpiTrendOut": {
+        "additionalProperties": true,
+        "properties": {
+          "evidence_id": {
+            "title": "Evidence Id",
+            "type": "string"
+          },
+          "grain": {
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "quarter",
+              "year"
+            ],
+            "title": "Grain",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/CardKpiPointOut"
+            },
+            "title": "Points",
+            "type": "array"
+          }
+        },
+        "required": [
+          "grain",
+          "points",
+          "evidence_id"
+        ],
+        "title": "CardKpiTrendOut",
+        "type": "object"
+      },
       "CardOut": {
         "additionalProperties": true,
         "properties": {
           "card_id": {
             "title": "Card Id",
             "type": "string"
+          },
+          "compare": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardCompareOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "dates": {
             "anyOf": [
@@ -250,6 +661,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/CardFigureOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kpi": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardKpiOut"
               },
               {
                 "type": "null"
@@ -1066,6 +1487,22 @@
             "title": "Metric Id",
             "type": "string"
           },
+          "polarity": {
+            "anyOf": [
+              {
+                "enum": [
+                  "higher_is_better",
+                  "lower_is_better",
+                  "neutral"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Polarity"
+          },
           "unit": {
             "anyOf": [
               {
@@ -1430,6 +1867,22 @@
             ],
             "title": "Func",
             "type": "string"
+          },
+          "polarity": {
+            "anyOf": [
+              {
+                "enum": [
+                  "higher_is_better",
+                  "lower_is_better",
+                  "neutral"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Polarity"
           },
           "table": {
             "maxLength": 128,
@@ -3031,18 +3484,32 @@
       "UpdateCardRequest": {
         "additionalProperties": false,
         "properties": {
+          "compare": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardCompareIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "dates": {
-            "enum": [
-              "rolling",
-              "fixed"
+            "anyOf": [
+              {
+                "enum": [
+                  "rolling",
+                  "fixed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Dates",
-            "type": "string"
+            "title": "Dates"
           }
         },
-        "required": [
-          "dates"
-        ],
         "title": "UpdateCardRequest",
         "type": "object"
       },

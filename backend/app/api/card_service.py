@@ -8,7 +8,7 @@ from app.application.services.card_executor import CardRun, execute_card, fix_da
 from app.application.services.card_spec import as_moment, build_card_spec
 from app.application.services.orchestration_service import PRIOR_TURNS
 from app.application.services.verification import figure_factor, headline_figure
-from app.domain.cards import CardSpec, DatesMode
+from app.domain.cards import CardCompare, CardSpec, DatesMode
 from app.domain.errors import DomainError, WriteConflictError, public_message
 from app.domain.models import RunStatus
 from app.domain.query_ir import FilterPredicate
@@ -93,16 +93,24 @@ class CardService:
             raise _changed_meanwhile()
         return stored
 
-    def change_dates(self, card: dict[str, Any], mode: DatesMode) -> dict[str, Any]:
-        """Let the card's dates follow the calendar, or hold them where they stand on the card now."""
+    def change(self, card: dict[str, Any], dates: DatesMode | None, compare: CardCompare | None) -> dict[str, Any]:
         spec = self._saved_queries(card)
-        shown = card["result"]
-        as_of = date.fromisoformat(shown["as_of"]) if shown else business_date(datetime.now(timezone.utc), self._zone(card["workspace_id"]))
-        changed = fix_dates(spec, as_of) if mode == "fixed" else {**spec, "dates": {**spec["dates"], "mode": mode}}
+        changed: CardSpec = {**spec, "compare": compare} if compare else spec
+        if dates == "fixed" and spec["dates"]["mode"] != "fixed":
+            changed = fix_dates(changed, self._shown_as_of(card))
+        elif dates:
+            changed = {**changed, "dates": {**spec["dates"], "mode": dates}}
+        if changed == spec:
+            return card
         if not self._state.repo_cards.update_spec(card["card_id"], card["spec_version"], changed):
             raise _changed_meanwhile()
         updated: dict[str, Any] = self._state.repo_cards.get_card(card["workspace_id"], card["card_id"])
         return {**updated, "result": self.rerun(updated, "edit"), "error": None}
+
+    def _shown_as_of(self, card: dict[str, Any]) -> date:
+        if card["result"]:
+            return date.fromisoformat(card["result"]["as_of"])
+        return business_date(datetime.now(timezone.utc), self._zone(card["workspace_id"]))
 
     def preview(self, card: dict[str, Any], filters: Sequence[FilterPredicate]) -> dict[str, Any]:
         spec = self._saved_queries(card)

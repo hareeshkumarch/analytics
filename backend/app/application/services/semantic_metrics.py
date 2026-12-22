@@ -11,6 +11,7 @@ import uuid
 from dataclasses import replace
 from typing import Any, Sequence
 
+from app.domain.polarity import Polarity, names_something_unwanted, read_polarity
 from app.domain.query_ir import (
     AggregateFunction,
     AggregateMetricSpec,
@@ -135,6 +136,35 @@ def readable_expression(func: AggregateFunction, field_id: str, filters: Sequenc
         else:
             conditions.append(f"{f.field_id} {op} {_quote(f.value)}")
     return f"{text} WHERE {' AND '.join(conditions)}" if conditions else text
+
+
+def _kept_values(filters: Sequence[FilterPredicate]) -> str:
+    kept: list[Any] = [f.value for f in filters if f.op in (FilterOperator.EQ, FilterOperator.IN)]
+    return " ".join(str(item) for value in kept for item in (value if isinstance(value, tuple) else (value,)) if isinstance(item, str))
+
+
+def metric_polarity(name: str, table: str, filters: Sequence[FilterPredicate], stated: Polarity | None = None) -> Polarity:
+    """What people set for the metric, else what its name says. Keeping only refunded orders turns "orders" around."""
+    polarity = stated or read_polarity(name, table)
+    if polarity == "higher_is_better" and names_something_unwanted(_kept_values(filters)):
+        return "lower_is_better"
+    return polarity
+
+
+def definition_polarity(definition: dict[str, Any]) -> Polarity:
+    stated: Polarity | None = definition.get("polarity")
+    try:
+        filters = definition_filters(definition)
+    except MetricDefinitionError:
+        filters = ()
+    return stated or metric_polarity(str(definition.get("display_name") or ""), str(definition.get("grain") or ""), filters)
+
+
+def with_polarity(semantics: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **semantics,
+        "metrics": [{**metric, "polarity": definition_polarity(metric)} for metric in semantics.get("metrics") or []],
+    }
 
 
 def new_metric_id() -> str:

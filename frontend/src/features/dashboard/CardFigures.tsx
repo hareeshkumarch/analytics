@@ -8,7 +8,7 @@ import { Details, cx, figureCls, tableHeadCls, textBtnCls } from "@/components/u
 import { describeColumns } from "@/features/ask/EvidencePanel";
 import { currentPeriod, figureLabel, headlineLabel } from "@/features/dashboard/cards";
 
-type OpenFigure = (evidenceId: string, quote: string) => void;
+export type OpenFigure = (evidenceId: string, quote: string) => void;
 
 /** A figure that opens the query and rows behind it. */
 export function FigureButton({
@@ -41,10 +41,21 @@ export function FigureButton({
 }
 
 /** What a card shows after its saved queries ran again: its figures now, what they measure and the dates they cover. */
-export function RerunFigures({ result, alert, onOpen }: { result: CardResultOut; alert: React.ReactNode; onOpen: OpenFigure }) {
-  const { headline, figures } = result;
+export function RerunFigures({
+  result,
+  alert,
+  comparison,
+  onOpen,
+}: {
+  result: CardResultOut;
+  alert: React.ReactNode;
+  comparison: React.ReactNode;
+  onOpen: OpenFigure;
+}) {
+  const { headline } = result;
+  const figures = result.figures.filter((figure) => !figure.in_kpi);
   const label = headline ? headlineLabel(headline, result) : currentPeriod(result);
-  if (!label && !alert && figures.length === 0) return null;
+  if (!label && !alert && !comparison && figures.length === 0) return null;
   return (
     <div className="space-y-3">
       <div className="space-y-1">
@@ -54,7 +65,7 @@ export function RerunFigures({ result, alert, onOpen }: { result: CardResultOut;
           </p>
         )}
         {alert}
-        {label && <p className="text-base leading-relaxed text-body">{label}</p>}
+        {comparison ?? (label && <p className="text-base leading-relaxed text-body">{label}</p>)}
       </div>
       {figures.length > 0 && (
         <dl className="divide-y divide-border border-y border-border text-sm">

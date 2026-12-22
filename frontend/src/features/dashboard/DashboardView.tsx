@@ -19,7 +19,9 @@ import { EvidenceContext } from "@/components/SafeMarkdown";
 import { Badge, EmptyState, FilterChips, Notice, SearchInput, Skeleton, Spinner, btn, cardCls, cx, dangerConfirmBtnCls, figureCls, inputCls } from "@/components/ui";
 import { EvidencePanel } from "@/features/ask/EvidencePanel";
 import { CardTables, FigureButton, RerunFigures, RerunNotes } from "@/features/dashboard/CardFigures";
-import { evidenceSource, rerunResult, shownBlocks, shownCharts, shownHeadline, shownSnapshotId } from "@/features/dashboard/cards";
+import { CardKpi } from "@/features/dashboard/CardKpi";
+import { CompareForm } from "@/features/dashboard/CompareForm";
+import { evidenceSource, isOverTime, rerunResult, shownBlocks, shownCharts, shownHeadline, shownSnapshotId } from "@/features/dashboard/cards";
 import { datasetLabel, relativeTime, useHealth, useServerDown, useWorkspace } from "@/lib/workspace";
 import type { PinOut, PinRefreshBatchOut, PinRefreshOut, RefreshPinRequest, UpdateCardRequest, UpdatePinRequest } from "@/lib/api/types";
 import { excerptMarkdown } from "@/lib/text";
@@ -150,6 +152,7 @@ export function DashboardView() {
   const [confirmUnpin, setConfirmUnpin] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [rerunningAll, setRerunningAll] = useState(false);
+  const [comparePin, setComparePin] = useState<string | null>(null);
   const [alertPin, setAlertPin] = useState<string | null>(null);
   const [alertDirection, setAlertDirection] = useState<"above" | "below">("above");
   const [alertValue, setAlertValue] = useState("");
@@ -200,17 +203,16 @@ export function DashboardView() {
       setAutoRefreshPin(null);
     }
   }
-  async function setRollingDates(pin: PinItem, cardId: string, rolling: boolean) {
+  async function updateCard(pin: PinItem, cardId: string, body: UpdateCardRequest, message: string): Promise<boolean> {
     setActionError(null);
     setAutoRefreshPin(pin.pin_id);
     try {
-      await apiFetch(ws.path(`/cards/${encodeURIComponent(cardId)}`), {
-        method: "PATCH",
-        body: JSON.stringify({ dates: rolling ? "rolling" : "fixed" } satisfies UpdateCardRequest),
-      });
-      toast(rolling ? "The card's dates now follow the calendar." : "The card now keeps the dates it shows.");
+      await apiFetch(ws.path(`/cards/${encodeURIComponent(cardId)}`), { method: "PATCH", body: JSON.stringify(body) });
+      toast(message);
+      return true;
     } catch (err) {
-      setActionError(errorMessage(err, "Couldn't change this card's dates."));
+      setActionError(errorMessage(err, "Couldn't change this card."));
+      return false;
     } finally {
       await qc.invalidateQueries({ queryKey: ["pins", ws.id] });
       setAutoRefreshPin(null);
@@ -558,6 +560,8 @@ export function DashboardView() {
     const card = pin.card;
     const result = card?.result;
     const rerunFigures = rerunResult(pin);
+    const kpi = result?.kpi;
+    const charts = shownCharts(pin);
     const figureSource = result ? evidenceSource(result) : null;
     const chartSource = rerunFigures ? figureSource : run ? `/runs/${encodeURIComponent(run.run_id)}` : null;
     const openFrom = (source: string | null) => (evidenceId: string, quote: string | null) =>
@@ -570,6 +574,7 @@ export function DashboardView() {
         {pin.alert!.direction === "above" ? "Above" : "Below"} your {formatLike(headline, pin.alert!.value)} alert
       </p>
     );
+    const comparison = kpi && <CardKpi kpi={kpi} withTrend={!charts.some(isOverTime)} onOpen={openFrom(figureSource)} />;
     const datesFixed = card?.dates?.mode === "fixed";
     const asksAgain = Boolean(card && !card.repeatable);
     const updatedAt = rerunFigures?.executed_at ?? (run && run.run_id !== pin.run_id ? run.created_at : null);
@@ -608,10 +613,14 @@ export function DashboardView() {
               label: "Dates follow the calendar",
               hint: "Off keeps the dates the card shows now",
               checked: card.dates.mode === "rolling",
-              onSelect: () => void setRollingDates(pin, card.card_id, card.dates?.mode !== "rolling"),
+              onSelect: () =>
+                void (card.dates?.mode === "rolling"
+                  ? updateCard(pin, card.card_id, { dates: "fixed" }, "The card now keeps the dates it shows.")
+                  : updateCard(pin, card.card_id, { dates: "rolling" }, "The card's dates now follow the calendar.")),
             },
           ]
         : []),
+      ...(canRefresh && kpi && !kpi.is_change ? [{ label: "Compare with…", onSelect: () => setComparePin(pin.pin_id) }] : []),
       ...(canRefresh && schedule !== "daily"
         ? [{ label: "Re-run every day", onSelect: () => void updatePin(pin, { schedule: "daily" }, "Scheduled daily against latest imported data.") }]
         : []),
@@ -698,7 +707,7 @@ export function DashboardView() {
         {/* The figure is never shown on its own: the answer's first sentence sits under it as its label, unless it
             only restates the figure, when the card's title does that job. */}
         {rerunFigures ? (
-          <RerunFigures result={rerunFigures} alert={alertLine} onOpen={openFrom(figureSource)} />
+          <RerunFigures result={rerunFigures} alert={alertLine} comparison={comparison} onOpen={openFrom(figureSource)} />
         ) : (
           <div className="space-y-1">
             {headline && (
@@ -712,6 +721,7 @@ export function DashboardView() {
               </p>
             )}
             {alertLine}
+            {comparison}
             {!(text && headline && onlyRestates(text, headline)) && (
               <p className={cx("text-base leading-relaxed", text ? "text-body" : "text-secondary", compact && "line-clamp-3")}>
                 {text || "The saved answer isn't available."}
@@ -720,7 +730,7 @@ export function DashboardView() {
           </div>
         )}
         <EvidenceContext.Provider value={chartSource ? (evidenceId) => openFrom(chartSource)(evidenceId, null) : null}>
-          <AnswerCharts charts={shownCharts(pin)} small contextTitle={pin.title} />
+          <AnswerCharts charts={charts} small contextTitle={pin.title} />
         </EvidenceContext.Provider>
         <EvidenceContext.Provider value={figureSource ? (evidenceId) => openFrom(figureSource)(evidenceId, null) : null}>
           <CardTables tables={result?.tables ?? []} contextTitle={pin.title} />
@@ -838,6 +848,17 @@ export function DashboardView() {
             </span>
           )}
         </div>
+        {comparePin === pin.pin_id && card && kpi && (
+          <CompareForm
+            title={pin.title}
+            kpi={kpi}
+            saving={saving}
+            onSave={(compare) =>
+              void updateCard(pin, card.card_id, { compare }, "Comparison changed.").then((saved) => saved && setComparePin(null))
+            }
+            onCancel={() => setComparePin(null)}
+          />
+        )}
         {alertPin === pin.pin_id && (
           <form
             noValidate

@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Query
 from app.api.context import ApiContext
 from app.api.responses import CardOut, CardResultListOut, CardResultOut
 from app.api.schemas import ExecuteCardRequest, UpdateCardRequest
+from app.domain.cards import CardCompare
 
 HISTORY_LIMIT = 400
 
@@ -15,6 +16,7 @@ def public_card(card: dict[str, Any]) -> dict[str, Any]:
         "card_id": card["card_id"],
         "repeatable": spec is not None,
         "dates": spec["dates"] if spec else None,
+        "compare": spec.get("compare") if spec else None,
         "result": card["result"],
         "error": card["error"],
     }
@@ -40,9 +42,14 @@ def register(ctx: ApiContext) -> APIRouter:
     def update_card(workspace_id: str, card_id: str, payload: UpdateCardRequest) -> dict[str, Any]:
         card = _card(workspace_id, card_id)
         dates = (card["spec"] or {}).get("dates") or {}
-        if not dates.get("can_roll"):
+        if payload.dates and not dates.get("can_roll"):
             raise HTTPException(status_code=409, detail="This card's dates can't follow the calendar")
-        return public_card(card if dates["mode"] == payload.dates else ctx.cards.change_dates(card, payload.dates))
+        compare: CardCompare | None = None
+        if payload.compare:
+            compare = {"mode": payload.compare.mode}
+            if payload.compare.mode == "baseline" and payload.compare.start and payload.compare.end:
+                compare |= {"start": payload.compare.start.isoformat(), "end": payload.compare.end.isoformat()}
+        return public_card(ctx.cards.change(card, payload.dates, compare))
 
     @router.get("/api/v1/workspaces/{workspace_id}/cards/{card_id}/results", response_model=CardResultListOut)
     def list_results(workspace_id: str, card_id: str, limit: int = Query(30, ge=1, le=HISTORY_LIMIT)) -> dict[str, Any]:

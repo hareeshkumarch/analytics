@@ -17,7 +17,7 @@ from app.api.schemas import (
 )
 from app.application.services.analytics_tools import json_number
 from app.application.services.profiling import detect_currency, profile_arrow_table
-from app.application.services.semantic_metrics import new_metric_id, readable_expression
+from app.application.services.semantic_metrics import new_metric_id, readable_expression, with_polarity
 from app.domain.query_ir import (
     AggregateFunction,
     AggregateMetricSpec,
@@ -85,6 +85,7 @@ def _user_metric(snapshot: dict[str, Any], metric: NewMetricDefinition) -> dict[
         "field_id": metric.field_id,
         "filters": [{"field_id": f.field_id, "op": f.op.value, "value": f.value} for f in filters],
         "user_defined": True,
+        **({"polarity": metric.polarity} if metric.polarity else {}),
     }
 
 
@@ -190,17 +191,17 @@ def register(ctx: ApiContext) -> APIRouter:
         if hasattr(app.state, "repo_snapshots"):
             sem = app.state.repo_snapshots.get_semantics(snapshot_id)
             if sem:
-                return sem
+                return with_polarity(sem)
         sem = app.state.semantics.get(snapshot_id)
         if not sem:
             raise HTTPException(status_code=404, detail="Semantic version not found")
-        return sem
+        return with_polarity(sem)
 
     @router.post("/api/v1/workspaces/{workspace_id}/semantics/{snapshot_id}/approve")
     async def approve_semantics(workspace_id: str, snapshot_id: str, payload: ApproveSemanticsRequest) -> dict[str, Any]:
         await asyncio.to_thread(_get_workspace_snapshot, workspace_id, snapshot_id)
         res = await asyncio.to_thread(_approve_semantics, snapshot_id, payload.expected_version)
-        return {**res, "refreshed_pin_ids": await ctx.auto_refresh_pins(workspace_id, snapshot_id)}
+        return {**with_polarity(res), "refreshed_pin_ids": await ctx.auto_refresh_pins(workspace_id, snapshot_id)}
 
     def _approve_semantics(snapshot_id: str, expected_version: int) -> dict[str, Any]:
         try:
@@ -225,6 +226,7 @@ def register(ctx: ApiContext) -> APIRouter:
                 "display_name": " ".join(m.display_name.split()),
                 "unit": m.unit.strip() if m.unit is not None and m.unit.strip() else None,
                 "currency": m.currency.strip() if m.currency is not None and m.currency.strip() else None,
+                "polarity": m.polarity,
             }
             for m in payload.metrics
         ]
@@ -246,7 +248,7 @@ def register(ctx: ApiContext) -> APIRouter:
             logger.exception("Failed to update semantics")
             raise _db_unavailable("update the definitions") from exc
         app.state.semantics[snapshot_id] = res
-        return res
+        return with_polarity(res)
 
     @router.get("/api/v1/workspaces/{workspace_id}/snapshots/{snapshot_id}/notes", response_model=DatasetNoteListOut)
     def list_dataset_notes(workspace_id: str, snapshot_id: str) -> dict[str, Any]:
