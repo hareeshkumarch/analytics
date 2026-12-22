@@ -12,6 +12,7 @@ export function AnswerMenu({
   runId,
   question,
   copied,
+  onPinTo,
   onCopy,
   onDelete,
 }: {
@@ -19,6 +20,7 @@ export function AnswerMenu({
   runId: string | null;
   question: string;
   copied: boolean;
+  onPinTo?: () => void;
   onCopy?: () => void;
   onDelete?: () => void;
 }) {
@@ -42,6 +44,7 @@ export function AnswerMenu({
 
   const actions: MenuAction[] = [
     ...(onCopy ? [{ label: "Copy answer", onSelect: onCopy }] : []),
+    ...(onPinTo ? [{ label: "Pin to…", hint: "Choose the dashboard, or pin just one chart", onSelect: onPinTo }] : []),
     ...(runId ? EXPORT_FORMATS.map((format) => ({ label: format.label, onSelect: () => void download(format) })) : []),
     ...(onDelete ? [{ label: "Delete answer…", onSelect: onDelete, danger: true }] : []),
   ];

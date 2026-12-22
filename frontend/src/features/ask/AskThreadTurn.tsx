@@ -8,7 +8,7 @@ import { AnswerVerification, OutcomeBadge } from "@/components/AnswerVerificatio
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Icon } from "@/components/Icon";
 import { EvidenceContext, SafeMarkdown } from "@/components/SafeMarkdown";
-import { Badge, Details, Notice, Skeleton, Spinner, btn, btnSm, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls, textBtnLgCls } from "@/components/ui";
+import { Badge, Details, Notice, Skeleton, Spinner, btn, btnSm, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls, textBtnCls, textBtnLgCls } from "@/components/ui";
 import { AnswerMenu } from "@/features/ask/AnswerMenu";
 import {
   BUDGET_RESOURCES,
@@ -24,8 +24,10 @@ import {
   stepLabel,
   taskName,
 } from "@/features/ask/askTypes";
+import type { PinRef } from "@/features/dashboard/PinToDialog";
 import type { SnapshotOut, TaskRecordListOut } from "@/lib/api/types";
 import { apiFetch } from "@/lib/api/client";
+import { dashboardHref, useDashboards } from "@/lib/api/dashboards";
 import { progressSteps } from "@/lib/progress";
 import { citationNumbers, stripEvidenceIds } from "@/lib/text";
 import { toast } from "@/lib/toast";
@@ -122,9 +124,11 @@ interface AskThreadTurnProps {
   submitting: boolean;
   pinningRunId: string | null;
   pinnedRunIds: Set<string>;
+  pins: PinRef[];
   confirmDeleteId: string | null;
   registerRef?: (el: HTMLElement | null) => void;
   onPin: (session: Session) => void;
+  onPinTo: (session: Session, part: string | null) => void;
   /** Stops the run. The button shows "Stopping…" until the returned promise settles. */
   onCancel: (session: Session) => void | Promise<void>;
   onRequestDelete: (session: Session) => void;
@@ -152,9 +156,11 @@ export function AskThreadTurn({
   submitting,
   pinningRunId,
   pinnedRunIds,
+  pins,
   confirmDeleteId,
   registerRef,
   onPin,
+  onPinTo,
   onCancel,
   onRequestDelete,
   onConfirmDelete,
@@ -190,6 +196,13 @@ export function AskThreadTurn({
   // A dashboard card needs a figure: "not enough data" and conversational replies have none.
   const canPin = s.status === "completed" && Boolean(s.runId) && s.outcome !== "insufficient_data" && s.outcome !== "answered";
   const hasTechDetails = Boolean(s.runId) || s.events.length > 0;
+  const dashboards = useDashboards();
+  const placeOf = (part: string | null) => {
+    const pin = pins.find((p) => (p.part ?? null) === part);
+    const dashboard = dashboards.find((d) => d.dashboard_id === pin?.dashboard_id);
+    return { pinned: Boolean(pin), href: dashboard ? dashboardHref(dashboard) : "/dashboard", name: dashboard?.name ?? "Dashboard" };
+  };
+  const place = placeOf(null);
 
   const sourceNumbers = useMemo(() => citationNumbers(s.answer), [s.answer]);
 
@@ -402,7 +415,27 @@ export function AskThreadTurn({
                   )}
                 </section>
               )}
-              {s.status === "completed" && <AnswerCharts charts={s.charts} />}
+              {s.status === "completed" && (
+                <AnswerCharts
+                  charts={s.charts}
+                  renderPin={
+                    canPin
+                      ? (chart) => {
+                          const chartPlace = placeOf(chart.evidence_id);
+                          return chartPlace.pinned ? (
+                            <Link href={chartPlace.href} className={textBtnCls}>
+                              Pinned to {chartPlace.name}
+                            </Link>
+                          ) : (
+                            <button type="button" className={textBtnCls} aria-label={`Pin chart ${chart.title}`} onClick={() => onPinTo(s, chart.evidence_id)}>
+                              Pin chart…
+                            </button>
+                          );
+                        }
+                      : undefined
+                  }
+                />
+              )}
             </EvidenceContext.Provider>
             {s.status === "completed" && <AnswerVerification outcome={s.outcome} criteria={s.criteria} label={`Checks on answer ${turnIndex + 1}`} />}
           </ErrorBoundary>
@@ -422,9 +455,9 @@ export function AskThreadTurn({
             <div ref={actionsRef} className="flex flex-wrap items-center gap-2">
               {canPin &&
                 (pinnedRunIds.has(s.runId!) ? (
-                  <Link href="/dashboard" className={btn.secondary}>
+                  <Link href={place.href} className={cx(btn.secondary, "max-w-full")}>
                     <Icon name="check" className="h-3.5 w-3.5 text-ok" strokeWidth={2.25} />
-                    Pinned · open Dashboard
+                    <span className="truncate">Pinned · open {place.name}</span>
                   </Link>
                 ) : (
                   <button type="button" onClick={() => onPin(s)} disabled={pinningRunId === s.runId} className={btn.secondary}>
@@ -434,6 +467,11 @@ export function AskThreadTurn({
                 ))}
               {confirmOpen ? (
                 <>
+                  {pins.length > 0 && (
+                    <span className="text-sm text-body">
+                      {pins.length === 1 ? "Its dashboard card goes too." : `Its ${pins.length} dashboard cards go too.`}
+                    </span>
+                  )}
                   <button type="button" onClick={() => onConfirmDelete(s)} className={dangerConfirmBtnCls}>
                     Confirm delete
                   </button>
@@ -456,6 +494,7 @@ export function AskThreadTurn({
                     runId={canCopy ? s.runId : null}
                     question={s.question}
                     copied={copied}
+                    onPinTo={canPin ? () => onPinTo(s, null) : undefined}
                     onCopy={canCopy ? () => void copyAnswer() : undefined}
                     onDelete={canDelete ? () => onRequestDelete(s) : undefined}
                   />

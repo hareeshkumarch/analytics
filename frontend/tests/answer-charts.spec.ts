@@ -94,7 +94,7 @@ test("a pinned answer shows every chart and the connector its data came from", a
   const run = { ...RUN, snapshot_id: SNAPSHOT.snapshot_id, answer: { ...RUN.answer, charts: [...RUN.answer.charts, monthly] } };
   await mockApi(page, [], run, SNAPSHOT);
   await page.goto("/dashboard");
-  const card = page.getByRole("list", { name: "Pinned chart sets" }).getByRole("listitem");
+  const card = page.getByRole("list", { name: "Pinned answers" }).getByRole("listitem");
   await expect(card.getByRole("figure")).toHaveCount(2);
   await expect(card.getByText("Total amount by region")).toBeVisible();
   await expect(card.getByText("Monthly revenue")).toBeVisible();

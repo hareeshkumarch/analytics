@@ -15,6 +15,7 @@ import type {
   UpdatePinRequest,
 } from "@/lib/api/types";
 import { toast } from "@/lib/toast";
+import { useAction } from "@/lib/useAction";
 import { useWorkspace } from "@/lib/workspace";
 import { Modal, ModalActions } from "@/components/Modal";
 import { RichSelect } from "@/components/RichSelect";
@@ -27,22 +28,6 @@ const MAX_DESCRIPTION_CHARS = 500;
 const MAX_TEXT_CARD_CHARS = 4000;
 
 export const cardCount = (count: number): string => `${count} card${count === 1 ? "" : "s"}`;
-
-function useAction() {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  async function run(action: () => Promise<void>, failure: string) {
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
-    } catch (err) {
-      setError(errorMessage(err, failure));
-      setBusy(false);
-    }
-  }
-  return { busy, error, run };
-}
 
 const NAME_COPY: Record<NameMode, { title: string; submit: string; done: (name: string) => string }> = {
   new: { title: "New dashboard", submit: "Create dashboard", done: (name) => `Created “${name}”.` },

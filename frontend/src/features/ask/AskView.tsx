@@ -28,10 +28,11 @@ import { citedSentence } from "@/lib/text";
 import { setUrlParam } from "@/lib/url";
 import { SampleDataButton } from "@/components/SampleDataButton";
 import { SAMPLE_QUESTIONS, isSampleDataset } from "@/lib/sample";
-import type { CreatePinRequest } from "@/lib/api/types";
+import type { CreatePinRequest, PinListOut } from "@/lib/api/types";
 import { outcomeLook } from "@/components/AnswerVerification";
 import { AskComposer, ClarificationReply } from "@/features/ask/AskComposer";
 import { AskThreadTurn } from "@/features/ask/AskThreadTurn";
+import { PinToDialog, pinTitle, type PinTarget } from "@/features/dashboard/PinToDialog";
 import {
   FINISHED_MESSAGES,
   HistoryFilter,
@@ -179,7 +180,7 @@ export function AskView() {
   });
   const pinsQuery = useQuery({
     queryKey: ["pins", workspaceId],
-    queryFn: () => apiFetch<{ pins: { run_id: string }[] }>(workspacePath(workspaceId, "/pins")),
+    queryFn: () => apiFetch<PinListOut>(workspacePath(workspaceId, "/pins")),
   });
 
   const snapshots = useMemo(() => snapshotsQuery.data?.snapshots ?? [], [snapshotsQuery.data]);
@@ -200,6 +201,7 @@ export function AskView() {
   const [pinningRunId, setPinningRunId] = useState<string | null>(null);
   const [pinnedRunIds, setPinnedRunIds] = useState<Set<string>>(() => new Set());
   const [pinError, setPinError] = useState<string | null>(null);
+  const [pinTarget, setPinTarget] = useState<PinTarget | null>(null);
   const [clarificationSubmitting, setClarificationSubmitting] = useState(false);
   const [openEvidence, setOpenEvidence] = useState<{ runId: string; evidenceId: string } | null>(null);
   const [historyQuery, setHistoryQuery] = useState("");
@@ -322,8 +324,9 @@ export function AskView() {
     });
   }, [runsQuery.data, olderRuns.runs, linkedRun]);
 
+  const pins = pinsQuery.data?.pins ?? [];
   useEffect(() => {
-    setPinnedRunIds(new Set((pinsQuery.data?.pins ?? []).map((pin) => pin.run_id)));
+    setPinnedRunIds(new Set((pinsQuery.data?.pins ?? []).filter((pin) => !pin.part).map((pin) => pin.run_id)));
   }, [pinsQuery.data]);
 
   // Resolve ?run= once its session exists.
@@ -740,7 +743,7 @@ export function AskView() {
       await apiFetch(workspacePath(workspaceId, "/pins"), {
         method: "POST",
         body: JSON.stringify({
-          title: target.question.trim().slice(0, inputLimits?.max_pin_title_chars) || "Pinned answer",
+          title: pinTitle(target.question, inputLimits?.max_pin_title_chars),
           question_text: target.question,
           run_id: runId,
         } satisfies CreatePinRequest),
@@ -1096,12 +1099,14 @@ export function AskView() {
                   submitting={submitting}
                   pinningRunId={pinningRunId}
                   pinnedRunIds={pinnedRunIds}
+                  pins={pins.filter((pin) => pin.run_id === turn.runId)}
                   confirmDeleteId={confirmDeleteId}
                   registerRef={(el) => {
                     if (el) turnRefs.current.set(turn.id, el);
                     else turnRefs.current.delete(turn.id);
                   }}
                   onPin={(s) => void handlePin(s)}
+                  onPinTo={(s, part) => s.runId && setPinTarget({ runId: s.runId, question: s.question, charts: s.charts ?? [], part })}
                   onCancel={handleCancel}
                   onRequestDelete={(s) => setConfirmDeleteId(s.id)}
                   onConfirmDelete={(s) => void handleConfirmDelete(s)}
@@ -1226,6 +1231,7 @@ export function AskView() {
           />
         </ErrorBoundary>
       )}
+      <PinToDialog target={pinTarget} pins={pins} onClose={() => setPinTarget(null)} />
     </div>
   );
 }

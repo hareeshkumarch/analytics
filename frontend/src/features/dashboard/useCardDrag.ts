@@ -11,7 +11,7 @@ export interface Drag {
   from: string;
   over: string;
   target: { x: number; y: number };
-  frame: { left: number; top: number; width: number; height: number };
+  drawn: { left: number; top: number; width: number; height: number };
 }
 
 const STARTS_AFTER_PX = 4;
@@ -41,18 +41,20 @@ export function useCardDrag(columnPitch: number, onDrop: (drag: Drag) => void) {
     const follow = () => {
       const dx = pointer.x - grabbed.x;
       const dy = pointer.y - grabbed.y;
-      if (!held && Math.hypot(dx, dy) < STARTS_AFTER_PX) return;
-      const drawn = { left: start.left + dx, top: start.top + dy, width: start.width, height: start.height };
+      const home = grids.current.get(from)?.getBoundingClientRect();
+      if (!home || (!held && Math.hypot(dx, dy) < STARTS_AFTER_PX)) return;
+      const corner = { left: start.left + dx, top: start.top + dy };
+      const drawn = { left: corner.left - home.left, top: corner.top - home.top, width: start.width, height: start.height };
       if (mode === "resize") {
         const height = start.height + dy + window.scrollY - grabbed.scroll;
         const target = { x: (start.width + dx + GAP_PX) / columnPitch, y: (height + GAP_PX) / (ROW_PX + GAP_PX) };
-        held = { mode, id, from, over: from, target, frame: drawn };
+        held = { mode, id, from, over: from, target, drawn };
       } else {
         const away = (rect: DOMRect) => Math.max(rect.top - pointer.y, pointer.y - rect.bottom, 0);
         const sections = [...grids.current].flatMap(([section, el]) => (el ? [{ section, rect: el.getBoundingClientRect() }] : []));
         const nearest = sections.reduce((best, next) => (away(next.rect) < away(best.rect) ? next : best));
-        const target = { x: (drawn.left - nearest.rect.left) / columnPitch, y: (drawn.top - nearest.rect.top) / (ROW_PX + GAP_PX) };
-        held = { mode, id, from, over: nearest.section, target, frame: drawn };
+        const target = { x: (corner.left - nearest.rect.left) / columnPitch, y: (corner.top - nearest.rect.top) / (ROW_PX + GAP_PX) };
+        held = { mode, id, from, over: nearest.section, target, drawn };
       }
       setDrag(held);
     };
@@ -65,6 +67,7 @@ export function useCardDrag(columnPitch: number, onDrop: (drag: Drag) => void) {
     const finish = (dropped: boolean) => {
       window.cancelAnimationFrame(frame);
       window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("scroll", follow);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("blur", onCancel);
@@ -83,15 +86,14 @@ export function useCardDrag(columnPitch: number, onDrop: (drag: Drag) => void) {
     };
     const scrollNearEdges = () => {
       const past = Math.min(pointer.y - SCROLL_EDGE_PX, 0) + Math.max(pointer.y - (window.innerHeight - SCROLL_EDGE_PX), 0);
-      if (held && past) {
-        const before = window.scrollY;
-        window.scrollBy(0, Math.max(-SCROLL_EDGE_PX, Math.min(SCROLL_EDGE_PX, past)) / 6);
-        if (window.scrollY !== before) follow();
-      }
+      const end = Math.max(...[...grids.current.values()].map((el) => el?.getBoundingClientRect().bottom ?? 0));
+      const more = past < 0 || end > window.innerHeight - SCROLL_EDGE_PX;
+      if (held && past && more) window.scrollBy(0, Math.max(-SCROLL_EDGE_PX, Math.min(SCROLL_EDGE_PX, past)) / 6);
       frame = window.requestAnimationFrame(scrollNearEdges);
     };
 
     window.addEventListener("pointermove", onMove);
+    window.addEventListener("scroll", follow, { passive: true });
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onCancel);
     window.addEventListener("blur", onCancel);

@@ -1,5 +1,43 @@
 # Dashboards
 
+A workspace has one dashboard to start with and can have up to 50, each with its own name, cards and arrangement. The first one is the default: it opens at `/dashboard` and gets what **Pin to Dashboard** pins. Every other one has its own address, `/dashboard/{dashboard_id}`, and the sidebar lists them once there are two.
+
+## What a card holds
+
+A card is a pinned answer, or one chart of it. Under an answer in Ask:
+
+- **Pin to Dashboard** pins the whole answer to the default dashboard with one click.
+- **Pin to…** in the More menu chooses the dashboard, or makes a new one, and what to pin: the whole answer, one chart, or each chart as its own card.
+- **Pin chart…** under a chart pins just that chart. It re-runs only its own query, and shows its own dates.
+
+The same answer or chart is on a dashboard once at most, and a card belongs to one dashboard. **Move to another dashboard…** in a card's More menu takes its schedule, alert and history along. Deleting the question in Ask deletes its cards.
+
+## Arranging a dashboard
+
+**Edit layout** opens a 12-column grid (6 on a tablet, 1 on a phone). Until it is saved the first time, cards are placed by what they show: figures as tiles, one chart or table to half a row, several to a whole one.
+
+| To | Mouse or touch | Keyboard |
+|---|---|---|
+| Move a card | Drag it (by its handle on a touch screen) | Arrow keys on its handle |
+| Resize it | Pull its corner | Shift with an arrow key |
+| Take it off | **Take off the dashboard** in its menu | Delete |
+| Undo, redo | The buttons in the bar | Ctrl or ⌘ with Z, and with Shift+Z or Y |
+
+- Everything a drag does is also in the card's menu, and each step is read out ("Net sales moved to row 1, column 4").
+- **Add** puts in a text card (Markdown), a section with a heading that folds, or a tab. Cards behind a tab load when it is opened.
+- Rows never keep gaps: cards rise until they meet the one above. A row grows with what it holds, so no card cuts its content off.
+- A phone and a tablet follow the desktop arrangement in reading order until they are given their own.
+- Nothing is saved until **Save layout**. Going to another page keeps the draft; closing the browser tab asks first.
+- If the dashboard changed in another tab meanwhile, saving is refused (`409 version_conflict`) and the page offers to reload it or to save over it.
+- **Earlier versions…** in Options keeps the last 20 arrangements. Restoring one also brings back the cards taken off since.
+
+| Piece | Where |
+|---|---|
+| Moving, resizing and settling cards on the grid | `frontend/src/features/dashboard/grid.ts` |
+| Sections, tabs and what each screen size shows | `frontend/src/features/dashboard/layout.ts` |
+| Limits on a saved layout | `backend/app/api/schemas.py` |
+| Tables: `dashboards`, `dashboard_versions`, and `dashboard_id` and `part` on `pins` | migration `0020` |
+
 ## Cards re-run their own queries
 
 Pinning an answer keeps the typed queries behind it, so a card can be brought up to date without asking the AI again. **Re-run**, **Re-run on new data** and daily or weekly schedules all run those saved queries: no model call, no run, nothing counted against the daily limits.
@@ -40,6 +78,13 @@ If an extra query fails, the card keeps its figures and leaves out what that que
 
 | Endpoint | Purpose |
 |---|---|
+| `GET /dashboards`, `POST /dashboards` | The dashboards, and a new one. `copy_of` copies the cards and arrangement of another. |
+| `GET`, `PATCH`, `DELETE /dashboards/{dashboard_id}` | One dashboard with its layout. `default` works as an id. `{"is_default": true}` makes it open first; the default can't be deleted. |
+| `PUT /dashboards/{dashboard_id}/layout` | Save an arrangement: `layout_version` as it was read, `layout`, and `removed_pin_ids` for cards taken off |
+| `GET /dashboards/{dashboard_id}/versions`, `POST …/versions/{version}/restore` | Earlier arrangements |
+| `GET /pins` | Every card, or with `dashboard_id` and `tab_id` only those of a dashboard or one of its tabs |
+| `POST /pins` | Pin an answer. `dashboard_id` chooses the dashboard, and `part` one chart by its evidence id. |
+| `POST /pins/refresh` | Re-run the cards in `pin_ids`, or without it every card with newer data |
 | `POST /pins/{pin_id}/refresh` | Re-run. `{"ask_again": true}` asks the AI instead. `refresh_run_id` is null when the saved queries did the work. |
 | `POST /cards/{card_id}/execute` | Re-run one card and return its result. With `filters`, return a filtered look that isn't stored. |
 | `PATCH /cards/{card_id}` | `{"dates": "rolling"}` or `{"dates": "fixed"}`, and what to compare with: `{"compare": {"mode": "previous_period"}}`, `previous_year`, `answer`, `none`, or `baseline` with `start` and `end` |

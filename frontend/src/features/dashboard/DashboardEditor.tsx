@@ -150,13 +150,14 @@ export function DashboardEditor({
   const base = useId();
   const [chosenSize, setChosenSize] = useState<Breakpoint | null>(null);
   const [measured, setMeasured] = useState<Record<string, number>>({});
-  const [said, say] = useState("");
+  const [said, setSaid] = useState("");
   const [discarding, setDiscarding] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [note, setNote] = useState<{ itemId: string | null; text: string } | null>(null);
   const focusNext = useRef<string | null>(null);
+  const say = (text: string) => setSaid(capital(text));
 
   const own = breakpointFor(width);
   const sizes = BREAKPOINTS.slice(BREAKPOINTS.indexOf(own));
@@ -181,7 +182,7 @@ export function DashboardEditor({
   });
   const placesNow = new Map(sections.map((section) => [section.section_id, section.places]));
   const itemById = new Map(itemsOf(layout).map((item) => [item.item_id, item]));
-  const labelOf = (item: Item) => pinOf(pins, item)?.title ?? `text “${excerptMarkdown(item.text, 40)}”`;
+  const labelOf = (item: Item) => pinOf(pins, item)?.title ?? `text “${excerptMarkdown(item.text?.trim().split("\n")[0], 40)}”`;
   const smallest = (item: Item): Size => {
     const { w, h } = smallestFor(kindOf(item), size);
     return { w, h: Math.max(h, measured[item.item_id] ?? 0) };
@@ -372,7 +373,7 @@ export function DashboardEditor({
 
   return (
     <div className="space-y-6">
-      <div className="sticky top-[51px] z-20 -mx-[var(--shell-x)] border-b border-border bg-canvas/95 px-[var(--shell-x)] py-2.5 backdrop-blur-md sm:top-[97px] md:top-0">
+      <div className="sticky top-0 z-40 -mx-[var(--shell-x)] border-b border-border bg-canvas/95 px-[var(--shell-x)] py-2.5 backdrop-blur-md">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <div className="flex items-center gap-1">
             <StepButton id={`${base}-undo`} label="Undo" icon="undo" disabled={!changed || saving} onClick={() => setPresent(undo(draft))} />
@@ -583,7 +584,7 @@ export function DashboardEditor({
                         text={item.text}
                         look={{ compact: isCompact(kindOf(item), box.width), fill: !section.auto, heading: section.title ? "h3" : "h2" }}
                         box={box}
-                        held={drag?.mode === "move" && drag.id === itemId ? drag.frame : null}
+                        held={drag?.mode === "move" && drag.id === itemId ? drag.drawn : null}
                         oneColumn={columns === 1}
                         helpId={`${base}-help`}
                         actions={actionsFor(item, section)}

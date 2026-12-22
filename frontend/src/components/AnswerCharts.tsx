@@ -39,7 +39,17 @@ function numberFormats(currency: string | null | undefined, whole: boolean): Num
   }
 }
 
-function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boolean; showTitle: boolean }) {
+function ChartCard({
+  chart,
+  small,
+  showTitle,
+  renderPin,
+}: {
+  chart: AnswerChart;
+  small: boolean;
+  showTitle: boolean;
+  renderPin?: (chart: AnswerChart) => React.ReactNode;
+}) {
   const openEvidence = useContext(EvidenceContext);
   const [showData, setShowData] = useState(false);
   const whole = chart.rows.every((row) => row.slice(1).every((v) => typeof v !== "number" || Number.isInteger(v)));
@@ -99,6 +109,7 @@ function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boo
               View source query
             </button>
           )}
+          {renderPin?.(chart)}
           {chart.truncated && <span>Partial data: only the first rows are shown</span>}
         </p>
       )}
@@ -140,7 +151,17 @@ function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boo
 
 const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-export function AnswerCharts({ charts, small = false, contextTitle }: { charts?: AnswerChart[] | null; small?: boolean; contextTitle?: string }) {
+export function AnswerCharts({
+  charts,
+  small = false,
+  contextTitle,
+  renderPin,
+}: {
+  charts?: AnswerChart[] | null;
+  small?: boolean;
+  contextTitle?: string;
+  renderPin?: (chart: AnswerChart) => React.ReactNode;
+}) {
   if (!charts?.length) return null;
   const several = charts.length > 1;
   const layout = small
@@ -149,7 +170,7 @@ export function AnswerCharts({ charts, small = false, contextTitle }: { charts?:
   return (
     <div className={layout}>
       {charts.map((chart) => (
-        <ChartCard key={chart.chart_id} chart={chart} small={small} showTitle={!contextTitle || !sameTitle(chart.title, contextTitle)} />
+        <ChartCard key={chart.chart_id} chart={chart} small={small} showTitle={!contextTitle || !sameTitle(chart.title, contextTitle)} renderPin={renderPin} />
       ))}
     </div>
   );

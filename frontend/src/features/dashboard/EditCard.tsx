@@ -72,8 +72,8 @@ export function EditCard({
       data-editing
       style={held ?? box}
       className={cx(
-        "group/card rounded-xl has-[[data-grip]:focus-visible]:outline has-[[data-grip]:focus-visible]:outline-2 has-[[data-grip]:focus-visible]:outline-offset-2 has-[[data-grip]:focus-visible]:outline-focus",
-        held ? "fixed z-50 opacity-95 shadow-pop" : "absolute transition-[left,top,width,height] duration-150 ease-out",
+        "group/card absolute rounded-xl has-[[data-grip]:focus-visible]:outline has-[[data-grip]:focus-visible]:outline-2 has-[[data-grip]:focus-visible]:outline-offset-2 has-[[data-grip]:focus-visible]:outline-focus",
+        held ? "z-50 opacity-95 shadow-pop" : "transition-[left,top,width,height] duration-150 ease-out",
       )}
     >
       <div ref={content} inert className="h-full">
