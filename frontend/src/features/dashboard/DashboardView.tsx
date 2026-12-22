@@ -4,31 +4,40 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/lib/toast";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiFetch, errorMessage } from "@/lib/api/client";
+import { ApiError, apiFetch, errorMessage } from "@/lib/api/client";
 import { EXPORT_FORMATS, downloadAnswerExport, type ExportFormat } from "@/lib/exportAnswer";
 import { anyText, useUrlState } from "@/lib/url";
 import { ActionMenu } from "@/components/ActionMenu";
 import { AnswerCharts } from "@/components/AnswerCharts";
 import { ConnectorLogo, logoIdForFamily } from "@/components/ConnectorLogo";
 import { DatasetSource } from "@/components/DatasetSource";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Icon } from "@/components/Icon";
 import { PageHeader } from "@/components/PageHeader";
 import { RichSelect, RichOption } from "@/components/RichSelect";
+import { EvidenceContext } from "@/components/SafeMarkdown";
 import { Badge, EmptyState, FilterChips, Notice, SearchInput, Skeleton, Spinner, btn, cardCls, cx, dangerConfirmBtnCls, figureCls, inputCls } from "@/components/ui";
+import { EvidencePanel } from "@/features/ask/EvidencePanel";
+import { CardTables, FigureButton, RerunFigures, RerunNotes } from "@/features/dashboard/CardFigures";
+import { evidenceSource, rerunResult, shownBlocks, shownCharts, shownHeadline, shownSnapshotId } from "@/features/dashboard/cards";
 import { datasetLabel, relativeTime, useHealth, useServerDown, useWorkspace } from "@/lib/workspace";
-import type { PinOut, UpdatePinRequest } from "@/lib/api/types";
-import { excerptMarkdown, headlineFigure } from "@/lib/text";
+import type { PinOut, PinRefreshBatchOut, PinRefreshOut, RefreshPinRequest, UpdateCardRequest, UpdatePinRequest } from "@/lib/api/types";
+import { excerptMarkdown } from "@/lib/text";
 
 type PinItem = PinOut;
 
 const ACTIVE_RUN = new Set(["queued", "running", "awaiting_input"]);
 const isUpdating = (pin: PinItem): boolean => Boolean(pin.latest_run_status && ACTIVE_RUN.has(pin.latest_run_status));
 
-interface PinRefreshBatch {
-  refreshed: { pin_id: string; refresh_run_id: string }[];
-  failed: { pin_id: string; detail: string }[];
-}
+const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
+/** What a batch re-run did: cards with saved queries are done already, the others are being asked again. */
+function batchSummary(refreshed: PinRefreshOut[]): string {
+  const asked = refreshed.filter((r) => r.refresh_run_id).length;
+  const updated = refreshed.length - asked;
+  if (updated === 0) return `Re-running ${plural(asked, "pinned answer")} on the newest data.`;
+  return `Updated ${plural(updated, "pinned answer")} with the newest data.${asked > 0 ? ` Asking the AI again about ${asked} more.` : ""}`;
+}
 
 const DIRECTION_OPTIONS: RichOption[] = [
   { value: "above", label: "Goes above", sublabel: "Flag the card when the headline figure is higher" },
@@ -146,6 +155,7 @@ export function DashboardView() {
   const [alertValue, setAlertValue] = useState("");
   const [alertError, setAlertError] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [openEvidence, setOpenEvidence] = useState<{ source: string; evidenceId: string; quote: string | null } | null>(null);
   const cancelUnpinRef = useRef<HTMLButtonElement>(null);
   const alertValueRef = useRef<HTMLInputElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
@@ -190,6 +200,22 @@ export function DashboardView() {
       setAutoRefreshPin(null);
     }
   }
+  async function setRollingDates(pin: PinItem, cardId: string, rolling: boolean) {
+    setActionError(null);
+    setAutoRefreshPin(pin.pin_id);
+    try {
+      await apiFetch(ws.path(`/cards/${encodeURIComponent(cardId)}`), {
+        method: "PATCH",
+        body: JSON.stringify({ dates: rolling ? "rolling" : "fixed" } satisfies UpdateCardRequest),
+      });
+      toast(rolling ? "The card's dates now follow the calendar." : "The card now keeps the dates it shows.");
+    } catch (err) {
+      setActionError(errorMessage(err, "Couldn't change this card's dates."));
+    } finally {
+      await qc.invalidateQueries({ queryKey: ["pins", ws.id] });
+      setAutoRefreshPin(null);
+    }
+  }
   function openAlertForm(pin: PinItem) {
     setAlertDirection(pin.alert?.direction === "below" ? "below" : "above");
     setAlertValue(pin.alert ? String(pin.alert.value) : "");
@@ -211,7 +237,7 @@ export function DashboardView() {
   const datasetOptions: RichOption[] = useMemo(() => {
     const seen = new Map<string, RichOption>();
     for (const p of pins) {
-      const id = p.shown_run?.snapshot_id;
+      const id = shownSnapshotId(p);
       if (!id || seen.has(id)) continue;
       const snap = p.snapshot;
       seen.set(
@@ -235,7 +261,7 @@ export function DashboardView() {
   const visible = pins
     .filter((p) => !q || `${p.title} ${p.question_text}`.toLowerCase().includes(q))
     .filter((p) => cutoff === null || Date.parse(p.created_at) >= cutoff)
-    .filter((p) => dataset === "all" || p.shown_run?.snapshot_id === dataset)
+    .filter((p) => dataset === "all" || shownSnapshotId(p) === dataset)
     .sort((a, b) =>
       sort === "title"
         ? a.title.localeCompare(b.title)
@@ -254,9 +280,9 @@ export function DashboardView() {
     setRerunningAll(true);
     setActionError(null);
     try {
-      const res = await apiFetch<PinRefreshBatch>(ws.path("/pins/refresh"), { method: "POST", body: JSON.stringify({}) });
-      if (res.failed.length > 0) setActionError(`Couldn't re-run ${res.failed.length} of ${res.refreshed.length + res.failed.length} pinned answers: ${res.failed[0].detail}`);
-      else toast(`Re-running ${res.refreshed.length} pinned answer${res.refreshed.length === 1 ? "" : "s"} on the newest data.`);
+      const { refreshed, failed = [] } = await apiFetch<PinRefreshBatchOut>(ws.path("/pins/refresh"), { method: "POST", body: JSON.stringify({}) });
+      if (failed.length > 0) setActionError(`Couldn't re-run ${failed.length} of ${refreshed.length + failed.length} pinned answers: ${failed[0].detail}`);
+      else toast(batchSummary(refreshed));
     } catch (err) {
       setActionError(errorMessage(err, "Couldn't re-run the pinned answers."));
     }
@@ -264,39 +290,42 @@ export function DashboardView() {
     setRerunningAll(false);
   }
 
-  const chartCount = (pin: PinItem): number => pin.shown_run?.answer?.charts?.length ?? 0;
-  const tiles = visible.filter((pin) => chartCount(pin) === 0);
-  const charted = visible.filter((pin) => chartCount(pin) === 1);
-  const chartSets = visible.filter((pin) => chartCount(pin) > 1);
+  const tiles = visible.filter((pin) => shownBlocks(pin) === 0);
+  const charted = visible.filter((pin) => shownBlocks(pin) === 1);
+  const chartSets = visible.filter((pin) => shownBlocks(pin) > 1);
 
   const filtersActive = Boolean(q) || windowFilter !== "any" || dataset !== "all";
   const activeFilterCount = Number(windowFilter !== "any") + Number(dataset !== "all") + Number(sort !== "newest");
 
-  async function rerun(pin: PinItem) {
+  /** Runs a card's saved queries again. A card without them, or `askAgain`, puts the question to the AI instead. */
+  async function rerun(pin: PinItem, askAgain = false) {
     setBusyPin(pin.pin_id);
     setActionError(null);
     try {
-      const res = await apiFetch<{ pin_id: string; refresh_run_id: string; status?: string }>(
-        ws.path(`/pins/${encodeURIComponent(pin.pin_id)}/refresh`),
-        { method: "POST" },
-      );
-      qc.setQueryData<{ pins: PinItem[] }>(["pins", ws.id], (old) =>
-        old
-          ? {
-              pins: old.pins.map((p) =>
-                p.pin_id === pin.pin_id
-                  ? { ...p, latest_run_id: res.refresh_run_id, latest_run_status: res.status || "queued" }
-                  : p,
-              ),
-            }
-          : old,
-      );
-      toast(`Re-running "${pin.title}" against the latest imported snapshot.`);
-      await qc.invalidateQueries({ queryKey: ["pins", ws.id] });
-      await qc.invalidateQueries({ queryKey: ["runs", ws.id] });
+      const res = await apiFetch<PinRefreshOut>(ws.path(`/pins/${encodeURIComponent(pin.pin_id)}/refresh`), {
+        method: "POST",
+        body: JSON.stringify({ ask_again: askAgain } satisfies RefreshPinRequest),
+      });
+      if (res.refresh_run_id) {
+        qc.setQueryData<{ pins: PinItem[] }>(["pins", ws.id], (old) =>
+          old
+            ? {
+                pins: old.pins.map((p) =>
+                  p.pin_id === pin.pin_id ? { ...p, latest_run_id: res.refresh_run_id, latest_run_status: res.status || "queued" } : p,
+                ),
+              }
+            : old,
+        );
+        toast(`Re-running "${pin.title}" against the latest imported snapshot.`);
+        await qc.invalidateQueries({ queryKey: ["runs", ws.id] });
+      } else {
+        toast(`"${pin.title}" now shows the latest imported data.`);
+      }
     } catch (err) {
-      setActionError(errorMessage(err, "Couldn't re-run this question."));
+      // The reason saved queries can't run any more stays on the card itself, beside "Ask again".
+      if (!(err instanceof ApiError && err.code === "card_refused")) setActionError(errorMessage(err, "Couldn't re-run this question."));
     } finally {
+      await qc.invalidateQueries({ queryKey: ["pins", ws.id] });
       setBusyPin(null);
     }
   }
@@ -320,7 +349,7 @@ export function DashboardView() {
     setExportingPin(pin.pin_id);
     setActionError(null);
     try {
-      await downloadAnswerExport({ workspaceId: ws.id, runId, format, title: pin.title });
+      await downloadAnswerExport({ workspaceId: ws.id, runId, cardId: pin.card?.card_id, format, title: pin.title });
     } catch (err) {
       setActionError(errorMessage(err, "Couldn't export this pinned answer."));
     } finally {
@@ -502,6 +531,19 @@ export function DashboardView() {
           {chartSets.map((pin, index) => renderPin(pin, tiles.length + charted.length + index, false))}
         </ul>
       )}
+
+      {openEvidence && (
+        <ErrorBoundary key={openEvidence.source} title="This evidence couldn't be shown">
+          <EvidencePanel
+            workspaceId={ws.id}
+            source={openEvidence.source}
+            evidenceId={openEvidence.evidenceId}
+            quote={openEvidence.quote}
+            onOpen={(evidenceId) => setOpenEvidence({ source: openEvidence.source, evidenceId, quote: null })}
+            onClose={() => setOpenEvidence(null)}
+          />
+        </ErrorBoundary>
+      )}
     </div>
   );
 
@@ -512,16 +554,42 @@ export function DashboardView() {
     const snap = pin.snapshot ?? undefined;
     const newer = pin.newer_version ?? null;
     const text = excerptMarkdown(run?.answer?.summary_markdown ?? undefined);
-    const headline = run?.answer?.summary_markdown ? headlineFigure(run.answer.summary_markdown) : null;
+    const headline = shownHeadline(pin);
+    const card = pin.card;
+    const result = card?.result;
+    const rerunFigures = rerunResult(pin);
+    const figureSource = result ? evidenceSource(result) : null;
+    const chartSource = rerunFigures ? figureSource : run ? `/runs/${encodeURIComponent(run.run_id)}` : null;
+    const openFrom = (source: string | null) => (evidenceId: string, quote: string | null) =>
+      source && setOpenEvidence({ source, evidenceId, quote });
     const busy = busyPin === pin.pin_id;
     const alertHit = Boolean(pin.alert && pin.alert_triggered);
+    const alertLine = alertHit && (
+      <p className="flex items-center gap-1.5 text-sm font-medium text-err">
+        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-err-dot" />
+        {pin.alert!.direction === "above" ? "Above" : "Below"} your {formatLike(headline, pin.alert!.value)} alert
+      </p>
+    );
+    const datesFixed = card?.dates?.mode === "fixed";
+    const asksAgain = Boolean(card && !card.repeatable);
+    const updatedAt = rerunFigures?.executed_at ?? (run && run.run_id !== pin.run_id ? run.created_at : null);
     const canRefresh = Boolean(snap);
+    const rerunTitle = !canRefresh
+      ? "Dataset was deleted"
+      : card?.repeatable
+        ? "Run this card's saved queries on your newest import"
+        : newer
+          ? "Ask again with the newest import"
+          : "Ask the same question again";
     const schedule = pin.schedule === "daily" || pin.schedule === "weekly" ? pin.schedule : null;
     const saving = autoRefreshPin === pin.pin_id;
     const exporting = exportingPin === pin.pin_id;
     const exportRunId = run?.status === "completed" ? run.run_id : null;
     const menuActions = [
       { label: "Rename title…", onSelect: () => openRename(pin) },
+      ...(canRefresh && card?.repeatable
+        ? [{ label: "Ask again", hint: "Writes a new answer with the AI, which counts towards your daily limits", onSelect: () => void rerun(pin, true) }]
+        : []),
       // Kept while the dataset is gone only so an existing setting can still be switched off.
       ...(canRefresh || pin.auto_refresh
         ? [
@@ -531,6 +599,16 @@ export function DashboardView() {
               checked: Boolean(pin.auto_refresh),
               separatorAbove: true,
               onSelect: () => void setAutoRefresh(pin, !pin.auto_refresh),
+            },
+          ]
+        : []),
+      ...(canRefresh && card?.dates?.can_roll
+        ? [
+            {
+              label: "Dates follow the calendar",
+              hint: "Off keeps the dates the card shows now",
+              checked: card.dates.mode === "rolling",
+              onSelect: () => void setRollingDates(pin, card.card_id, card.dates?.mode !== "rolling"),
             },
           ]
         : []),
@@ -619,21 +697,48 @@ export function DashboardView() {
         )}
         {/* The figure is never shown on its own: the answer's first sentence sits under it as its label, unless it
             only restates the figure, when the card's title does that job. */}
-        <div className="space-y-1">
-          {headline && <p className={figureCls}>{headline}</p>}
-          {alertHit && (
-            <p className="flex items-center gap-1.5 text-sm font-medium text-err">
-              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-err-dot" />
-              {pin.alert!.direction === "above" ? "Above" : "Below"} your {formatLike(headline, pin.alert!.value)} alert
-            </p>
-          )}
-          {!(text && headline && onlyRestates(text, headline)) && (
-            <p className={cx("text-base leading-relaxed", text ? "text-body" : "text-secondary", compact && "line-clamp-3")}>
-              {text || "The saved answer isn't available."}
-            </p>
-          )}
-        </div>
-        <AnswerCharts charts={run?.answer?.charts} small contextTitle={pin.title} />
+        {rerunFigures ? (
+          <RerunFigures result={rerunFigures} alert={alertLine} onOpen={openFrom(figureSource)} />
+        ) : (
+          <div className="space-y-1">
+            {headline && (
+              <p>
+                <FigureButton
+                  figure={{ text: headline, evidence_id: result?.headline?.evidence_id ?? null }}
+                  label={pin.title}
+                  className={figureCls}
+                  onOpen={openFrom(figureSource)}
+                />
+              </p>
+            )}
+            {alertLine}
+            {!(text && headline && onlyRestates(text, headline)) && (
+              <p className={cx("text-base leading-relaxed", text ? "text-body" : "text-secondary", compact && "line-clamp-3")}>
+                {text || "The saved answer isn't available."}
+              </p>
+            )}
+          </div>
+        )}
+        <EvidenceContext.Provider value={chartSource ? (evidenceId) => openFrom(chartSource)(evidenceId, null) : null}>
+          <AnswerCharts charts={shownCharts(pin)} small contextTitle={pin.title} />
+        </EvidenceContext.Provider>
+        <EvidenceContext.Provider value={figureSource ? (evidenceId) => openFrom(figureSource)(evidenceId, null) : null}>
+          <CardTables tables={result?.tables ?? []} contextTitle={pin.title} />
+        </EvidenceContext.Provider>
+        {rerunFigures && <RerunNotes notes={rerunFigures.notes} writtenAt={run?.created_at ?? null} writtenText={text} />}
+        {card?.error && (
+          <Notice
+            tone="warn"
+            title={card.error}
+            action={
+              <button type="button" className={btn.secondary} disabled={busy || updating || !canRefresh} onClick={() => void rerun(pin, true)}>
+                Ask again
+              </button>
+            }
+          >
+            The figures here are from the last time it worked. Asking again writes a new answer with the AI.
+          </Notice>
+        )}
         {latestFailed && (
           <p className="text-xs text-secondary">
             Showing the earlier answer.{" "}
@@ -644,7 +749,7 @@ export function DashboardView() {
             )}
           </p>
         )}
-        {(schedule || pin.auto_refresh || (pin.alert && !alertHit)) && (
+        {(schedule || pin.auto_refresh || (pin.alert && !alertHit) || datesFixed || asksAgain) && (
           <div
             className="flex flex-wrap items-center gap-1.5"
             title={
@@ -666,6 +771,8 @@ export function DashboardView() {
                 {pin.alert_triggered == null ? " · no figure to compare" : ""}
               </Badge>
             )}
+            {datesFixed && <Badge tone="neutral">Fixed dates</Badge>}
+            {asksAgain && <Badge tone="neutral">Re-runs by asking the AI</Badge>}
           </div>
         )}
         {/* One footer row: where the figures came from on the left, the two actions on the right. */}
@@ -675,7 +782,7 @@ export function DashboardView() {
             {snap ? <DatasetSource snapshot={snap} /> : run ? <span>Removed dataset</span> : null}
             {(snap || run) && <span>·</span>}
             <span>
-              {run && run.run_id !== pin.run_id && run.created_at ? `updated ${relativeTime(run.created_at)} · ` : ""}
+              {updatedAt ? `updated ${relativeTime(updatedAt)} · ` : ""}
               pinned {relativeTime(pin.created_at)}
             </span>
           </p>
@@ -715,7 +822,7 @@ export function DashboardView() {
                 onClick={() => void rerun(pin)}
                 disabled={busy || updating || !canRefresh}
                 aria-label={`${newer ? "Re-run on new data" : "Re-run"} ${pin.title}`}
-                title={!canRefresh ? "Dataset was deleted" : newer ? "Ask again with the newest import" : "Ask the same question again"}
+                title={rerunTitle}
               >
                 {(busy || updating) && <Spinner />}
                 {/* The card's "Updating" badge names the state; the button only shows it is busy. */}

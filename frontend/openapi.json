@@ -16,6 +16,373 @@
         "title": "ApproveSemanticsRequest",
         "type": "object"
       },
+      "CardDatesOut": {
+        "additionalProperties": true,
+        "properties": {
+          "can_roll": {
+            "title": "Can Roll",
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "rolling",
+              "fixed",
+              "none"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "can_roll"
+        ],
+        "title": "CardDatesOut",
+        "type": "object"
+      },
+      "CardFigureOut": {
+        "additionalProperties": true,
+        "properties": {
+          "change": {
+            "title": "Change",
+            "type": "boolean"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "evidence_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Id"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "percent": {
+            "title": "Percent",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "label",
+          "detail",
+          "text",
+          "value",
+          "percent",
+          "change",
+          "evidence_id"
+        ],
+        "title": "CardFigureOut",
+        "type": "object"
+      },
+      "CardOut": {
+        "additionalProperties": true,
+        "properties": {
+          "card_id": {
+            "title": "Card Id",
+            "type": "string"
+          },
+          "dates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardDatesOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "repeatable": {
+            "title": "Repeatable",
+            "type": "boolean"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardResultOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "card_id",
+          "repeatable"
+        ],
+        "title": "CardOut",
+        "type": "object"
+      },
+      "CardPeriodOut": {
+        "additionalProperties": true,
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "current",
+              "previous"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "label",
+          "text",
+          "start",
+          "end"
+        ],
+        "title": "CardPeriodOut",
+        "type": "object"
+      },
+      "CardResultListOut": {
+        "additionalProperties": true,
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/CardResultOut"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "CardResultListOut",
+        "type": "object"
+      },
+      "CardResultOut": {
+        "additionalProperties": true,
+        "properties": {
+          "card_id": {
+            "title": "Card Id",
+            "type": "string"
+          },
+          "charts": {
+            "items": {
+              "$ref": "#/components/schemas/ChartOut"
+            },
+            "title": "Charts",
+            "type": "array"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "executed_at": {
+            "title": "Executed At",
+            "type": "string"
+          },
+          "figures": {
+            "items": {
+              "$ref": "#/components/schemas/CardFigureOut"
+            },
+            "title": "Figures",
+            "type": "array"
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardFigureOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/CardPeriodOut"
+            },
+            "title": "Periods",
+            "type": "array"
+          },
+          "result_hash": {
+            "title": "Result Hash",
+            "type": "string"
+          },
+          "result_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Id"
+          },
+          "snapshot_id": {
+            "title": "Snapshot Id",
+            "type": "string"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/CardTableOut"
+            },
+            "title": "Tables",
+            "type": "array"
+          },
+          "trigger": {
+            "enum": [
+              "pin",
+              "manual",
+              "schedule",
+              "new_data",
+              "edit",
+              "preview"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          },
+          "unfiltered": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Unfiltered",
+            "type": "array"
+          }
+        },
+        "required": [
+          "card_id",
+          "snapshot_id",
+          "trigger",
+          "executed_at",
+          "duration_ms",
+          "result_hash",
+          "headline",
+          "figures",
+          "charts",
+          "tables",
+          "periods",
+          "notes"
+        ],
+        "title": "CardResultOut",
+        "type": "object"
+      },
+      "CardTableOut": {
+        "additionalProperties": true,
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "currencies": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Currencies",
+            "type": "object"
+          },
+          "evidence_id": {
+            "title": "Evidence Id",
+            "type": "string"
+          },
+          "row_count": {
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "items": {},
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "columns",
+          "rows",
+          "row_count",
+          "currencies",
+          "evidence_id"
+        ],
+        "title": "CardTableOut",
+        "type": "object"
+      },
       "ChartOut": {
         "additionalProperties": true,
         "properties": {
@@ -318,6 +685,11 @@
       "CreateExportRequest": {
         "additionalProperties": false,
         "properties": {
+          "card_id": {
+            "default": "",
+            "title": "Card Id",
+            "type": "string"
+          },
           "format": {
             "default": "html",
             "enum": [
@@ -561,6 +933,59 @@
           "created_at"
         ],
         "title": "DatasetNoteOut",
+        "type": "object"
+      },
+      "ExecuteCardRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "filters": {
+            "items": {
+              "$ref": "#/components/schemas/FilterPredicateSchema"
+            },
+            "maxItems": 10,
+            "title": "Filters",
+            "type": "array"
+          }
+        },
+        "title": "ExecuteCardRequest",
+        "type": "object"
+      },
+      "FilterOperator": {
+        "enum": [
+          "eq",
+          "neq",
+          "gt",
+          "gte",
+          "lt",
+          "lte",
+          "in",
+          "is_null",
+          "is_not_null"
+        ],
+        "title": "FilterOperator",
+        "type": "string"
+      },
+      "FilterPredicateSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "field_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Field Id",
+            "type": "string"
+          },
+          "op": {
+            "$ref": "#/components/schemas/FilterOperator"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "field_id",
+          "op"
+        ],
+        "title": "FilterPredicateSchema",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -1188,6 +1613,16 @@
             "title": "Auto Refresh",
             "type": "boolean"
           },
+          "card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -1366,8 +1801,15 @@
             "type": "string"
           },
           "refresh_run_id": {
-            "title": "Refresh Run Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Run Id"
           },
           "status": {
             "title": "Status",
@@ -1497,6 +1939,18 @@
           "models"
         ],
         "title": "ProvidersOut",
+        "type": "object"
+      },
+      "RefreshPinRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "ask_again": {
+            "default": false,
+            "title": "Ask Again",
+            "type": "boolean"
+          }
+        },
+        "title": "RefreshPinRequest",
         "type": "object"
       },
       "RefreshPinsRequest": {
@@ -2574,6 +3028,24 @@
         "title": "ToolUsageOut",
         "type": "object"
       },
+      "UpdateCardRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "dates": {
+            "enum": [
+              "rolling",
+              "fixed"
+            ],
+            "title": "Dates",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dates"
+        ],
+        "title": "UpdateCardRequest",
+        "type": "object"
+      },
       "UpdatePinRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3123,6 +3595,257 @@
         "summary": "Ready"
       }
     },
+    "/api/v1/workspaces/{workspace_id}/cards/{card_id}": {
+      "patch": {
+        "operationId": "update_card_api_v1_workspaces__workspace_id__cards__card_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Card"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/cards/{card_id}/execute": {
+      "post": {
+        "operationId": "execute_api_v1_workspaces__workspace_id__cards__card_id__execute_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ExecuteCardRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardResultOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execute"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/cards/{card_id}/results": {
+      "get": {
+        "operationId": "list_results_api_v1_workspaces__workspace_id__cards__card_id__results_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 400,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardResultListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Results"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/cards/{card_id}/results/{result_id}/evidence/{evidence_id}": {
+      "get": {
+        "operationId": "get_result_evidence_api_v1_workspaces__workspace_id__cards__card_id__results__result_id__evidence__evidence_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "result_id",
+            "required": true,
+            "schema": {
+              "title": "Result Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "evidence_id",
+            "required": true,
+            "schema": {
+              "title": "Evidence Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Result Evidence Api V1 Workspaces  Workspace Id  Cards  Card Id  Results  Result Id  Evidence  Evidence Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Result Evidence"
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/connectors/discover": {
       "post": {
         "operationId": "discover_connector_api_v1_workspaces__workspace_id__connectors_discover_post",
@@ -3637,14 +4360,29 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RefreshPinRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Refresh Pin Api V1 Workspaces  Workspace Id  Pins  Pin Id  Refresh Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PinRefreshOut"
                 }
               }
             },

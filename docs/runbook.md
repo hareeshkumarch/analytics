@@ -37,7 +37,7 @@ docker compose --profile monitoring up -d
 
 Pausing is the first step for most incidents. It is reversible and deletes nothing.
 
-- **Pause new questions** (`runs`): new runs and pin refreshes get `503 service_paused` with your reason. Runs already queued or running continue.
+- **Pause new questions** (`runs`): new runs, and pinned answers that need the AI to re-run, get `503 service_paused` with your reason. Runs already queued or running continue, and so do cards that re-run their saved queries.
 - **Pause a provider** (`provider:<id>`, such as `provider:openai`): routing skips that provider's models from the next model call (within about 5 seconds in every process). Roles with a fallback model on another provider keep working. A run whose only models are paused fails with "paused providers: …" in its error.
 
 Every change needs a reason and is stored in `ops_switch_changes`. From the command line:

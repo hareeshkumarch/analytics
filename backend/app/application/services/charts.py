@@ -134,7 +134,7 @@ def _chart_for(evidence: dict[str, Any]) -> ChartSpec | None:
     title = (purpose or f"{', '.join(y_fields)} by {x_field}")[:MAX_TITLE_CHARS]
     row_count = evidence.get("row_count")
     currencies = evidence.get("currencies") or {}
-    series_currencies = {currencies.get(y) for y in y_fields}
+    series_currencies = {currencies.get(y, currencies.get("current_value")) for y in y_fields}
     return ChartSpec(
         chart_id=f"chart_{evidence_id.removeprefix('ev_')}",
         chart_type=chart_type,

@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.schemas import (
     CreateExportRequest,
 )
+from app.application.services.card_executor import card_answer
 from app.application.services.charts import chart_from_dict
 from app.application.services.text_utils import EVIDENCE_ID_RE
 from app.bootstrap.container import AppContainer
@@ -45,7 +46,13 @@ def register(ctx: ApiContext) -> APIRouter:
         run_rec = await asyncio.to_thread(app.state.repo_runs.get_run, run_id) if run_id else None
         if run_rec is not None and run_rec.get("workspace_id") != workspace_id:
             raise HTTPException(status_code=404, detail="Run not found in this workspace")
+        card = await asyncio.to_thread(app.state.repo_cards.get_card, workspace_id, payload.card_id) if payload.card_id else None
+        if payload.card_id and card is None:
+            raise HTTPException(status_code=404, detail="Card not found")
+        rerun = card["result"] if card and card["result"] and card["result"]["trigger"] != "pin" else None
         ans = app.state.answers.get(run_id) if run_rec is not None else None
+        if rerun is not None:
+            ans = card_answer(run_id, rerun)
         if ans is None:
             if run_rec and (run_rec.get("answer") or {}).get("summary_markdown"):
                 ans_data = run_rec["answer"]
@@ -98,10 +105,14 @@ def register(ctx: ApiContext) -> APIRouter:
             )
         cited = {e for claim in ans.claims for e in claim.evidence_ids} | {ch.evidence_id for ch in ans.charts}
         cited |= set(EVIDENCE_ID_RE.findall(ans.summary_markdown))
-        sources: list[dict[str, Any]] = []
-        if run_rec is not None and cited:
+        stored: list[dict[str, Any]] = []
+        if rerun is not None:
+            stored = await asyncio.to_thread(
+                app.state.repo_cards.get_evidence, workspace_id, payload.card_id, rerun["result_id"]
+            ) or []
+        elif run_rec is not None and cited:
             stored = await asyncio.to_thread(app.state.repo_evidence.list_run, run_id)
-            sources = [e for e in stored if e.get("evidence_id") in cited]
+        sources = [e for e in stored if e.get("evidence_id") in cited]
         if fmt == "csv":
             raw = await asyncio.to_thread(
                 c.export_service.export_csv,
@@ -121,33 +132,33 @@ def register(ctx: ApiContext) -> APIRouter:
 
         art_id = f"{_export_prefix(workspace_id)}{uuid.uuid4().hex[:10]}"
         staged = c.artifacts.stage_bytes(art_id, f"export.{fmt}", raw, ctype)
-        stored = c.artifacts.publish_staged(art_id, staged, art_id)
+        published = c.artifacts.publish_staged(art_id, staged, art_id)
         c.artifacts.cleanup_job_staging(art_id)
         expires_at = datetime.now(timezone.utc) + timedelta(seconds=_export_retention_seconds())
         try:
             await asyncio.to_thread(
                 partial(
                     app.state.repo_artifacts.record_export,
-                    artifact_id=stored.artifact_id,
+                    artifact_id=published.artifact_id,
                     workspace_id=workspace_id,
                     run_id=run_rec["run_id"] if run_rec else None,
                     fmt=fmt,
-                    byte_size=stored.byte_size,
-                    sha256=stored.sha256,
+                    byte_size=published.byte_size,
+                    sha256=published.sha256,
                     expires_at=expires_at,
                 )
             )
         except SQLAlchemyError as exc:
-            c.artifacts.delete(stored.artifact_id)
-            logger.exception("Could not record export %s", stored.artifact_id)
+            c.artifacts.delete(published.artifact_id)
+            logger.exception("Could not record export %s", published.artifact_id)
             raise ctx.db_unavailable("save the export") from exc
         return {
-            "artifact_id": stored.artifact_id,
-            "sha256": stored.sha256,
-            "byte_size": stored.byte_size,
+            "artifact_id": published.artifact_id,
+            "sha256": published.sha256,
+            "byte_size": published.byte_size,
             "format": fmt,
             "expires_at": expires_at.isoformat(),
-            "download_url": f"/api/v1/workspaces/{workspace_id}/exports/{stored.artifact_id}",
+            "download_url": f"/api/v1/workspaces/{workspace_id}/exports/{published.artifact_id}",
         }
 
     @router.get("/api/v1/workspaces/{workspace_id}/exports/{artifact_id}")

@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -206,6 +206,67 @@ class PinAlertOut(ApiResponse):
     value: float
 
 
+class CardFigureOut(ApiResponse):
+    label: str
+    detail: str
+    text: str
+    value: float | None
+    percent: bool
+    change: bool
+    evidence_id: str | None
+
+
+class CardPeriodOut(ApiResponse):
+    role: Literal["current", "previous"]
+    label: str
+    text: str
+    start: str | None
+    end: str | None
+
+
+class CardTableOut(ApiResponse):
+    title: str
+    columns: list[str]
+    rows: list[list[Any]]
+    row_count: int
+    currencies: dict[str, str]
+    evidence_id: str
+
+
+class CardResultOut(ApiResponse):
+    result_id: str | None = None
+    card_id: str
+    snapshot_id: str
+    trigger: Literal["pin", "manual", "schedule", "new_data", "edit", "preview"]
+    executed_at: str
+    duration_ms: int
+    result_hash: str
+    headline: CardFigureOut | None
+    figures: list[CardFigureOut]
+    charts: list[ChartOut]
+    tables: list[CardTableOut]
+    periods: list[CardPeriodOut]
+    notes: list[str]
+    unfiltered: list[str] = []
+
+
+class CardResultListOut(ApiResponse):
+    results: list[CardResultOut]
+
+
+class CardDatesOut(ApiResponse):
+    mode: Literal["rolling", "fixed", "none"]
+    can_roll: bool
+
+
+class CardOut(ApiResponse):
+    card_id: str
+    repeatable: bool
+    dates: CardDatesOut | None = None
+    result: CardResultOut | None = None
+    error: str | None = None
+
+
 class PinOut(ApiResponse):
     pin_id: str
     title: str
@@ -226,6 +287,7 @@ class PinOut(ApiResponse):
     alert: PinAlertOut | None = None
     headline_value: float | None = None
     alert_triggered: bool | None = None
+    card: CardOut | None = None
 
 
 class PinListOut(ApiResponse):
@@ -234,7 +296,7 @@ class PinListOut(ApiResponse):
 
 class PinRefreshOut(ApiResponse):
     pin_id: str
-    refresh_run_id: str
+    refresh_run_id: str | None
     status: str
     already_running: bool = False
 

@@ -7,7 +7,14 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.adapters.persistence.orm_models import Base
-from app.adapters.persistence.pg_repositories import PgBudgetLedger, PgRunRepository, PgToolExecutionLedger, PgWorkspaceSettings
+from app.adapters.persistence.pg_repositories import (
+    PgBudgetLedger,
+    PgCardRepository,
+    PgPinRepository,
+    PgRunRepository,
+    PgToolExecutionLedger,
+    PgWorkspaceSettings,
+)
 from app.application.ports.tools import ToolExecution
 from app.domain.errors import ValidationError
 
@@ -59,6 +66,41 @@ class TestRepositoriesOnPostgres(unittest.TestCase):
         self.assertEqual(settings.get_business_timezone(ws), "Asia/Kolkata")
         with self.assertRaises(ValidationError):
             settings.set_business_timezone(ws, "Nowhere/Land")
+
+    def test_a_pin_gets_one_card_which_keeps_its_results(self) -> None:
+        import threading
+
+        run_id, pin_id = self._run(), f"pin_{uuid.uuid4().hex[:10]}"
+        pins, cards = PgPinRepository(self.sf), PgCardRepository(self.sf)
+        pins.create_pin(pin_id=pin_id, workspace_id="ws_pg", title="t", question_text="q", run_id=run_id)
+        together = threading.Barrier(4)
+        built: list[str] = []
+
+        def build() -> None:
+            together.wait()
+            card = cards.save_card(workspace_id="ws_pg", pin_id=pin_id, run_id=run_id, source_id="src", spec={"queries": []})
+            built.append(card["card_id"])
+
+        threads = [threading.Thread(target=build) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual((len(built), len(set(built))), (4, 1))
+
+        card = cards.get_card("ws_pg", built[0])
+        kept = {"snapshot_id": "snap", "trigger": "manual", "result": {"headline": None}, "result_hash": "h", "duration_ms": 1}
+        first, second = (cards.add_result(card, evidence=[{"evidence_id": name}], **kept) for name in ("ev_1", "ev_2"))
+        listed = cards.list_results("ws_pg", card["card_id"], 10)
+        self.assertEqual([r["result_id"] for r in listed], [second["result_id"], first["result_id"]])
+        self.assertEqual(cards.get_evidence("ws_pg", card["card_id"], first["result_id"]), [{"evidence_id": "ev_1"}])
+        self.assertEqual(cards.get_card("ws_pg", card["card_id"])["result"]["result_id"], second["result_id"])
+        self.assertTrue(cards.update_spec(card["card_id"], card["spec_version"], {"queries": [], "edited": True}))
+        self.assertFalse(cards.update_spec(card["card_id"], card["spec_version"], {"queries": []}))
+        self.assertIsNone(cards.add_result(card, evidence=[], **kept))
+        self.assertTrue(pins.delete_pin("ws_pg", pin_id))
+        self.assertIsNone(cards.get_card("ws_pg", card["card_id"]))
+        self.assertEqual(cards.list_results("ws_pg", card["card_id"], 10), [])
 
     def test_budget_release_and_ceiling(self) -> None:
         run_id = self._run()

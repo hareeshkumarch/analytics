@@ -1,10 +1,11 @@
 import re
 import tempfile
 import unittest
+from decimal import Decimal
 
 from app.application.ports.providers import ModelRequest, ModelResponse
 from app.application.services.orchestration_service import InvestigationOrchestrator
-from app.application.services.verification import GROUNDING_CRITERION, assess_answer, ungrounded_figures
+from app.application.services.verification import GROUNDING_CRITERION, assess_answer, restate_figure, ungrounded_figures
 from app.bootstrap.container import build_container
 from app.domain.models import RunMode
 from app.domain.providers import ModelProfile, ProviderId, ProviderProfile
@@ -12,6 +13,23 @@ from tests.test_tool_loop import ToolCallingGateway, _publish_orders
 
 EV = "ev_0123456789ab"
 EVIDENCE = [{"evidence_id": EV, "rows": [["north", 12.5, 1234.5], ["south", 0.1234, 1234567]]}]
+
+
+class TestRestatedFigures(unittest.TestCase):
+    def test_a_new_value_keeps_the_answers_way_of_writing_figures(self) -> None:
+        cases = [
+            ("₹499,636", "589671", "₹589,671"),
+            ("₹4,99,636", "589671", "₹5,89,671"),
+            ("₹9,500", "589671", "₹5,89,671"),
+            ("$9,500", "1234567", "$1,234,567"),
+            ("₹4.8 lakh", "589671", "₹5.9 lakh"),
+            ("$1.2M", "950000", "$950,000"),
+            ("12.4%", "-3.14159", "-3.1%"),
+        ]
+        for style, value, expected in cases:
+            with self.subTest(style=style, value=value):
+                self.assertEqual(restate_figure(style, Decimal(value)), expected)
+        self.assertEqual(restate_figure("12.4%", Decimal("3.14159"), signed=True), "+3.1%")
 
 
 class TestUngroundedFigures(unittest.TestCase):

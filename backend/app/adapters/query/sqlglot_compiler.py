@@ -1,11 +1,11 @@
 import hashlib
 import json
-import re
 from dataclasses import asdict
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from app.application.ports.query import CompiledQuery
+from app.domain.column_types import column_kind, plain_type
 from app.domain.errors import QueryValidationError, SecurityPolicyError
 from app.domain.models import TableSchema
 from app.domain.query_ir import (
@@ -24,10 +24,11 @@ from app.domain.query_ir import (
     PercentilesQueryIR,
     QueryIR,
     ReconciliationLookupQueryIR,
+    SortSpec,
     TrendQueryIR,
 )
 
-COMPILER_VERSION = "1.0.0"
+COMPILER_VERSION = "1.1.0"
 
 _FORBIDDEN_FUNCTIONS = {
     "read_csv",
@@ -72,27 +73,16 @@ def _hash_ir(ir: QueryIR) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
-_NUMERIC_TYPE = re.compile(r"^(u?int(8|16|32|64)?|halffloat|float(16|32|64)?|double|decimal(32|64|128|256)?|numeric|real)\b")
-
-
-_TEMPORAL_TYPE = re.compile(r"^(date(32|64)?|timestamp)\b")
-
-
 def _arrow_type(schema: TableSchema, field_id: str) -> str:
-    for col in schema.columns:
-        if col.name == field_id:
-            arrow_type = col.arrow_type.lower().strip()
-            dictionary = re.match(r"^dictionary<values=([^,>]+)", arrow_type)
-            return dictionary.group(1).strip() if dictionary else arrow_type
-    return ""
+    return next((plain_type(col.arrow_type) for col in schema.columns if col.name == field_id), "")
 
 
 def _is_numeric(schema: TableSchema, field_id: str) -> bool:
-    return bool(_NUMERIC_TYPE.match(_arrow_type(schema, field_id)))
+    return column_kind(_arrow_type(schema, field_id)) == "number"
 
 
 def _is_temporal(schema: TableSchema, field_id: str) -> bool:
-    return bool(_TEMPORAL_TYPE.match(_arrow_type(schema, field_id)))
+    return column_kind(_arrow_type(schema, field_id)) == "date"
 
 
 def validate_sql_ast(sql: str) -> Any:
@@ -207,6 +197,12 @@ def _checked_select(ctes: list[str], columns: list[str], source: str, keep: str,
         source = f"__dates LEFT JOIN {source} ON TRUE"
         keep = f"{_NO_READABLE_DATES} AND {keep}"
     return f"WITH {', '.join(ctes)} SELECT {', '.join(columns)} FROM {source} WHERE {keep}{tail}"
+
+
+def _order_by(requested: list[str], order_by: tuple[SortSpec, ...], tie_breakers: tuple[str, ...]) -> str:
+    named = {o.field_id for o in order_by}
+    items = [*requested, *(_quote_ident(column) for column in dict.fromkeys(tie_breakers) if column not in named)]
+    return f" ORDER BY {', '.join(items)}" if items else ""
 
 
 def _check_in_values(field_id: str, values: tuple[Any, ...]) -> None:
@@ -396,20 +392,18 @@ class SqlGlotQueryCompiler:
                 if ir.group_by
                 else ""
             )
-            order_sql = ""
-            if ir.order_by:
-                valid_aliases = {m.alias for m in ir.metrics} | set(ir.group_by)
-                order_items = []
-                for o in ir.order_by:
-                    if o.field_id not in valid_aliases:
-                        raise QueryValidationError(
-                            f"Unknown order_by field {o.field_id!r}",
-                            failed_fields=("order_by", o.field_id),
-                        )
-                    order_items.append(f"{_quote_ident(o.field_id)} {o.direction.upper()}")
-                order_sql = " ORDER BY " + ", ".join(order_items)
+            valid_aliases = {m.alias for m in ir.metrics} | set(ir.group_by)
+            order_items = []
+            for o in ir.order_by:
+                if o.field_id not in valid_aliases:
+                    raise QueryValidationError(
+                        f"Unknown order_by field {o.field_id!r}",
+                        failed_fields=("order_by", o.field_id),
+                    )
+                order_items.append(f"{_quote_ident(o.field_id)} {o.direction.upper()}")
+            order_sql = _order_by(order_items, ir.order_by, ir.group_by)
             sql = f"SELECT {', '.join(select_parts)} FROM {tbl_sql}{where_sql}{group_sql}{order_sql} LIMIT {limit}"
-            template_name = "aggregate_v1"
+            template_name = "aggregate_v2"
 
         elif isinstance(ir, DetailQueryIR):
             if not ir.select_fields:
@@ -417,15 +411,13 @@ class SqlGlotQueryCompiler:
             tbl_sql = _quote_ident(ir.table_id)
             cols_sql = ", ".join(self._validate_field(ir.table_id, c, schemas) for c in ir.select_fields)
             where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params)
-            order_sql = ""
-            if ir.order_by:
-                order_items = [
-                    f"{self._validate_field(ir.table_id, o.field_id, schemas)} {o.direction.upper()}"
-                    for o in ir.order_by
-                ]
-                order_sql = " ORDER BY " + ", ".join(order_items)
+            order_items = [
+                f"{self._validate_field(ir.table_id, o.field_id, schemas)} {o.direction.upper()}"
+                for o in ir.order_by
+            ]
+            order_sql = _order_by(order_items, ir.order_by, ir.select_fields) if order_items else ""
             sql = f"SELECT {cols_sql} FROM {tbl_sql}{where_sql}{order_sql} LIMIT {limit}"
-            template_name = "detail_v1"
+            template_name = "detail_v2"
 
         elif isinstance(ir, ComparePeriodsQueryIR):
             if ir.metric.func == AggregateFunction.COUNT_DISTINCT:
@@ -476,9 +468,9 @@ class SqlGlotQueryCompiler:
             where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params)
             sql = (
                 f"SELECT {dim_sql}, {agg_sql} FROM {tbl_sql}{where_sql} "
-                f"GROUP BY {dim_sql} ORDER BY {_quote_ident(ir.metric.alias)} DESC LIMIT {limit}"
+                f"GROUP BY {dim_sql} ORDER BY {_quote_ident(ir.metric.alias)} DESC, {dim_sql} LIMIT {limit}"
             )
-            template_name = "contribution_breakdown_v1"
+            template_name = "contribution_breakdown_v2"
 
         elif isinstance(ir, DistributionQueryIR):
             tbl_sql = _quote_ident(ir.table_id)
@@ -651,9 +643,9 @@ class SqlGlotQueryCompiler:
                 f"COUNT(*) FILTER (WHERE o.v < {lower} OR o.v > {upper}) AS outlier_count, COUNT(*) AS value_count, "
                 f"MIN(o.v) AS min_value, MAX(o.v) AS max_value "
                 f"FROM __vals o JOIN __bounds b ON o.grp IS NOT DISTINCT FROM b.grp "
-                f"GROUP BY o.grp ORDER BY outlier_count DESC LIMIT {limit}"
+                f"GROUP BY o.grp ORDER BY outlier_count DESC, o.grp LIMIT {limit}"
             )
-            template_name = "outliers_v1"
+            template_name = "outliers_v2"
         else:
             raise QueryValidationError(f"Unsupported QueryIR type: {type(ir).__name__}")
 

@@ -8,6 +8,7 @@ Docs:
 - [`docs/architecture.md`](docs/architecture.md)
 - [`docs/connectors.md`](docs/connectors.md)
 - [`docs/orchestration.md`](docs/orchestration.md)
+- [`docs/dashboards.md`](docs/dashboards.md)
 - [`docs/security.md`](docs/security.md)
 - [`docs/operations.md`](docs/operations.md)
 - [`docs/evaluation.md`](docs/evaluation.md)

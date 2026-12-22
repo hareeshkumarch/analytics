@@ -13,17 +13,20 @@ export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 export async function downloadAnswerExport({
   workspaceId,
   runId,
+  cardId,
   format,
   title,
 }: {
   workspaceId: string;
   runId: string;
+  /** Exports the figures a dashboard card shows now instead of the answer as it was written. */
+  cardId?: string;
   format: ExportFormat;
   title: string;
 }): Promise<void> {
   const created = await apiFetch<{ artifact_id: string }>(workspacePath(workspaceId, "/exports"), {
     method: "POST",
-    body: JSON.stringify({ run_id: runId, format: format.id } satisfies CreateExportRequest),
+    body: JSON.stringify({ run_id: runId, format: format.id, card_id: cardId } satisfies CreateExportRequest),
   });
   const res = await fetch(`${API_BASE}${workspacePath(workspaceId, `/exports/${encodeURIComponent(created.artifact_id)}`)}`);
   if (!res.ok) throw new Error(`The export couldn't be downloaded (HTTP ${res.status}).`);

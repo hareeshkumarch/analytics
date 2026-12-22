@@ -1,7 +1,7 @@
 import re
 from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 
 from app.application.services.text_utils import CITATION_GROUP_RE as _CITATION, EVIDENCE_ID_RE as _EVIDENCE_ID
 from app.domain.models import CriterionResult, RunOutcome
@@ -77,7 +77,7 @@ def _scale_of(suffix: str) -> Decimal:
 
 
 @dataclass(frozen=True, slots=True)
-class _Figure:
+class StatedFigure:
     text: str
     mantissa: Decimal
     decimals: int
@@ -114,8 +114,8 @@ def _stated_sign(negative: bool, percent: bool, before: str) -> int:
     return -1 if _FALL_BEFORE.search(before) else 1 if _RISE_BEFORE.search(before) else 0
 
 
-def _figures(segment: str) -> list[_Figure]:
-    figures: list[_Figure] = []
+def _figures(segment: str) -> list[StatedFigure]:
+    figures: list[StatedFigure] = []
     for match in _NUMBER.finditer(segment):
         sign = match.group(1) or match.group(3)
         symbol, digits, suffix = match.group(2) or "", match.group(4), match.group(5) or ""
@@ -139,7 +139,7 @@ def _figures(segment: str) -> list[_Figure]:
             continue
         percent = suffix == "%"
         figures.append(
-            _Figure(match.group(0).strip(), mantissa, decimals, _scale_of(suffix), percent, _stated_sign(negative, percent, before))
+            StatedFigure(match.group(0).strip(), mantissa, decimals, _scale_of(suffix), percent, _stated_sign(negative, percent, before))
         )
     return figures
 
@@ -167,17 +167,21 @@ def _row_counts(item: dict[str, Any]) -> list[Decimal]:
     return [*{Decimal(len(rows))} | ({Decimal(int(item["row_count"]))} if isinstance(item.get("row_count"), int) else set())]
 
 
-def _matches(figure: _Figure, value: Decimal) -> bool:
+def figure_factor(figure: StatedFigure, value: Decimal) -> int | None:
     quantum = Decimal(1).scaleb(-figure.decimals)
     stated = abs(figure.mantissa)
-    candidates = [value, value * 100] if figure.percent else [value]
-    for candidate in candidates:
+    for factor in (1, 100) if figure.percent else (1,):
+        candidate = value * factor
         if figure.sign * candidate < 0:
             continue
         scaled = abs(candidate) / figure.scale
         if any(scaled.quantize(quantum, rounding=rounding) == stated for rounding in _ROUNDINGS):
-            return True
-    return False
+            return factor
+    return None
+
+
+def _matches(figure: StatedFigure, value: Decimal) -> bool:
+    return figure_factor(figure, value) is not None
 
 
 def stated_figures(markdown: str) -> list[str]:
@@ -188,19 +192,25 @@ def stated_figures(markdown: str) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+def cited_figures(markdown: str) -> Iterator[tuple[StatedFigure, tuple[str, ...]]]:
+    text = _LIST_MARKER.sub(" ", _DATE.sub(" ", markdown))
+    for segment in _SEGMENT.split(text):
+        ids = tuple(_EVIDENCE_ID.findall(" ".join(_CITATION.findall(segment))))
+        for figure in _figures(_CITATION.sub(" ", segment)):
+            yield figure, ids
+
+
 def ungrounded_figures(markdown: str, evidence: list[dict[str, Any]]) -> list[str]:
     values_by_id = {str(e.get("evidence_id")): _numbers(e.get("rows") or []) for e in evidence}
     counts_by_id = {str(e.get("evidence_id")): _row_counts(e) for e in evidence}
-    text = _LIST_MARKER.sub(" ", _DATE.sub(" ", markdown))
     missing: list[str] = []
-    for segment in _SEGMENT.split(text):
-        ids = _EVIDENCE_ID.findall(" ".join(_CITATION.findall(segment))) or list(values_by_id)
-        values = [v for eid in ids for v in values_by_id.get(eid, [])]
-        counts = [v for eid in ids for v in counts_by_id.get(eid, [])]
-        for figure in _figures(_CITATION.sub(" ", segment)):
-            pool = values if figure.percent else [*values, *counts]
-            if not any(_matches(figure, value) for value in pool):
-                missing.append(figure.text)
+    for figure, cited in cited_figures(markdown):
+        ids = cited or tuple(values_by_id)
+        pool = [v for eid in ids for v in values_by_id.get(eid, [])]
+        if not figure.percent:
+            pool += [v for eid in ids for v in counts_by_id.get(eid, [])]
+        if not any(_matches(figure, value) for value in pool):
+            missing.append(figure.text)
     return list(dict.fromkeys(missing))
 
 
@@ -260,10 +270,53 @@ def evidence_has_value(evidence: list[dict[str, Any]], value: Decimal) -> bool:
 _BOLD = re.compile(r"\*\*(.+?)\*\*", re.DOTALL)
 
 
+def headline_figure(markdown: str) -> tuple[StatedFigure, tuple[str, ...]] | None:
+    text = _DATE.sub(" ", markdown or "")
+    for bold in _BOLD.finditer(text):
+        figures = _figures(_CITATION.sub(" ", bold.group(1)))
+        if figures:
+            sentence = bold.group(1) + _SEGMENT.split(text[bold.end() :], maxsplit=1)[0]
+            return figures[0], tuple(_EVIDENCE_ID.findall(" ".join(_CITATION.findall(sentence))))
+    return None
+
+
 def headline_value(markdown: str) -> Decimal | None:
     """The figure an answer leads with: the first number in bold. The dashboard shows it large, and alerts compare it."""
-    for bold in _BOLD.findall(_CITATION.sub(" ", _DATE.sub(" ", markdown or ""))):
-        figures = _figures(bold)
-        if figures:
-            return figures[0].mantissa * figures[0].scale
-    return None
+    headline = headline_figure(markdown)
+    return headline[0].mantissa * headline[0].scale if headline else None
+
+
+_RUPEE = re.compile(r"₹|\brs\b|inr", re.IGNORECASE)
+_INDIAN_GROUPS = re.compile(r"\d{1,2}(?:,\d{2})+,\d{3}")
+_WESTERN_GROUPS = re.compile(r"\d{3},\d{3}|\d{1,3}(?:,\d{3}){2,}")
+
+
+def _group_digits(number: Decimal, indian: bool) -> str:
+    whole, _, fraction = f"{number:f}".partition(".")
+    head, tail = whole[:-3], whole[-3:]
+    if indian and head:
+        pairs = [head[max(0, end - 2) : end] for end in range(len(head), 0, -2)]
+        whole = ",".join([*reversed(pairs), tail])
+    else:
+        whole = f"{int(whole):,}"
+    return f"{whole}.{fraction}" if fraction else whole
+
+
+def restate_figure(style: str, value: Decimal, *, signed: bool = False) -> str:
+    match = _NUMBER.search(style)
+    if match is None:
+        return f"{value:,f}"
+    digits, suffix = match.group(4), match.group(5) or ""
+    prefix, tail = re.sub(r"[-−]", "", style[: match.start(4)]), style[match.end(4) :]
+    whole, _, fraction = digits.partition(".")
+    scale, decimals = _scale_of(suffix), len(fraction)
+    if scale > 1 and abs(value) < scale:
+        scale, decimals, tail = Decimal(1), 0, ""
+    rounded = abs(value / scale).quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP)
+    if "," not in whole and len(whole) > 3:
+        number = f"{rounded:f}"
+    else:
+        rupees = scale.adjusted() in (5, 7) or _RUPEE.search(prefix) is not None
+        number = _group_digits(rounded, bool(_INDIAN_GROUPS.fullmatch(whole)) or (rupees and not _WESTERN_GROUPS.fullmatch(whole)))
+    sign = "" if not rounded else "-" if value < 0 else "+" if signed else ""
+    return f"{sign}{prefix}{number}{tail}"

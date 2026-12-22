@@ -277,6 +277,41 @@ class PinRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
 
+class DashboardCardRow(Base):
+    __tablename__ = "dashboard_cards"
+    __table_args__ = (
+        UniqueConstraint("pin_id", name="uq_dashboard_cards_pin"),
+        Index("ix_dashboard_cards_workspace", "workspace_id"),
+    )
+    card_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.workspace_id"), nullable=False)
+    pin_id: Mapped[str] = mapped_column(ForeignKey("pins.pin_id"), nullable=False)
+    run_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    spec_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    spec_json: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    result_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class CardResultRow(Base):
+    __tablename__ = "card_results"
+    __table_args__ = (Index("ix_card_results_card_executed", "card_id", "executed_at"),)
+    result_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    card_id: Mapped[str] = mapped_column(ForeignKey("dashboard_cards.card_id"), nullable=False)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.workspace_id"), nullable=False)
+    snapshot_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    spec_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    trigger: Mapped[str] = mapped_column(String(16), nullable=False)
+    result_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    evidence_json: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON(none_as_null=True), nullable=True, deferred=True)
+    result_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    executed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
 class RoutingPolicyRow(Base):
     __tablename__ = "routing_policies"
     # Versions are counted per workspace (see migration 0002).

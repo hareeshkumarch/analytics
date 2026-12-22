@@ -106,6 +106,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/cards/{card_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Card */
+        patch: operations["update_card_api_v1_workspaces__workspace_id__cards__card_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/cards/{card_id}/execute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Execute */
+        post: operations["execute_api_v1_workspaces__workspace_id__cards__card_id__execute_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/cards/{card_id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Results */
+        get: operations["list_results_api_v1_workspaces__workspace_id__cards__card_id__results_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/cards/{card_id}/results/{result_id}/evidence/{evidence_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Result Evidence */
+        get: operations["get_result_evidence_api_v1_workspaces__workspace_id__cards__card_id__results__result_id__evidence__evidence_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/connectors/discover": {
         parameters: {
             query?: never;
@@ -752,6 +820,132 @@ export interface components {
             /** Expected Version */
             expected_version: number;
         };
+        /** CardDatesOut */
+        CardDatesOut: {
+            /** Can Roll */
+            can_roll: boolean;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "rolling" | "fixed" | "none";
+        } & {
+            [key: string]: unknown;
+        };
+        /** CardFigureOut */
+        CardFigureOut: {
+            /** Change */
+            change: boolean;
+            /** Detail */
+            detail: string;
+            /** Evidence Id */
+            evidence_id: string | null;
+            /** Label */
+            label: string;
+            /** Percent */
+            percent: boolean;
+            /** Text */
+            text: string;
+            /** Value */
+            value: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** CardOut */
+        CardOut: {
+            /** Card Id */
+            card_id: string;
+            dates?: components["schemas"]["CardDatesOut"] | null;
+            /** Error */
+            error?: string | null;
+            /** Repeatable */
+            repeatable: boolean;
+            result?: components["schemas"]["CardResultOut"] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** CardPeriodOut */
+        CardPeriodOut: {
+            /** End */
+            end: string | null;
+            /** Label */
+            label: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "current" | "previous";
+            /** Start */
+            start: string | null;
+            /** Text */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** CardResultListOut */
+        CardResultListOut: {
+            /** Results */
+            results: components["schemas"]["CardResultOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** CardResultOut */
+        CardResultOut: {
+            /** Card Id */
+            card_id: string;
+            /** Charts */
+            charts: components["schemas"]["ChartOut"][];
+            /** Duration Ms */
+            duration_ms: number;
+            /** Executed At */
+            executed_at: string;
+            /** Figures */
+            figures: components["schemas"]["CardFigureOut"][];
+            headline: components["schemas"]["CardFigureOut"] | null;
+            /** Notes */
+            notes: string[];
+            /** Periods */
+            periods: components["schemas"]["CardPeriodOut"][];
+            /** Result Hash */
+            result_hash: string;
+            /** Result Id */
+            result_id?: string | null;
+            /** Snapshot Id */
+            snapshot_id: string;
+            /** Tables */
+            tables: components["schemas"]["CardTableOut"][];
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "pin" | "manual" | "schedule" | "new_data" | "edit" | "preview";
+            /**
+             * Unfiltered
+             * @default []
+             */
+            unfiltered?: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        /** CardTableOut */
+        CardTableOut: {
+            /** Columns */
+            columns: string[];
+            /** Currencies */
+            currencies: {
+                [key: string]: string;
+            };
+            /** Evidence Id */
+            evidence_id: string;
+            /** Row Count */
+            row_count: number;
+            /** Rows */
+            rows: unknown[][];
+            /** Title */
+            title: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** ChartOut */
         ChartOut: {
             /** Chart Id */
@@ -849,6 +1043,11 @@ export interface components {
         };
         /** CreateExportRequest */
         CreateExportRequest: {
+            /**
+             * Card Id
+             * @default
+             */
+            card_id?: string;
             /**
              * Format
              * @default html
@@ -962,6 +1161,24 @@ export interface components {
             text: string;
         } & {
             [key: string]: unknown;
+        };
+        /** ExecuteCardRequest */
+        ExecuteCardRequest: {
+            /** Filters */
+            filters?: components["schemas"]["FilterPredicateSchema"][];
+        };
+        /**
+         * FilterOperator
+         * @enum {string}
+         */
+        FilterOperator: "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "in" | "is_null" | "is_not_null";
+        /** FilterPredicateSchema */
+        FilterPredicateSchema: {
+            /** Field Id */
+            field_id: string;
+            op: components["schemas"]["FilterOperator"];
+            /** Value */
+            value?: unknown;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1171,6 +1388,7 @@ export interface components {
              * @default false
              */
             auto_refresh?: boolean;
+            card?: components["schemas"]["CardOut"] | null;
             /** Created At */
             created_at: string;
             /** Headline Value */
@@ -1235,7 +1453,7 @@ export interface components {
             /** Pin Id */
             pin_id: string;
             /** Refresh Run Id */
-            refresh_run_id: string;
+            refresh_run_id: string | null;
             /** Status */
             status: string;
         } & {
@@ -1289,6 +1507,14 @@ export interface components {
             workspace_id: string;
         } & {
             [key: string]: unknown;
+        };
+        /** RefreshPinRequest */
+        RefreshPinRequest: {
+            /**
+             * Ask Again
+             * @default false
+             */
+            ask_again?: boolean;
         };
         /** RefreshPinsRequest */
         RefreshPinsRequest: {
@@ -1607,6 +1833,14 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** UpdateCardRequest */
+        UpdateCardRequest: {
+            /**
+             * Dates
+             * @enum {string}
+             */
+            dates: "rolling" | "fixed";
+        };
         /** UpdatePinRequest */
         UpdatePinRequest: {
             alert?: components["schemas"]["PinAlertRequest"] | null;
@@ -1881,6 +2115,148 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    update_card_api_v1_workspaces__workspace_id__cards__card_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                card_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCardRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    execute_api_v1_workspaces__workspace_id__cards__card_id__execute_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                card_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ExecuteCardRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardResultOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_results_api_v1_workspaces__workspace_id__cards__card_id__results_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+                card_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardResultListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_result_evidence_api_v1_workspaces__workspace_id__cards__card_id__results__result_id__evidence__evidence_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                card_id: string;
+                result_id: string;
+                evidence_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -2246,7 +2622,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RefreshPinRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             202: {
@@ -2254,9 +2634,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["PinRefreshOut"];
                 };
             };
             /** @description Validation Error */

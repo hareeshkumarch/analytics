@@ -30,6 +30,7 @@ class QueryResult:
     artifact_id: str | None = None
     units: dict[str, str] = field(default_factory=dict)
     cache_hit: bool = False
+    compiler_version: str = ""
 
 
 class QueryCompiler(Protocol):

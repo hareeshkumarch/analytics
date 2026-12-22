@@ -104,6 +104,11 @@ class QueryTimeoutError(DomainError):
     code = "query_timeout"
 
 
+class CardRefusedError(DomainError):
+    code = "card_refused"
+    http_status = 409
+
+
 class BudgetExhaustedError(DomainError):
     code = "budget_exhausted"
     http_status = 429

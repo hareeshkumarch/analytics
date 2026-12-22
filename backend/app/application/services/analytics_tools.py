@@ -3,6 +3,7 @@ import json
 import threading
 import time
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
 from decimal import Decimal, DivisionByZero, InvalidOperation
 from enum import Enum
 from typing import Any
@@ -10,7 +11,7 @@ from typing import Any
 from opentelemetry import trace
 
 from app.application.ports.providers import ToolCallResult, ToolDefinition
-from app.application.ports.query import SnapshotQueryPort
+from app.application.ports.query import QueryResult, SnapshotQueryPort
 from app.application.services.profiling import detect_currency
 from app.application.services.semantic_metrics import (
     MetricDefinitionError,
@@ -28,9 +29,10 @@ from app.domain.errors import (
     SecurityPolicyError,
 )
 from app.domain.limits import DEFAULT_GLOBAL_LIMITS, ERROR_DETAIL_CHARS, LOG_EXCERPT_CHARS, PUBLIC_ERROR_CHARS, ROW_LEVEL_MIN_GROUPS
-from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE
+from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE, business_date
 from app.domain.query_ir import (
     AggregateQueryIR,
+    ComparePeriodsQueryIR,
     MAX_BUCKETS,
     MAX_QUERY_ROWS,
     AggregateFunction,
@@ -42,6 +44,7 @@ from app.domain.query_ir import (
     ReconciliationLookupQueryIR,
     TrendQueryIR,
     parse_query_ir,
+    query_ir_to_dict,
 )
 
 _tracer = trace.get_tracer("stitch.query")
@@ -54,7 +57,11 @@ def _metric_currencies(ir: QueryIR, snapshot: dict[str, Any]) -> dict[str, str]:
     metric = getattr(ir, "metric", None)
     specs = [*getattr(ir, "metrics", ()), *([metric] if isinstance(metric, AggregateMetricSpec) else [])]
     found = {m.alias: detect_currency(m.field_id, currency_of[m.field_id]) for m in specs if m.func not in _COUNTING and m.field_id in currency_of}
-    return {alias: currency for alias, currency in found.items() if currency}
+    if isinstance(ir, ComparePeriodsQueryIR):
+        found = {column: found.get(ir.metric.alias) for column in ("current_value", "previous_value")}
+    elif isinstance(ir, TrendQueryIR):
+        found |= {column: found.get(ir.metric.alias) for column in ("moving_average", "change")}
+    return {column: currency for column, currency in found.items() if currency}
 
 
 class ToolErrorCode(str, Enum):
@@ -311,6 +318,7 @@ CALCULATE_TOOL = ToolDefinition(
     strict=False,
 )
 _PAIRWISE_OPERATIONS = ("difference", "ratio", "percent_change")
+CALCULATED_PREFIX = "calculate_"
 MAX_CALCULATE_REFS = 50
 PAIRWISE_REFS = 2
 
@@ -387,7 +395,7 @@ def args_fingerprint(name: str, arguments: dict[str, Any]) -> str:
     return hashlib.sha256((name + json.dumps(arguments, sort_keys=True, default=str)).encode("utf-8")).hexdigest()[:32]
 
 
-def _number(value: Any) -> Decimal | None:
+def cell_number(value: Any) -> Decimal | None:
     if isinstance(value, bool) or value is None:
         return None
     try:
@@ -426,6 +434,72 @@ def _apply(operation: str, numbers: list[Decimal]) -> Decimal:
     if baseline == 0:
         raise DivisionByZero
     return current / baseline if operation == "ratio" else (current - baseline) / abs(baseline) * 100
+
+
+def _is_requested_cut(ir: QueryIR, result: QueryResult, limit_requested: bool) -> bool:
+    return result.truncated and limit_requested and not isinstance(ir, TrendQueryIR) and result.row_count == getattr(ir, "limit", None)
+
+
+def _shown_rows(ir: QueryIR, result: QueryResult, max_rows: int) -> tuple[tuple[Any, ...], ...]:
+    return result.rows[-max_rows:] if isinstance(ir, TrendQueryIR) else result.rows[:max_rows]
+
+
+def query_evidence(
+    requested: QueryIR,
+    ir: QueryIR,
+    result: QueryResult,
+    sql: str,
+    *,
+    snapshot: dict[str, Any],
+    semantics: dict[str, Any] | None,
+    business_timezone: str,
+    max_rows: int,
+    limit_requested: bool,
+) -> dict[str, Any]:
+    query = query_ir_to_dict(requested)
+    if not limit_requested:
+        query.pop("limit")
+    return {
+        "evidence_id": "ev_" + hashlib.sha256(f"{result.query_ir_hash}:{result.result_hash}".encode("utf-8")).hexdigest()[:12],
+        "operation": ir.operation,
+        "purpose": ir.purpose,
+        "currencies": _metric_currencies(ir, snapshot),
+        "query_ir": query,
+        "query_ir_hash": result.query_ir_hash,
+        "compiler_version": result.compiler_version,
+        "result_hash": result.result_hash,
+        "sql": sql,
+        "row_count": result.row_count,
+        "truncated": result.truncated and not _is_requested_cut(ir, result, limit_requested),
+        "snapshot_id": result.snapshot_id,
+        "execution_ms": result.execution_ms,
+        "semantic_version_id": result.semantic_version_id or None,
+        "metric_ids": matched_metric_ids(ir, semantics),
+        "business_timezone": business_timezone,
+        "cache_hit": result.cache_hit,
+        "columns": list(result.columns),
+        "rows": json.loads(json.dumps([[json_number(v) for v in r] for r in _shown_rows(ir, result, max_rows)], default=str)),
+    }
+
+
+def calculated_evidence(operation: str, inputs: list[dict[str, Any]], *, purpose: str, snapshot_id: Any) -> dict[str, Any]:
+    result_text = _plain(_apply(operation, [Decimal(item["value"]) for item in inputs]))
+    formula = f"{operation}(" + ", ".join(f"{i['evidence_id']}[{i['row']}].{i['column']}" for i in inputs) + ")"
+    return {
+        "evidence_id": "ev_" + hashlib.sha256(f"{formula}:{result_text}".encode("utf-8")).hexdigest()[:12],
+        "operation": f"{CALCULATED_PREFIX}{operation}",
+        "purpose": purpose,
+        "query_ir_hash": hashlib.sha256(json.dumps(inputs, sort_keys=True).encode("utf-8")).hexdigest(),
+        "result_hash": hashlib.sha256(result_text.encode("utf-8")).hexdigest(),
+        "sql": formula,
+        "row_count": 1,
+        "truncated": False,
+        "snapshot_id": snapshot_id,
+        "execution_ms": 0,
+        "columns": ["result"],
+        "rows": [[result_text]],
+        "inputs": inputs,
+    }
 
 
 class ToolBudget:
@@ -533,6 +607,8 @@ def _cap_schema(payload: dict[str, Any], limit: int) -> str:
             **{k: payload.get(k) for k in ("status", "summary", "evidence_refs", "freshness")},
             "snapshot_id": payload.get("snapshot_id"),
             "definitions_approved": payload.get("definitions_approved"),
+            "business_timezone": payload.get("business_timezone"),
+            "today": payload.get("today"),
             "tables": listed,
             "note": "The full schema is too large. Call inspect_schema with a table_id to see that table's columns.",
         },
@@ -664,6 +740,7 @@ class AnalyticsToolbox:
             "snapshot_id": self.snapshot.get("snapshot_id"),
             "definitions_approved": bool(semantics.get("approved")),
             "business_timezone": self.business_timezone,
+            "today": business_date(datetime.now(timezone.utc), self.business_timezone).isoformat(),
             # metric_id lets a query compute a definition exactly as approved (run_query_ir metric_id); table is
             # the table it is computed over and filters are built in.
             "metric_definitions": [
@@ -721,7 +798,7 @@ class AnalyticsToolbox:
                 return self._error(
                     CALCULATE_TOOL.name, f"No row {row!r} / column {column!r} in {ref['evidence_id']}.", ToolErrorCode.NOT_FOUND, failed_fields=("values",)
                 )
-            number = _number(source["rows"][row][source["columns"].index(column)])
+            number = cell_number(source["rows"][row][source["columns"].index(column)])
             if number is None:
                 return self._invalid(
                     CALCULATE_TOOL.name,
@@ -730,40 +807,28 @@ class AnalyticsToolbox:
                 )
             inputs.append({"evidence_id": ref["evidence_id"], "row": row, "column": column, "value": str(number)})
         try:
-            result = _apply(operation, [Decimal(item["value"]) for item in inputs])
+            evidence = calculated_evidence(
+                operation,
+                inputs,
+                purpose=str(arguments.get("purpose") or "")[:PUBLIC_ERROR_CHARS],
+                snapshot_id=self.snapshot.get("snapshot_id"),
+            )
         except (DivisionByZero, InvalidOperation):
             return self._invalid(
                 CALCULATE_TOOL.name,
                 "The baseline value is zero, so this can't be computed.",
                 failed_fields=("values",),
             )
-        formula = f"{operation}(" + ", ".join(f"{i['evidence_id']}[{i['row']}].{i['column']}" for i in inputs) + ")"
-        inputs_hash = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode("utf-8")).hexdigest()
-        result_text = _plain(result)
-        evidence_id = "ev_" + hashlib.sha256(f"{formula}:{result_text}".encode("utf-8")).hexdigest()[:12]
-        evidence = {
-            "evidence_id": evidence_id,
-            "operation": f"calculate_{operation}",
-            "purpose": str(arguments.get("purpose") or "")[:PUBLIC_ERROR_CHARS],
-            "query_ir_hash": inputs_hash,
-            "result_hash": hashlib.sha256(result_text.encode("utf-8")).hexdigest(),
-            "sql": formula,
-            "row_count": 1,
-            "truncated": False,
-            "snapshot_id": self.snapshot.get("snapshot_id"),
-            "execution_ms": 0,
-            "columns": ["result"],
-            "rows": [[result_text]],
-            "inputs": inputs,
-        }
-        self._calculable[evidence_id] = {"columns": ["result"], "rows": [[result_text]]}
+        evidence_id = evidence["evidence_id"]
+        result_text = evidence["rows"][0][0]
+        self._calculable[evidence_id] = {"columns": evidence["columns"], "rows": evidence["rows"]}
         return ToolOutcome(
             content=json.dumps(
                 _success(
                     f"{operation} = {result_text}",
                     self.snapshot.get("snapshot_id"),
                     [evidence_id, *dict.fromkeys(i["evidence_id"] for i in inputs)],
-                    {"evidence_id": evidence_id, "result": result_text, "formula": formula},
+                    {"evidence_id": evidence_id, "result": result_text, "formula": evidence["sql"]},
                 )
             ),
             is_error=False,
@@ -841,9 +906,9 @@ class AnalyticsToolbox:
             self.budget.refund(analytical=True)
             return self._invalid(RUN_QUERY_TOOL.name, "Tool arguments were not valid JSON. Send a JSON object.")
         try:
-            ir = parse_query_ir(arguments)
+            requested = parse_query_ir(arguments)
             # metric_id references become the approved aggregate and filters before anything is compiled.
-            ir, _ = resolve_metric_refs(ir, self.semantics)
+            ir, _ = resolve_metric_refs(requested, self.semantics)
         except QueryIRParseError as exc:
             self.budget.refund(analytical=True)
             return self._invalid(
@@ -877,30 +942,23 @@ class AnalyticsToolbox:
             return self._error(RUN_QUERY_TOOL.name, f"{exc}", _code_for(exc), retryable=exc.retryable)
         except Exception as exc:  # noqa: BLE001
             return self._error(RUN_QUERY_TOOL.name, f"Query failed: {exc}"[:PUBLIC_ERROR_CHARS], ToolErrorCode.INTERNAL)
-        evidence_id = "ev_" + hashlib.sha256(f"{result.query_ir_hash}:{result.result_hash}".encode("utf-8")).hexdigest()[:12]
-        is_trend = isinstance(ir, TrendQueryIR)
-        requested_cut = result.truncated and not is_trend and "limit" in arguments and result.row_count == getattr(ir, "limit", None)
-        evidence = {
-            "evidence_id": evidence_id,
-            "operation": ir.operation,
-            "purpose": getattr(ir, "purpose", ""),
-            "currencies": _metric_currencies(ir, self.snapshot or {}),
-            "query_ir_hash": result.query_ir_hash,
-            "result_hash": result.result_hash,
-            "sql": sql,
-            "row_count": result.row_count,
-            "truncated": result.truncated and not requested_cut,
-            "snapshot_id": result.snapshot_id,
-            "execution_ms": result.execution_ms,
-            "semantic_version_id": semantic_version_id or None,
-            "metric_ids": matched_metric_ids(ir, self.semantics),
-            "business_timezone": self.business_timezone,
-            "cache_hit": result.cache_hit,
-        }
         cap = min(self.max_rows_to_model, spec.max_inline_rows)
-        shown = result.rows[-cap:] if is_trend else result.rows[:cap]
-        evidence["columns"] = list(result.columns)
-        evidence["rows"] = json.loads(json.dumps([[json_number(v) for v in r] for r in shown], default=str))
+        limit_requested = "limit" in arguments
+        evidence = query_evidence(
+            requested,
+            ir,
+            result,
+            sql,
+            snapshot=self.snapshot,
+            semantics=self.semantics,
+            business_timezone=self.business_timezone,
+            max_rows=cap,
+            limit_requested=limit_requested,
+        )
+        evidence_id = evidence["evidence_id"]
+        is_trend = isinstance(ir, TrendQueryIR)
+        requested_cut = _is_requested_cut(ir, result, limit_requested)
+        shown = _shown_rows(ir, result, cap)
         withheld_reason = "" if self.raw_record_egress else self._row_level_reason(ir, semantic_version_id, spec.timeout_seconds)
         withheld = bool(withheld_reason)
         if not withheld:

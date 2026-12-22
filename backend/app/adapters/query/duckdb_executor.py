@@ -103,6 +103,7 @@ class DuckDbQueryExecutor:
                 execution_ms=elapsed_ms,
                 snapshot_id=snapshot_id,
                 semantic_version_id=semantic_version_id,
+                compiler_version=compiled.compiler_version,
             )
         finally:
             deadline.cancel()

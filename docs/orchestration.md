@@ -64,9 +64,11 @@ worker support; Celery mode requires PostgreSQL.
 Set `RUN_EXECUTION_MODE=inline` to run in the API process instead. In that mode, API startup replays
 queued or running runs from their saved inputs. Both paths use the same orchestration graph.
 
-A pinned answer's re-run (manual, on new data or on a schedule) asks the pinned run's own question and
-carries the up-to-three turns that came before it in its conversation, saved with the new run as
-`context_turns`. Without them a pinned follow-up such as "and by region?" would be asked on its own.
+A pinned answer's re-run (manual, on new data or on a schedule) runs the queries saved with it and starts
+no investigation (see `docs/dashboards.md`). When they weren't saved, or the user picks **Ask again**, it asks
+the pinned run's own question and carries the up-to-three turns that came before it in its conversation, saved
+with the new run as `context_turns`. Without them a pinned follow-up such as "and by region?" would be asked on
+its own.
 
 The local backend suite exercises the Deep Agents planning, specialist, review, composition, and
 clarification paths with deterministic provider gateways. PostgreSQL/Redis/Celery execution and live

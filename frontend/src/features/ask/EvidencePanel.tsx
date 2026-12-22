@@ -5,11 +5,11 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api/client";
 import { HScroll } from "@/components/HScroll";
-import { Details, Notice, Skeleton, btn, btnSm, eyebrowCls, overlayCls, tableHeadCls } from "@/components/ui";
+import { Details, Notice, Skeleton, btn, btnSm, eyebrowCls, overlayCls, tableHeadCls, textBtnCls } from "@/components/ui";
 import { OPERATION_LABELS } from "@/features/ask/askTypes";
 import { columnCurrency, columnTitle, dateFormats, dateUnit } from "@/lib/chart";
 import { useReturnFocus } from "@/lib/focus";
-import { citedSentence } from "@/lib/text";
+import { workspacePath } from "@/lib/workspace";
 import { zoneName } from "@/lib/workspaceSettings";
 
 export interface EvidenceRecord {
@@ -30,6 +30,8 @@ export interface EvidenceRecord {
   columns: string[];
   rows: unknown[][];
   currencies?: Record<string, string>;
+  /** The cells a calculated figure was worked out from. */
+  inputs?: { evidence_id: string; row: number; column: string; value: string }[];
 }
 
 const NUMERIC_TEXT = /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i;
@@ -39,6 +41,10 @@ function asNumber(value: unknown): number | null {
   if (typeof value !== "string" || !NUMERIC_TEXT.test(value)) return null;
   const number = Number(value);
   return /^-?\d+$/.test(value) && !Number.isSafeInteger(number) ? null : number;
+}
+
+function formatInput(value: string): string {
+  return asNumber(value)?.toLocaleString(undefined, { maximumFractionDigits: 4 }) ?? value;
 }
 
 const NOT_SUMMED = /(?:^|_)(?:avg|average|mean|median|min|max|rate|pct|percent|share|ratio|cumulative|running|balance)(?:_|$)/i;
@@ -54,7 +60,7 @@ interface Column {
 }
 
 /** How each result column reads: a heading, figures in their currency, dates as dates, and whether it can be totalled. */
-export function describeColumns(ev: EvidenceRecord): Column[] {
+export function describeColumns(ev: Pick<EvidenceRecord, "columns" | "rows" | "currencies">): Column[] {
   return ev.columns.map((name, c) => {
     const values = ev.rows.map((row) => row[c]).filter((v) => v !== null && v !== undefined);
     const numbers = values.map(asNumber);
@@ -83,24 +89,25 @@ export function describeColumns(ev: EvidenceRecord): Column[] {
  */
 export function EvidencePanel({
   workspaceId,
-  runId,
+  source,
   evidenceId,
-  answer,
+  quote,
+  onOpen,
   onClose,
 }: {
   workspaceId: string;
-  runId: string;
+  /** What the evidence belongs to: a run ("/runs/run_1") or a dashboard card's result ("/cards/card_1/results/cres_1"). */
+  source: string;
   evidenceId: string;
-  /** The answer that cites this evidence, to quote the sentence it backs. */
-  answer?: string;
+  /** The sentence or figure this evidence backs, shown above it. */
+  quote?: string | null;
+  /** Shows other evidence of the same source, such as the query behind an input of a calculated figure. */
+  onOpen: (evidenceId: string) => void;
   onClose: () => void;
 }) {
   const query = useQuery({
-    queryKey: ["evidence", workspaceId, runId, evidenceId],
-    queryFn: () =>
-      apiFetch<EvidenceRecord>(
-        `/workspaces/${encodeURIComponent(workspaceId)}/runs/${encodeURIComponent(runId)}/evidence/${encodeURIComponent(evidenceId)}`
-      ),
+    queryKey: ["evidence", workspaceId, source, evidenceId],
+    queryFn: () => apiFetch<EvidenceRecord>(workspacePath(workspaceId, `${source}/evidence/${encodeURIComponent(evidenceId)}`)),
     staleTime: Infinity,
     retry: false,
   });
@@ -109,7 +116,6 @@ export function EvidencePanel({
   const returnFocus = useReturnFocus(true);
   const ev = query.data;
   const shown = ev?.rows?.length ?? 0;
-  const quote = answer ? citedSentence(answer, evidenceId) : null;
   const columns = ev ? describeColumns(ev) : [];
   // A total only when every row is here, there is more than one, and a first text column can carry the label.
   const totals =
@@ -214,11 +220,29 @@ export function EvidencePanel({
                   )}
                 </section>
 
-                <Details summary="How it was calculated (SQL)">
+                {ev.inputs && ev.inputs.length > 0 && (
+                  <section aria-label="What it was worked out from">
+                    <h3 className={eyebrowCls}>Worked out from</h3>
+                    <ul className="mt-2 divide-y divide-border rounded-lg border border-border text-sm">
+                      {ev.inputs.map((input, i) => (
+                        <li key={i} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2">
+                          <span className="text-body">
+                            {columnTitle(input.column)} <span className="tabular-nums text-ink">{formatInput(input.value)}</span>
+                          </span>
+                          <button type="button" className={textBtnCls} onClick={() => onOpen(input.evidence_id)}>
+                            Show its query and rows
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+
+                <Details summary={ev.inputs ? "How it was calculated (formula)" : "How it was calculated (SQL)"}>
                   <div className="space-y-2">
                     <div className="flex justify-end">
                       <button type="button" onClick={() => void copySql()} className={btnSm.secondary}>
-                        {copiedSql ? "Copied SQL" : "Copy SQL"}
+                        {copiedSql ? "Copied" : ev.inputs ? "Copy formula" : "Copy SQL"}
                       </button>
                     </div>
                     <HScroll bar fadeFrom="from-panel" className="rounded-lg border border-border bg-panel" label="SQL query">

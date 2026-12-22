@@ -24,6 +24,7 @@ import {
   workspacePath,
 } from "@/lib/workspace";
 import { scrollBehavior } from "@/lib/motion";
+import { citedSentence } from "@/lib/text";
 import { setUrlParam } from "@/lib/url";
 import { SampleDataButton } from "@/components/SampleDataButton";
 import { SAMPLE_QUESTIONS, isSampleDataset } from "@/lib/sample";
@@ -1214,12 +1215,13 @@ export function AskView() {
       </aside>
 
       {openEvidence && (
-        <ErrorBoundary key={`${openEvidence.runId}:${openEvidence.evidenceId}`} title="This evidence couldn't be shown">
+        <ErrorBoundary key={openEvidence.runId} title="This evidence couldn't be shown">
           <EvidencePanel
             workspaceId={workspaceId}
-            runId={openEvidence.runId}
+            source={`/runs/${encodeURIComponent(openEvidence.runId)}`}
             evidenceId={openEvidence.evidenceId}
-            answer={sessions.find((t) => t.runId === openEvidence.runId)?.answer}
+            quote={citedSentence(sessions.find((t) => t.runId === openEvidence.runId)?.answer ?? "", openEvidence.evidenceId)}
+            onOpen={(evidenceId) => handleOpenEvidence(openEvidence.runId, evidenceId)}
             onClose={closeEvidence}
           />
         </ErrorBoundary>

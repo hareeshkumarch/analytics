@@ -141,7 +141,7 @@ def new_metric_id() -> str:
     return f"custom_{uuid.uuid4().hex[:10]}"
 
 
-def _specs(ir: QueryIR) -> list[AggregateMetricSpec]:
+def metric_specs(ir: QueryIR) -> list[AggregateMetricSpec]:
     specs = list(getattr(ir, "metrics", ()) or ())
     single = getattr(ir, "metric", None)
     if single is not None:
@@ -151,7 +151,7 @@ def _specs(ir: QueryIR) -> list[AggregateMetricSpec]:
 
 def resolve_metric_refs(ir: QueryIR, semantics: dict[str, Any] | None) -> tuple[QueryIR, list[str]]:
     """Expand metric_id references into the approved aggregate and filters. Returns the query and the ids used."""
-    specs = _specs(ir)
+    specs = metric_specs(ir)
     if not any(s.metric_id for s in specs):
         return ir, []
     sem = semantics or {}

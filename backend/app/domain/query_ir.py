@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from enum import Enum
 from typing import Any, Literal, Union
 
@@ -479,3 +479,20 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
         "distribution, reconciliation_lookup, trend, percentiles, outliers",
         failed_fields=("operation",),
     )
+
+
+def _json_value(value: Any) -> Any:
+    if isinstance(value, AggregateMetricSpec):
+        named = {"metric_id": value.metric_id} if value.metric_id else {"func": value.func.value, "field_id": value.field_id}
+        return {"alias": value.alias, **named}
+    if isinstance(value, FilterPredicate):
+        return {"field_id": value.field_id, "op": value.op.value, "value": _json_value(value.value)}
+    if isinstance(value, SortSpec):
+        return {"field_id": value.field_id, "direction": value.direction}
+    if isinstance(value, tuple):
+        return [_json_value(v) for v in value]
+    return value
+
+
+def query_ir_to_dict(ir: QueryIR) -> dict[str, Any]:
+    return {f.name: _json_value(getattr(ir, f.name)) for f in fields(ir)}

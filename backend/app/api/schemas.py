@@ -340,6 +340,18 @@ class CreateDatasetNoteRequest(StrictApiModel):
     text: str = Field(..., min_length=3, max_length=300)
 
 
+class RefreshPinRequest(StrictApiModel):
+    ask_again: bool = False
+
+
+class ExecuteCardRequest(StrictApiModel):
+    filters: list[FilterPredicateSchema] = Field(default_factory=list, max_length=10)
+
+
+class UpdateCardRequest(StrictApiModel):
+    dates: Literal["rolling", "fixed"]
+
+
 class RefreshPinsRequest(StrictApiModel):
     # Omit to re-run every pin whose dataset has a newer approved version.
     pin_ids: list[str] | None = Field(default=None, max_length=200)
@@ -348,6 +360,7 @@ class RefreshPinsRequest(StrictApiModel):
 class CreateExportRequest(StrictApiModel):
     format: Literal["csv", "html", "pdf", "docx"] = "html"
     run_id: str = ""
+    card_id: str = ""
     summary_markdown: str = Field("", max_length=200_000)
     snapshot_id: str = ""
     semantic_version_id: str = ""
