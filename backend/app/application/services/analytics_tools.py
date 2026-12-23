@@ -63,6 +63,7 @@ from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE, business_date
 from app.domain.periods import TIME_FRAME_KINDS, TIME_FRAME_UNITS
 from app.domain.polarity import POLARITIES
 from app.domain.query_ir import (
+    MAX_COHORT_PERIODS,
     MAX_FORECAST_HORIZON,
     MAX_LOOKUPS,
     SERIES_IRS,
@@ -114,7 +115,7 @@ def _metric_currencies(ir: QueryIR, snapshot: dict[str, Any]) -> dict[str, str]:
     if isinstance(ir, ComparePeriodsQueryIR):
         found = {column: found.get(ir.metric.alias) for column in ("current_value", "previous_value")}
     elif isinstance(ir, SERIES_IRS):
-        found |= {column: found.get(ir.metric.alias) for column in ("moving_average", "change", "forecast", "lower", "upper", "expected")}
+        found |= {column: found.get(ir.metric.alias) for column in ("moving_average", "change", "running_total", "forecast", "lower", "upper", "expected")}
     return {column: currency for column, currency in found.items() if currency}
 
 
@@ -254,6 +255,7 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
                 "anomalies",
                 "percentiles",
                 "outliers",
+                "cohort_retention",
             ],
             "description": (
                 "aggregate: metrics grouped by columns. detail: raw rows. compare_periods: one metric for two "
@@ -265,13 +267,18 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
                 "trend: one metric per day, week, month, quarter or year, every period from the first to the last (a period "
                 "with no rows is 0 for sum and count, null otherwise), with its moving average over `window` periods, the "
                 "change from the period before, and growth as a fraction of the size of the period before (0.18 means +18%); "
+                "for sum and count it also gives running_total, the total from the first period up to that one; "
                 "when there are more periods than fit, the most recent are kept. "
                 "percentiles: chosen percentiles of a numeric column (median is 0.5), overall or per group. "
                 "forecast: the metric per period like trend, then `horizon` periods ahead with lower and upper bounds (95%), the "
                 "method picked by testing each on the latest periods, and its backtest_error (mean absolute error as a share of the "
                 "values). anomalies: the metric per period with the value expected from the 12 periods before, how many standard "
                 "deviations it lies away (score) and unusual when that is 3 or more; the first 6 periods have too little history. "
-                "outliers: how many values of a numeric column lie beyond 1.5 interquartile ranges, with the bounds."
+                "outliers: how many values of a numeric column lie beyond 1.5 interquartile ranges, with the bounds. "
+                "cohort_retention: groups each entity_field value (a customer, a user) by the period of its first row, then for "
+                "that period and each of the next `periods` periods counts how many of them have a row again: one line per "
+                "cohort and period_number (0 is the first period), with cohort_size, active_count and retention as a fraction "
+                "of cohort_size (0.4 means 40%); periods not reached yet are left out."
             ),
         },
         "purpose": {"type": "string", "description": "One sentence: what this query is for."},
@@ -320,6 +327,13 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
         "metrics": {"type": "array", "items": _METRIC, "description": "aggregate only."},
         "metric": {**_METRIC, "description": "compare_periods, contribution_breakdown, trend, forecast and anomalies."},
         "horizon": {"type": "integer", "minimum": 1, "maximum": MAX_FORECAST_HORIZON, "description": "forecast only: periods ahead."},
+        "entity_field": {"type": "string", "description": "cohort_retention only: the column that names who returns, such as customer_id."},
+        "periods": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": MAX_COHORT_PERIODS,
+            "description": "cohort_retention only: periods after the first to follow; default 6.",
+        },
         "group_by": {**_STRING_LIST, "description": "aggregate, compare_periods, percentiles and outliers (one column for outliers)."},
         "select_fields": {**_STRING_LIST, "description": "detail only."},
         "filters": {
@@ -356,11 +370,11 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
         "date_field": {
             "type": "string",
             "description": (
-                "compare_periods and trend. A text column is read as ISO dates, honouring any time zone offset; "
+                "compare_periods, trend, forecast, anomalies and cohort_retention. A text column is read as ISO dates, honouring any time zone offset; "
                 "unreadable_dates then counts the rows whose date could not be read, which are left out."
             ),
         },
-        "grain": {"type": "string", "enum": ["day", "week", "month", "quarter", "year"], "description": "trend only; default month."},
+        "grain": {"type": "string", "enum": ["day", "week", "month", "quarter", "year"], "description": "trend, forecast and anomalies (default month, day for anomalies); cohort_retention takes day, week, month or quarter."},
         "window": {"type": "integer", "description": "trend only: periods in the moving average, 1-24; default 3."},
         "percentiles": {
             "type": "array",

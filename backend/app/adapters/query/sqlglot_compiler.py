@@ -15,6 +15,7 @@ from app.domain.query_ir import (
     AggregateMetricSpec,
     AggregateQueryIR,
     AnomaliesQueryIR,
+    CohortRetentionQueryIR,
     ComparePeriodsQueryIR,
     ContributionBreakdownQueryIR,
     DetailQueryIR,
@@ -32,7 +33,7 @@ from app.domain.query_ir import (
     series_trend,
 )
 
-COMPILER_VERSION = "1.3.0"
+COMPILER_VERSION = "1.4.0"
 
 _FORBIDDEN_FUNCTIONS = {
     "read_csv",
@@ -689,6 +690,8 @@ class SqlGlotQueryCompiler:
             dated = f"{where_sql} AND {date_sql} IS NOT NULL" if where_sql else f" WHERE {date_sql} IS NOT NULL"
             empty = "0" if ir.metric.func in _EMPTY_PERIOD_IS_ZERO else "NULL"
             previous = "LAG(v) OVER (ORDER BY period)"
+            adds_up = ir.metric.func in (AggregateFunction.SUM, AggregateFunction.COUNT)
+            running = ", SUM(v) OVER (ORDER BY period ROWS UNBOUNDED PRECEDING) AS running_total" if adds_up else ""
             ctes += [
                 f"__trend AS (SELECT CAST(DATE_TRUNC('{ir.grain}', {date_sql}) AS DATE) AS period, {agg} AS v "
                 f"FROM {tbl_sql}{dated} GROUP BY 1)",
@@ -699,17 +702,49 @@ class SqlGlotQueryCompiler:
                 f"__calc AS (SELECT period, v, "
                 f"AVG(v) OVER (ORDER BY period ROWS BETWEEN {int(ir.window) - 1} PRECEDING AND CURRENT ROW) AS moving_average, "
                 f"v - {previous} AS change, (v - {previous}) / NULLIF(ABS({previous}), 0) AS growth, "
-                f"ROW_NUMBER() OVER (ORDER BY period DESC) AS recency FROM __series)",
+                f"ROW_NUMBER() OVER (ORDER BY period DESC) AS recency{running} FROM __series)",
             ]
             sql = _checked_select(
                 ctes,
-                ["c.period", f"c.v AS {_quote_ident(ir.metric.alias)}", "c.moving_average", "c.change", "c.growth"],
+                ["c.period", f"c.v AS {_quote_ident(ir.metric.alias)}", "c.moving_average", "c.change", "c.growth", *(["c.running_total"] if adds_up else [])],
                 "__calc c",
                 f"c.recency <= {limit}",
                 f" ORDER BY c.recency > {row_limit}, c.period LIMIT {limit}",
                 check_dates,
             )
-            template_name = "trend_v2"
+            template_name = "trend_v3"
+
+        elif isinstance(ir, CohortRetentionQueryIR):
+            entity_sql = self._validate_field(ir.table_id, ir.entity_field, schemas)
+            date_sql, ctes = self._date_column(ir.table_id, source, ir.date_field, schemas, ir.filters, params)
+            check_dates = bool(ctes)
+            where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params)
+            present = f"{date_sql} IS NOT NULL AND {entity_sql} IS NOT NULL"
+            kept = f"{where_sql} AND {present}" if where_sql else f" WHERE {present}"
+            ctes += [
+                f"__acts AS (SELECT {entity_sql} AS entity, CAST(DATE_TRUNC('{ir.grain}', {date_sql}) AS DATE) AS period "
+                f"FROM {source}{kept} GROUP BY 1, 2)",
+                "__first AS (SELECT entity, MIN(period) AS cohort FROM __acts GROUP BY entity)",
+                "__sizes AS (SELECT cohort, COUNT(*) AS cohort_size FROM __first GROUP BY cohort)",
+                f"__steps AS (SELECT UNNEST(range(0, {int(ir.periods) + 1})) AS period_number)",
+                f"__cells AS (SELECT s.cohort, n.period_number, s.cohort_size FROM __sizes s CROSS JOIN __steps n "
+                f"WHERE CAST(s.cohort + n.period_number * INTERVAL {_GRAIN_STEP[ir.grain]} AS DATE) <= (SELECT MAX(period) FROM __acts))",
+                f"__active AS (SELECT f.cohort, date_diff('{ir.grain}', f.cohort, a.period) AS period_number, COUNT(*) AS active "
+                f"FROM __acts a JOIN __first f ON a.entity = f.entity GROUP BY 1, 2)",
+                "__grid AS (SELECT c.cohort, c.period_number, c.cohort_size, COALESCE(a.active, 0) AS active_count, "
+                "CAST(COALESCE(a.active, 0) AS DOUBLE) / c.cohort_size AS retention, "
+                "ROW_NUMBER() OVER (ORDER BY c.cohort DESC, c.period_number) AS recency "
+                "FROM __cells c LEFT JOIN __active a ON a.cohort = c.cohort AND a.period_number = c.period_number)",
+            ]
+            sql = _checked_select(
+                ctes,
+                ["g.cohort", "g.period_number", "g.cohort_size", "g.active_count", "g.retention"],
+                "__grid g",
+                f"g.recency <= {limit}",
+                f" ORDER BY g.recency > {row_limit}, g.cohort, g.period_number LIMIT {limit}",
+                check_dates,
+            )
+            template_name = "cohort_retention_v1"
 
         elif isinstance(ir, PercentilesQueryIR):
             schema = schemas.get(ir.table_id)

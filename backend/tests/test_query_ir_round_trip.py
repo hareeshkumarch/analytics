@@ -5,7 +5,9 @@ from typing import Any
 from hypothesis import given, settings, strategies as st
 
 from app.domain.query_ir import (
+    COHORT_GRAINS,
     MAX_BUCKETS,
+    MAX_COHORT_PERIODS,
     MAX_PERCENTILES,
     MAX_QUERY_ROWS,
     MAX_FORECAST_HORIZON,
@@ -105,6 +107,14 @@ QUERIES = {
         group_by=UNIQUE_NAMES,
     ),
     "outliers": query("outliers", table_id=NAMES, field_id=NAMES, group_by=st.lists(NAMES, max_size=1)),
+    "cohort_retention": query(
+        "cohort_retention",
+        table_id=NAMES,
+        entity_field=NAMES,
+        date_field=NAMES,
+        grain=st.sampled_from(COHORT_GRAINS),
+        periods=st.integers(1, MAX_COHORT_PERIODS),
+    ),
 }
 
 

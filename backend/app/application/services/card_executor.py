@@ -284,7 +284,7 @@ class CardExecution:
             return f"{self.metric_label(ir)}, {extra}" if extra else self.metric_label(ir)
         if isinstance(ir, TrendQueryIR):
             changed = f"change from the {ir.grain} before"
-            extra = {"moving_average": f"{ir.window}-{ir.grain} average", "change": changed, "growth": changed}.get(column)
+            extra = {"moving_average": f"{ir.window}-{ir.grain} average", "change": changed, "growth": changed, "running_total": "running total"}.get(column)
             return f"{self.metric_label(ir)}, {extra}" if extra else self.metric_label(ir)
         if isinstance(ir, PercentilesQueryIR) and column.startswith("p"):
             return readable_name(f"{column} of {ir.field_id}")
