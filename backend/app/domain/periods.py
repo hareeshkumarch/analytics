@@ -135,6 +135,7 @@ class TimeFrame:
     kind: str
     unit: str = ""
     count: int = 0
+    column: str = ""
 
 
 @dataclass(frozen=True, slots=True)

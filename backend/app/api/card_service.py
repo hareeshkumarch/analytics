@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from app.application.services.card_executor import CardRun, execute_card, fix_dates, refused, same_rows
 from app.application.services.card_spec import as_moment, build_card_spec, part_evidence_id
-from app.application.services.verification import figure_factor, headline_figure
+from app.application.services.verification import answer_headline, figure_match
 from app.domain.cards import CardCompare, CardSpec, DatesMode
 from app.domain.errors import DomainError, WriteConflictError, public_message
 from app.domain.models import RunStatus
@@ -200,8 +200,8 @@ def _repeats_the_part(evidence: list[dict[str, Any]], part: str, baseline: CardR
 
 
 def _repeats_the_answer(run: dict[str, Any], baseline: CardRun) -> bool:
-    stated = headline_figure(str((run.get("answer") or {}).get("summary_markdown") or ""))
+    stated = answer_headline(run.get("answer") or {})
     shown = baseline.result["headline"]
     if stated is None or shown is None:
         return stated is None and shown is None
-    return shown["value"] is not None and figure_factor(stated[0], Decimal(str(shown["value"]))) is not None
+    return shown["value"] is not None and figure_match(stated, Decimal(str(shown["value"]))) is not None

@@ -265,6 +265,19 @@ class ChartSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class AnswerFigure:
+    """A figure in the answer, tied by the answer check to the one result cell it states."""
+
+    text: str
+    evidence_id: str
+    row: int
+    column: str
+    value: str
+    power: int = 0
+    bold: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class CriterionResult:
     criterion: str
     status: str
@@ -290,3 +303,4 @@ class Answer:
     follow_ups: tuple[str, ...] = ()
     # The answer as the model wrote it, with placeholders for values the data policy kept from it; set when they differ.
     sealed_markdown: str = ""
+    figures: tuple[AnswerFigure, ...] = ()

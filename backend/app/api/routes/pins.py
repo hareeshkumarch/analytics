@@ -64,7 +64,7 @@ def register(ctx: ApiContext) -> APIRouter:
         elif shown.part:
             figure = None
         else:
-            figure = headline_value(str(((shown.run or {}).get("answer") or {}).get("summary_markdown") or ""))
+            figure = headline_value((shown.run or {}).get("answer") or {})
         alert = pin.get("alert") if isinstance(pin.get("alert"), dict) else None
         triggered: bool | None = None
         if alert and figure is not None:

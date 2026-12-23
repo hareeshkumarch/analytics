@@ -1,74 +1,28 @@
-import re
-from dataclasses import dataclass
+import unicodedata
+from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Iterable, Iterator
 
-from app.application.services.text_utils import CITATION_GROUP_RE as _CITATION, EVIDENCE_ID_RE as _EVIDENCE_ID
+from app.application.services.text_scan import (
+    Token,
+    bold_spans,
+    is_word_char,
+    evidence_ids_in,
+    line_body_start,
+    segments,
+    tokens,
+    tokens_of,
+    without_citations,
+)
 
-_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?)?\b")
-_LIST_MARKER = re.compile(r"^\s*\d+[.)]\s", re.MULTILINE)
-_CURRENCY = r"[$€£₹¥]|(?i:rs)\.?|INR|USD|EUR|GBP"
-_NUMBER = re.compile(
-    r"(?<![\w.])"
-    rf"(?:([-−])(?={_CURRENCY}))?"  # a sign before the symbol: -₹1,200
-    rf"({_CURRENCY})?\s?"
-    r"([-−]?)"  # or after it: ₹-1,200, -1,200, −4.5% (U+2212)
-    r"((?:\d{1,3}(?:,\d{3})+|[1-9]\d?(?:,\d{2})*,\d{3}|\d+)(?:\.\d+)?)"
-    r"\s?(%|[KMB]\b|k\b|(?i:lakhs?|lacs?|crores?|cr|million|mn|billion|bn)\b)?"
-)
-_CONTEXT_CHARS = 48  # how far the year/ordinal/list checks look around a number; keeps the scan linear
-_SEGMENT = re.compile(r"(?<=[.!?;:])\s+|\n+")
-_MONTHS = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
-YEAR_MIN, YEAR_MAX = Decimal(1900), Decimal(2100)
-_YEAR_BEFORE = re.compile(
-    r"\b(?:in|since|during|from|to|until|till|by|of|for|year|years|fy|cy|before|after|through|between|and|early|late|mid|calendar|fiscal)\s*$",
-    re.IGNORECASE,
-)
-_MONTH_OR_QUARTER_BEFORE = re.compile(rf"\b(?:{_MONTHS}|q[1-4]|h[12])[\s,.-]*$", re.IGNORECASE)
-_MONTH_AFTER = re.compile(rf"^\s*(?:{_MONTHS})\b", re.IGNORECASE)
-_YEAR_RANGE_AFTER = re.compile(r"^\s*[-–/]\s*\d{2,4}\b")
-_YEAR_RANGE_BEFORE = re.compile(r"\b(?:19|20)\d{2}\s*[-–/]\s*$")
-_STRUCTURAL_BEFORE = re.compile(
-    r"(?:\b(?:top|bottom|first|last|step|steps|stage|phase|rank|ranked|no\.|number|version|v|page|part|tier|level|"
-    r"quarter|week|day|days|month|months)\s*#?|#)\s*$",
-    re.IGNORECASE,
-)
-_ORDINAL_AFTER = re.compile(r"^(?:st|nd|rd|th)\b", re.IGNORECASE)
-_MONTH_BEFORE = re.compile(rf"\b{_MONTHS}\.?\s+$", re.IGNORECASE)
-_DURATION_AFTER = re.compile(r"^[\s-]*(?:days?|weeks?|months?|quarters?|years?|yrs?|hours?|hrs?|minutes?|mins?)\b", re.IGNORECASE)
-_DIRECTION_TAIL = r"(?:\s+by)?(?:\s+(?:about|around|nearly|almost|roughly|over|just|some))?\s*$"
-_FALL_BEFORE = re.compile(
-    r"\b(?:fell|falls?|falling|dropped|drops|declined|declines|declining|decreased|decreases|shrank|shrunk|slipped|slid|down|lower)"
-    + _DIRECTION_TAIL,
-    re.IGNORECASE,
-)
-_RISE_BEFORE = re.compile(
-    r"\b(?:rose|rises?|rising|grew|grows|growing|increased|increases|climbed|jumped|up|higher)" + _DIRECTION_TAIL,
-    re.IGNORECASE,
-)
 _ROUNDINGS = (ROUND_HALF_UP, ROUND_HALF_EVEN)
-_LEADING_YEAR = re.compile(r"^(\d{4})-\d{2}")
-_SCALE = {
-    "k": Decimal(1_000),
-    "K": Decimal(1_000),
-    "M": Decimal(1_000_000),
-    "B": Decimal(1_000_000_000),
-    "bn": Decimal(1_000_000_000),
-    "billion": Decimal(1_000_000_000),
-    "million": Decimal(1_000_000),
-    "mn": Decimal(1_000_000),
-    "lakh": Decimal(100_000),
-    "lakhs": Decimal(100_000),
-    "lac": Decimal(100_000),
-    "lacs": Decimal(100_000),
-    "crore": Decimal(10_000_000),
-    "crores": Decimal(10_000_000),
-    "cr": Decimal(10_000_000),
-}
-
-
-def _scale_of(suffix: str) -> Decimal:
-    return _SCALE.get(suffix) or _SCALE.get(suffix.lower()) or Decimal(1)
+COMPACT_POWERS = (3, 6, 9)
+YEAR_MIN, YEAR_MAX = 1900, 2100
+YEAR_DIGITS = 4
+MAX_CODE_LETTERS = 3
+_MINUS_SIGNS = "-−"
+_PERCENT_SIGNS = ("%", "％", "٪")
+_RUPEE_CODES = ("RS", "INR")
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,67 +30,155 @@ class StatedFigure:
     text: str
     mantissa: Decimal
     decimals: int
-    scale: Decimal
     percent: bool
     sign: int = 0
+    power: int | None = None
+    tail: str = ""
+
+    def style(self, power: int) -> str:
+        return self.text + (self.tail if power else "")
+
+    @property
+    def powers(self) -> tuple[int, ...]:
+        if self.power is not None:
+            return (self.power,)
+        return COMPACT_POWERS if len(self.tail) == 1 else (0,)
 
 
-def _plain_integer(symbol: str, suffix: str, digits: str) -> bool:
-    return not (symbol or suffix or "," in digits or "." in digits)
+@dataclass(frozen=True, slots=True)
+class Match:
+    factor: int
+    power: int
 
 
-def _is_identifier(digits: str) -> bool:
-    unsigned = digits.lstrip("-")
-    return len(unsigned) > 1 and unsigned.startswith("0")
+def _is_currency(character: str) -> bool:
+    return unicodedata.category(character) == "Sc"
 
 
-def _is_year(value: Decimal, before: str, after: str) -> bool:
-    return YEAR_MIN <= value <= YEAR_MAX and bool(
-        _YEAR_BEFORE.search(before) or _MONTH_OR_QUARTER_BEFORE.search(before) or _YEAR_RANGE_AFTER.match(after) or _MONTH_AFTER.match(after)
-    )
+def _prefix_start(text: str, at: int) -> int:
+    start = at
+    if start > 0 and text[start - 1] in _MINUS_SIGNS:
+        start -= 1
+    if start > 1 and text[start - 1] == " " and _is_currency(text[start - 2]):
+        start -= 1
+    if start > 0 and _is_currency(text[start - 1]):
+        start -= 1
+        if start > 0 and text[start - 1] in _MINUS_SIGNS:
+            start -= 1
+    if start > 0 and (is_word_char(text[start - 1]) or text[start - 1] == "."):
+        return at
+    return start
 
 
-def _is_date_or_duration(value: Decimal, before: str, after: str) -> bool:
-    day = 1 <= value <= 31 and bool(_MONTH_BEFORE.search(before) or _MONTH_AFTER.match(after))
-    return day or bool(_DURATION_AFTER.match(after))
+def _code_start(text: str, start: int, token: Token) -> int:
+    if not any(mark in token.text for mark in ",."):
+        return start
+    cursor = start - 1 if text[start - 1 : start] == "." else start
+    letters = cursor
+    while letters > 0 and text[letters - 1].isalpha() and cursor - letters < MAX_CODE_LETTERS:
+        letters -= 1
+    if letters == cursor or (letters > 0 and is_word_char(text[letters - 1])):
+        return start
+    return letters
 
 
-def _stated_sign(negative: bool, percent: bool, before: str) -> int:
-    if negative:
-        return -1
-    if not percent:
-        return 0
-    return -1 if _FALL_BEFORE.search(before) else 1 if _RISE_BEFORE.search(before) else 0
+def _tail(text: str, end: int) -> str:
+    cursor = end + 1 if text[end : end + 1] == " " else end
+    letters = cursor
+    while letters < len(text) and text[letters].isalpha():
+        letters += 1
+    return text[end:letters] if letters > cursor else ""
 
 
-def _figures(segment: str) -> list[StatedFigure]:
-    figures: list[StatedFigure] = []
-    for match in _NUMBER.finditer(segment):
-        sign = match.group(1) or match.group(3)
-        symbol, digits, suffix = match.group(2) or "", match.group(4), match.group(5) or ""
-        before = segment[max(0, match.start() - _CONTEXT_CHARS) : match.start()]
-        after = segment[match.end() : match.end() + _CONTEXT_CHARS]
-        if _ORDINAL_AFTER.match(after):
-            continue
-        mantissa = Decimal(digits.replace(",", ""))
-        # "-₹1,200", "−4.5%" and the accounting "(₹300)" are negative; a percent in brackets is just an aside.
-        negative = bool(sign or (symbol and before.endswith("(") and after.startswith(")")))
-        if negative:
-            mantissa = -mantissa
-        decimals = len(digits.split(".")[1]) if "." in digits else 0
-        if _plain_integer(symbol, suffix, digits) and (
-            _is_identifier(digits)
-            or _is_year(mantissa, before, after)
-            or _is_date_or_duration(mantissa, before, after)
-            or _STRUCTURAL_BEFORE.search(before)
-            or _YEAR_RANGE_BEFORE.search(before)
-        ):
-            continue
-        percent = suffix == "%"
-        figures.append(
-            StatedFigure(match.group(0).strip(), mantissa, decimals, _scale_of(suffix), percent, _stated_sign(negative, percent, before))
-        )
-    return figures
+def _plain_digits(token: Token) -> str:
+    return "".join(str(unicodedata.decimal(c)) if c.isdecimal() else "" if c == "," else c for c in token.text)
+
+
+def written_style(text: str, token: Token) -> tuple[str, str]:
+    """A number as written, with its currency, sign and percent sign, and the word after it that may scale it."""
+    start = _prefix_start(text, token.start)
+    if start == token.start:
+        start = _code_start(text, start, token)
+    after = text[token.end : token.end + 2].lstrip(" ")[:1]
+    if after in _PERCENT_SIGNS:
+        return text[start : text.index(after, token.end) + 1].strip(), ""
+    return text[start : token.end].strip(), _tail(text, token.end)
+
+
+def _figure(text: str, token: Token, line_start: int) -> StatedFigure | None:
+    if token.start < line_start:
+        return None
+    digits = _plain_digits(token)
+    if not all(c.isdecimal() or c == "." for c in digits) or digits.count(".") > 1:
+        return None
+    whole = digits.partition(".")[0]
+    style, tail = written_style(text, token)
+    prefix = style[: style.index(token.text)]
+    symbol = any(_is_currency(c) for c in prefix)
+    percent = style.endswith(_PERCENT_SIGNS)
+    plain = not (symbol or percent or "," in token.text or "." in token.text)
+    in_word = token.start > 0 and text[token.start - 1].isalpha()
+    if plain and (in_word or (len(whole) > 1 and whole.startswith("0")) or (len(whole) == YEAR_DIGITS and YEAR_MIN <= int(whole) <= YEAR_MAX)):
+        return None
+    start = token.start - len(prefix)
+    bracketed = symbol and text[start - 1 : start] == "(" and text[token.end : token.end + 1] == ")"
+    negative = any(c in _MINUS_SIGNS for c in prefix) or bracketed
+    mantissa = -Decimal(digits) if negative else Decimal(digits)
+    return StatedFigure(style, mantissa, len(digits.partition(".")[2]), percent, -1 if negative else 0, None, tail)
+
+
+def _figures(text: str) -> list[StatedFigure]:
+    found: list[StatedFigure] = []
+    line_start = 0
+    for line in text.split("\n"):
+        body = line_start + line_body_start(line)
+        for token in tokens_of(line, "sealed", "citation", "day", "number"):
+            if token.kind == "number":
+                figure = _figure(text, Token(token.kind, line_start + token.start, line_start + token.end, token.text), body)
+                if figure is not None:
+                    found.append(figure)
+        line_start += len(line) + 1
+    return found
+
+
+def stated_figure(text: str) -> StatedFigure | None:
+    figures = _figures(text)
+    return figures[0] if figures else None
+
+
+def figure_match(figure: StatedFigure, value: Decimal) -> Match | None:
+    quantum = Decimal(1).scaleb(-figure.decimals)
+    stated = abs(figure.mantissa)
+    for power in figure.powers:
+        for factor in (1, 100) if figure.percent else (1,):
+            candidate = value * factor
+            if figure.sign * candidate < 0:
+                continue
+            scaled = abs(candidate).scaleb(-power)
+            if any(scaled.quantize(quantum, rounding=rounding) == stated for rounding in _ROUNDINGS):
+                return Match(factor, power)
+    return None
+
+
+def figure_factor(figure: StatedFigure, value: Decimal) -> int | None:
+    found = figure_match(figure, value)
+    return found.factor if found else None
+
+
+def stated_figures(markdown: str) -> list[str]:
+    """The figures a text states. Dates, four-digit years, list numbers and evidence ids don't count."""
+    return list(dict.fromkeys(figure.text for figure in _figures(without_citations(markdown, " "))))
+
+
+def cited_figures(markdown: str) -> Iterator[tuple[StatedFigure, tuple[str, ...]]]:
+    for segment in segments(markdown):
+        ids = tuple(i for token in tokens_of(segment, "citation") for i in token.ids)
+        for figure in _figures(without_citations(segment, " ")):
+            yield figure, ids
+
+
+def mentions_value(markdown: str, value: Decimal) -> bool:
+    return any(figure_match(figure, value) is not None for figure in _figures(without_citations(markdown, " ")))
 
 
 def _numbers(rows: Iterable[Iterable[Any]]) -> list[Decimal]:
@@ -145,11 +187,11 @@ def _numbers(rows: Iterable[Iterable[Any]]) -> list[Decimal]:
         for cell in row:
             if isinstance(cell, bool) or cell is None:
                 continue
-            year = _LEADING_YEAR.match(str(cell))
-            if year:
-                found.append(Decimal(year.group(1)))
+            text = str(cell)
+            if text[:YEAR_DIGITS].isdecimal() and text[YEAR_DIGITS : YEAR_DIGITS + 1] == "-" and text[YEAR_DIGITS + 1 : YEAR_DIGITS + 3].isdecimal():
+                found.append(Decimal(text[:YEAR_DIGITS]))
             try:
-                number = Decimal(str(cell))
+                number = Decimal(text)
             except InvalidOperation:
                 continue
             if number.is_finite():
@@ -157,69 +199,44 @@ def _numbers(rows: Iterable[Iterable[Any]]) -> list[Decimal]:
     return found
 
 
-def figure_factor(figure: StatedFigure, value: Decimal) -> int | None:
-    quantum = Decimal(1).scaleb(-figure.decimals)
-    stated = abs(figure.mantissa)
-    for factor in (1, 100) if figure.percent else (1,):
-        candidate = value * factor
-        if figure.sign * candidate < 0:
-            continue
-        scaled = abs(candidate) / figure.scale
-        if any(scaled.quantize(quantum, rounding=rounding) == stated for rounding in _ROUNDINGS):
-            return factor
-    return None
-
-
-def _matches(figure: StatedFigure, value: Decimal) -> bool:
-    return figure_factor(figure, value) is not None
-
-
-def stated_figures(markdown: str) -> list[str]:
-    """The figures a text states. Dates, years, list numbers and evidence ids don't count."""
-    text = _LIST_MARKER.sub(" ", _DATE.sub(" ", markdown))
-    found = [figure.text for segment in _SEGMENT.split(text) for figure in _figures(_CITATION.sub(" ", segment))]
-    return list(dict.fromkeys(found))
-
-
-def cited_figures(markdown: str) -> Iterator[tuple[StatedFigure, tuple[str, ...]]]:
-    text = _LIST_MARKER.sub(" ", _DATE.sub(" ", markdown))
-    for segment in _SEGMENT.split(text):
-        ids = tuple(_EVIDENCE_ID.findall(" ".join(_CITATION.findall(segment))))
-        for figure in _figures(_CITATION.sub(" ", segment)):
-            yield figure, ids
-
-
-def mentions_value(markdown: str, value: Decimal) -> bool:
-    text = _LIST_MARKER.sub(" ", _DATE.sub(" ", _CITATION.sub(" ", markdown)))
-    return any(_matches(figure, value) for figure in _figures(text))
-
-
 def evidence_has_value(evidence: list[dict[str, Any]], value: Decimal) -> bool:
     return any(abs(number - value) < Decimal("0.005") for e in evidence for number in _numbers(e.get("rows") or []))
 
 
-_BOLD = re.compile(r"\*\*(.+?)\*\*", re.DOTALL)
-
-
 def headline_figure(markdown: str) -> tuple[StatedFigure, tuple[str, ...]] | None:
-    text = _DATE.sub(" ", markdown or "")
-    for bold in _BOLD.finditer(text):
-        figures = _figures(_CITATION.sub(" ", bold.group(1)))
-        if figures:
-            sentence = bold.group(1) + _SEGMENT.split(text[bold.end() :], maxsplit=1)[0]
-            return figures[0], tuple(_EVIDENCE_ID.findall(" ".join(_CITATION.findall(sentence))))
+    text = markdown or ""
+    for start, end in bold_spans(text):
+        figure = stated_figure(without_citations(text[start:end], " "))
+        if figure is not None:
+            sentence = text[start:end] + segments(text[end + 2 :])[0]
+            return figure, tuple(evidence_ids_in(" ".join(t.text for t in tokens(sentence, ("citation",)))))
     return None
 
 
-def headline_value(markdown: str) -> Decimal | None:
-    """The figure an answer leads with: the first number in bold. The dashboard shows it large, and alerts compare it."""
-    headline = headline_figure(markdown)
-    return headline[0].mantissa * headline[0].scale if headline else None
+def _lead(answer: dict[str, Any]) -> dict[str, Any] | None:
+    return next((figure for figure in answer.get("figures") or [] if figure.get("bold")), None)
 
 
-_RUPEE = re.compile(r"₹|\brs\b|inr", re.IGNORECASE)
-_INDIAN_GROUPS = re.compile(r"\d{1,2}(?:,\d{2})+,\d{3}")
-_WESTERN_GROUPS = re.compile(r"\d{3},\d{3}|\d{1,3}(?:,\d{3}){2,}")
+def answer_headline(answer: dict[str, Any]) -> StatedFigure | None:
+    """The figure the answer leads with, as the check tied it to a cell, or else the first bold figure in its text."""
+    lead = _lead(answer)
+    if lead is not None:
+        written = stated_figure(str(lead.get("text") or ""))
+        return replace(written, power=int(lead.get("power") or 0)) if written else None
+    found = headline_figure(str(answer.get("summary_markdown") or ""))
+    return found[0] if found else None
+
+
+def headline_value(answer: dict[str, Any]) -> Decimal | None:
+    """The figure an answer leads with: the first bold figure the check tied to a cell, else an unscaled bold figure."""
+    lead = _lead(answer)
+    if lead is None:
+        found = headline_figure(str(answer.get("summary_markdown") or ""))
+        return found[0].mantissa if found and not found[0].tail else None
+    try:
+        return Decimal(str(lead["value"]))
+    except InvalidOperation:
+        return None
 
 
 def _group_digits(number: Decimal, indian: bool) -> str:
@@ -233,21 +250,42 @@ def _group_digits(number: Decimal, indian: bool) -> str:
     return f"{whole}.{fraction}" if fraction else whole
 
 
-def restate_figure(style: str, value: Decimal, *, signed: bool = False) -> str:
-    match = _NUMBER.search(style)
-    if match is None:
+def _groups(whole: str) -> list[int]:
+    return [len(part) for part in whole.split(",")]
+
+
+def _indian_groups(whole: str) -> bool:
+    sizes = _groups(whole)
+    return len(sizes) >= 3 and 1 <= sizes[0] <= 2 and sizes[-1] == 3 and all(size == 2 for size in sizes[1:-1])
+
+
+def _western_groups(whole: str) -> bool:
+    sizes = _groups(whole)
+    return sizes == [3, 3] or (len(sizes) >= 3 and 1 <= sizes[0] <= 3 and all(size == 3 for size in sizes[1:]))
+
+
+def _rupees(prefix: str) -> bool:
+    return "₹" in prefix or prefix.strip(" .").upper() in _RUPEE_CODES
+
+
+def restate_figure(style: str, value: Decimal, *, signed: bool = False, power: int = 0) -> str:
+    number_token = next(iter(tokens_of(style, "number")), None)
+    if number_token is None:
         return f"{value:,f}"
-    digits, suffix = match.group(4), match.group(5) or ""
-    prefix, tail = re.sub(r"[-−]", "", style[: match.start(4)]), style[match.end(4) :]
+    digits = number_token.text
+    prefix = "".join(c for c in style[: number_token.start] if c not in _MINUS_SIGNS)
+    tail = style[number_token.end :]
     whole, _, fraction = digits.partition(".")
-    scale, decimals = _scale_of(suffix), len(fraction)
-    if scale > 1 and abs(value) < scale:
-        scale, decimals, tail = Decimal(1), 0, ""
+    scale, decimals = Decimal(1).scaleb(power), len(fraction)
+    if power == 0 and any(c.isalpha() for c in tail):
+        tail, decimals = "", 0
+    if power and abs(value) < scale:
+        scale, decimals, tail, power = Decimal(1), 0, "", 0
     rounded = abs(value / scale).quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP)
     if "," not in whole and len(whole) > 3:
         number = f"{rounded:f}"
     else:
-        rupees = scale.adjusted() in (5, 7) or _RUPEE.search(prefix) is not None
-        number = _group_digits(rounded, bool(_INDIAN_GROUPS.fullmatch(whole)) or (rupees and not _WESTERN_GROUPS.fullmatch(whole)))
+        rupees = power in (5, 7) or _rupees(prefix)
+        number = _group_digits(rounded, _indian_groups(whole) or (rupees and not _western_groups(whole)))
     sign = "" if not rounded else "-" if value < 0 else "+" if signed else ""
     return f"{sign}{prefix}{number}{tail}"

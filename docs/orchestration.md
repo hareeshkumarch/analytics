@@ -79,6 +79,12 @@ Code then does the comparing: it reads the number as written (separators, "1.2 c
 works out what the named cells give, and compares value, rounding, sign and direction. It also refuses a
 number whose sentence names another group than the cell does, a sum over a list that was cut off, and a
 citation of the wrong result. Deciding what a sentence means is the model's part; code only compares.
+Every figure the model tied to one cell, and that compared right, is stored with the answer (`Answer.figures`)
+together with the power of ten the model read, so a card or an alert later starts from that cell and not
+from the text.
+
+Reading the text needs no patterns: `text_scan.py` is a small hand-written scanner for evidence ids,
+citations, placeholders, ISO dates, numbers, Markdown list markers, bold and sentence ends.
 
 An answer with a problem, or one that leaves out part of the question, goes back to its writer once with the
 findings. In Quick that is the same conversation, still with its query tools; in Deep the composer writes

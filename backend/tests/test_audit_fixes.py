@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 
 from app.api.bounded_store import BoundedRunStore
-from app.api.main import create_app, is_foreign_origin
+from app.api.main import create_app, is_foreign_origin, is_workspace_id, workspace_in_path
 from app.application.ports.clock import SystemClock
 from app.application.ports.providers import ModelRequest
 from app.application.services.budget_service import AtomicBudgetLedger
@@ -74,12 +74,19 @@ class TestCrossSiteWritesAreRefused(unittest.TestCase):
 
     def test_origin_matching(self) -> None:
         allowed = frozenset({"http://127.0.0.1:3000"})
-        self.assertFalse(is_foreign_origin(None, allowed, None))
-        self.assertFalse(is_foreign_origin("http://127.0.0.1:3000/", allowed, None))
-        self.assertTrue(is_foreign_origin("http://127.0.0.1:3001", allowed, None))
-        import re
+        self.assertFalse(is_foreign_origin(None, allowed))
+        self.assertFalse(is_foreign_origin("http://127.0.0.1:3000/", allowed))
+        self.assertTrue(is_foreign_origin("http://127.0.0.1:3001", allowed))
+        self.assertTrue(is_foreign_origin("https://app.internal", allowed))
 
-        self.assertFalse(is_foreign_origin("https://app.internal", allowed, re.compile(r"https://.*\.internal")))
+    def test_workspace_ids_in_paths(self) -> None:
+        self.assertEqual(workspace_in_path("/api/v1/workspaces/ws1/runs"), "ws1")
+        self.assertEqual(workspace_in_path("/api/v1/workspaces/"), "")
+        self.assertIsNone(workspace_in_path("/api/v1/health"))
+        for good in ("default", "a", "ws_1.b-2", "x" * 64):
+            self.assertTrue(is_workspace_id(good), good)
+        for bad in ("", "_ws", "-ws", "wé", "a b", "x" * 65, "ws/1"):
+            self.assertFalse(is_workspace_id(bad), bad)
 
 
 class TestRunCachesStayBounded(unittest.TestCase):

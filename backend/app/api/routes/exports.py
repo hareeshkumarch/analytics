@@ -17,7 +17,7 @@ from app.api.schemas import (
 )
 from app.application.services.card_executor import card_answer
 from app.application.services.charts import chart_from_dict
-from app.application.services.text_utils import EVIDENCE_ID_RE
+from app.application.services.text_scan import evidence_ids_in
 from app.bootstrap.container import AppContainer
 from app.domain.models import Answer, RunOutcome
 
@@ -109,7 +109,7 @@ def register(ctx: ApiContext) -> APIRouter:
         if alone:
             ans = replace(ans, summary_markdown=f"{alone[0].title} [{part}]", claims=(), charts=alone)
         cited = {e for claim in ans.claims for e in claim.evidence_ids} | {ch.evidence_id for ch in ans.charts}
-        cited |= set(EVIDENCE_ID_RE.findall(ans.summary_markdown))
+        cited |= set(evidence_ids_in(ans.summary_markdown))
         stored: list[dict[str, Any]] = []
         if rerun is not None:
             stored = await asyncio.to_thread(

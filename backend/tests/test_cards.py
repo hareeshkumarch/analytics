@@ -112,6 +112,17 @@ class TestCardShowsTheAnswersFigures(CardCase):
             self.assertTrue(found["sql"] and found["rows"])
         self.assertIn("query_ir", evidence[result["headline"]["evidence_id"]])
 
+    def test_the_checked_cell_decides_the_headline_and_its_scale(self) -> None:
+        run, evidence = answer_from(self.engine, self.snapshot, "Net sales?", [NAMED_NOVEMBER], "Net sales were **₹5.46 thousand** {0}.", asked_at=ASKED_AT)
+        self.assertIsNone(build_card_spec(run, evidence, self.snapshot, None, "UTC"))
+        cell = {"evidence_id": evidence[0]["evidence_id"], "row": 0, "column": "current_value", "value": "5460", "bold": True}
+        run["answer"]["figures"] = [{**cell, "text": "₹5.46 thousand", "power": 3}]
+        spec = build_card_spec(run, evidence, self.snapshot, None, "UTC")
+        assert spec is not None and spec["headline"] is not None
+        self.assertEqual((spec["headline"]["column"], spec["headline"]["style"], spec["headline"].get("power")), ("current_value", "₹5.46 thousand", 3))
+        headline = self.execute(spec).result["headline"]
+        self.assertEqual((headline["value"], headline["text"]), (5460.0, "₹5.46 thousand"))
+
     def test_executing_twice_gives_the_same_result_hash(self) -> None:
         spec = self.spec("Net sales last month?", [NOVEMBER_V_OCTOBER], "**₹{0:current_value|0|,.0f}** {0}")
         first, second = self.execute(spec), self.execute(spec)

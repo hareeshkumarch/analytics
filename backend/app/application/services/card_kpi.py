@@ -1,5 +1,4 @@
 import logging
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
@@ -215,14 +214,14 @@ def plan_trend(current: CurrentPeriod) -> TrendPlan:
     return TrendPlan(grain, tuple(reversed(periods)))
 
 
-def describe_change(now: Decimal, before: Decimal, style: str, polarity: Polarity) -> dict[str, Any]:
+def describe_change(now: Decimal, before: Decimal, style: str, polarity: Polarity, power: int = 0) -> dict[str, Any]:
     difference, rate = now - before, style.endswith("%")
-    text = f"{abs(difference):.1f} pts" if rate else restate_figure(style, abs(difference))
+    text = f"{abs(difference):.1f} pts" if rate else restate_figure(style, abs(difference), power=power)
     share = abs(difference / before * 100) if before > 0 and not rate else None
     if share is not None and share < MAX_PERCENT:
         text = f"{share:.1f}".removesuffix(".0") + "%"
     direction = "up" if difference > 0 else "down"
-    if not re.search(r"[1-9]", text):
+    if not any(c in "123456789" for c in text):
         direction, text = "flat", ""
     elif not before and not rate:
         direction, text = "new", ""
@@ -231,7 +230,7 @@ def describe_change(now: Decimal, before: Decimal, style: str, polarity: Polarit
     return {
         "direction": direction,
         "text": text,
-        "difference": f"{difference:+.1f} pts" if rate else restate_figure(style, difference, signed=True),
+        "difference": f"{difference:+.1f} pts" if rate else restate_figure(style, difference, signed=True, power=power),
         "tone": "neutral" if not judged else "good" if direction == wanted else "bad",
     }
 
@@ -258,9 +257,10 @@ class _Subject:
 class _Style:
     pattern: str
     factor: int = 1
+    power: int = 0
 
     def text(self, value: Decimal) -> str:
-        return restate_figure(self.pattern, value * self.factor)
+        return restate_figure(self.pattern, value * self.factor, power=self.power)
 
 
 def _row(source: str, column: str, index: int = 0) -> CellRef:
@@ -319,7 +319,7 @@ class HeadlineKpi:
         alike = span in (current.period_before(), current.year_before())
         if measure.metric.func in COUNTS_FROM_ZERO and not alike and lengths[1] * 20 > lengths[0] * 23:
             note = f"This compares {_days((current.start, current.end))} days with {_days(span)}."
-        change = describe_change(now * style.factor, before * style.factor, style.pattern, kpi["polarity"])
+        change = describe_change(now * style.factor, before * style.factor, style.pattern, kpi["polarity"], style.power)
         self.told = [[measure, measure.over(span)], [measure.over(span)]]
         if subject.is_change:
             self.told.append([measure])
@@ -418,7 +418,7 @@ class HeadlineKpi:
         spec = self.run.spec
         stated = next((f for f in (spec["headline"], *spec["figures"]) if f and (f["source"], f["column"]) == (ref["source"], ref["column"])), None)
         if stated is not None:
-            return _Style(stated["style"], stated["factor"])
+            return _Style(stated["style"], stated["factor"], stated.get("power", 0))
         value, _ = self.run.cell(ref)
         return _Style(number_style(value, self.run.sources[ref["source"]].evidence["currencies"].get(str(ref["column"]), "")))
 

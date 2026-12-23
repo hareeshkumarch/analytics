@@ -1,4 +1,3 @@
-import re
 import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -6,20 +5,14 @@ from datetime import date, timedelta
 from decimal import Decimal
 from itertools import combinations
 
-from app.application.services.text_utils import CITATION_GROUP_RE, SEALED_VALUE_RE
+from app.application.services.text_scan import tokens_of
 
 CLOSE_ENOUGH = Decimal("0.05")
 MAX_DATES = 8
 
 _SPACES = " \u00a0\u202f\u2009"
-_MARKS = f".,'’٫٬{_SPACES[1:]}"
 _DECIMAL_MARKS = ".,٫"
 _MINUS_SIGNS = ("-", "−", "–")
-_CLOCK = re.compile(r"(?<!\d)([01]\d|2[0-3]):[0-5]\d")
-TOKEN = re.compile(
-    rf"{SEALED_VALUE_RE.pattern}|{CITATION_GROUP_RE.pattern}|(?P<day>\d{{4}}-\d{{2}}-\d{{2}})(?!\d)"
-    rf"|(?P<number>(?<![\w.,])\d{{1,3}}(?: \d{{3}})+(?:[.,]\d+)?(?!\w)|\d+(?:[{_MARKS}]\d+)*)"
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,8 +48,35 @@ def _trailing_zeros(value: Decimal) -> int:
 
 
 def _digit_runs(text: str) -> tuple[list[str], list[str]]:
-    plain = "".join(str(unicodedata.digit(c)) if c.isdigit() else c for c in text)
-    return re.findall(r"\d+", plain), re.findall(r"\D", plain)
+    runs: list[str] = []
+    marks: list[str] = []
+    current = ""
+    for character in text:
+        if character.isdigit():
+            current += str(unicodedata.digit(character))
+            continue
+        if current:
+            runs.append(current)
+            current = ""
+        marks.append(character)
+    if current:
+        runs.append(current)
+    return runs, marks
+
+
+def _clock_hours(text: str) -> list[int]:
+    hours: list[int] = []
+    at = text.find(":")
+    taken = 0
+    while at >= 0:
+        hour, minute = text[max(taken, at - 2) : at], text[at + 1 : at + 3]
+        valid_hour = len(hour) == 2 and hour[1].isdecimal() and (hour[0] in "01" or (hour[0] == "2" and hour[1] in "0123"))
+        alone = at - 3 < 0 or not text[at - 3].isdecimal()
+        if valid_hour and alone and len(minute) == 2 and minute[0] in "012345" and minute[1].isdecimal():
+            hours.append(int(hour[0]) * 10 + int(unicodedata.decimal(hour[1])))
+            taken = at + 3
+        at = text.find(":", at + 1)
+    return hours
 
 
 def _is_grouped(runs: list[str]) -> bool:
@@ -98,10 +118,10 @@ def figure_at(text: str, start: int, end: int) -> Figure:
 
 def dates_in(text: str) -> list[date]:
     found = []
-    for match in TOKEN.finditer(text):
-        if match["day"]:
+    for token in tokens_of(text, "sealed", "citation", "day", "number"):
+        if token.kind == "day":
             try:
-                found.append(date.fromisoformat(match["day"]))
+                found.append(date.fromisoformat(token.text))
             except ValueError:
                 continue
     return found
@@ -127,10 +147,10 @@ def lengths_between(days: Iterable[date]) -> set[Decimal]:
 
 
 def numbers_in(text: str) -> set[Decimal]:
-    known = date_numbers(dates_in(text)) | {Decimal(int(hour) % 12 or 12) for hour in _CLOCK.findall(text)}
-    for match in TOKEN.finditer(text):
-        if match["number"]:
-            values = {value for value, _ in _readings(match["number"])}
+    known = date_numbers(dates_in(text)) | {Decimal(hour % 12 or 12) for hour in _clock_hours(text)}
+    for token in tokens_of(text, "sealed", "citation", "day", "number"):
+        if token.kind == "number":
+            values = {value for value, _ in _readings(token.text)}
             known |= values | {value * 100 for value in values if 0 < value < 1}
-            known |= {Decimal(int(run)) for run in _digit_runs(match["number"])[0]}
+            known |= {Decimal(int(run)) for run in _digit_runs(token.text)[0]}
     return known

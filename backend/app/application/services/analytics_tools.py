@@ -211,6 +211,10 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
                 "kind": {"type": "string", "enum": list(TIME_FRAME_KINDS)},
                 "unit": {"type": "string", "enum": list(TIME_FRAME_UNITS)},
                 "count": {"type": "integer", "minimum": 1, "maximum": MAX_PERIOD_COUNT},
+                "column": {
+                    "type": "string",
+                    "description": "Only when the dates are limited through a column that is not a date, such as a year or month number.",
+                },
             },
             "required": ["kind"],
         },

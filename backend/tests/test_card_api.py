@@ -205,7 +205,7 @@ class TestRefusalsAndAskingAgain(CardApiCase):
     def test_an_answer_its_queries_do_not_lead_to_is_never_rerun_as_a_card(self) -> None:
         published = self.publish(order_rows(self.today, 10))
         yearly = {**TOTAL, "filters": [{"field_id": "order_date", "op": "gte", "value": "2020-01-01"}], "purpose": "Net sales"}
-        with patch("app.api.card_service.figure_factor", return_value=None):
+        with patch("app.api.card_service.figure_match", return_value=None):
             pin = self.pin(published, "Net sales since 2020?", [yearly], "Net sales are **{0:net_sales|0|,.0f}** {0}.")
         self.assertFalse(pin["card"]["repeatable"])
         self.assertIsNotNone(self.refresh(pin).json()["refresh_run_id"])

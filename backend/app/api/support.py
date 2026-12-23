@@ -7,7 +7,6 @@ import os
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
-import re
 import shutil
 import tempfile
 from typing import Any, Callable, Iterator
@@ -153,7 +152,12 @@ def _redacted_source_config(raw_config: dict[str, Any]) -> dict[str, Any]:
     return safe
 
 
-_SECRET_FORM_KEY = re.compile(r"pass|secret|token|api_?key|private|credential", re.IGNORECASE)
+SECRET_FIELD_PARTS = ("pass", "secret", "token", "apikey", "api_key", "private", "credential")
+
+
+def _names_a_secret(key: str) -> bool:
+    lowered = key.lower()
+    return any(part in lowered for part in SECRET_FIELD_PARTS)
 
 
 def _reimport_state(payload: ConnectorExtractRequest) -> dict[str, Any]:
@@ -162,7 +166,7 @@ def _reimport_state(payload: ConnectorExtractRequest) -> dict[str, Any]:
         values = {
             key: _without_url_secrets(value) if isinstance(value, str) and "://" in value else value
             for key, value in payload.form.values.items()
-            if key not in payload.credentials and not _SECRET_FORM_KEY.search(key)
+            if key not in payload.credentials and not _names_a_secret(key)
         }
     return {
         "connector_id": payload.form.connector_id if payload.form is not None else None,

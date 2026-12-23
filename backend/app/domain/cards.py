@@ -25,6 +25,7 @@ class CardFigure(CellRef):
     style: str
     factor: int
     signed: bool
+    power: NotRequired[int]
 
 
 class DateSlot(TypedDict):

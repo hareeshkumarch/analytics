@@ -35,6 +35,22 @@ from app.domain.query_ir import (
     SortSpec,
 )
 
+def _plain_id(prefix: str, extra: str, *, lower_only: bool = False, most: int | None = None) -> AfterValidator:
+    def check(value: str) -> str:
+        body = value.removeprefix(prefix)
+        allowed = all(c.isascii() and (c.isdigit() or (c.islower() if lower_only else c.isalpha()) or c in extra) for c in body)
+        if not value.startswith(prefix) or not body or not allowed or (most is not None and len(value) > most):
+            raise ValueError(f"must be {prefix or ''}followed by letters, digits{' or ' + ' '.join(extra) if extra else ''}")
+        return value
+
+    return AfterValidator(check)
+
+
+ConnectorId = Annotated[str, _plain_id("", "_-", lower_only=True)]
+SourceId = Annotated[str, _plain_id("src_", "_-")]
+RunReference = Annotated[str, _plain_id("run_", "")]
+
+
 
 class StrictApiModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -228,7 +244,7 @@ class ConnectorProbeRequest(StrictApiModel):
 
 
 class ImportForm(StrictApiModel):
-    connector_id: str = Field(..., min_length=1, max_length=IDENTIFIER_CHARS, pattern=r"^[a-z0-9_-]+$")
+    connector_id: ConnectorId = Field(..., min_length=1, max_length=IDENTIFIER_CHARS)
     values: dict[str, str | bool | int | float] = Field(default_factory=dict, max_length=MAX_CONNECTOR_FIELDS)
 
     @field_validator("values")
@@ -242,7 +258,7 @@ class ImportForm(StrictApiModel):
 
 class ConnectorExtractRequest(StrictApiModel):
     family: ConnectorFamily
-    source_id: str | None = Field(default=None, min_length=5, max_length=64, pattern=r"^src_[A-Za-z0-9_-]+$")
+    source_id: SourceId | None = Field(default=None, min_length=5, max_length=64)
     config: dict[str, Any] = Field(default_factory=dict)
     credentials: dict[str, str] = Field(default_factory=dict)
     selected_tables: list[str] = Field(default_factory=list)
@@ -311,7 +327,7 @@ class CreateRunRequest(StrictApiModel):
     semantic_version_id: str | None = None
     execute_inline: bool = False
     background_async: bool = True
-    follow_up_of: str | None = Field(default=None, max_length=64, pattern=r"^run_[A-Za-z0-9]+$")
+    follow_up_of: RunReference | None = Field(default=None, max_length=64)
 
     @model_validator(mode="after")
     def _runs_somewhere(self) -> "CreateRunRequest":
@@ -402,7 +418,7 @@ class RefreshPinsRequest(StrictApiModel):
 MAX_TABS = 12
 MAX_SECTIONS = 60
 MAX_ITEMS = 200
-LayoutId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
+LayoutId = Annotated[str, _plain_id("", "_-", most=64)]
 
 
 class PlaceIn(StrictApiModel):

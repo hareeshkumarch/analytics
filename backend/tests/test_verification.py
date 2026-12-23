@@ -1,10 +1,10 @@
-import re
 import tempfile
 import unittest
 from decimal import Decimal
 
 from app.application.ports.providers import ModelRequest, ModelResponse
 from app.application.services.orchestration_service import InvestigationOrchestrator
+from app.application.services.text_scan import evidence_ids_in
 from app.application.services.verification import restate_figure
 from app.bootstrap.container import build_container
 from app.domain.models import RunMode
@@ -15,17 +15,18 @@ from tests.test_tool_loop import ToolCallingGateway, _publish_orders
 class TestRestatedFigures(unittest.TestCase):
     def test_a_new_value_keeps_the_answers_way_of_writing_figures(self) -> None:
         cases = [
-            ("₹499,636", "589671", "₹589,671"),
-            ("₹4,99,636", "589671", "₹5,89,671"),
-            ("₹9,500", "589671", "₹5,89,671"),
-            ("$9,500", "1234567", "$1,234,567"),
-            ("₹4.8 lakh", "589671", "₹5.9 lakh"),
-            ("$1.2M", "950000", "$950,000"),
-            ("12.4%", "-3.14159", "-3.1%"),
+            ("₹499,636", "589671", 0, "₹589,671"),
+            ("₹4,99,636", "589671", 0, "₹5,89,671"),
+            ("₹9,500", "589671", 0, "₹5,89,671"),
+            ("$9,500", "1234567", 0, "$1,234,567"),
+            ("₹4.8 lakh", "589671", 5, "₹5.9 lakh"),
+            ("$1.2M", "950000", 6, "$950,000"),
+            ("₹4.8 lakh", "589671", 0, "₹5,89,671"),
+            ("12.4%", "-3.14159", 0, "-3.1%"),
         ]
-        for style, value, expected in cases:
-            with self.subTest(style=style, value=value):
-                self.assertEqual(restate_figure(style, Decimal(value)), expected)
+        for style, value, power, expected in cases:
+            with self.subTest(style=style, value=value, power=power):
+                self.assertEqual(restate_figure(style, Decimal(value), power=power), expected)
         self.assertEqual(restate_figure("12.4%", Decimal("3.14159"), signed=True), "+3.1%")
 
 
@@ -36,7 +37,7 @@ class CitingGateway(ToolCallingGateway):
 
     def invoke(self, request: ModelRequest, provider_profile: ProviderProfile, model_profile: ModelProfile, api_key: str) -> ModelResponse:
         response = super().invoke(request, provider_profile, model_profile, api_key)
-        found = re.findall(r"ev_[0-9a-f]{12}", " ".join(str(m.get("content")) for m in request.messages))
+        found = evidence_ids_in(" ".join(str(m.get("content")) for m in request.messages))
         if response.tool_calls or request.structured_schema or not found:
             return response
         return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text=f"North leads with {self.figure} [{found[-1]}].")

@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import logging
-import re
 import threading
 import time
 import uuid
@@ -78,8 +77,8 @@ from app.application.services.answer_stream import AnswerStream
 from app.application.services.sealed_values import fill_sealed
 from app.application.services.charts import build_answer_charts
 from app.application.services.dataset_card import dataset_card
+from app.application.services.text_scan import evidence_ids_in
 from app.application.services.text_utils import (
-    EVIDENCE_ID_RE as _EVIDENCE_ID_RE,
     as_data,
     clean_single_line as _clean_objective,
     clean_text as _clean_text,
@@ -150,7 +149,12 @@ _TASK_TITLES = {
 _compact_older_results = compact_older_tool_results
 
 
-_TASK_ID_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9_]{0,47}")
+MAX_TASK_ID_CHARS = 48
+
+
+def _is_task_id(task_id: str) -> bool:
+    plain = task_id.isascii() and 0 < len(task_id) <= MAX_TASK_ID_CHARS
+    return plain and task_id[0].isalpha() and all(c.isalnum() or c == "_" for c in task_id)
 
 
 def context_turns_for(orchestration_state: dict[str, Any]) -> list[dict[str, str]]:
@@ -366,7 +370,7 @@ def _plan_from_agent(
             if len(listed) > MAX_TASK_CRITERIA:
                 notes.append(f"Step {task_id} listed {len(listed)} acceptance criteria; only the first {MAX_TASK_CRITERIA} were used.")
             if (
-                not _TASK_ID_RE.fullmatch(task_id)
+                not _is_task_id(task_id)
                 or kind not in _RESULT_SCHEMAS
                 or not clean_objective
                 or not isinstance(dependencies, list)
@@ -656,7 +660,7 @@ class InvestigationOrchestrator:
             # Any id already cited by an earlier step of this run is real (those texts were filtered too),
             # so a reviewer step may cite them even when they are not among its direct inputs.
             for finding in prior_findings.values():
-                known_ids.update(_EVIDENCE_ID_RE.findall(finding))
+                known_ids.update(evidence_ids_in(finding))
             text, _dropped_citations = _strip_unknown_citations(text, known_ids)
             if stopped_early:
                 # The raw reason stays in the step payload (technical details); the answer gets plain words.
@@ -1088,6 +1092,7 @@ class InvestigationOrchestrator:
                         criteria=reply_criteria,
                         route=route.value,
                         follow_ups=checked_reply.follow_ups if checked_reply else (),
+                        figures=checked_reply.figures if checked_reply else (),
                     )
                     _emit(
                         EventType.RUN_FINISHED,
@@ -1740,7 +1745,7 @@ class InvestigationOrchestrator:
                 review = "unmet"
         outcome, criteria = conclude(
             checked,
-            cited=tuple(dict.fromkeys(_EVIDENCE_ID_RE.findall(answer_markdown))),
+            cited=tuple(dict.fromkeys(evidence_ids_in(answer_markdown))),
             used_data=bool(run_evidence),
             criteria=planned_criteria,
             review=review,
@@ -1756,7 +1761,7 @@ class InvestigationOrchestrator:
             claims=tuple(replace(claim, statement=_filled(claim.statement)) for claim in collected_claims),
             charts=build_answer_charts(
                 run_evidence,
-                {e for c in collected_claims for e in c.evidence_ids} | set(_EVIDENCE_ID_RE.findall(answer_markdown)),
+                {e for c in collected_claims for e in c.evidence_ids} | set(evidence_ids_in(answer_markdown)),
             ),
             limitations=tuple(map(_filled, answer_limitations)),
             snapshot_id=snapshot_id,
@@ -1766,6 +1771,7 @@ class InvestigationOrchestrator:
             criteria=criteria,
             route=route.value,
             follow_ups=checked.follow_ups if checked is not None else (),
+            figures=checked.figures if checked is not None else (),
         )
         finished: dict[str, Any] = {"answer_id": answer.answer_id, "tool_calls": toolbox.budget.used, "route": route.value}
         if cancelled:

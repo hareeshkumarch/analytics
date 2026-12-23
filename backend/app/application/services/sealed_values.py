@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
-from app.application.services.text_utils import SEALED_VALUE_RE
+from app.application.services.text_scan import Token, replace_tokens
 
 PLACEHOLDER_OPEN = "{{"
 MAX_OPEN_PLACEHOLDER_CHARS = 240
@@ -42,11 +42,11 @@ def fill_sealed(text: str, evidence: Iterable[dict[str, Any]]) -> str:
         return text
     by_id = {str(item.get("evidence_id")): item for item in evidence}
 
-    def _value(match: Any) -> str:
-        found, value = sealed_cell(by_id, match["sealed"], int(match["row"]), match["column"])
+    def _value(token: Token) -> str:
+        found, value = sealed_cell(by_id, token.ids[0], token.row, token.column)
         return shown_value(value) if found else NOT_AVAILABLE
 
-    return SEALED_VALUE_RE.sub(_value, text)
+    return replace_tokens(text, ("sealed",), _value)
 
 
 def open_placeholder_at(text: str) -> int:

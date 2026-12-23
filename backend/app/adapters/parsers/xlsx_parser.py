@@ -1,5 +1,4 @@
 import io
-import re
 import zipfile
 from typing import Any
 
@@ -10,7 +9,13 @@ from app.adapters.parsers.registry import ParsedTable, serialize_arrow_ipc_check
 from app.domain.errors import LimitExceededError, SecurityPolicyError, ValidationError
 from app.domain.limits import DataLimits
 
-_PRINTER_SETTINGS_PART = re.compile(r"xl/printersettings/printersettings\d+\.bin")
+PRINTER_SETTINGS_PREFIX = "xl/printersettings/printersettings"
+PRINTER_SETTINGS_SUFFIX = ".bin"
+
+
+def _printer_settings(name: str) -> bool:
+    number = name.removeprefix(PRINTER_SETTINGS_PREFIX).removesuffix(PRINTER_SETTINGS_SUFFIX)
+    return name.startswith(PRINTER_SETTINGS_PREFIX) and name.endswith(PRINTER_SETTINGS_SUFFIX) and number.isdecimal()
 _EMBEDDED_OBJECT_DIRS = ("xl/activex/", "xl/embeddings/")
 SHEET_NAME_CHARS = 64  # Excel allows 31; a crafted file can carry more, and the name becomes part of a table name
 
@@ -20,7 +25,7 @@ def _reject_unsafe_part(lower_name: str) -> None:
         raise SecurityPolicyError("Macro-enabled workbooks (.xlsm/vbaProject.bin) are rejected")
     if "externallinks" in lower_name:
         raise SecurityPolicyError("Workbooks with external links are rejected")
-    is_binary = lower_name.endswith(".bin") and not _PRINTER_SETTINGS_PART.fullmatch(lower_name)
+    is_binary = lower_name.endswith(".bin") and not _printer_settings(lower_name)
     if is_binary or lower_name.startswith(_EMBEDDED_OBJECT_DIRS):
         raise SecurityPolicyError("Workbooks with embedded binary, ActiveX or OLE objects are rejected")
 

@@ -46,8 +46,8 @@ from app.application.services.context_compiler import (
 )
 from app.application.services.analytics_tools import ASK_USER_TOOL, AnalyticsToolbox, ToolErrorCode, ToolOutcome
 from app.application.services.routing_service import RoutingService
+from app.application.services.text_scan import evidence_ids_in
 from app.application.services.text_utils import (
-    EVIDENCE_ID_RE as _EVIDENCE_ID_RE,
     clean_single_line,
     clean_text,
     extract_json_object,
@@ -636,7 +636,7 @@ class DeepAgentTaskRunner:
                 observed["provider"] = str(metadata.get("provider") or "none")
                 observed["model"] = str(metadata.get("model_name") or "setup_required")
             if evidence_lookup is not None:
-                candidate_ids = set(_EVIDENCE_ID_RE.findall(text))
+                candidate_ids = set(evidence_ids_in(text))
                 for item in evidence:
                     if item.get("evidence_id"):
                         candidate_ids.add(str(item["evidence_id"]))
@@ -646,7 +646,7 @@ class DeepAgentTaskRunner:
                         evidence.append(saved)
             known_ids = {str(entry["evidence_id"]) for entry in evidence if entry.get("evidence_id")}
             for finding in prior_findings.values():
-                known_ids.update(_EVIDENCE_ID_RE.findall(finding))
+                known_ids.update(evidence_ids_in(finding))
             text = _strip_unknown_citations(text, known_ids)
             if not text.strip():
                 raise ProviderError(_NO_ANSWER, code="provider_empty_response")

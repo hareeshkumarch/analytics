@@ -353,7 +353,10 @@ def _period(payload: dict[str, Any]) -> TimeFrame | None:
         raise QueryIRParseError(f"'period.unit' must be one of: {', '.join(TIME_FRAME_UNITS)}", failed_fields=("period",))
     if not isinstance(count, int) or isinstance(count, bool) or not 0 <= count <= MAX_PERIOD_COUNT:
         raise QueryIRParseError(f"'period.count' must be a whole number from 1 to {MAX_PERIOD_COUNT}", failed_fields=("period",))
-    return TimeFrame(raw["kind"], unit, count)
+    column = raw.get("column") or ""
+    if not isinstance(column, str) or len(column) > _MAX_IDENT:
+        raise QueryIRParseError("'period.column' must be a column name", failed_fields=("period",))
+    return TimeFrame(raw["kind"], unit, count, column)
 
 
 _COMMON_KEYS = frozenset({"operation", "purpose", "filters", "limit", "period"})
@@ -534,7 +537,7 @@ def _json_value(value: Any) -> Any:
     if isinstance(value, SortSpec):
         return {"field_id": value.field_id, "direction": value.direction}
     if isinstance(value, TimeFrame):
-        return {"kind": value.kind, "unit": value.unit, "count": value.count}
+        return {"kind": value.kind, "unit": value.unit, "count": value.count, **({"column": value.column} if value.column else {})}
     if isinstance(value, tuple):
         return [_json_value(v) for v in value]
     return value

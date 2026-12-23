@@ -181,11 +181,12 @@ class TestToday(unittest.TestCase):
 
 
 class TestQueryDates(unittest.TestCase):
-    def aggregate(self, *filters: tuple[str, object], column: str = "order_date"):
+    def aggregate(self, *filters: tuple[str, object], column: str = "order_date", dated: str = ""):
         return parse_query_ir(
             {
                 "operation": "aggregate", "purpose": "p", "table_id": "orders", "metrics": [{"alias": "n", "func": "count", "field_id": "*"}],
                 "filters": [{"field_id": column, "op": op, "value": value} for op, value in filters],
+                "period": {"kind": "relative", "unit": "year", "count": 1, "column": dated} if dated else None,
             }
         )
 
@@ -216,8 +217,10 @@ class TestQueryDates(unittest.TestCase):
             ((("eq", 2026),), "order_year"),
             ((("eq", "November"),), "month"),
         ):
-            self.assertFalse(query_date_ranges(self.aggregate(*filters, column=column), {"order_date": "date"})[1], filters)
+            moved = self.aggregate(*filters, column=column, dated="" if column == "order_date" else column)
+            self.assertFalse(query_date_ranges(moved, {"order_date": "date"})[1], filters)
         self.assertEqual(query_date_ranges(self.aggregate(("eq", "paid"), column="status"), {}), ([], True))
+        self.assertEqual(query_date_ranges(self.aggregate(("eq", 2026), column="order_year"), {}), ([], True))
 
 
 if __name__ == "__main__":

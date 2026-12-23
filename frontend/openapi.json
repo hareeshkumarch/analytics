@@ -1053,7 +1053,6 @@
               {
                 "maxLength": 64,
                 "minLength": 5,
-                "pattern": "^src_[A-Za-z0-9_-]+$",
                 "type": "string"
               },
               {
@@ -1317,7 +1316,6 @@
             "anyOf": [
               {
                 "maxLength": 64,
-                "pattern": "^run_[A-Za-z0-9]+$",
                 "type": "string"
               },
               {
@@ -1711,7 +1709,6 @@
           "connector_id": {
             "maxLength": 64,
             "minLength": 1,
-            "pattern": "^[a-z0-9_-]+$",
             "title": "Connector Id",
             "type": "string"
           },
@@ -1840,7 +1837,6 @@
         "additionalProperties": false,
         "properties": {
           "item_id": {
-            "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "title": "Item Id",
             "type": "string"
           },
@@ -1972,7 +1968,6 @@
             "type": "array"
           },
           "section_id": {
-            "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "title": "Section Id",
             "type": "string"
           },
@@ -2040,7 +2035,6 @@
             "type": "array"
           },
           "tab_id": {
-            "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "title": "Tab Id",
             "type": "string"
           }

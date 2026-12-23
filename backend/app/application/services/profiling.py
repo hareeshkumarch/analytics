@@ -1,5 +1,4 @@
 import json
-import re
 import time
 from typing import Any
 
@@ -20,11 +19,16 @@ NUMERIC_TYPE_HINTS = ("int", "decimal", "float", "double", "numeric", "real")
 # A column whose name ends in one of these labels or identifies rows ("fee_id", "fee_type", "price_code"), so
 # summing it is meaningless even when it is stored as a number.
 NON_MEASURE_SUFFIXES = frozenset({"id", "key", "code", "type", "name", "status", "category"})
-_TOKEN = re.compile(r"[a-z0-9]+")
-
-
 def _tokens(name: str) -> list[str]:
-    return _TOKEN.findall(name.lower())
+    words: list[str] = []
+    current = ""
+    for character in name.lower():
+        if ("a" <= character <= "z") or ("0" <= character <= "9"):
+            current += character
+        elif current:
+            words.append(current)
+            current = ""
+    return [*words, current] if current else words
 
 
 def detect_currency(column_name: str, declared: str | None = None) -> str | None:

@@ -779,6 +779,7 @@ class PgRunRepository:
                         "answer_id": answer.answer_id,
                         "summary_markdown": answer.summary_markdown,
                         "sealed_markdown": answer.sealed_markdown,
+                        "figures": [asdict(figure) for figure in answer.figures],
                         "limitations": list(answer.limitations),
                         "snapshot_id": answer.snapshot_id,
                         "semantic_version_id": answer.semantic_version_id,

@@ -1,6 +1,6 @@
 import json
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any
@@ -8,8 +8,8 @@ from typing import Any
 from app.application.services.analytics_tools import CALCULATED_PREFIX, cell_number
 from app.application.services.charts import build_answer_charts
 from app.application.services.semantic_metrics import ROW_COUNT_FIELD, metric_specs, resolve_metric_refs
-from app.application.services.text_utils import EVIDENCE_ID_RE
-from app.application.services.verification import StatedFigure, cited_figures, figure_factor, headline_figure
+from app.application.services.text_scan import evidence_ids_in
+from app.application.services.verification import Match, StatedFigure, cited_figures, figure_match, headline_figure, stated_figure
 from app.domain.cards import PART_SEPARATOR, CardFigure, CardQuery, CardSpec, CellRef, DateSlot, DerivedValue, RowPick
 from app.domain.column_types import ColumnKind, column_kind
 from app.domain.periods import (
@@ -250,28 +250,44 @@ class _SpecBuilder:
             item = self.items.get(evidence_id)
             if item is None or not (self.is_calculated(evidence_id) or isinstance(item.get("query_ir"), dict)):
                 continue
-            changes = item.get("operation") in CHANGE_OPERATIONS
             for row, column, number in self._cells(evidence_id):
-                factor = figure_factor(stated, number)
-                if factor is not None:
-                    return {
-                        "source": self.source(evidence_id),
-                        "column": column,
-                        "row": self.row_pick(evidence_id, row, column, ranked=True),
-                        "style": stated.text,
-                        "factor": factor,
-                        "signed": changes or column in CHANGE_COLUMNS,
-                    }
-            if not stated.percent and self._counts_every_row(evidence_id) and figure_factor(stated, Decimal(item["row_count"])):
+                found = figure_match(stated, number)
+                if found is not None:
+                    return self._cell_figure(evidence_id, row, column, stated, found)
+            counted = None if stated.percent or not self._counts_every_row(evidence_id) else figure_match(stated, Decimal(item["row_count"]))
+            if counted is not None:
                 return {
                     "source": self.source(evidence_id),
                     "column": None,
                     "row": {"by": "all"},
-                    "style": stated.text,
+                    "style": stated.style(counted.power),
                     "factor": 1,
                     "signed": False,
+                    "power": counted.power,
                 }
         return None
+
+    def _cell_figure(self, evidence_id: str, row: int, column: str, stated: StatedFigure, found: Match) -> CardFigure:
+        return {
+            "source": self.source(evidence_id),
+            "column": column,
+            "row": self.row_pick(evidence_id, row, column, ranked=True),
+            "style": stated.style(found.power),
+            "factor": found.factor,
+            "signed": self.items[evidence_id].get("operation") in CHANGE_OPERATIONS or column in CHANGE_COLUMNS,
+            "power": found.power,
+        }
+
+    def linked_figure(self, linked: dict[str, Any]) -> CardFigure | None:
+        evidence_id, row, column = str(linked["evidence_id"]), int(linked["row"]), str(linked["column"])
+        item = self.items.get(evidence_id)
+        written = stated_figure(str(linked.get("text") or ""))
+        if item is None or written is None or not (self.is_calculated(evidence_id) or isinstance(item.get("query_ir"), dict)):
+            return None
+        stated = replace(written, power=int(linked.get("power") or 0))
+        number = next((n for r, c, n in self._cells(evidence_id) if (r, c) == (row, column)), None)
+        found = None if number is None else figure_match(stated, number)
+        return None if found is None else self._cell_figure(evidence_id, row, column, stated, found)
 
     def only_figure(self, evidence_id: str, wanted: str = "") -> CardFigure:
         cells = {column: (row, number) for row, column, number in self._cells(evidence_id)}
@@ -367,18 +383,42 @@ def _supporting_figures(builder: _SpecBuilder, markdown: str, cited: Sequence[st
     return figures
 
 
+def _linked_figures(builder: _SpecBuilder, answer: dict[str, Any]) -> tuple[CardFigure | None, list[CardFigure]] | None:
+    linked = [figure for figure in answer.get("figures") or [] if figure.get("evidence_id") in builder.items]
+    if not linked:
+        return None
+    lead = next((figure for figure in linked if figure.get("bold")), None)
+    headline = builder.linked_figure(lead) if lead else None
+    if lead and headline is None:
+        raise NotRepeatableError(str(lead["text"]))
+    single_row = {i for i in builder.items if len(builder.items[i].get("rows") or []) == 1}
+    seen = {json.dumps([headline["source"], headline["column"], headline["row"]], sort_keys=True)} if headline else set()
+    figures: list[CardFigure] = []
+    for figure in linked:
+        found = builder.linked_figure(figure) if figure is not lead and figure["evidence_id"] in single_row else None
+        key = json.dumps([found["source"], found["column"], found["row"]], sort_keys=True) if found else ""
+        if found is not None and key not in seen and len(figures) < MAX_FIGURES:
+            seen.add(key)
+            figures.append(found)
+    return headline, figures
+
+
 def _whole_answer(builder: _SpecBuilder, answer: dict[str, Any]) -> _Contents:
     markdown = str(answer.get("summary_markdown") or "")
-    mentioned = [i for i in dict.fromkeys(EVIDENCE_ID_RE.findall(markdown)) if i in builder.items]
+    mentioned = [i for i in dict.fromkeys(evidence_ids_in(markdown)) if i in builder.items]
     claimed = [str(i) for claim in answer.get("claims") or [] for i in claim.get("evidence_ids") or []]
     cited = list(dict.fromkeys([*mentioned, *(i for i in claimed if i in builder.items)]))
     charted = [str(c["evidence_id"]) for c in answer.get("charts") or [] if c.get("evidence_id")]
-    lead = headline_figure(markdown)
-    headline = builder.figure(lead[0], [*lead[1], *cited]) if lead else None
-    if lead and headline is None:
-        raise NotRepeatableError(lead[0].text)
     charts = [builder.source(evidence_id) for evidence_id in charted]
-    figures = _supporting_figures(builder, markdown, cited, headline)
+    checked = _linked_figures(builder, answer)
+    if checked is not None:
+        headline, figures = checked
+    else:
+        lead = headline_figure(markdown)
+        headline = builder.figure(lead[0], [*lead[1], *cited]) if lead else None
+        if lead and headline is None:
+            raise NotRepeatableError(lead[0].text)
+        figures = _supporting_figures(builder, markdown, cited, headline)
     tables = [builder.source(i) for i in mentioned if i not in charted and builder.is_table(i)][:MAX_TABLES]
     return _Contents(headline, figures, charts, tables)
 

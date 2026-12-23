@@ -21,7 +21,8 @@ from app.application.services.answer_check import (
     conclude,
     correction_request,
 )
-from app.application.services.written_numbers import TOKEN, Figure, figure_at
+from app.application.services.text_scan import tokens_of
+from app.application.services.written_numbers import Figure, figure_at
 from app.bootstrap.container import build_container
 from tests.support import answer_from, publish_tables
 
@@ -98,7 +99,7 @@ CHANGE, GAP, ORDERS = "E3.r0.result", "E4.r0.result", "E5.r0.current_value"
 class TestFiguresAsWritten(unittest.TestCase):
     @staticmethod
     def _figures(text: str) -> list[Figure]:
-        return [figure_at(text, m.start(), m.end()) for m in TOKEN.finditer(text) if m["number"] or m["day"]]
+        return [figure_at(text, t.start, t.end) for t in tokens_of(text, "sealed", "citation", "day", "number") if t.kind in ("number", "day")]
 
     def test_every_way_of_writing_a_number_is_read(self) -> None:
         cases = {
@@ -191,6 +192,17 @@ class TestNumbersAgainstTheirCells(_Evidence):
         for text, entries in cases:
             with self.subTest(text=text):
                 self.assertEqual(self.problems(text, *entries, final=False), [])
+
+    def test_checked_figures_keep_the_cell_they_were_tied_to(self) -> None:
+        text = "Units came to **5.9 lakh** {total}, down 1.93% {change}; North and South sold 366,552 {regions}."
+        draft = Draft(text.format(**self.ids), self.evidence)
+        entries = (said("cell", CURRENT, power=5), said("cell", CHANGE, percent=True, reads="fall"), said("sum", NORTH, SOUTH))
+        checked = self.check().read(report_on(draft, entries), draft, final=True)
+        lead, change = checked.figures
+        self.assertEqual((lead.text, lead.column, lead.row, lead.value, lead.power, lead.bold), ("5.9 lakh", "current_value", 0, "589671", 5, True))
+        self.assertEqual((change.text, change.column, change.bold), ("1.93%", "result", False))
+        wrong = (said("cell", PREVIOUS, power=5), *entries[1:])
+        self.assertEqual([f.column for f in self.check().read(report_on(draft, wrong), draft, final=True).figures], ["result"])
 
     def test_statements_the_results_contradict_are_found(self) -> None:
         cases: list[tuple[str, tuple[Entry, ...], str]] = [

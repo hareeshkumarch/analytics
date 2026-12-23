@@ -345,7 +345,7 @@ class CardExecution:
         return {
             "label": label,
             "detail": detail,
-            "text": missing if shown is None else restate_figure(figure["style"], shown, signed=figure["signed"]),
+            "text": missing if shown is None else restate_figure(figure["style"], shown, signed=figure["signed"], power=figure.get("power", 0)),
             "value": None if shown is None else float(shown),
             "percent": figure["style"].endswith("%"),
             "change": figure["signed"],

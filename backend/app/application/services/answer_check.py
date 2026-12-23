@@ -1,6 +1,5 @@
 """Checks an answer against its results: a second model names the cell each number is about, and code compares the two."""
 
-import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -9,9 +8,20 @@ from typing import Any, NamedTuple
 
 from app.application.services.analytics_tools import CALCULATED_PREFIX, arithmetic, cell_number
 from app.application.services.context_compiler import clip_statement
-from app.application.services.text_utils import CITATION_GROUP_RE, EVIDENCE_ID_RE, as_data, clean_single_line
-from app.application.services.written_numbers import TOKEN, Figure, date_numbers, dates_in, figure_at, lengths_between, numbers_in
-from app.domain.models import CriterionResult, RunOutcome
+from app.application.services.text_scan import (
+    bold_spans,
+    evidence_ids_in,
+    has_word,
+    line_body_start,
+    sentences,
+    tighten_spaces,
+    tokens,
+    without_citations,
+)
+from app.application.services.verification import written_style
+from app.application.services.text_utils import as_data, clean_single_line
+from app.application.services.written_numbers import Figure, date_numbers, dates_in, figure_at, lengths_between, numbers_in
+from app.domain.models import AnswerFigure, CriterionResult, RunOutcome
 
 MAX_NUMBERS = 150
 RESULTS_CHARS = 90_000
@@ -27,8 +37,6 @@ NUMBERS_CRITERION = "Every number and statement matches the query results"
 ANSWERED_CRITERION = "The whole question is answered"
 REVIEW_CRITERION = "A second analyst ran the key queries again and agreed"
 
-_LINE_START = re.compile(r"\s*(?:(?:[-*+•>]|#{1,6}|\*{0,2}\d{1,3}[.)]\*{0,2})\s+)*")
-_SENTENCE_END = re.compile(r"(?<=[.!?।؟])\s+(?=[^\sa-z0-9\[])|(?<=[。！？])")
 _COMPARED = ("difference", "ratio", "percent_change")
 _FROM_CELLS = ("cell", "sum", "average", *_COMPARED)
 
@@ -47,7 +55,7 @@ class Passage:
     unfilled: tuple[str, ...] = ()
 
     def names(self, label: str) -> bool:
-        return bool(re.search(rf"(?<!\w){re.escape(label)}(?!\w)", self.text, re.IGNORECASE))
+        return has_word(self.text, label)
 
 
 class _Cell(NamedTuple):
@@ -85,6 +93,7 @@ class CheckedAnswer:
     unmet: frozenset[int] = frozenset()
     follow_ups: tuple[str, ...] = ()
     complete: bool = True
+    figures: tuple[AnswerFigure, ...] = ()
 
     def open_points(self) -> list[str]:
         points = [problem.for_writer() for problem in self.problems]
@@ -97,7 +106,7 @@ NOT_CHECKED = CheckedAnswer(complete=False)
 
 
 def _without_citations(text: str) -> str:
-    return re.sub(r"\s+(?=[\s.,:;!?])", "", CITATION_GROUP_RE.sub("", text)).strip()
+    return tighten_spaces(without_citations(text)).strip()
 
 
 def _calculation(item: dict[str, Any]) -> str:
@@ -120,13 +129,14 @@ class Draft:
         self.results = {f"E{position}": item for position, item in enumerate(unique.values(), start=1)}
         self._names = {str(item["evidence_id"]): name for name, item in self.results.items()}
         self.figures: list[Figure] = []
+        self.styles: list[tuple[str, str]] = []
+        self.bold: set[int] = set()
         self.passages: list[Passage] = []
         for line in markdown.splitlines():
-            start = _LINE_START.match(line)
-            for piece in _SENTENCE_END.split(line[start.end() if start else 0 :]):
-                if any(c.isalnum() for c in CITATION_GROUP_RE.sub("", piece)):
+            for piece in sentences(line[line_body_start(line) :]):
+                if any(c.isalnum() for c in without_citations(piece)):
                     self.passages.append(self._passage(piece))
-        self.cited = frozenset(EVIDENCE_ID_RE.findall(markdown)) & frozenset(self._names)
+        self.cited = frozenset(evidence_ids_in(markdown)) & frozenset(self._names)
         self.results_text, self._listed = self._write_results()
 
     @property
@@ -144,29 +154,33 @@ class Draft:
         numbers: list[int] = []
         unfilled: list[str] = []
         end = 0
-        for match in TOKEN.finditer(text):
-            shown.append(text[end : match.start()])
-            end = match.end()
-            if match["sealed"]:
-                name, row, column = self._names.get(match["sealed"], ""), int(match["row"]), match["column"]
+        emphasised = bold_spans(text)
+        for token in tokens(text):
+            shown.append(text[end : token.start])
+            end = token.end
+            if token.kind == "sealed":
+                name, row, column = self._names.get(token.ids[0], ""), token.row, token.column
                 item = self.results.get(name) or {}
                 if column in (item.get("columns") or ()) and row < len(item.get("rows") or ()):
                     shown.append(f"[value of {name}.r{row}.{column}]")
                 else:
-                    unfilled.append(match.group())
+                    unfilled.append(token.text)
                     shown.append("[a value that is in no result]")
-            elif match["number"] or match["day"]:
-                self.figures.append(figure_at(text, match.start(), match.end()))
+            elif token.kind in ("number", "day"):
+                self.figures.append(figure_at(text, token.start, token.end))
+                self.styles.append(written_style(text, token))
                 numbers.append(len(self.figures))
-                shown.append(f"[#{len(self.figures)}: {match.group()}]")
+                if any(start <= token.start < stop for start, stop in emphasised):
+                    self.bold.add(len(self.figures))
+                shown.append(f"[#{len(self.figures)}: {token.text}]")
             else:
-                shown.append(f"[{', '.join(self._names.get(found, '?') for found in EVIDENCE_ID_RE.findall(match.group()))}]")
+                shown.append(f"[{', '.join(self._names.get(found, '?') for found in token.ids)}]")
         shown.append(text[end:])
         return Passage(
             text=text,
             shown="".join(shown).replace("</", "\\u003c/"),
             quote=clean_single_line(_without_citations(text.replace("*", "")), QUOTE_CHARS),
-            cited=frozenset(EVIDENCE_ID_RE.findall(text)),
+            cited=frozenset(evidence_ids_in(text)),
             figures=tuple(numbers),
             unfilled=tuple(unfilled),
         )
@@ -325,8 +339,10 @@ class AnswerCheck:
         in_context = numbers_in(self.question) | date_numbers([self.today]) | draft.facts()
         known = in_context | numbers_in(self.dataset)
         problems, doubts = [], []
+        linked: list[AnswerFigure] = []
         for position, passage in enumerate(draft.passages, start=1):
             findings = [self._finding(draft, passage, draft.figures[n - 1], entries[n], known) for n in passage.figures]
+            linked += [figure for n, finding in zip(passage.figures, findings) if not finding and (figure := _linked(draft, n, entries[n]))]
             findings += [f"{placeholder} names no row and column of a result, so the person would see no value." for placeholder in passage.unfilled]
             if verdicts[position]["verdict"] != "right":
                 findings.append(clean_single_line(verdicts[position]["problem"], FINDING_CHARS) or "The results do not support this.")
@@ -345,6 +361,7 @@ class AnswerCheck:
             missing=clean_single_line(report["missing"], FINDING_CHARS),
             unmet=frozenset(range(1, len(self.criteria) + 1)) - met,
             follow_ups=self._next_questions(report["follow_ups"]) if self.suggest_follow_ups else (),
+            figures=tuple(linked),
         )
 
     def _next_questions(self, suggested: list[str]) -> tuple[str, ...]:
@@ -370,6 +387,26 @@ class AnswerCheck:
         if figure.is_among(known) or (source == "name" and figure.in_word and not entry["power_of_ten"]):
             return ""
         return f"Neither the results nor the question mention {figure.text}."
+
+
+def _linked(draft: Draft, number: int, entry: dict[str, Any]) -> AnswerFigure | None:
+    if entry["source"] != "cell" or len(entry["cells"]) != 1:
+        return None
+    cell = draft.cells(entry["cells"])[0]
+    value = cell_number(cell.value)
+    if value is None:
+        return None
+    style, tail = draft.styles[number - 1]
+    power = int(entry["power_of_ten"])
+    return AnswerFigure(
+        text=style + (tail if power else ""),
+        evidence_id=str(cell.item["evidence_id"]),
+        row=cell.row,
+        column=cell.column,
+        value=str(value),
+        power=power,
+        bold=number in draft.bold,
+    )
 
 
 def _doubt(draft: Draft, passage: Passage, number: int, entry: dict[str, Any], in_context: set[Decimal]) -> str:
