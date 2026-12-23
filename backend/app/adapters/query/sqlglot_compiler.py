@@ -1,6 +1,6 @@
 import hashlib
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
@@ -20,6 +20,7 @@ from app.domain.query_ir import (
     DistributionQueryIR,
     FilterOperator,
     FilterPredicate,
+    Lookup,
     OutliersQueryIR,
     PercentilesQueryIR,
     QueryIR,
@@ -28,7 +29,7 @@ from app.domain.query_ir import (
     TrendQueryIR,
 )
 
-COMPILER_VERSION = "1.1.0"
+COMPILER_VERSION = "1.2.0"
 
 _FORBIDDEN_FUNCTIONS = {
     "read_csv",
@@ -185,6 +186,8 @@ _GRAIN_STEP = {"day": "1 DAY", "week": "7 DAY", "month": "1 MONTH", "quarter": "
 _EMPTY_PERIOD_IS_ZERO = (AggregateFunction.SUM, AggregateFunction.COUNT, AggregateFunction.COUNT_DISTINCT)
 
 UNREADABLE_DATES_START = "None of the "
+JOIN_FANOUT_START = "Join fan-out: "
+JOINED_SOURCE = "__joined"
 _NO_READABLE_DATES = (
     f"CASE WHEN __dates.present > 0 AND __dates.readable = 0 THEN error('{UNREADABLE_DATES_START}' || __dates.present || "
     "' values of date_field could be read as a date (ISO, such as 2026-01-31 or 2026-01-31T10:00:00+05:30): "
@@ -272,7 +275,59 @@ def _period_bounds(start: str, end: str, period: str) -> tuple[datetime, str, da
     return _as_timestamp(start_value), end_op, _as_timestamp(end_bound)
 
 
+def _sql_text(text: str) -> str:
+    return "'" + text.replace("'", "''") + "'"
+
+
+def _with_cte(sql: str, cte: str) -> str:
+    return f"WITH {cte}, {sql[len('WITH '):]}" if sql.startswith("WITH ") else f"WITH {cte} {sql}"
+
+
 class SqlGlotQueryCompiler:
+    def _source(self, ir: QueryIR, schemas: dict[str, TableSchema]) -> tuple[str, dict[str, TableSchema], str]:
+        table_id = str(getattr(ir, "table_id", "") or "")
+        lookups: tuple[Lookup, ...] = getattr(ir, "lookups", ())
+        if not lookups:
+            return _quote_ident(table_id), schemas, ""
+        if table_id not in schemas:
+            raise QueryValidationError(f"Unknown table_id: {table_id!r}", failed_fields=("table_id",))
+        fact = schemas[table_id]
+        columns = list(fact.columns)
+        picks: list[str] = []
+        joins: list[str] = []
+        guards: list[str] = []
+        for number, lookup in enumerate(lookups, 1):
+            if lookup.table_id == table_id or lookup.table_id not in schemas:
+                raise QueryValidationError(f"Unknown lookup table {lookup.table_id!r}: name another table of this dataset", failed_fields=("lookups",))
+            dim = schemas[lookup.table_id]
+            on_sql = self._validate_field(table_id, lookup.on, schemas)
+            key_sql = self._validate_field(lookup.table_id, lookup.key, schemas)
+            kinds = column_kind(_arrow_type(fact, lookup.on)), column_kind(_arrow_type(dim, lookup.key))
+            if kinds[0] != kinds[1]:
+                raise QueryValidationError(
+                    f"{table_id}.{lookup.on} holds {kinds[0]} values but {lookup.table_id}.{lookup.key} holds {kinds[1]} values, so they can't match",
+                    failed_fields=("lookups",),
+                )
+            alias = f"__d{number}"
+            dim_sql = _quote_ident(lookup.table_id)
+            joins.append(f" LEFT JOIN {dim_sql} AS {alias} ON __f.{on_sql} = {alias}.{key_sql}")
+            message = (
+                f"{JOIN_FANOUT_START}{lookup.table_id}.{lookup.key} repeats some values, so joining on it would count {table_id} rows "
+                f"more than once. Look up a column whose values are unique, or summarise {lookup.table_id} in its own query."
+            )
+            guards.append(f"WHEN (SELECT COUNT({key_sql}) - COUNT(DISTINCT {key_sql}) FROM {dim_sql}) > 0 THEN error({_sql_text(message)})")
+            for column in dim.columns:
+                name = f"{lookup.table_id}.{column.name}"
+                if any(c.name == name for c in columns):
+                    raise QueryValidationError(f"{table_id} already has a column named {name!r}", failed_fields=("lookups",))
+                picks.append(f"{alias}.{_quote_ident(column.name)} AS {_quote_ident(name)}")
+                columns.append(replace(column, name=name))
+        cte = (
+            f"{JOINED_SOURCE} AS (SELECT __f.*, {', '.join(picks)} FROM {_quote_ident(table_id)} AS __f{''.join(joins)} "
+            f"WHERE CASE {' '.join(guards)} ELSE TRUE END)"
+        )
+        return JOINED_SOURCE, {**schemas, table_id: replace(fact, columns=tuple(columns))}, cte
+
     def _validate_field(
         self, table_id: str, field_id: str, schemas: dict[str, TableSchema], *, table_arg: str = "table_id"
     ) -> str:
@@ -372,7 +427,13 @@ class SqlGlotQueryCompiler:
         return col_sql
 
     def _date_column(
-        self, table_id: str, field_id: str, schemas: dict[str, TableSchema], filters: tuple[FilterPredicate, ...], params: list[Any]
+        self,
+        table_id: str,
+        source: str,
+        field_id: str,
+        schemas: dict[str, TableSchema],
+        filters: tuple[FilterPredicate, ...],
+        params: list[Any],
     ) -> tuple[str, list[str]]:
         col_sql = self._validate_field(table_id, field_id, schemas)
         if _is_temporal(schemas[table_id], field_id):
@@ -380,7 +441,7 @@ class SqlGlotQueryCompiler:
         parsed = f"TRY_CAST({col_sql} AS TIMESTAMPTZ)"
         where_sql = self._compile_filters(table_id, filters, schemas, params)
         return parsed, [
-            f"__dates AS (SELECT COUNT({col_sql}) AS present, COUNT({parsed}) AS readable FROM {_quote_ident(table_id)}{where_sql})"
+            f"__dates AS (SELECT COUNT({col_sql}) AS present, COUNT({parsed}) AS readable FROM {source}{where_sql})"
         ]
 
     def _compile_agg_expr(
@@ -398,6 +459,7 @@ class SqlGlotQueryCompiler:
         max_rows: int = MAX_QUERY_ROWS,
     ) -> CompiledQuery:
         params: list[Any] = []
+        source, schemas, joined = self._source(ir, schemas)
         row_limit = min(max(1, getattr(ir, "limit", max_rows)), max_rows)
         limit = row_limit + 1
         ir_hash = _hash_ir(ir)
@@ -405,7 +467,7 @@ class SqlGlotQueryCompiler:
         if isinstance(ir, AggregateQueryIR):
             if not ir.metrics:
                 raise QueryValidationError("AggregateQueryIR requires at least one metric", failed_fields=("metrics",))
-            tbl_sql = _quote_ident(ir.table_id)
+            tbl_sql = source
             select_parts = [self._validate_field(ir.table_id, g, schemas) for g in ir.group_by]
             for m in ir.metrics:
                 col_sql = self._metric_sql(ir.table_id, m, schemas, "metrics")
@@ -432,7 +494,7 @@ class SqlGlotQueryCompiler:
         elif isinstance(ir, DetailQueryIR):
             if not ir.select_fields:
                 raise QueryValidationError("DetailQueryIR requires select_fields", failed_fields=("select_fields",))
-            tbl_sql = _quote_ident(ir.table_id)
+            tbl_sql = source
             cols_sql = ", ".join(self._validate_field(ir.table_id, c, schemas) for c in ir.select_fields)
             where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params)
             order_items = [
@@ -449,8 +511,8 @@ class SqlGlotQueryCompiler:
                     "compare_periods does not support COUNT_DISTINCT",
                     failed_fields=("metric",),
                 )
-            tbl_sql = _quote_ident(ir.table_id)
-            date_sql, ctes = self._date_column(ir.table_id, ir.date_field, schemas, ir.filters, params)
+            tbl_sql = source
+            date_sql, ctes = self._date_column(ir.table_id, source, ir.date_field, schemas, ir.filters, params)
             check_dates = bool(ctes)
             metric_col = self._metric_sql(ir.table_id, ir.metric, schemas, "metric")
             agg_fn = ir.metric.func.value.upper()
@@ -485,7 +547,7 @@ class SqlGlotQueryCompiler:
             template_name = "compare_periods_v2"
 
         elif isinstance(ir, ContributionBreakdownQueryIR):
-            tbl_sql = _quote_ident(ir.table_id)
+            tbl_sql = source
             dim_sql = self._validate_field(ir.table_id, ir.dimension_field, schemas)
             metric_col = self._metric_sql(ir.table_id, ir.metric, schemas, "metric")
             agg_sql = self._compile_agg_expr(ir.metric.func, metric_col, ir.metric.alias)
@@ -497,7 +559,7 @@ class SqlGlotQueryCompiler:
             template_name = "contribution_breakdown_v2"
 
         elif isinstance(ir, DistributionQueryIR):
-            tbl_sql = _quote_ident(ir.table_id)
+            tbl_sql = source
             col_sql = self._validate_field(ir.table_id, ir.field_id, schemas)
             where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params)
             if _is_numeric(schemas[ir.table_id], ir.field_id):
@@ -585,8 +647,8 @@ class SqlGlotQueryCompiler:
             template_name = "reconciliation_lookup_v3"
 
         elif isinstance(ir, TrendQueryIR):
-            tbl_sql = _quote_ident(ir.table_id)
-            date_sql, ctes = self._date_column(ir.table_id, ir.date_field, schemas, ir.filters, params)
+            tbl_sql = source
+            date_sql, ctes = self._date_column(ir.table_id, source, ir.date_field, schemas, ir.filters, params)
             check_dates = bool(ctes)
             metric_col = self._metric_sql(ir.table_id, ir.metric, schemas, "metric")
             agg = (
@@ -623,7 +685,7 @@ class SqlGlotQueryCompiler:
 
         elif isinstance(ir, PercentilesQueryIR):
             schema = schemas.get(ir.table_id)
-            tbl_sql = _quote_ident(ir.table_id)
+            tbl_sql = source
             col_sql = self._validate_field(ir.table_id, ir.field_id, schemas)
             assert schema is not None
             if not _is_numeric(schema, ir.field_id):
@@ -644,7 +706,7 @@ class SqlGlotQueryCompiler:
 
         elif isinstance(ir, OutliersQueryIR):
             schema = schemas.get(ir.table_id)
-            tbl_sql = _quote_ident(ir.table_id)
+            tbl_sql = source
             col_sql = self._validate_field(ir.table_id, ir.field_id, schemas)
             assert schema is not None
             if not _is_numeric(schema, ir.field_id):
@@ -673,6 +735,8 @@ class SqlGlotQueryCompiler:
         else:
             raise QueryValidationError(f"Unsupported QueryIR type: {type(ir).__name__}")
 
+        if joined:
+            sql = _with_cte(sql, joined)
         root = validate_sql_ast(sql)
         names = [name.casefold() for name in root.named_selects]
         repeated = next((name for name in names if names.count(name) > 1), None)

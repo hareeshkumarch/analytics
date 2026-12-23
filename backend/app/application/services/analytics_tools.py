@@ -29,6 +29,7 @@ from app.domain.cards import PART_SEPARATOR
 from app.domain.errors import (
     BudgetExhaustedError,
     DomainError,
+    JoinFanoutError,
     LimitExceededError,
     NotFoundError,
     QueryTimeoutError,
@@ -51,8 +52,10 @@ from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE, business_date
 from app.domain.periods import TIME_FRAME_KINDS, TIME_FRAME_UNITS
 from app.domain.polarity import POLARITIES
 from app.domain.query_ir import (
+    MAX_LOOKUPS,
     AggregateQueryIR,
     ComparePeriodsQueryIR,
+    Lookup,
     MAX_BUCKETS,
     MAX_PERIOD_COUNT,
     MAX_QUERY_ROWS,
@@ -77,11 +80,20 @@ _RANGES = frozenset({FilterOperator.GT, FilterOperator.GTE, FilterOperator.LT, F
 _PICKS = frozenset({FilterOperator.EQ, FilterOperator.IN})
 _COUNTING = frozenset({AggregateFunction.COUNT, AggregateFunction.COUNT_DISTINCT})
 _ADDING = frozenset({AggregateFunction.SUM, AggregateFunction.COUNT})
+_ADDING_OPERATIONS = frozenset({"sum", "difference"})
+
+
+def _column_details(snapshot: dict[str, Any], table_id: str) -> dict[str, dict[str, Any]]:
+    details: dict[str, dict[str, Any]] = {}
+    for table in snapshot.get("table_details") or []:
+        own = table.get("name") == table_id
+        for column in table.get("columns") or []:
+            details[str(column.get("name")) if own else f"{table.get('name')}.{column.get('name')}"] = column
+    return details
 
 
 def _metric_currencies(ir: QueryIR, snapshot: dict[str, Any]) -> dict[str, str]:
-    table = next((t for t in snapshot.get("table_details") or [] if t.get("name") == getattr(ir, "table_id", "")), None)
-    currency_of = {c.get("name"): c.get("currency") for c in (table or {}).get("columns") or []}
+    currency_of = {name: column.get("currency") for name, column in _column_details(snapshot, getattr(ir, "table_id", "")).items()}
     metric = getattr(ir, "metric", None)
     specs = [*getattr(ir, "metrics", ()), *([metric] if isinstance(metric, AggregateMetricSpec) else [])]
     found = {m.alias: detect_currency(m.field_id, currency_of[m.field_id]) for m in specs if m.func not in _COUNTING and m.field_id in currency_of}
@@ -113,6 +125,8 @@ class ToolErrorCode(str, Enum):
     DUPLICATE_FAILED_CALL = "DUPLICATE_FAILED_CALL"
     CANCELLED = "CANCELLED"
     INTERNAL = "INTERNAL"
+    JOIN_FANOUT = "JOIN_FANOUT"
+    NON_ADDITIVE_ROLLUP = "NON_ADDITIVE_ROLLUP"
 
 
 _DENIED_CODES = frozenset(
@@ -127,6 +141,8 @@ _DENIED_CODES = frozenset(
 
 
 def _code_for(exc: DomainError) -> ToolErrorCode:
+    if isinstance(exc, JoinFanoutError):
+        return ToolErrorCode.JOIN_FANOUT
     if isinstance(exc, QueryValidationError):
         return ToolErrorCode.INVALID_ARGUMENT
     if isinstance(exc, QueryTimeoutError):
@@ -229,6 +245,21 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
             "required": ["kind"],
         },
         "table_id": {"type": "string", "description": "Table name, as the dataset lists it."},
+        "lookups": {
+            "type": "array",
+            "maxItems": MAX_LOOKUPS,
+            "description": (
+                "Bring in columns of other tables, matched row by row: on is a column of table_id, key the matching column "
+                "of the other table, whose values must be unique. Name a looked-up column as table.column anywhere a column "
+                "goes (group_by, filters, metrics). Every row of table_id is kept once, so totals stay the same; rows with no "
+                "match group under null. Not for reconciliation_lookup."
+            ),
+            "items": {
+                "type": "object",
+                "properties": {"table_id": {"type": "string"}, "on": {"type": "string"}, "key": {"type": "string"}},
+                "required": ["table_id", "on", "key"],
+            },
+        },
         "metrics": {"type": "array", "items": _METRIC, "description": "aggregate only."},
         "metric": {**_METRIC, "description": "compare_periods, contribution_breakdown and trend."},
         "group_by": {**_STRING_LIST, "description": "aggregate, compare_periods, percentiles and outliers (one column for outliers)."},
@@ -343,7 +374,11 @@ RUN_QUERY_TOOL = ToolDefinition(
         "compare_periods start and end dates are both inclusive: a date-only end covers that whole day.\n"
         "Example, monthly revenue with a 3-month moving average and month-on-month growth: "
         '{"operation": "trend", "purpose": "Monthly revenue trend", "table_id": "orders", "date_field": "order_date", '
-        '"metric": {"alias": "revenue", "func": "sum", "field_id": "amount"}, "grain": "month", "window": 3}'
+        '"metric": {"alias": "revenue", "func": "sum", "field_id": "amount"}, "grain": "month", "window": 3}\n'
+        "Example, revenue by customer segment when segment lives in another table: "
+        '{"operation": "aggregate", "purpose": "Revenue by customer segment", "table_id": "orders", '
+        '"lookups": [{"table_id": "customers", "on": "customer_id", "key": "customer_id"}], '
+        '"metrics": [{"alias": "revenue", "func": "sum", "field_id": "amount"}], "group_by": ["customers.segment"]}'
     ),
     parameters_schema=RUN_QUERY_SCHEMA,
     strict=False,
@@ -645,6 +680,7 @@ def calculated_evidence(
         "rows": [[result_text]],
         "rows_withheld": sealed,
         "inputs": inputs,
+        "additive_columns": ["result"] if operation in _ADDING_OPERATIONS else [],
     }
 
 
@@ -1054,6 +1090,15 @@ class AnalyticsToolbox:
                     f"{ref['evidence_id']} row {row} column {column!r} is not a number.",
                     failed_fields=("values",),
                 )
+            if operation == "sum" and len(refs) > 1 and column not in source.get("additive_columns", ()):
+                return self._error(
+                    CALCULATE_TOOL.name,
+                    f"{column!r} in {ref['evidence_id']} is an average, a distinct count, a smallest or largest value or a ratio, "
+                    "so adding its values gives a wrong total. Run the query again without the grouping, or sum the underlying "
+                    "column, to get the overall figure.",
+                    ToolErrorCode.NON_ADDITIVE_ROLLUP,
+                    failed_fields=("values",),
+                )
             inputs.append({"evidence_id": ref["evidence_id"], "row": row, "column": column, "value": str(number)})
             sealed = sealed or bool(source["rows_withheld"])
         try:
@@ -1096,10 +1141,7 @@ class AnalyticsToolbox:
         )
 
     def _column_type(self, table_id: str, column: str) -> str:
-        for table in (self.snapshot or {}).get("table_details", []):
-            if table.get("name") == table_id:
-                return next((str(c.get("type") or "") for c in table.get("columns", []) if c.get("name") == column), "")
-        return ""
+        return _column_details(self.snapshot or {}, table_id).get(column, {}).get("type") or ""
 
     def _row_level_reason(self, ir: Any, semantic_version_id: str, timeout_seconds: int) -> str:
         """Why this query's rows count as individual records under the data policy, or "" when they are real aggregates.
@@ -1126,11 +1168,11 @@ class AnalyticsToolbox:
             logger.warning("The data policy check for a %s query could not run", ir.operation, exc_info=True)
             return "the query could not be checked against the data policy."
 
-    def _counts(self, table_id: str, columns: tuple[str, ...]) -> RecordCounts:
-        return self.engine.record_counts(self.snapshot or {}, table_id, columns)
+    def _counts(self, table_id: str, columns: tuple[str, ...], lookups: tuple[Lookup, ...] = ()) -> RecordCounts:
+        return self.engine.record_counts(self.snapshot or {}, table_id, columns, lookups)
 
-    def _names_one(self, table_id: str, column: str) -> bool:
-        counts = self._counts(table_id, (column,))
+    def _names_one(self, table_id: str, column: str, lookups: tuple[Lookup, ...] = ()) -> bool:
+        counts = self._counts(table_id, (column,), lookups)
         return counts.distinct[column] >= ROW_LEVEL_MIN_GROUPS and counts.distinct[column] * 2 > counts.filled[column]
 
     def _records(self, ir: AggregateQueryIR, semantic_version_id: str, timeout_seconds: int) -> list[int]:
@@ -1142,27 +1184,29 @@ class AnalyticsToolbox:
     def _record_reason(
         self, ir: Any, table_id: str, metrics: tuple[AggregateMetricSpec, ...], semantic_version_id: str, timeout_seconds: int
     ) -> str:
+        lookups: tuple[Lookup, ...] = ir.lookups
         groups = [*(getattr(ir, "group_by", ()) or ()), *([ir.dimension_field] if getattr(ir, "dimension_field", "") else [])]
         for column in groups:
-            if self._names_one(table_id, column):
+            if self._names_one(table_id, column, lookups):
                 return f"grouping by {column!r} gives about one row per value, so each group is an individual record."
         measured = {m.field_id for m in metrics} | ({ir.field_id} if isinstance(ir, (DistributionQueryIR, PercentilesQueryIR, OutliersQueryIR)) else set())
-        named = [f.field_id for f in ir.filters if f.op in _PICKS and self._names_one(table_id, f.field_id)]
+        named = [f.field_id for f in ir.filters if f.op in _PICKS and self._names_one(table_id, f.field_id, lookups)]
         ranged = dict.fromkeys(f.field_id for f in ir.filters if f.op in _RANGES and f.field_id not in measured)
         for column in ranged:
-            if self._names_one(table_id, column):
+            if self._names_one(table_id, column, lookups):
                 probe = AggregateQueryIR(
                     table_id=table_id,
                     metrics=(AggregateMetricSpec("records", AggregateFunction.COUNT, "*"),),
                     filters=tuple(f for f in ir.filters if f.field_id == column and f.op in _RANGES),
                     purpose="data policy check",
+                    lookups=lookups,
                 )
                 if sum(self._records(probe, semantic_version_id, timeout_seconds)) <= 1:
                     named.append(column)
         key = tuple(dict.fromkeys([*groups, *(f.field_id for f in ir.filters if f.op in _PICKS), *named]))
         if named:
             reason = f"the filter on {named[0]!r} picks out individual records."
-        elif len(key) > 1 and self._names_together(self._counts(table_id, key), key):
+        elif len(key) > 1 and self._names_together(self._counts(table_id, key, lookups), key):
             reason = f"together, {', '.join(map(repr, key))} pick out individual records."
         else:
             return ""
@@ -1178,6 +1222,7 @@ class AnalyticsToolbox:
             group_by=key,
             filters=filters,
             purpose="data policy check",
+            lookups=lookups,
         )
         records = self._records(probe, semantic_version_id, timeout_seconds)
         if not records:
@@ -1246,9 +1291,10 @@ class AnalyticsToolbox:
                 span.set_attribute("query.truncated", result.truncated)
         except QueryValidationError as exc:
             self.budget.refund(analytical=True)
-            return self._invalid(
+            return self._error(
                 RUN_QUERY_TOOL.name,
                 f"Invalid query (not counted against the budget): {exc}",
+                _code_for(exc),
                 failed_fields=exc.failed_fields,
             )
         except DomainError as exc:
