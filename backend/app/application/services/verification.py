@@ -4,11 +4,6 @@ from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Iterable, Iterator
 
 from app.application.services.text_utils import CITATION_GROUP_RE as _CITATION, EVIDENCE_ID_RE as _EVIDENCE_ID
-from app.domain.models import CriterionResult, RunOutcome
-
-GROUNDING_CRITERION = "Every figure in the answer matches the evidence it cites"
-NO_EVIDENCE_DETAIL = "No query results were collected, so the answer could not be checked against data"
-UNREVIEWED_DETAIL = "Not independently reviewed; only Deep mode runs an evidence review"
 
 _DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?)?\b")
 _LIST_MARKER = re.compile(r"^\s*\d+[.)]\s", re.MULTILINE)
@@ -162,11 +157,6 @@ def _numbers(rows: Iterable[Iterable[Any]]) -> list[Decimal]:
     return found
 
 
-def _row_counts(item: dict[str, Any]) -> list[Decimal]:
-    rows = item.get("rows") or []
-    return [*{Decimal(len(rows))} | ({Decimal(int(item["row_count"]))} if isinstance(item.get("row_count"), int) else set())]
-
-
 def figure_factor(figure: StatedFigure, value: Decimal) -> int | None:
     quantum = Decimal(1).scaleb(-figure.decimals)
     stated = abs(figure.mantissa)
@@ -185,8 +175,7 @@ def _matches(figure: StatedFigure, value: Decimal) -> bool:
 
 
 def stated_figures(markdown: str) -> list[str]:
-    """The figures a text states, read the same way as the grounding check: dates, years, list numbers and
-    evidence ids don't count."""
+    """The figures a text states. Dates, years, list numbers and evidence ids don't count."""
     text = _LIST_MARKER.sub(" ", _DATE.sub(" ", markdown))
     found = [figure.text for segment in _SEGMENT.split(text) for figure in _figures(_CITATION.sub(" ", segment))]
     return list(dict.fromkeys(found))
@@ -198,64 +187,6 @@ def cited_figures(markdown: str) -> Iterator[tuple[StatedFigure, tuple[str, ...]
         ids = tuple(_EVIDENCE_ID.findall(" ".join(_CITATION.findall(segment))))
         for figure in _figures(_CITATION.sub(" ", segment)):
             yield figure, ids
-
-
-def ungrounded_figures(markdown: str, evidence: list[dict[str, Any]]) -> list[str]:
-    values_by_id = {str(e.get("evidence_id")): _numbers(e.get("rows") or []) for e in evidence}
-    counts_by_id = {str(e.get("evidence_id")): _row_counts(e) for e in evidence}
-    missing: list[str] = []
-    for figure, cited in cited_figures(markdown):
-        ids = cited or tuple(values_by_id)
-        pool = [v for eid in ids for v in values_by_id.get(eid, [])]
-        if not figure.percent:
-            pool += [v for eid in ids for v in counts_by_id.get(eid, [])]
-        if not any(_matches(figure, value) for value in pool):
-            missing.append(figure.text)
-    return list(dict.fromkeys(missing))
-
-
-def assess_answer(
-    *,
-    answer_markdown: str,
-    evidence: list[dict[str, Any]],
-    criteria: Iterable[str],
-    review_approved: bool | None,
-    review_contradictions: bool,
-    steps_failed: bool,
-    stopped_early: bool,
-) -> tuple[str, tuple[CriterionResult, ...]]:
-    cited = tuple(dict.fromkeys(_EVIDENCE_ID.findall(answer_markdown)))
-    missing = ungrounded_figures(answer_markdown, evidence)
-    if missing:
-        grounding = CriterionResult(GROUNDING_CRITERION, "failed", cited, f"Not found in the cited evidence: {', '.join(missing[:5])}")
-    elif not evidence:
-        # Nothing was queried, so there is nothing the answer could have been checked against.
-        grounding = CriterionResult(GROUNDING_CRITERION, "blocked", cited, NO_EVIDENCE_DETAIL)
-    else:
-        grounding = CriterionResult(GROUNDING_CRITERION, "verified", cited)
-    incomplete = steps_failed or stopped_early
-    planned_detail = ""
-    if missing or review_contradictions:
-        planned_status = "failed"
-    elif review_approved is False or incomplete:
-        planned_status = "blocked"
-    elif review_approved is None:
-        # No evidence review ran (Quick mode), so nothing checked these criteria one by one.
-        # Say so instead of reporting them as verified.
-        planned_status, planned_detail = "unreviewed", UNREVIEWED_DETAIL
-    else:
-        planned_status = "verified"
-    results = (
-        grounding,
-        *(CriterionResult(text, planned_status, cited, planned_detail) for text in dict.fromkeys(criteria)),
-    )
-    if any(r.status == "failed" for r in results):
-        outcome = RunOutcome.NEEDS_REVIEW
-    elif any(r.status == "blocked" for r in results):
-        outcome = RunOutcome.PARTIAL_SUCCESS
-    else:
-        outcome = RunOutcome.SUCCESS
-    return outcome.value, results
 
 
 def mentions_value(markdown: str, value: Decimal) -> bool:

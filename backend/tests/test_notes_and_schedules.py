@@ -15,7 +15,7 @@ from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.api.main import create_app
 from app.application.ports.providers import ToolCallResult
 from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
-from app.application.services.verification import headline_value, stated_figures, ungrounded_figures
+from app.application.services.verification import headline_value, stated_figures
 from app.bootstrap.container import build_container
 from app.domain.models import Answer
 from app.domain.providers import ProviderId
@@ -126,11 +126,6 @@ class TestHeadlineValue(unittest.TestCase):
         self.assertEqual(headline_value("**10-20 orders**"), 10)
         self.assertEqual(headline_value("**users 500**"), 500)
 
-    def test_grounding_reads_the_same_scales(self) -> None:
-        evidence = [{"evidence_id": "ev_0123456789ab", "rows": [[25_000_000]], "row_count": 1}]
-        self.assertEqual(ungrounded_figures("Sales were ₹2.5 crore [ev_0123456789ab].", evidence), [])
-        self.assertEqual(ungrounded_figures("Sales were ₹3 crore [ev_0123456789ab].", evidence), [])
-        self.assertEqual(ungrounded_figures("Sales were ₹4 crore [ev_0123456789ab].", evidence), ["₹4 crore"])
 
     def test_figure_scan_stays_linear_on_long_answers(self) -> None:
         import time

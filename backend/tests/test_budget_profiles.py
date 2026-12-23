@@ -18,7 +18,7 @@ from app.domain.limits import DEEP_BUDGET_LIMITS, QUICK_BUDGET_LIMITS
 from app.domain.models import RunMode, RunStatus
 from app.domain.providers import ModelProfile, ProviderId, ProviderProfile
 from tests.test_tool_loop import QUERY, _publish_orders
-from tests.support import hold_runs_in_queue
+from tests.support import hold_runs_in_queue, played_check
 
 
 class HeavyAnalystGateway:
@@ -29,6 +29,9 @@ class HeavyAnalystGateway:
         self.roles: list[str] = []
 
     def invoke(self, request: ModelRequest, provider_profile: ProviderProfile, model_profile: ModelProfile, api_key: str) -> ModelResponse:
+        if check := played_check(request, model_profile):
+            self.roles.append("check")
+            return check
         self.roles.append(request.role.value)
         tokens = self.analyst_tokens if request.role.value == "data_specialist" else 100
         names = {t.name for t in request.tools or ()}
@@ -48,12 +51,12 @@ class TestProfiles(unittest.TestCase):
 
 
 class TestTokenCeiling(unittest.TestCase):
-    def test_hitting_the_ceiling_stops_new_work_and_still_answers(self) -> None:
-        small = dataclasses.replace(DEEP_BUDGET_LIMITS, total_tokens=200_000, concurrent_specialists=1)
+    def test_hitting_the_ceiling_stops_new_work_and_still_answers_and_checks(self) -> None:
+        small = dataclasses.replace(DEEP_BUDGET_LIMITS, total_tokens=360_000, concurrent_specialists=1)
         with tempfile.TemporaryDirectory() as td, patch.object(supervisor_module, "limits_for", return_value=small):
             os.environ["AGENT_RUNTIME"] = "deepagents"
             c = build_container(artifact_root=td)
-            gateway = HeavyAnalystGateway(analyst_tokens=85_000)
+            gateway = HeavyAnalystGateway(analyst_tokens=145_000)
             c.providers.register(gateway)
             c.routing_service._api_keys[ProviderId.OPENAI] = "test-key"
             events: list = []
@@ -63,9 +66,9 @@ class TestTokenCeiling(unittest.TestCase):
             )
         finished = [e.payload for e in events if e.type.value == "run.finished"][-1]
         self.assertEqual(finished["status"], "completed")
-        self.assertTrue(any("token budget" in lim for lim in answer.limitations), answer.limitations)
+        self.assertTrue(any("limit of 360,000 tokens" in lim for lim in answer.limitations), answer.limitations)
         self.assertNotIn("evidence_reviewer", gateway.roles)
-        self.assertIn("answer_composer", gateway.roles)
+        self.assertEqual(gateway.roles[-2:], ["answer_composer", "check"])
         self.assertIn("North leads with 12.5", answer.summary_markdown)
         self.assertEqual(answer.outcome, "partial_success")
         warnings = [e.payload for e in events if e.type.value == "budget.warning"]

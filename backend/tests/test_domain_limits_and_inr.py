@@ -32,7 +32,7 @@ class TestDomainLimitsAndInr(unittest.TestCase):
         self.assertIs(limits_for("deep", clarified=True), DEEP_BUDGET_LIMITS)
         self.assertEqual(QUICK_BUDGET_LIMITS.max_replans, 0)
         self.assertEqual(DEEP_BUDGET_LIMITS.active_seconds, 600)
-        self.assertEqual(DEEP_BUDGET_LIMITS.total_model_attempts, 24)
+        self.assertEqual(DEEP_BUDGET_LIMITS.total_model_attempts, 36)
         self.assertEqual(DEEP_BUDGET_LIMITS.max_replans, 2)
 
     def test_plan_dag_cycle_and_missing_dep_rejection(self) -> None:

@@ -13,6 +13,7 @@ from app.application.services.verification import evidence_has_value, mentions_v
 from app.bootstrap.container import build_container
 from app.domain.providers import ModelProfile, ProviderId, ProviderProfile
 from app.evaluation.runner import CORPUS_DIR, DEFAULT_CORPUS, load_corpus, main, score
+from tests.support import played_check
 
 FEES = {
     "operation": "aggregate",
@@ -29,6 +30,8 @@ class FeesGateway:
         self.figure = figure
 
     def invoke(self, request: ModelRequest, provider_profile: ProviderProfile, model_profile: ModelProfile, api_key: str) -> ModelResponse:
+        if check := played_check(request, model_profile):
+            return check
         tool_msgs = [m for m in request.messages if m.get("role") == "tool"]
         names = {t.name for t in request.tools or ()}
         question = " ".join(str(m.get("content")) for m in request.messages if m.get("role") == "user").lower()
@@ -54,6 +57,8 @@ PAID = {
 
 class PaidRevenueGateway(FeesGateway):
     def invoke(self, request: ModelRequest, provider_profile: ProviderProfile, model_profile: ModelProfile, api_key: str) -> ModelResponse:
+        if check := played_check(request, model_profile):
+            return check
         tool_msgs = [m for m in request.messages if m.get("role") == "tool"]
         if "run_query_ir" in {t.name for t in request.tools or ()} and not tool_msgs:
             return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text="", tool_calls=(ToolCallResult("q1", "run_query_ir", PAID),))
@@ -75,6 +80,7 @@ class TestScoring(unittest.TestCase):
         self.assertEqual(score(corpus["q02_total_fees"], "completed", "success", "Fees were 100 [ev_0123456789ab].", ev), [])
         self.assertTrue(score(corpus["q02_total_fees"], "completed", "success", "Fees were 100.", []))
         self.assertTrue(score(corpus["q02_total_fees"], "completed", "needs_review", "Fees were 100.", ev))
+        self.assertTrue(score(corpus["q02_total_fees"], "completed", "unchecked", "Fees were 100.", ev))
         self.assertEqual(score(corpus["q12_profit"], "completed", "success", "There is no cost data.", []), [])
         self.assertTrue(score(corpus["q12_profit"], "completed", "success", "Profit was 500.", []))
         self.assertEqual(score(corpus["q13_ambiguous"], "awaiting_input", None, "", []), [])

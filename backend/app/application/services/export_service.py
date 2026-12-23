@@ -95,7 +95,13 @@ def neutralize_csv_cell(value: Any) -> str:
     return s
 
 
-OUTCOME_LABELS = {"success": "Verified", "partial_success": "Partly verified", "needs_review": "Needs review"}
+OUTCOME_LABELS = {
+    "success": "Verified",
+    "partial_success": "Partly verified",
+    "needs_review": "Needs review",
+    "unchecked": "Not checked",
+    "insufficient_data": "Not enough data",
+}
 
 
 def _verification_lines(answer: Answer) -> list[str]:

@@ -66,9 +66,13 @@ def _metric(metric: dict[str, Any]) -> str:
     return f"- {_quoted(metric.get('metric_id'))}: {_quoted(metric.get('display_name'))} = {calculation}, table {_quoted(metric.get('grain'))}{currency}"
 
 
-def _rows(table: dict[str, Any]) -> str:
-    count = int(table.get("row_count") or 0)
-    return f"Table {_quoted(table['name'])}, {count:,} row{'' if count == 1 else 's'}"
+def _counted(count: int, noun: str) -> str:
+    return f"{count:,} {noun}{'' if count == 1 else 's'}"
+
+
+def _heading(table: dict[str, Any]) -> str:
+    rows, columns = int(table.get("row_count") or 0), len(table.get("columns", []))
+    return f"Table {_quoted(table['name'])}, {_counted(rows, 'row')}, {_counted(columns, 'column')}"
 
 
 def _facts(engine: SnapshotQueryPort, snapshot: dict[str, Any], table: dict[str, Any]) -> dict[str, str]:
@@ -90,6 +94,8 @@ def dataset_card(
     if not snapshot or not tables:
         return _card([opening, "No dataset is selected, so there is nothing to query. One is added on the Data page and picked next to the question box."])
 
+    if len(tables) > 1:
+        opening = f"{opening}\nThe dataset has {len(tables)} tables."
     metrics = (semantics or {}).get("metrics") or []
     agreed = "Metrics the business agreed on" if (semantics or {}).get("approved") else "Suggested metrics, not confirmed by the person yet"
     notes = [str(n) for n in snapshot.get("dataset_notes") or [] if str(n).strip()]
@@ -99,18 +105,17 @@ def dataset_card(
     full: list[str] = []
     for table in tables:
         facts = _facts(engine, snapshot, table)
-        full += [f"{_rows(table)}:", *(_column(c, facts) for c in table.get("columns", []))]
+        full += [f"{_heading(table)}:", *(_column(c, facts) for c in table.get("columns", []))]
     names_only = [
-        f"{_rows(table)}: " + ", ".join(f"{_quoted(c['name'])} {_kind(c.get('type'))}" for c in table.get("columns", []))
+        f"{_heading(table)}: " + ", ".join(f"{_quoted(c['name'])} {_kind(c.get('type'))}" for c in table.get("columns", []))
         for table in tables
     ]
     for columns in (full, names_only):
         card = _card([opening, *columns, *metric_lines, *closing])
         if len(card.text) <= CARD_CHARS:
             return card
-    outline = [f"{_rows(table)}, {len(table.get('columns', []))} columns" for table in tables]
     left_out = "There are too many columns to list here: call inspect_schema with a table_id to see a table's columns and the metrics."
-    return _card([opening, *outline, left_out, *closing], lists_every_column=False)
+    return _card([opening, *map(_heading, tables), left_out, *closing], lists_every_column=False)
 
 
 def _card(lines: list[str], *, lists_every_column: bool = True) -> DatasetCard:

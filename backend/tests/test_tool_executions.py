@@ -79,7 +79,9 @@ class TestToolExecutionLedger(unittest.TestCase):
             ]),
         )
         by_status = {r.status: r for r in rows if r.tool == "run_query_ir"}
-        self.assertEqual(by_status["success"].args_fingerprint, args_fingerprint("run_query_ir", QUERY))
+        self.assertEqual(
+            {r.args_fingerprint for r in rows if r.status == "success"}, {args_fingerprint("run_query_ir", args) for args in (QUERY, TOTAL)}
+        )
         self.assertEqual(by_status["failed"].args_fingerprint, by_status["denied"].args_fingerprint)
         self.assertEqual(by_status["failed"].args_fingerprint, args_fingerprint("run_query_ir", BAD))
         self.assertTrue((by_status["success"].evidence_id or "").startswith("ev_"))

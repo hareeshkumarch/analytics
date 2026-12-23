@@ -1355,6 +1355,7 @@
           "status": {
             "enum": [
               "verified",
+              "unmet",
               "failed",
               "blocked",
               "unreviewed",

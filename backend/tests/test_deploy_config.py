@@ -48,7 +48,7 @@ class TestComposeMatchesTheDocumentedSettings(unittest.TestCase):
             [sys.executable, "-c", probe], env={**os.environ, **empty}, cwd=ROOT / "backend", capture_output=True, text=True, timeout=60
         )
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(done.stdout.strip(), "900")
+        self.assertEqual(done.stdout.strip(), "960")
 
 
 class TestImages(unittest.TestCase):

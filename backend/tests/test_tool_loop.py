@@ -37,6 +37,7 @@ from app.bootstrap.container import build_container
 from app.domain.models import RunMode
 from app.domain.providers import ModelProfile, ProviderId, ProviderProfile
 from app.domain.query_ir import QueryIRParseError, parse_query_ir
+from tests.support import played_check
 
 QUERY = {
     "operation": "aggregate",
@@ -78,6 +79,8 @@ class ToolCallingGateway:
 
     def invoke(self, request: ModelRequest, provider_profile: ProviderProfile, model_profile: ModelProfile, api_key: str) -> ModelResponse:
         self.requests.append(request)
+        if check := played_check(request, model_profile):
+            return check
         tool_msgs = [m for m in request.messages if m.get("role") == "tool"]
         if request.tools and not tool_msgs:
             return ModelResponse(
@@ -93,13 +96,15 @@ class ToolCallingGateway:
         return ModelResponse(
             provider_id=self.provider_id,
             model_id=model_profile.model_id,
-            text=f"North leads. Saw {len(tool_msgs)} tool results.",
+            text="North leads.",
         )
 
 
 class AlwaysToolsGateway(ToolCallingGateway):
     def invoke(self, request: ModelRequest, provider_profile: ProviderProfile, model_profile: ModelProfile, api_key: str) -> ModelResponse:
         self.requests.append(request)
+        if check := played_check(request, model_profile):
+            return check
         if request.tool_choice == "none":
             return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text="Final answer.")
         return ModelResponse(
@@ -279,7 +284,7 @@ class TestToolLoop(unittest.TestCase):
             )
             tool_events = [e for e in events if e.type.value == "tool.result"]
             self.assertEqual([(e.payload["tool"], e.payload["ok"]) for e in tool_events], [("run_query_ir", False), ("run_query_ir", True)])
-            self.assertIn("2 tool results", ans.summary_markdown)
+            self.assertEqual((ans.summary_markdown, ans.outcome), ("North leads.", "success"))
             ev = tool_events[1].payload["evidence_id"]
             self.assertEqual(ans.claims[0].evidence_ids, (ev,))
             self.assertEqual(len(ans.charts), 1)
@@ -287,9 +292,11 @@ class TestToolLoop(unittest.TestCase):
             self.assertEqual((chart.chart_type, chart.evidence_id, chart.x_field), ("bar", ev, "region"))
             self.assertEqual(chart.rows, (("north", 12.5), ("south", 5.0)))
             (usage,) = c.budget_ledger.get_model_usage(["run_tools"])
-            self.assertEqual((usage["provider_id"], usage["calls"], usage["unsettled_calls"]), ("openai", 2, 0))
+            self.assertEqual((usage["provider_id"], usage["calls"], usage["unsettled_calls"]), ("openai", 3, 0))
             self.assertIsNotNone(usage["avg_latency_ms"])
+            self.assertEqual([r.role.value for r in gw.requests], ["data_specialist", "data_specialist", "evidence_reviewer"])
             second = gw.requests[1]
+            self.assertEqual(len([m for m in second.messages if m.get("role") == "tool"]), 2)
             assistant = [m for m in second.messages if m.get("role") == "assistant"][0]
             self.assertEqual(assistant["provider_state"]["continuation"], {"note": "x"})
 
@@ -309,11 +316,12 @@ class TestToolLoop(unittest.TestCase):
                 snapshot=snapshot,
             )
             self.assertIn("Final answer.", ans.summary_markdown)
-            self.assertEqual(gw.requests[-1].tool_choice, "none")
-            self.assertTrue(all(r.tool_choice is None for r in gw.requests[:-1]))
-            first_model = gw.requests[0].model_id
-            self.assertTrue(all(r.model_id for r in gw.requests[1:]))
-            self.assertEqual(gw.requests[0].max_output_tokens, 12_000)
+            analyst = [r for r in gw.requests if r.role.value == "data_specialist"]
+            self.assertEqual(analyst[-1].tool_choice, "none")
+            self.assertTrue(all(r.tool_choice is None for r in analyst[:-1]))
+            first_model = analyst[0].model_id
+            self.assertTrue(all(r.model_id for r in analyst[1:]))
+            self.assertEqual(analyst[0].max_output_tokens, 12_000)
             self.assertEqual(first_model, "")
 
     def test_low_token_budget_forces_an_answer_round(self) -> None:

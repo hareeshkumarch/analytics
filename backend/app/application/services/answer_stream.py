@@ -25,6 +25,9 @@ class AnswerStream:
         if len(self._pending) >= FLUSH_CHARS or time.monotonic() - self._flushed_at >= FLUSH_SECONDS:
             self._flush()
 
+    def rewrite(self) -> None:
+        self._page_is_clear = False
+
     def restart(self) -> None:
         self._pending = ""
         if self._shown:

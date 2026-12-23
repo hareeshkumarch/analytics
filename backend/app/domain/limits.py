@@ -63,6 +63,10 @@ MAX_TOOL_ROUNDS = 6
 WIND_DOWN_SECONDS = 45
 # Model calls a specialist must leave unspent so the final answer can still be composed.
 FINAL_ANSWER_ATTEMPT_RESERVE = 1
+# A finished answer is checked against its results, corrected once where that is needed, and checked again.
+CHECK_ATTEMPT_RESERVE = 3
+CORRECTION_MIN_SECONDS = 40
+RECHECK_SECONDS = 15
 # Rate limits and provider outages: wait and try the same model again when no other model can take over.
 RETRY_BACKOFF_BASE_SECONDS = 1.0
 RETRY_BACKOFF_MAX_SECONDS = 15.0
@@ -72,6 +76,7 @@ CHARS_PER_TOKEN = 3
 TOKEN_HEADROOM_FACTOR = 2
 STEP_MAX_OUTPUT_TOKENS = 12_000
 STRUCTURED_MAX_OUTPUT_TOKENS = 4_096
+CHECK_MAX_OUTPUT_TOKENS = 12_000
 MODEL_CALL_TIMEOUT_SECONDS = 120
 MIN_CALL_TIMEOUT_SECONDS = 10
 
@@ -102,6 +107,8 @@ class RunBudgetLimits:
     max_tool_invocations: int
     total_tokens: int = 500_000
     finalization_reserve_tokens: int = 24_000
+    check_reserve_tokens: int = 45_000
+    check_seconds: int = 60
     warning_fraction: float = 0.8
 
     def __post_init__(self) -> None:
@@ -144,7 +151,7 @@ QUICK_CLARIFIED_BUDGET_LIMITS = replace(
 DEEP_BUDGET_LIMITS = RunBudgetLimits(
     mode="deep",
     active_seconds=600,
-    total_model_attempts=24,
+    total_model_attempts=36,
     analytical_calls=16,
     accepted_dag_tasks=12,
     concurrent_specialists=2,

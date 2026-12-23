@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 import httpx
 from langchain_core.messages import HumanMessage
 
+from app.adapters.orchestration.structured_schemas import ANSWER_CHECK_SCHEMA
 from app.adapters.providers.anthropic_adapter import AnthropicMessagesAdapter
 from app.adapters.providers.groq_adapter import GroqChatAdapter
 from app.adapters.providers.http_utils import read_anthropic_event, read_chat_completions_event, read_responses_event, stream_sse_text
@@ -29,6 +30,7 @@ from app.domain.errors import ProviderError, SecurityPolicyError
 from app.domain.models import RunMode
 from app.domain.providers import AgentRole, ApiProfile, ModelCapabilities, ModelProfile, ProviderId, ProviderProfile
 from app.domain.query_ir import QueryIRParseError, parse_query_ir
+from tests.support import played_check
 from tests.test_tool_loop import QUERY, ToolCallingGateway, _publish_orders
 
 CAPS = ModelCapabilities(True, True, True, True, True)
@@ -389,13 +391,13 @@ QUESTION = "What is the total amount by region and how do the regions compare?"
 
 
 class _SuggestingGateway(ToolCallingGateway):
-    """Answers normally, and returns suggestions when asked for them with the follow-up schema."""
+    """Adds suggestions for the next question to its check of the answer."""
 
     def invoke(self, request, provider_profile, model_profile, api_key):
-        if request.role == AgentRole.SEMANTIC_ASSISTANT:
+        suggestions = ["How does that split by month?", "How does that split by month?", "  ", QUESTION.upper(), "Which region grew fastest?", "A", "B"]
+        if check := played_check(request, model_profile, follow_ups=suggestions):
             self.requests.append(request)
-            suggestions = ["How does that split by month?", "How does that split by month?", "  ", QUESTION.upper(), "Which region grew fastest?", "A", "B"]
-            return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text="", structured_output={"follow_ups": suggestions})
+            return check
         return super().invoke(request, provider_profile, model_profile, api_key)
 
 
@@ -412,10 +414,9 @@ class TestFollowUpSuggestions(unittest.TestCase):
         answer = self._run(gateway, RunMode.DEEP, QUESTION)
         # Duplicates, blanks and the question already asked are dropped; three at most are kept.
         self.assertEqual(answer.follow_ups, ("How does that split by month?", "Which region grew fastest?", "A"))
-        asked = [r for r in gateway.requests if r.role == AgentRole.SEMANTIC_ASSISTANT]
-        self.assertEqual(len(asked), 1)
-        payload = json.loads(str(asked[0].messages[-1]["content"]))
-        self.assertEqual(payload["tables"][0]["table"], "orders")
+        (check,) = [str(r.messages[-1]["content"]) for r in gateway.requests if r.structured_schema == ANSWER_CHECK_SCHEMA]
+        self.assertIn('Table "orders"', check)
+        self.assertIn("follow_ups: up to 3.", check)
 
     def test_a_gateway_that_cannot_suggest_still_answers(self) -> None:
         answer = self._run(ToolCallingGateway(), RunMode.DEEP, "What is the total amount by region and how do the regions compare?")
@@ -427,4 +428,5 @@ class TestFollowUpSuggestions(unittest.TestCase):
         with patch.dict("os.environ", {"FOLLOW_UP_SUGGESTIONS": "0"}):
             answer = self._run(gateway, RunMode.DEEP, "What is the total amount by region and how do the regions compare?")
         self.assertEqual(answer.follow_ups, ())
-        self.assertFalse([r for r in gateway.requests if r.role == AgentRole.SEMANTIC_ASSISTANT])
+        (check,) = [str(r.messages[-1]["content"]) for r in gateway.requests if r.structured_schema == ANSWER_CHECK_SCHEMA]
+        self.assertIn("follow_ups: leave it empty.", check)

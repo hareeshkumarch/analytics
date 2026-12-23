@@ -59,6 +59,7 @@ class RunOutcome(str, Enum):
     SUCCESS = "success"
     PARTIAL_SUCCESS = "partial_success"
     NEEDS_REVIEW = "needs_review"
+    UNCHECKED = "unchecked"
     INSUFFICIENT_DATA = "insufficient_data"
     CLARIFICATION_EXPIRED = "clarification_expired"
     FAILED = "failed"

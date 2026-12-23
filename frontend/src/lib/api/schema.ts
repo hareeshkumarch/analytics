@@ -1380,7 +1380,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "verified" | "failed" | "blocked" | "unreviewed" | "not_applicable";
+            status: "verified" | "unmet" | "failed" | "blocked" | "unreviewed" | "not_applicable";
         } & {
             [key: string]: unknown;
         };

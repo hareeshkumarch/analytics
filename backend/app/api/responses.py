@@ -109,7 +109,7 @@ class ChartOut(ApiResponse):
 
 class CriterionOut(ApiResponse):
     criterion: str
-    status: Literal["verified", "failed", "blocked", "unreviewed", "not_applicable"]
+    status: Literal["verified", "unmet", "failed", "blocked", "unreviewed", "not_applicable"]
     evidence_ids: list[str] = []
     detail: str = ""
 

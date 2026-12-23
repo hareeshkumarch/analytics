@@ -12,6 +12,11 @@ _CONTROL_CHAR_TABLE = str.maketrans(
 )
 _WHITESPACE_RUN_RE = re.compile(r"[\r\n\t]+")
 
+
+def as_data(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, default=str).replace("<", "\\u003c")
+
+
 JSON_INFO_TAG = "json"
 MIN_FENCE_CHARS = 3
 

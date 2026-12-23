@@ -444,7 +444,7 @@ def _plain(number: Decimal) -> str:
     return "0" if text in ("-0", "") else text
 
 
-def _apply(operation: str, numbers: list[Decimal]) -> Decimal:
+def arithmetic(operation: str, numbers: list[Decimal]) -> Decimal:
     if operation == "sum":
         return sum(numbers, Decimal(0))
     current, baseline = numbers
@@ -502,7 +502,7 @@ def query_evidence(
 
 
 def calculated_evidence(operation: str, inputs: list[dict[str, Any]], *, purpose: str, snapshot_id: Any) -> dict[str, Any]:
-    result_text = _plain(_apply(operation, [Decimal(item["value"]) for item in inputs]))
+    result_text = _plain(arithmetic(operation, [Decimal(item["value"]) for item in inputs]))
     formula = f"{operation}(" + ", ".join(f"{i['evidence_id']}[{i['row']}].{i['column']}" for i in inputs) + ")"
     return {
         "evidence_id": "ev_" + hashlib.sha256(f"{formula}:{result_text}".encode("utf-8")).hexdigest()[:12],

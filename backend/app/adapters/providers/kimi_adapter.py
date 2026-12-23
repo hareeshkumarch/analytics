@@ -1,3 +1,4 @@
+import json
 from typing import Any, Generator
 
 import httpx
@@ -20,9 +21,14 @@ class KimiChatAdapter:
             raise ValidationError(
                 f"Kimi model {model.model_id} does not support combining structured_output with tools"
             )
+        messages = to_chat_completions(request.messages, "kimi")
+        if request.structured_schema:
+            # Kimi's JSON mode takes no schema, so the message has to carry it.
+            shape = json.dumps(request.structured_schema, ensure_ascii=False)
+            messages.append({"role": "system", "content": f"Reply with one JSON object that follows this JSON Schema, and nothing else:\n{shape}"})
         payload: dict[str, Any] = {
             "model": model.model_id,
-            "messages": to_chat_completions(request.messages, "kimi"),
+            "messages": messages,
             "max_tokens": min(request.max_output_tokens, model.max_output_tokens),
             "temperature": request.temperature,
         }

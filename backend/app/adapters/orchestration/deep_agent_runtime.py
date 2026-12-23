@@ -71,6 +71,7 @@ class DirectAnswer:
     user_reply: str | None
     on_delta: Callable[[str], None]
     on_reset: Callable[[], None]
+    correction: str | None = None
 
 # Deep Agents adds `task` only when a step is given subagents, and steps never are: the general-purpose
 # subagent is disabled below and no step passes its own. Excluding it here as well keeps the tool off every
@@ -176,8 +177,8 @@ def _langchain_tool(
 class _AskUser:
     """One question to the person per run: asking pauses the run, and the same call returns their reply when it goes on."""
 
-    def __init__(self, user_reply: str | None) -> None:
-        self.may_ask = user_reply is None
+    def __init__(self, user_reply: str | None, *, may_ask: bool = True) -> None:
+        self.may_ask = may_ask and user_reply is None
         self.waiting_reply = user_reply
 
     def ask(self, question: str) -> str:
@@ -190,7 +191,7 @@ class _AskUser:
         return json.dumps(
             {
                 "status": "denied" if prompt else "failed",
-                "safe_message": "The person was already asked once. Take the most likely reading and name your choice in the reply."
+                "safe_message": "The person can't be asked now. Take the most likely reading and name your choice in the reply."
                 if prompt
                 else "Write the question.",
             }
@@ -208,9 +209,12 @@ class _AskUser:
 def _rounds_since_reply(messages: list[Any]) -> int:
     rounds = 0
     for message in messages:
-        calls = getattr(message, "tool_calls", ()) if getattr(message, "type", None) == "ai" else ()
-        if calls:
-            rounds = 0 if any(call["name"] == ASK_USER_TOOL.name for call in calls) else rounds + 1
+        kind = getattr(message, "type", None)
+        calls = getattr(message, "tool_calls", ()) if kind == "ai" else ()
+        if kind == "human" or any(call["name"] == ASK_USER_TOOL.name for call in calls):
+            rounds = 0
+        elif calls:
+            rounds += 1
     return rounds
 
 
@@ -255,6 +259,7 @@ class DeepAgentTaskRunner:
         policy: RoutingPolicy,
         deadline: float | None = None,
         should_cancel: Callable[[], bool] | None = None,
+        max_output_tokens: int = STRUCTURED_MAX_OUTPUT_TOKENS,
     ) -> tuple[dict[str, Any], str, str]:
         if should_cancel is not None and should_cancel():
             raise RuntimeError("The investigation run was cancelled")
@@ -268,7 +273,7 @@ class DeepAgentTaskRunner:
                 model_id="",
                 messages=messages,
                 structured_schema=schema,
-                max_output_tokens=STRUCTURED_MAX_OUTPUT_TOKENS,
+                max_output_tokens=max_output_tokens,
                 timeout_seconds=max(10, min(60, remaining)),
             ),
             policy=policy,
@@ -483,7 +488,8 @@ class DeepAgentTaskRunner:
         message = f"{dataset}\n\n{context.text}".strip()
         if direct is not None:
             prompt, message = template.text, direct.message
-        ask_user = _AskUser(direct.user_reply if direct is not None else None)
+        correction = direct.correction if direct is not None else None
+        ask_user = _AskUser(direct.user_reply if direct is not None else None, may_ask=correction is None)
 
         trace: list[dict[str, Any]] = []
         restored_calls = 0
@@ -561,8 +567,11 @@ class DeepAgentTaskRunner:
             durability: Literal["sync"] | None = "sync" if self._checkpointer is not None else None
             prior_values = getattr(prior_state, "values", {}) or {}
             prior_messages = prior_values.get("messages", []) if isinstance(prior_values, dict) else []
+            interrupted = bool(getattr(prior_state, "next", None))
+            if correction is not None and not prior_messages:
+                raise RuntimeError("The conversation to correct is no longer available")
             if prior_messages:
-                model._tool_rounds = min(_rounds_since_reply(prior_messages), MAX_TOOL_ROUNDS)
+                model._tool_rounds = min(_rounds_since_reply(prior_messages), MAX_TOOL_ROUNDS) if correction is None or interrupted else 0
                 if task_history_loader is not None:
                     restored_trace, restored_evidence = task_history_loader(task.task_id)
                     trace.extend(restored_trace)
@@ -572,13 +581,13 @@ class DeepAgentTaskRunner:
             if not prior_messages or any(getattr(m, "name", None) == ASK_USER_TOOL.name for m in prior_messages):
                 ask_user.waiting_reply = None
             with using_prompt(template):
-                if prior_state is not None and bool(getattr(prior_state, "next", None)):
+                if interrupted:
                     result = agent.invoke(None, config=agent_config, durability=durability)
-                elif prior_messages:
+                elif prior_messages and correction is None:
                     result = prior_values
                 else:
                     result = agent.invoke(
-                        {"messages": [{"role": "user", "content": message}]},
+                        {"messages": [{"role": "user", "content": correction or message}]},
                         config=agent_config,
                         durability=durability,
                     )

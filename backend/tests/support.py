@@ -1,16 +1,59 @@
 import json
+import re
 import uuid
 from dataclasses import asdict
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import pyarrow as pa
 import pyarrow.ipc as pa_ipc
 
-from app.application.ports.providers import ToolCallResult
-from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
+from app.adapters.orchestration.structured_schemas import ANSWER_CHECK_SCHEMA
+from app.application.ports.providers import ModelRequest, ModelResponse, ToolCallResult
+from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget, cell_number
 from app.application.services.charts import build_answer_charts, chart_from_dict
 from app.domain.models import Answer
+from app.domain.providers import ModelProfile
+
+
+def _listed_cells(prompt: str) -> dict[Decimal, str]:
+    cells: dict[Decimal, str] = {}
+    for name, block in re.findall(r'<result id="(E\d+)">\n(.*?)\n</result>', prompt, re.S):
+        lines = dict(line.split(" ", 1) for line in block.splitlines())
+        for row in (key for key in lines if key[1:].isdecimal()):
+            for column, value in zip(json.loads(lines["columns:"]), json.loads(lines[row])):
+                if (number := cell_number(value)) is not None:
+                    cells.setdefault(number, f"{name}.{row}.{column}")
+    return cells
+
+
+def check_report(prompt: str, **changes: Any) -> dict[str, Any]:
+    cells = _listed_cells(prompt)
+    numbers = []
+    for position, text in re.findall(r"\[#(\d+): ([^\]]+)\]", prompt):
+        try:
+            cell = cells.get(Decimal(text.replace(",", "")))
+        except InvalidOperation:
+            cell = None
+        found = {"source": "cell", "cells": [cell]} if cell else {"source": "nothing", "cells": []}
+        numbers.append({"number": int(position), **found, "baseline": [], "power_of_ten": 0, "percent": False, "reads": "value"})
+    return {
+        "numbers": numbers,
+        "passages": [{"passage": int(n), "verdict": "right", "problem": ""} for n in re.findall(r"^S(\d+): ", prompt, re.M)],
+        "answered": "fully",
+        "missing": "",
+        "criteria": [{"criterion": int(n), "met": True} for n in re.findall(r"^(\d+)\. ", prompt.partition("<criteria>")[2], re.M)],
+        "follow_ups": [],
+        **changes,
+    }
+
+
+def played_check(request: ModelRequest, model_profile: ModelProfile, **changes: Any) -> ModelResponse | None:
+    if request.structured_schema != ANSWER_CHECK_SCHEMA:
+        return None
+    report = check_report(str(request.messages[-1]["content"]), **changes)
+    return ModelResponse(model_profile.provider_id, model_profile.model_id, text="", structured_output=report, input_tokens=5, output_tokens=5)
 
 
 async def _never_start(_run: dict[str, Any]) -> None:

@@ -40,7 +40,44 @@ REPLAN_SCHEMA = _strict(
     }
 )
 
-FOLLOW_UP_SCHEMA = _strict({"follow_ups": _STRINGS})
+ANSWER_CHECK_SCHEMA = _strict(
+    {
+        "numbers": {
+            "type": "array",
+            "items": _strict(
+                {
+                    "number": {"type": "integer"},
+                    "source": {
+                        "type": "string",
+                        "enum": [
+                            "cell", "sum", "average", "difference", "ratio", "percent_change", "row_count",
+                            "period", "question", "dataset", "name", "earlier", "nothing",
+                        ],
+                    },
+                    "cells": _STRINGS,
+                    "baseline": _STRINGS,
+                    "power_of_ten": {"type": "integer"},
+                    "percent": {"type": "boolean"},
+                    "reads": {"type": "string", "enum": ["value", "rise", "fall", "at_least", "at_most"]},
+                }
+            ),
+        },
+        "passages": {
+            "type": "array",
+            "items": _strict(
+                {
+                    "passage": {"type": "integer"},
+                    "verdict": {"type": "string", "enum": ["right", "wrong", "unsupported"]},
+                    "problem": {"type": "string"},
+                }
+            ),
+        },
+        "answered": {"type": "string", "enum": ["fully", "partly", "not_answered", "not_in_data"]},
+        "missing": {"type": "string"},
+        "criteria": {"type": "array", "items": _strict({"criterion": {"type": "integer"}, "met": {"type": "boolean"}})},
+        "follow_ups": _STRINGS,
+    }
+)
 
 REVIEW_SCHEMA = _strict(
     {

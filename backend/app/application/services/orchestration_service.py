@@ -1,5 +1,8 @@
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import contextvars
+from dataclasses import replace
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -11,6 +14,7 @@ import uuid
 from typing import Any, Callable, TypedDict
 
 from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
 from app.adapters.orchestration.deep_agents_bridge import (
@@ -22,7 +26,7 @@ from app.adapters.orchestration.deep_agents_bridge import (
 )
 from app.adapters.orchestration.deep_agent_runtime import DeepAgentTaskRunner, DirectAnswer
 from app.adapters.persistence.langgraph_checkpointer import open_langgraph_checkpointer
-from app.adapters.orchestration.structured_schemas import FOLLOW_UP_SCHEMA, PLAN_SCHEMA, REPLAN_SCHEMA
+from app.adapters.orchestration.structured_schemas import ANSWER_CHECK_SCHEMA, PLAN_SCHEMA, REPLAN_SCHEMA
 from app.application.runtime_settings import AgentRuntime, agent_runtime, follow_up_suggestions
 from app.application.services.context_compiler import (
     CLAIM_STATEMENT_CHARS,
@@ -61,22 +65,40 @@ from app.application import prompts
 from app.application.ports.tools import ToolExecution
 from app.application.prompts import using_prompt
 from app.application.services.analytics_tools import INSPECT_SCHEMA_TOOL, QUERY_TOOLS, AnalyticsToolbox, ToolBudget, ToolErrorCode
+from app.application.services.answer_check import NOT_CHECKED, AnswerCheck, CheckedAnswer, CheckNotPossible, Draft, conclude, correction_request
 from app.application.services.answer_stream import AnswerStream
 from app.application.services.charts import build_answer_charts
 from app.application.services.dataset_card import dataset_card
 from app.application.services.text_utils import (
     EVIDENCE_ID_RE as _EVIDENCE_ID_RE,
+    as_data,
     clean_single_line as _clean_objective,
     clean_text as _clean_text,
     extract_json_object,
     strip_unknown_citations as _strip_unknown_citations,
 )
-from app.application.services.verification import assess_answer, stated_figures
+from app.application.services.verification import stated_figures
 from app.domain.errors import BudgetExhaustedError, ClarificationRequired, public_message
 from app.domain.events import EventType, RunEvent
-from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE
-from app.domain.limits import DEFAULT_GLOBAL_LIMITS, IDENTIFIER_CHARS, LONG_TEXT_CHARS, MAX_TOOL_ROUNDS, MIN_CALL_TIMEOUT_SECONDS, MODEL_CALL_TIMEOUT_SECONDS, PUBLIC_ERROR_CHARS, REPLAN_TASKS, STEP_MAX_OUTPUT_TOKENS, TOKEN_HEADROOM_FACTOR
-from app.domain.models import Answer, Claim, ExecutionRoute, PlanDAG, RunMode, RunOutcome, RunStatus, TaskBudget, TaskKind, TaskNode, TaskStatus
+from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE, business_date
+from app.domain.limits import (
+    CHECK_ATTEMPT_RESERVE,
+    CHECK_MAX_OUTPUT_TOKENS,
+    CORRECTION_MIN_SECONDS,
+    DEFAULT_GLOBAL_LIMITS,
+    FINAL_ANSWER_ATTEMPT_RESERVE,
+    IDENTIFIER_CHARS,
+    LONG_TEXT_CHARS,
+    MAX_TOOL_ROUNDS,
+    MIN_CALL_TIMEOUT_SECONDS,
+    MODEL_CALL_TIMEOUT_SECONDS,
+    PUBLIC_ERROR_CHARS,
+    RECHECK_SECONDS,
+    REPLAN_TASKS,
+    STEP_MAX_OUTPUT_TOKENS,
+    TOKEN_HEADROOM_FACTOR,
+)
+from app.domain.models import Answer, Claim, ExecutionRoute, PlanDAG, RunMode, RunStatus, TaskBudget, TaskKind, TaskNode, TaskStatus
 from app.domain.providers import AgentRole, RoutingPolicy, role_for_kind
 
 logger = logging.getLogger(__name__)
@@ -88,19 +110,15 @@ MIN_TOKENS_PER_STEP = 8_000
 PRIOR_TURNS = 3
 PRIOR_ANSWER_CHARS = 1500
 MIN_ATTEMPTS_PER_TASK = 2
+CHECK_TRIES = 2
+CHECKING_ROLES = (AgentRole.EVIDENCE_REVIEWER, AgentRole.PLANNER)
+MAX_PROBLEMS_SHOWN = 5
 TRIMMED_FINDINGS_LIMITATION = "Some step findings were shortened to fit the answer writer's context, so details from earlier steps may be missing."
 
 
 class _OrchestrationState(TypedDict):
     action: str
 
-FOLLOW_UP_LIMIT = 3
-FOLLOW_UP_CHARS = 140
-FOLLOW_UP_ANSWER_TOKENS = 1_200
-FOLLOW_UP_MAX_TABLES = 8
-FOLLOW_UP_MAX_COLUMNS = 30
-# Skip the suggestions when the run has this little time left.
-FOLLOW_UP_MIN_SECONDS = 20
 
 _ROUTE_REASONS = {
     ExecutionRoute.DIRECT_QUERY: "One analyst works on the question until it can answer it.",
@@ -215,7 +233,7 @@ def _default_plan(
     return PlanDAG(
         revision=revision,
         goal=question,
-        completion_criteria=("All analytical claims grounded in evidence",),
+        completion_criteria=(),
         tasks=tuple(tasks),
     )
 
@@ -369,7 +387,7 @@ def _plan_from_agent(
             reviewers = [task for task in tasks if task.kind == TaskKind.EVIDENCE_REVIEWER]
             if len(reviewers) != 1 or not analytical_ids.issubset(set(reviewers[0].dependencies)):
                 raise ValueError("Planner reviewer must depend on all analytical tasks")
-        criteria = draft.get("completion_criteria", ["All analytical claims grounded in evidence"])
+        criteria = draft.get("completion_criteria", [])
         if not isinstance(criteria, list):
             raise ValueError("Planner returned invalid completion criteria")
         plan = PlanDAG(
@@ -397,9 +415,6 @@ def _reply_without_analysis(planner_text: str) -> str:
     return _clean_text(reply) if isinstance(reply, str) and not draft.get("tasks") else ""
 
 
-def _as_data(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False).replace("<", "\\u003c")
-
 
 def _analyst_message(
     *,
@@ -414,7 +429,7 @@ def _analyst_message(
     if queries:
         parts.append(f"You can run up to {queries} queries for this reply. Ask for independent ones in the same turn.")
     if turns:
-        parts.append("\n".join(["<conversation>", *(_as_data(turn) for turn in turns), "</conversation>"]))
+        parts.append("\n".join(["<conversation>", *(as_data(turn) for turn in turns), "</conversation>"]))
     parts.append(f"<question>\n{question}\n</question>")
     if reply is not None:
         parts.append(f"<your_question>\n{asked}\n</your_question>\n\n<reply>\n{reply}\n</reply>")
@@ -759,6 +774,77 @@ class InvestigationOrchestrator:
         except Exception:  # noqa: BLE001
             logger.exception("Could not record tool execution for run %s", run_id)
 
+    def _checked(
+        self,
+        draft: Draft,
+        check: AnswerCheck,
+        *,
+        emit: Callable[[EventType, dict[str, Any]], None],
+        run_id: str,
+        policy: RoutingPolicy,
+        deadline: float,
+        should_cancel: Callable[[], bool],
+    ) -> CheckedAnswer:
+        emit(EventType.TASK_STATUS, {"task_id": "check", "status": "running"})
+        message = asked = check.message(draft)
+        checked = NOT_CHECKED
+        for attempt in range(1, CHECK_TRIES + 1 if draft.fits else 1):
+            try:
+                with using_prompt(prompts.ANSWER_CHECK):
+                    report, provider, model = self._deep_agent_runner.run_structured(
+                        role=self._checking_role(policy, asked),
+                        system_prompt=prompts.ANSWER_CHECK.text,
+                        user_prompt=asked,
+                        schema=ANSWER_CHECK_SCHEMA,
+                        run_id=run_id,
+                        policy=policy,
+                        deadline=deadline,
+                        should_cancel=should_cancel,
+                        max_output_tokens=CHECK_MAX_OUTPUT_TOKENS,
+                    )
+                checked = check.read(report, draft, final=attempt == CHECK_TRIES)
+                emit(EventType.ROUTE_SELECTED, {"task_id": "check", "provider": provider, "model": model})
+                break
+            except Exception as exc:  # noqa: BLE001
+                if not isinstance(exc, CheckNotPossible) and getattr(exc, "code", "") != "schema_mismatch":
+                    logger.warning("Run %s: its answer could not be checked", run_id, exc_info=True)
+                    break
+                logger.info("Run %s: the report on its answer could not be used: %s", run_id, exc)
+                asked = f"{message}\n\nYour last report could not be used. {_clean_objective(exc)}. Write the whole report again."
+        emit(EventType.TASK_STATUS, {"task_id": "check", "status": "completed" if checked.complete else "failed"})
+        return checked
+
+    @staticmethod
+    def _checked_and_corrected(
+        markdown: str,
+        *,
+        check: Callable[[str], CheckedAnswer | None],
+        correct: Callable[[CheckedAnswer], str] | None,
+        may_correct: Callable[[], bool],
+        emit: Callable[[EventType, dict[str, Any]], None],
+        stream: AnswerStream,
+        run_id: str,
+    ) -> tuple[str, CheckedAnswer | None]:
+        checked = check(markdown)
+        if checked is None or correct is None or not checked.open_points() or not may_correct():
+            return markdown, checked
+        emit(EventType.TASK_STATUS, {"task_id": "correct", "status": "running"})
+        stream.rewrite()
+        corrected = ""
+        try:
+            corrected = correct(checked)
+        except Exception:  # noqa: BLE001
+            logger.warning("Run %s: its answer could not be corrected", run_id, exc_info=True)
+        emit(EventType.TASK_STATUS, {"task_id": "correct", "status": "completed" if corrected else "failed"})
+        stream.finish(corrected or markdown)
+        return (corrected, check(corrected)) if corrected else (markdown, checked)
+
+    def _checking_role(self, policy: RoutingPolicy, message: str) -> AgentRole:
+        needs: dict[str, Any] = {"requires_structured": True, "requires_tools": False, "requires_streaming": False}
+        tokens = estimate_input_tokens(({"role": "user", "content": message},))
+        select = self._container.routing_service.select_candidates
+        return next((role for role in CHECKING_ROLES if select(role=role, policy=policy, estimated_input_tokens=tokens, **needs)), CHECKING_ROLES[0])
+
     def _raw_record_egress_allowed(self, policy: RoutingPolicy) -> bool:
         profiles = self._container.provider_profiles
         return bool(policy.allowed_providers) and all(
@@ -797,6 +883,16 @@ class InvestigationOrchestrator:
         emit_lock = threading.Lock()
         run_evidence: list[dict[str, Any]] = []
 
+        def _keep_evidence(items: list[dict[str, Any]]) -> None:
+            with emit_lock:
+                known = {str(item.get("evidence_id")) for item in run_evidence}
+                run_evidence.extend(item for item in items if str(item.get("evidence_id")) not in known)
+
+        def _known_evidence(evidence_id: str) -> dict[str, Any] | None:
+            with emit_lock:
+                kept = next((item for item in run_evidence if item.get("evidence_id") == evidence_id), None)
+            return kept or (evidence_lookup(evidence_id) if evidence_lookup is not None else None)
+
         def _cancelled() -> bool:
             return bool(should_cancel and should_cancel())
 
@@ -821,8 +917,7 @@ class InvestigationOrchestrator:
             def _on_tool(entry: dict[str, Any], evidence: dict[str, Any] | None) -> None:
                 self._record_tool_execution(run_id, task_id, entry, evidence)
                 if evidence is not None:
-                    with emit_lock:
-                        run_evidence.append(evidence)
+                    _keep_evidence([evidence])
                     if on_evidence is not None:
                         on_evidence({**evidence, "task_id": task_id})
                 _emit(EventType.TOOL_RESULT, {"task_id": task_id, **entry})
@@ -839,9 +934,10 @@ class InvestigationOrchestrator:
         clean_clarification: str | None = None
         if clarification_answer:
             clean_clarification = _clean_text(clarification_answer, DEFAULT_GLOBAL_LIMITS.max_clarification_chars)
-            question_for_agents += f"\n\n<user_clarification>\n{f'Asked: {asked}' if asked else ''}\nReply: {clean_clarification}\n</user_clarification>"
+            exchange = "\n".join([*([f"Asked: {asked}"] if asked else []), f"Reply: {clean_clarification}"])
+            question_for_agents += f"\n\n<user_clarification>\n{exchange}\n</user_clarification>"
         if recent_turns:
-            turns = "\n".join(_as_data(turn) for turn in recent_turns)
+            turns = "\n".join(as_data(turn) for turn in recent_turns)
             question_for_agents += f"\n\n<previous_turns>\n{turns}\n</previous_turns>"
 
         _emit(EventType.RUN_STATUS, {"status": RunStatus.RUNNING.value, "mode": mode.value})
@@ -849,6 +945,7 @@ class InvestigationOrchestrator:
         supervisor = DeterministicSupervisor(mode=mode, run_id=run_id, clarified=clean_clarification is not None)
         limits = supervisor.state.limits
         deadline = time.monotonic() + limits.active_seconds
+        finish_by = deadline + limits.check_seconds
         policy = policy_override or self._container.default_routing_policy
         timed_out = False
         card = dataset_card(snapshot, semantics, self._engine(), business_timezone)
@@ -880,8 +977,24 @@ class InvestigationOrchestrator:
             route = ExecutionRoute.STANDARD
         route_info = {"route": route.value, "route_reason": _ROUTE_REASONS.get(route, "")}
         direct = route == ExecutionRoute.DIRECT_QUERY
-        attempt_reserve = COMPOSER_ATTEMPT_RESERVE if use_deep_agents and not direct else 0
+        attempt_reserve = CHECK_ATTEMPT_RESERVE + (COMPOSER_ATTEMPT_RESERVE if use_deep_agents and not direct else 0)
         stream = AnswerStream(_emit)
+        answer_check = AnswerCheck(
+            dataset=card.text,
+            question=clean_question + (f"\nThe app asked back: {asked}\nThey replied: {clean_clarification}" if clean_clarification else ""),
+            turns=recent_turns,
+            today=business_date(datetime.now(timezone.utc), business_timezone),
+            suggest_follow_ups=follow_up_suggestions(),
+        )
+
+        def _check_answer(markdown: str) -> CheckedAnswer | None:
+            with emit_lock:
+                draft = Draft(markdown, run_evidence)
+            if not draft.needs_check:
+                return None
+            return self._checked(
+                draft, answer_check, emit=_emit, run_id=run_id, policy=policy, deadline=finish_by, should_cancel=_cancelled
+            )
 
         def _remaining_attempts() -> int:
             used = int(self._container.budget_ledger.get_run_totals(run_id).get("used_attempts", 0))
@@ -908,7 +1021,7 @@ class InvestigationOrchestrator:
                         planner_text, planner_provider, planner_model = self._deep_agent_runner.run_control_agent(
                             role=AgentRole.PLANNER,
                             system_prompt=prompts.PLANNER.text,
-                            user_prompt=f"{card.text}\n\n{_as_data(planner_input)}",
+                            user_prompt=f"{card.text}\n\n{as_data(planner_input)}",
                             run_id=run_id,
                             policy=policy,
                             toolbox=toolbox,
@@ -930,9 +1043,11 @@ class InvestigationOrchestrator:
                     {"task_id": "planner", "provider": planner_provider, "model": planner_model},
                 )
                 reply = _reply_without_analysis(planner_text)
-                if reply:
+                checked_reply = _check_answer(reply) if reply else None
+                if reply and not (checked_reply and checked_reply.open_points()):
                     _emit(EventType.PLAN_UPDATED, {"revision": 1, "tasks": [], "fallback": False, **route_info})
                     stream.finish(reply)
+                    reply_outcome, reply_criteria = conclude(checked_reply)
                     conversational = Answer(
                         answer_id=f"ans_{uuid.uuid4().hex[:10]}",
                         run_id=run_id,
@@ -943,8 +1058,10 @@ class InvestigationOrchestrator:
                         snapshot_id=snapshot_id,
                         semantic_version_id=semantic_version_id,
                         created_at=datetime.now(timezone.utc),
-                        outcome=RunOutcome.ANSWERED.value,
+                        outcome=reply_outcome.value,
+                        criteria=reply_criteria,
                         route=route.value,
+                        follow_ups=checked_reply.follow_ups if checked_reply else (),
                     )
                     _emit(
                         EventType.RUN_FINISHED,
@@ -954,7 +1071,7 @@ class InvestigationOrchestrator:
                             "route": route.value,
                             "status": RunStatus.COMPLETED.value,
                             "outcome": conversational.outcome,
-                            "criteria": [],
+                            "criteria": [{"criterion": c.criterion, "status": c.status} for c in reply_criteria],
                         },
                     )
                     return conversational
@@ -967,7 +1084,10 @@ class InvestigationOrchestrator:
                     "max_tasks": planner_task_limit,
                     "clarification_answered": bool(clarification_answer),
                 }
-                plan, plan_fell_back, plan_notes = _plan_from_agent(planner_text, **plan_kwargs)
+                if reply:
+                    plan = _default_plan(question, mode, snapshot_id, semantic_version_id)
+                else:
+                    plan, plan_fell_back, plan_notes = _plan_from_agent(planner_text, **plan_kwargs)
                 if plan_fell_back and not planner_failed and _remaining_attempts() > attempt_reserve + MIN_ATTEMPTS_PER_TASK:
                     try:
                         with using_prompt(prompts.PLAN_REPAIR):
@@ -1000,7 +1120,8 @@ class InvestigationOrchestrator:
         fingerprints = task_fingerprints(plan, question_for_agents)
         ledger = TaskLedger(self._container.task_store, run_id)
         ledger.add_plan(plan, fingerprints)
-        planned_criteria = plan.completion_criteria
+        planned_criteria = plan.completion_criteria if mode == RunMode.DEEP else ()
+        answer_check = replace(answer_check, criteria=planned_criteria)
         _emit(
             EventType.PLAN_UPDATED,
             {
@@ -1019,6 +1140,7 @@ class InvestigationOrchestrator:
         flagged: set[str] = set()
         latest_review_verdict: ReviewVerdict | None = None
         final_review_verdict: ReviewVerdict | None = None
+        reviewer_ran_queries = False
         budget_limitations: list[str] = []
         cancelled = False
 
@@ -1060,10 +1182,8 @@ class InvestigationOrchestrator:
                 verdict = restored_verdict(record)
                 if verdict is not None and task.kind == TaskKind.EVIDENCE_REVIEWER:
                     latest_review_verdict = verdict
-                for evidence_id in record.evidence_ids if evidence_lookup is not None else ():
-                    item = evidence_lookup(evidence_id) if evidence_lookup is not None else None
-                    if item is not None and all(e.get("evidence_id") != evidence_id for e in run_evidence):
-                        run_evidence.append(item)
+                    reviewer_ran_queries = bool((record.result or {}).get("tool_calls"))
+                _keep_evidence([item for item in map(_known_evidence, record.evidence_ids) if item is not None])
                 _emit(
                     EventType.TASK_STATUS,
                     {"task_id": task.task_id, "status": "completed", "restored": True, "evidence_ids": list(record.evidence_ids)},
@@ -1104,11 +1224,12 @@ class InvestigationOrchestrator:
             attempts_for_tasks = _remaining_attempts() - attempt_reserve
             if attempts_for_tasks <= 0:
                 _stop_scheduling(
-                    f"The run used its {limits.total_model_attempts} model calls, so some planned steps did not run."
+                    f"The run reached its limit of {limits.total_model_attempts} model calls, so some planned steps did not run."
                 )
                 return {"action": "finish"}
-            if self._container.routing_service.tokens_left(run_id) < MIN_TOKENS_PER_STEP:
-                _stop_scheduling(f"The run used its {limits.total_tokens:,} token budget, so some planned steps did not run.")
+            tokens_left = self._container.routing_service.tokens_left(run_id)
+            if tokens_left - (limits.check_reserve_tokens if findings else 0) < MIN_TOKENS_PER_STEP:
+                _stop_scheduling(f"The run reached its limit of {limits.total_tokens:,} tokens, so some planned steps did not run.")
                 return {"action": "finish"}
             try:
                 ready_batch = supervisor.next_ready_tasks(max_tasks=attempts_for_tasks)
@@ -1122,11 +1243,10 @@ class InvestigationOrchestrator:
                 task_errors.append("The plan has pending work but no dependency-ready tasks.")
                 return {"action": "finish"}
             unfinished = sum(1 for st in supervisor.state.task_statuses.values() if st in (TaskStatus.PENDING, TaskStatus.RUNNING))
-            tokens_left = self._container.routing_service.tokens_left(run_id)
             for task in ready_batch:
                 task_budgets[task.task_id] = budget_slice(
                     tokens_left=tokens_left,
-                    reserve_tokens=limits.finalization_reserve_tokens if attempt_reserve else 0,
+                    reserve_tokens=limits.check_reserve_tokens,
                     tools_left=limits.max_tool_invocations - toolbox.budget.used,
                     unfinished=unfinished,
                     min_tokens=MIN_TOKENS_PER_STEP,
@@ -1164,7 +1284,7 @@ class InvestigationOrchestrator:
                         token_budget=task_budgets[task.task_id].tokens,
                         toolbox=toolbox,
                         prior_findings=dict(findings),
-                        max_model_attempts=limits.total_model_attempts,
+                        max_model_attempts=limits.total_model_attempts - attempt_reserve + FINAL_ANSWER_ATTEMPT_RESERVE,
                         deadline=deadline,
                         on_tool=_tool_callback(task.task_id),
                         should_cancel=_cancelled,
@@ -1181,8 +1301,9 @@ class InvestigationOrchestrator:
             return {"action": "record"}
 
         def record_batch(state: _OrchestrationState) -> _OrchestrationState:
-            nonlocal latest_review_verdict
+            nonlocal latest_review_verdict, reviewer_ran_queries
             for task, outcome in batch_outcomes:
+                _keep_evidence(outcome.attempt.payload["evidence"])
                 supervisor.record_task_result(outcome.attempt, failed=bool(outcome.error))
                 ledger.move(
                     task.task_id,
@@ -1205,6 +1326,7 @@ class InvestigationOrchestrator:
                     continue
                 if task.kind == TaskKind.EVIDENCE_REVIEWER and outcome.review_verdict is not None:
                     latest_review_verdict = outcome.review_verdict
+                    reviewer_ran_queries = any(entry.get("ok") and entry.get("evidence_id") for entry in outcome.tool_trace)
                 if outcome.claim is not None and task.kind != TaskKind.EVIDENCE_REVIEWER:
                     collected_claims.append(outcome.claim)
                 text = str(outcome.attempt.payload["text"])
@@ -1372,7 +1494,7 @@ class InvestigationOrchestrator:
             new_plan = PlanDAG(
                 revision=replan_idx,
                 goal=question,
-                completion_criteria=("Resolve review gaps",),
+                completion_criteria=planned_criteria,
                 tasks=(*existing_tasks, followup_task, followup_review),
             )
             try:
@@ -1409,19 +1531,26 @@ class InvestigationOrchestrator:
             lambda state: state["action"],
             {"prepare": "prepare", "finish": END},
         )
-        with open_langgraph_checkpointer() as checkpointer:
-            self._deep_agent_runner.set_checkpointer(checkpointer)
-            try:
-                graph_config: RunnableConfig = {
-                    "recursion_limit": 200,
-                    "configurable": {"thread_id": f"run:{run_id}"},
-                }
-                initial_state: _OrchestrationState = {"action": "prepare"}
-                workflow.compile(checkpointer=checkpointer).invoke(
-                    initial_state, config=graph_config, durability="sync" if checkpointer is not None else None
-                )
-            finally:
-                self._deep_agent_runner.set_checkpointer(None)
+        in_memory = InMemorySaver() if direct else None
+
+        @contextmanager
+        def _saved_conversations() -> Iterator[Any]:
+            with open_langgraph_checkpointer() as durable:
+                self._deep_agent_runner.set_checkpointer(durable if durable is not None else in_memory)
+                try:
+                    yield durable
+                finally:
+                    self._deep_agent_runner.set_checkpointer(None)
+
+        with _saved_conversations() as checkpointer:
+            graph_config: RunnableConfig = {
+                "recursion_limit": 200,
+                "configurable": {"thread_id": f"run:{run_id}"},
+            }
+            initial_state: _OrchestrationState = {"action": "prepare"}
+            workflow.compile(checkpointer=checkpointer).invoke(
+                initial_state, config=graph_config, durability="sync" if checkpointer is not None else None
+            )
         ledger.sync_statuses(supervisor.state.task_statuses)
 
         answer_markdown = "\n\n".join(summary_parts) if summary_parts else "No output generated."
@@ -1440,6 +1569,7 @@ class InvestigationOrchestrator:
             and not final_review_verdict.approved
         ):
             answer_limitations.append("The review found unresolved gaps after the available remediation steps.")
+        correct: Callable[[CheckedAnswer], str] | None = None
         if use_deep_agents and summary_parts and not cancelled and not direct:
             composer_context = composer_findings(
                 [_clean_text(text, strip=False) for text in summary_parts], review_indexes=frozenset(review_part_indexes)
@@ -1447,6 +1577,7 @@ class InvestigationOrchestrator:
             if composer_context.trimmed or composer_context.dropped:
                 logger.info("Run %s composer findings trimmed %s, dropped %s", run_id, composer_context.trimmed, composer_context.dropped)
                 answer_limitations.append(TRIMMED_FINDINGS_LIMITATION)
+            unsettled = final_review_verdict if final_review_verdict is not None and not final_review_verdict.approved else None
             composer_input = {
                 "question": question_for_agents,
                 "findings": [section.text for section in composer_context.sections],
@@ -1458,19 +1589,21 @@ class InvestigationOrchestrator:
                     }
                     for claim in collected_claims
                 ],
-                "limitations": answer_limitations,
+                "open_points": list(dict.fromkeys((*unsettled.gaps, *unsettled.contradictions))) if unsettled is not None else [],
+                "limitations": list(answer_limitations),
             }
-            try:
+
+            def _compose(until: float, **rework: Any) -> str:
                 with using_prompt(prompts.COMPOSER):
                     composed, composer_provider, composer_model = self._deep_agent_runner.run_text(
                         role=AgentRole.ANSWER_COMPOSER,
                         system_prompt=prompts.COMPOSER.text,
-                        user_prompt=json.dumps(composer_input, ensure_ascii=False, default=str),
+                        user_prompt=json.dumps({**composer_input, **rework}, ensure_ascii=False, default=str),
                         run_id=run_id,
                         policy=policy,
                         on_delta=stream.write,
                         on_reset=stream.restart,
-                        deadline=deadline,
+                        deadline=until,
                         should_cancel=_cancelled,
                     )
                 with emit_lock:
@@ -1478,12 +1611,19 @@ class InvestigationOrchestrator:
                 known_ids.update(evidence_id for claim in collected_claims for evidence_id in claim.evidence_ids)
                 composed, _ = _strip_unknown_citations(composed, known_ids)
                 if composed.strip():
-                    answer_markdown = composed.strip()
                     _emit(
                         EventType.ROUTE_SELECTED,
                         {"task_id": "answer_composer", "provider": composer_provider, "model": composer_model},
                     )
+                return composed.strip()
+
+            def _recompose(checked: CheckedAnswer) -> str:
+                return _compose(finish_by - RECHECK_SECONDS, previous_answer=answer_markdown, problems=checked.open_points())
+
+            try:
+                answer_markdown = _compose(deadline) or answer_markdown
                 stream.finish(answer_markdown)
+                correct = _recompose
             except Exception:
                 answer_markdown = "\n\n".join(summary_parts) if summary_parts else "No output generated."
                 if _cancelled():
@@ -1505,59 +1645,65 @@ class InvestigationOrchestrator:
             answer_markdown = answer_markdown.strip()
             stream.finish(answer_markdown)
 
-        outcome, criteria = assess_answer(
-            answer_markdown=answer_markdown,
-            evidence=run_evidence,
-            criteria=planned_criteria,
-            review_approved=final_review_verdict.approved if mode == RunMode.DEEP and final_review_verdict is not None else None,
-            review_contradictions=bool(final_review_verdict and final_review_verdict.contradictions),
-            steps_failed=bool(task_errors),
-            stopped_early=timed_out or bool(budget_limitations),
-        )
-        if outcome == "needs_review":
-            answer_limitations.append("Some figures could not be matched to the evidence they cite; check them before relying on this answer.")
-        follow_ups: tuple[str, ...] = ()
-        if (
-            follow_up_suggestions()
-            and use_deep_agents
-            and summary_parts
-            and run_evidence
-            and not cancelled
-            and not timed_out
-            and _remaining_attempts() >= 1
-            and deadline - time.monotonic() > FOLLOW_UP_MIN_SECONDS
-        ):
-            # A nicety, never a reason to fail or delay an answer: any problem here just means no suggestions.
-            try:
-                tables = [
-                    {"table": str(table.get("name")), "columns": [str(col.get("name")) for col in table.get("columns", [])][:FOLLOW_UP_MAX_COLUMNS]}
-                    for table in (snapshot or {}).get("table_details", [])[:FOLLOW_UP_MAX_TABLES]
-                ]
-                with using_prompt(prompts.FOLLOW_UPS):
-                    suggested, _, _ = self._deep_agent_runner.run_structured(
-                        # The assistant role routes to small, fast models; this call must stay cheap.
-                        role=AgentRole.SEMANTIC_ASSISTANT,
-                        system_prompt=prompts.FOLLOW_UPS.text,
-                        user_prompt=json.dumps(
-                            {"question": clean_question, "answer": fit_text(answer_markdown, FOLLOW_UP_ANSWER_TOKENS), "tables": tables},
-                            ensure_ascii=False,
-                        ),
-                        schema=FOLLOW_UP_SCHEMA,
+            def _continue_analysis(checked: CheckedAnswer) -> str:
+                task = plan.tasks[0]
+                with _saved_conversations():
+                    outcome = self._run_specialist_task(
+                        task=task,
+                        question=question_for_agents,
                         run_id=run_id,
                         policy=policy,
-                        deadline=deadline,
+                        generation=supervisor.state.generation,
+                        remaining_tools=limits.max_tool_invocations - toolbox.budget.used,
+                        toolbox=toolbox,
+                        prior_findings=dict(findings),
+                        max_model_attempts=limits.total_model_attempts,
+                        deadline=finish_by - RECHECK_SECONDS,
+                        on_tool=_tool_callback(task.task_id),
                         should_cancel=_cancelled,
+                        evidence_lookup=_known_evidence,
+                        task_history_loader=task_history_loader,
+                        dataset=card.text,
+                        direct=replace(direct_answer, correction=correction_request(checked)) if direct_answer is not None else None,
                     )
-                asked = clean_question.strip().lower()
-                follow_ups = tuple(
-                    dict.fromkeys(
-                        clip_statement(_clean_text(str(item)), FOLLOW_UP_CHARS)
-                        for item in (suggested.get("follow_ups") or [])
-                        if isinstance(item, str) and item.strip() and item.strip().lower() != asked
-                    )
-                )[:FOLLOW_UP_LIMIT]
-            except Exception:  # noqa: BLE001
-                logger.info("No follow-up suggestions for run %s", run_id, exc_info=True)
+                _keep_evidence(outcome.attempt.payload["evidence"])
+                if outcome.claim is None or outcome.attempt.payload["stopped_early"]:
+                    return ""
+                collected_claims[:] = [outcome.claim]
+                return str(outcome.attempt.payload["text"]).strip()
+
+            if use_deep_agents and not budget_limitations:
+                correct = _continue_analysis
+
+        checked: CheckedAnswer | None = None
+        if summary_parts and not cancelled and not (direct and budget_limitations):
+            answer_markdown, checked = self._checked_and_corrected(
+                answer_markdown,
+                check=_check_answer,
+                correct=correct,
+                may_correct=lambda: _remaining_attempts() > 1 and finish_by - time.monotonic() > CORRECTION_MIN_SECONDS,
+                emit=_emit,
+                stream=stream,
+                run_id=run_id,
+            )
+            cancelled = _cancelled()
+        if checked is not None:
+            answer_limitations.extend(problem.for_reader() for problem in checked.problems[:MAX_PROBLEMS_SHOWN])
+
+        review: str | None = None
+        if mode == RunMode.DEEP:
+            review = "verified" if reviewer_ran_queries else "unreviewed"
+            if final_review_verdict is not None and not final_review_verdict.approved:
+                review = "unmet"
+        outcome, criteria = conclude(
+            checked,
+            cited=tuple(dict.fromkeys(_EVIDENCE_ID_RE.findall(answer_markdown))),
+            used_data=bool(run_evidence),
+            criteria=planned_criteria,
+            review=review,
+            contradicted=bool(final_review_verdict and final_review_verdict.contradictions),
+            incomplete=timed_out or bool(task_errors) or bool(budget_limitations),
+        )
         answer = Answer(
             answer_id=f"ans_{uuid.uuid4().hex[:10]}",
             run_id=run_id,
@@ -1571,10 +1717,10 @@ class InvestigationOrchestrator:
             snapshot_id=snapshot_id,
             semantic_version_id=semantic_version_id,
             created_at=datetime.now(timezone.utc),
-            outcome=outcome,
+            outcome=outcome.value,
             criteria=criteria,
             route=route.value,
-            follow_ups=follow_ups,
+            follow_ups=checked.follow_ups if checked is not None else (),
         )
         finished: dict[str, Any] = {"answer_id": answer.answer_id, "tool_calls": toolbox.budget.used, "route": route.value}
         if cancelled:
@@ -1590,7 +1736,7 @@ class InvestigationOrchestrator:
             finished["error"] = budget_limitations[0][:PUBLIC_ERROR_CHARS]
         else:
             finished["status"] = RunStatus.COMPLETED.value
-            finished["outcome"] = outcome
+            finished["outcome"] = outcome.value
             finished["criteria"] = [{"criterion": c.criterion, "status": c.status} for c in criteria]
             if task_errors:
                 finished["failed_tasks"] = len(task_errors)

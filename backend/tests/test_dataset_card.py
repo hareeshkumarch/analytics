@@ -67,7 +67,7 @@ class TestDatasetCard(unittest.TestCase):
         self.assertTrue(card.lists_every_column)
         for line in (
             "(time zone Asia/Kolkata).",
-            'Table "orders", 60 rows:',
+            'Table "orders", 60 rows, 6 columns:',
             '- "day": date, 2026-09-01 to 2026-10-30',
             '- "amount": number',
             "Metrics the business agreed on",

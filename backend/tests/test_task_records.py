@@ -17,6 +17,7 @@ from app.bootstrap.container import build_container
 from app.domain.errors import ValidationError, VersionConflictError
 from app.domain.models import RunMode, TaskBudget, TaskRecord
 from app.domain.providers import ModelProfile, ProviderId, ProviderProfile
+from tests.support import played_check
 from tests.test_tool_loop import QUERY, _publish_orders
 
 APPROVE = json.dumps({"approved": True, "gaps": [], "contradictions": [], "summary": "Supported."})
@@ -35,6 +36,9 @@ class DeepGateway:
         self.calls: Counter[str] = Counter()
 
     def invoke(self, request: ModelRequest, provider_profile: ProviderProfile, model_profile: ModelProfile, api_key: str) -> ModelResponse:
+        if check := played_check(request, model_profile):
+            self.calls["check"] += 1
+            return check
         role = request.role.value
         self.calls[role] += 1
         if role == self.crash_on:
@@ -154,7 +158,7 @@ class TestDurableTasks(unittest.TestCase):
         answer, events = self._run(resumed, evidence_lookup=lookup)
         self.assertEqual(resumed.calls["data_specialist"], 0, resumed.calls)
         self.assertEqual(resumed.calls["reconciliation_specialist"], 0, resumed.calls)
-        self.assertEqual(resumed.calls["evidence_reviewer"], 1, resumed.calls)
+        self.assertEqual((resumed.calls["evidence_reviewer"], resumed.calls["check"]), (1, 1), resumed.calls)
         self.assertEqual(len(self.c.tool_executions.list_for_runs(["run_tasks"])), executions_before)
         restored = [e.payload["task_id"] for e in events if e.type.value == "task.status" and e.payload.get("restored")]
         self.assertEqual(sorted(restored), ["t1_analyze", "t1_reconcile"])

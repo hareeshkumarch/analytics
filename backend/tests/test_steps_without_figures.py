@@ -9,6 +9,7 @@ from app.application.services.verification import stated_figures
 from app.bootstrap.container import build_container
 from app.domain.models import Claim, RunMode
 from app.domain.providers import ModelProfile, ProviderId, ProviderProfile
+from tests.support import played_check
 from tests.test_direct_answers import RoleCountingGateway
 from tests.test_tool_loop import _publish_orders
 
@@ -58,6 +59,8 @@ class _NoFiguresGateway:
         self.step_text = step_text
 
     def invoke(self, request: ModelRequest, provider_profile: ProviderProfile, model_profile: ModelProfile, api_key: str) -> ModelResponse:
+        if check := played_check(request, model_profile):
+            return check
         role = request.role.value
         self.calls[role] += 1
         if role == "planner":
@@ -75,8 +78,6 @@ class _NoFiguresGateway:
             text = self.step_text
         elif role == "evidence_reviewer":
             text = json.dumps({"approved": True, "gaps": [], "contradictions": [], "summary": "Nothing to check."})
-        elif role == "semantic_assistant":
-            text = json.dumps({"follow_ups": []})
         else:
             text = self.step_text
         return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text=text, input_tokens=5, output_tokens=5)
