@@ -3,7 +3,7 @@ from typing import Any, Generator
 
 import httpx
 
-from app.adapters.providers.http_utils import classify_http_error, parse_strict_json, read_json_body, read_responses_event, responses_body, stream_sse_text
+from app.adapters.providers.http_utils import parse_strict_json, post_json, read_responses_event, responses_body, stream_sse_text
 from app.adapters.providers.message_format import parse_arguments, to_responses_input
 from app.application.ports.providers import ModelRequest, ModelResponse, ToolCallResult
 from app.domain.errors import ProviderError, ValidationError
@@ -83,12 +83,9 @@ class XaiResponsesAdapter:
             raise ProviderError("xAI API key not configured", code="setup_required", retryable=False)
         payload = self.build_payload(request, model_profile)
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-        with httpx.Client(timeout=request.timeout_seconds, transport=self._transport) as client:
-            resp = client.post(f"{provider_profile.base_url.rstrip('/')}/responses", json=payload, headers=headers)
-        if resp.status_code >= 400:
-            raise classify_http_error(resp.status_code, resp.text, "xAI", resp.headers.get("retry-after"))
-
-        return self._response(read_json_body(resp, "xAI"), request, model_profile)
+        url = f"{provider_profile.base_url.rstrip('/')}/responses"
+        data = post_json(url, payload, headers, request.timeout_seconds, self._transport, "xAI")
+        return self._response(data, request, model_profile)
 
     def _response(self, data: dict[str, Any], request: ModelRequest, model_profile: ModelProfile) -> ModelResponse:
         text_parts: list[str] = []

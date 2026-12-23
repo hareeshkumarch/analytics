@@ -55,12 +55,16 @@ from app.application.services.text_utils import (
 )
 from app.application import prompts
 from app.application.prompts import using_prompt
-from app.domain.errors import ClarificationRequired, ProviderError, public_message
+from app.domain.errors import ClarificationRequired, ProviderError, TimeLimitError
 from app.domain.models import Claim, TaskNode
 from app.domain.providers import AgentRole, RoutingPolicy, role_for_kind
+from app.domain.run_errors import RunError
 from app.domain.limits import LONG_TEXT_CHARS, MAX_TOOL_ROUNDS, MODEL_CALL_TIMEOUT_SECONDS, STEP_MAX_OUTPUT_TOKENS, STRUCTURED_MAX_OUTPUT_TOKENS
 
 logger = logging.getLogger(__name__)
+
+_OUT_OF_TIME = "The time for this question ran out."
+_NO_ANSWER = "The AI model returned an empty answer."
 
 
 @dataclass(frozen=True, slots=True)
@@ -299,7 +303,7 @@ class DeepAgentTaskRunner:
         if should_cancel is not None and should_cancel():
             raise RuntimeError("The investigation run was cancelled")
         messages = ({"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt})
-        remaining = 120 if deadline is None else int(deadline - time.monotonic())
+        remaining = MODEL_CALL_TIMEOUT_SECONDS if deadline is None else int(deadline - time.monotonic())
         response = self._routing.execute_step(
             request=ModelRequest(
                 request_id=f"text_{uuid.uuid4().hex[:12]}",
@@ -308,7 +312,7 @@ class DeepAgentTaskRunner:
                 model_id="",
                 messages=messages,
                 max_output_tokens=STEP_MAX_OUTPUT_TOKENS,
-                timeout_seconds=max(30, min(120, remaining)),
+                timeout_seconds=max(30, min(MODEL_CALL_TIMEOUT_SECONDS, remaining)),
             ),
             policy=policy,
             estimated_input_tokens=estimate_input_tokens(messages),
@@ -344,11 +348,11 @@ class DeepAgentTaskRunner:
 
         def timeout_provider() -> int:
             if deadline is None:
-                return 120
+                return MODEL_CALL_TIMEOUT_SECONDS
             remaining = int(deadline - time.monotonic())
             if remaining <= 0:
-                raise TimeoutError("The investigation time budget expired")
-            return min(120, remaining)
+                raise TimeLimitError(_OUT_OF_TIME)
+            return min(MODEL_CALL_TIMEOUT_SECONDS, remaining)
 
         profile = DEFAULT_HARNESS_PROFILES.get(role)
         allowed_names = set(profile.allowed_tools if profile else ())
@@ -410,7 +414,7 @@ class DeepAgentTaskRunner:
             observed["provider"] = str(metadata.get("provider") or "none")
             observed["model"] = str(metadata.get("model_name") or "setup_required")
         if not text.strip():
-            raise RuntimeError("The model returned an empty answer")
+            raise ProviderError(_NO_ANSWER, code="provider_empty_response")
         return text, observed["provider"], observed["model"]
 
     def run(
@@ -496,8 +500,7 @@ class DeepAgentTaskRunner:
         evidence: list[dict[str, Any]] = []
         observed: dict[str, str] = {"provider": "none", "model": "setup_required"}
         stopped_early: str | None = None
-        error: str | None = None
-        interruption = ""
+        error: RunError | None = None
         review_verdict: ReviewVerdict | None = None
 
         def observe(response: ModelResponse) -> None:
@@ -506,11 +509,11 @@ class DeepAgentTaskRunner:
 
         def timeout_provider() -> int:
             if deadline is None:
-                return 120
+                return MODEL_CALL_TIMEOUT_SECONDS
             remaining = int(deadline - time.monotonic())
             if remaining <= 0:
-                raise TimeoutError("The investigation time budget expired")
-            return min(120, remaining)
+                raise TimeLimitError(_OUT_OF_TIME)
+            return min(MODEL_CALL_TIMEOUT_SECONDS, remaining)
 
         model = GatewayChatModel(
             routing_service=self._routing,
@@ -601,8 +604,9 @@ class DeepAgentTaskRunner:
                 None,
             )
             text = _to_text(getattr(final_message, "content", ""))
-            if getattr(final_message, "additional_kwargs", {}).get("refusal"):
-                raise ProviderError("The AI model declined to answer this request", code="model_refused", retryable=False)
+            if final_message is not None and final_message.additional_kwargs.get("refusal"):
+                model_name = final_message.response_metadata.get("model_name", "The AI model")
+                raise ProviderError(f"{model_name} declined to answer this request", code="model_refused", retryable=False)
             if role == AgentRole.EVIDENCE_REVIEWER:
                 try:
                     review_verdict, text = _review_verdict(_parse_json_object(text))
@@ -645,43 +649,32 @@ class DeepAgentTaskRunner:
                 known_ids.update(_EVIDENCE_ID_RE.findall(finding))
             text = _strip_unknown_citations(text, known_ids)
             if not text.strip():
-                raise RuntimeError("The model returned an empty answer")
+                raise ProviderError(_NO_ANSWER, code="provider_empty_response")
         except ClarificationRequired:
             raise
         except Exception as exc:  # noqa: BLE001
             logger.warning("Task %s failed", task.task_id, exc_info=True)
-            error = public_message(exc)
+            error = RunError.of(exc)
+            text = ""
             if should_cancel is not None and should_cancel():
                 stopped_early = "cancelled"
             elif deadline is not None and time.monotonic() >= deadline:
                 stopped_early = "deadline_exceeded"
             elif evidence:
                 stopped_early = "interrupted"
-            text = ""
-            if evidence and stopped_early != "cancelled":
+            if evidence and direct is None and stopped_early != "cancelled":
                 # The queries that already ran are real results. Keep them as an unfinished step
                 # instead of failing it, which would also fail every step that depends on it.
-                interruption, error = error, None
-
-        if stopped_early:
-            unfinished = "This step" if direct is None else "This answer"
-            reason = {
-                "cancelled": "the run was cancelled",
-                "deadline_exceeded": "the time budget expired",
-            }.get(stopped_early, f"a model call failed: {interruption}")
-            if text.strip():
-                note = f"_{unfinished} stopped early ({reason}) after {len(trace)} queries; the figures below are partial._"
-                text = f"{note}\n\n{text}".strip()
-            else:
+                reason = "the time budget expired" if stopped_early == "deadline_exceeded" else f"a model call failed: {error.message}"
                 gathered = [
                     f"- {clip_statement(str(item.get('purpose') or item.get('operation') or 'Query'), CLAIM_STATEMENT_CHARS)} [{item['evidence_id']}]"
                     for item in evidence
                     if item.get("evidence_id")
                 ]
-                text = (
-                    f"_{unfinished} stopped early ({reason}) after {len(trace)} queries and did not write a conclusion._"
-                    + ("\n\nEvidence it gathered before stopping:\n" + "\n".join(gathered) if gathered else "")
+                text = f"_This step stopped early ({reason}) after {len(trace)} queries and did not write a conclusion._" + (
+                    "\n\nEvidence it gathered before stopping:\n" + "\n".join(gathered) if gathered else ""
                 )
+                error = None
 
         evidence_ids = tuple(dict.fromkeys(str(e["evidence_id"]) for e in evidence if e.get("evidence_id")))
         payload = {
@@ -691,7 +684,7 @@ class DeepAgentTaskRunner:
             "evidence": evidence,
             "tool_calls": len(trace),
             "harness_profile": harness["harness_profile_id"],
-            "error": error,
+            "error": error.message if error else None,
         }
         result_hash = hashlib.sha256(
             json.dumps(payload, sort_keys=True, default=str).encode("utf-8")

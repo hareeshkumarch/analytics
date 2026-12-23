@@ -11,7 +11,7 @@ from typing import Any
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.adapters.persistence.crypto import CredentialCipher
-from app.adapters.persistence.database import create_session_factory
+from app.adapters.persistence.database import create_session_factory, run_error
 from app.bootstrap.logging_setup import run_context
 from app.adapters.persistence.pg_repositories import (
     RUN_LEASE_SECONDS,
@@ -34,9 +34,10 @@ from app.application.services.orchestration_service import PRIOR_TURNS, Investig
 from app.application.services.routing_service import routing_policy_from_saved
 from app.bootstrap.container import AppContainer, build_container
 from app.domain.events import EventType, RunEvent
-from app.domain.errors import ClarificationRequired, public_message
+from app.domain.errors import ClarificationRequired
 from app.domain.models import RunMode, RunStatus
 from app.domain.providers import ProviderId, RoutingPolicy
+from app.domain.run_errors import RunError
 
 logger = logging.getLogger(__name__)
 _worker_session_factory: sessionmaker[Session] | None = None
@@ -292,6 +293,7 @@ def _execute_persisted_run(run_id: str, lease: _LeaseKeeper) -> dict[str, str]:
     except Exception as exc:  # noqa: BLE001
         logger.exception("Worker execution failed for run %s", run_id)
         if not is_cancelled():
+            error = run_error(exc)
             with event_lock:
                 sequence += 1
                 failure = RunEvent(
@@ -302,13 +304,13 @@ def _execute_persisted_run(run_id: str, lease: _LeaseKeeper) -> dict[str, str]:
                     run_id=run_id,
                     type=EventType.RUN_FINISHED,
                     occurred_at=datetime.now(timezone.utc),
-                    payload={"status": RunStatus.FAILED.value, "error": public_message(exc)},
+                    payload={"status": RunStatus.FAILED.value, **error.payload()},
                 )
                 events.append(
                     failure,
                     status=RunStatus.FAILED,
                     outcome="failed",
-                    error=public_message(exc),
+                    error=error,
                     only_if_not_cancelled=True,
                     fence=fence,
                 )
@@ -348,7 +350,7 @@ def _execute_persisted_run(run_id: str, lease: _LeaseKeeper) -> dict[str, str]:
             finished,
             status=final_status,
             outcome=answer.outcome if final_status == RunStatus.COMPLETED.value else final_status,
-            error=str(finished.payload.get("error") or "") or None,
+            error=RunError.read(finished.payload),
             only_if_not_cancelled=True,
             fence=fence,
         )

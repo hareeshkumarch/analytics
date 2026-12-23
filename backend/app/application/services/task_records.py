@@ -6,6 +6,7 @@ from typing import Any
 from app.adapters.orchestration.supervisor import ReviewVerdict, SpecialistOutcome, TaskAttemptResult
 from app.application.ports.tasks import TaskStore
 from app.domain.models import Claim, PlanDAG, TaskBudget, TaskNode, TaskRecord, TaskStatus
+from app.domain.run_errors import RunError, RunErrorCode
 
 MIN_TOOL_CALLS_PER_TASK = 2
 
@@ -54,6 +55,8 @@ def outcome_result(outcome: SpecialistOutcome) -> dict[str, Any]:
         "provider": outcome.provider,
         "model": outcome.model,
         "tool_calls": len(outcome.tool_trace),
+        "stopped_early": outcome.attempt.payload.get("stopped_early"),
+        "error_code": outcome.error.code.value if outcome.error else None,
     }
 
 
@@ -94,6 +97,10 @@ def restored_verdict(record: TaskRecord) -> ReviewVerdict | None:
         gaps=tuple(str(g) for g in raw.get("gaps") or ()),
         contradictions=tuple(str(c) for c in raw.get("contradictions") or ()),
     )
+
+
+def restored_error(record: TaskRecord) -> RunError:
+    return RunError(RunErrorCode((record.result or {}).get("error_code")), record.error or "The step failed.")
 
 
 class TaskLedger:

@@ -5,9 +5,11 @@ import uuid
 from typing import Any
 from sqlalchemy import create_engine, inspect, pool, select, text
 from sqlalchemy.dialects import postgresql, sqlite
+from sqlalchemy.exc import InterfaceError, OperationalError, TimeoutError as PoolTimeoutError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.adapters.persistence.orm_models import Base, ConversationRow, DashboardRow, WorkspaceRow
+from app.domain.run_errors import RunError, RunErrorCode
 
 LOCK_TIMEOUT_MS = 5_000
 STATEMENT_TIMEOUT_MS = 30_000
@@ -16,6 +18,12 @@ STATEMENT_TIMEOUT_MS = 30_000
 POOL_TIMEOUT_SECONDS = 5
 POOL_SIZE = 10
 POOL_MAX_OVERFLOW = 20
+
+
+def run_error(exc: BaseException) -> RunError:
+    if isinstance(exc, (OperationalError, InterfaceError, PoolTimeoutError)):
+        return RunError(RunErrorCode.DATABASE_UNAVAILABLE, "The app's database stopped responding.")
+    return RunError.of(exc)
 
 
 def create_db_engine(database_url: str | None = None) -> Any:

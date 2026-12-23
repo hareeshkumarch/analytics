@@ -43,8 +43,8 @@ from app.adapters.persistence.orm_models import (
 )
 from app.application.ports.tools import ToolExecution
 from app.domain.dashboards import DEFAULT_DASHBOARD, Layout, keep_cards, rename_pins
+from app.domain.budget import ensure_within_budget
 from app.domain.errors import (
-    BudgetExhaustedError,
     IdempotencyKeyTaken,
     LimitExceededError,
     NotFoundError,
@@ -56,6 +56,7 @@ from app.application.services.task_store import apply_transition
 from app.domain.models import Answer, ExecutionRoute, RunStatus, TaskBudget, TaskRecord
 from app.domain.limits import DEEP_BUDGET_LIMITS, DEFAULT_DATA_LIMITS, PREVIEW_CHARS, PUBLIC_ERROR_CHARS, STORED_TEXT_CHARS, DataLimits, RunBudgetLimits, limits_for
 from app.domain.providers import AgentRole, BudgetReservation
+from app.domain.run_errors import RunError, RunErrorCode
 from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE, normalize_timezone
 from app.domain.usage import summarize_model_usage
 
@@ -100,7 +101,14 @@ MAX_RUN_REQUEUES = 3
 FINISHED_RUN_STATUSES = frozenset(
     {RunStatus.COMPLETED.value, RunStatus.FAILED.value, RunStatus.CANCELLED.value, RunStatus.DELETED.value}
 )
-STRANDED_RUN_ERROR = "The worker answering this question stopped several times, so it was given up. Ask it again."
+STRANDED_RUN_ERROR = RunError(
+    RunErrorCode.INTERRUPTED, "The worker answering this question stopped several times, so the app gave up on it."
+)
+
+
+def _stored_error(answer: dict[str, Any]) -> dict[str, str | None]:
+    error = RunError.read(answer)
+    return {**error.payload()} if error else {"error": None, "error_code": None}
 
 
 def _add_run_job(db: Session, run_id: str) -> None:
@@ -116,7 +124,7 @@ class PgEventLog:
         *,
         status: RunStatus | str | None = None,
         outcome: str | None = None,
-        error: str | None = None,
+        error: RunError | None = None,
         only_if_not_cancelled: bool = False,
         fence: int | None = None,
     ) -> RunEvent | None:
@@ -145,8 +153,8 @@ class PgEventLog:
                     run.status = status.value if hasattr(status, "value") else str(status)
                 if outcome is not None:
                     run.outcome = outcome
-                if error:
-                    run.answer_json = {**(run.answer_json or {}), "error": error}
+                if error is not None:
+                    run.answer_json = {**(run.answer_json or {}), **error.payload()}
         return event
 
     def list_after(self, run_id: str, after_sequence: int) -> tuple[RunEvent, ...]:
@@ -362,7 +370,7 @@ class PgRunRepository:
                 "clarification_prompt": state.get("clarification_prompt"),
                 "clarification_answer": state.get("clarification_answer"),
                 "answer_id": ans.get("answer_id"),
-                "error": ans.get("error"),
+                **_stored_error(ans),
                 "created_at": row.created_at.isoformat(),
             }
 
@@ -409,7 +417,7 @@ class PgRunRepository:
                         "clarification_prompt": state.get("clarification_prompt"),
                         "clarification_answer": state.get("clarification_answer"),
                         "answer_id": ans.get("answer_id"),
-                        "error": ans.get("error"),
+                        **_stored_error(ans),
                         "created_at": r.created_at.isoformat(),
                     }
                 )
@@ -521,8 +529,10 @@ class PgRunRepository:
                     if requeues > MAX_RUN_REQUEUES:
                         row.status = RunStatus.FAILED.value
                         row.outcome = "failed"
-                        row.answer_json = {**(row.answer_json or {}), "error": STRANDED_RUN_ERROR}
-                        _append_run_event(db, row, EventType.RUN_FINISHED, {"status": RunStatus.FAILED.value, "error": STRANDED_RUN_ERROR})
+                        row.answer_json = {**(row.answer_json or {}), **STRANDED_RUN_ERROR.payload()}
+                        _append_run_event(
+                            db, row, EventType.RUN_FINISHED, {"status": RunStatus.FAILED.value, **STRANDED_RUN_ERROR.payload()}
+                        )
                         failed.append(row.run_id)
                         continue
                     row.orchestration_json = {**state, "requeues": requeues}
@@ -656,7 +666,7 @@ class PgRunRepository:
                     "snapshot_id": row.snapshot_id,
                     "question": (row.answer_json or {}).get("question", ""),
                     "answer": row.answer_json or {},
-                    "error": (row.answer_json or {}).get("error"),
+                    **_stored_error(row.answer_json or {}),
                     "created_at": row.created_at.isoformat(),
                 }
                 for row in rows
@@ -682,7 +692,7 @@ class PgRunRepository:
         status: RunStatus | str,
         outcome: str | None = None,
         event: RunEvent | None = None,
-        error: str | None = None,
+        error: RunError | None = None,
         unless_cancelled: bool = False,
         unless_finished: bool = False,
     ) -> bool:
@@ -699,10 +709,8 @@ class PgRunRepository:
                 row.status = st_val
                 if outcome is not None:
                     row.outcome = outcome
-                if error:
-                    ans = dict(row.answer_json or {})
-                    ans["error"] = error
-                    row.answer_json = ans
+                if error is not None:
+                    row.answer_json = {**(row.answer_json or {}), **error.payload()}
                 if event is not None:
                     db.add(
                         RunEventRow(
@@ -1908,9 +1916,6 @@ class PgBudgetLedger:
         prompt_id: str = "",
         prompt_version: str = "",
     ) -> BudgetReservation:
-        if hard_cost_ceiling_usd is not None and cost_is_unknown:
-            raise BudgetExhaustedError("Hard monetary ceiling excludes models with unknown pricing")
-
         with self._sf() as db:
             with db.begin():
                 run_row = db.get(RunRow, run_id, with_for_update=True)
@@ -1921,22 +1926,26 @@ class PgBudgetLedger:
                     select(BudgetReservationRow).where(BudgetReservationRow.run_id == run_id)
                 ).all()
                 limits = _run_limits(run_row.mode, run_row.orchestration_json)
-                if len(existing) + 1 > min(limits.total_model_attempts, self._max_attempts_default):
-                    raise BudgetExhaustedError(f"Run {run_id} exceeded max model attempts")
-
                 cur_cost = sum(
-                    (r.actual_cost_usd if r.actual_cost_usd is not None else (r.reserved_cost_usd or Decimal("0")))
-                    for r in existing
+                    (
+                        r.actual_cost_usd if r.actual_cost_usd is not None else (r.reserved_cost_usd or Decimal("0"))
+                        for r in existing
+                    ),
+                    Decimal("0"),
                 )
-                add_cost = estimated_cost_usd or Decimal("0")
-                if hard_cost_ceiling_usd is not None and cur_cost + add_cost > hard_cost_ceiling_usd:
-                    raise BudgetExhaustedError("Monetary ceiling exceeded")
                 cur_tokens = sum(
                     (r.actual_tokens if r.actual_tokens is not None else r.reserved_tokens) for r in existing
                 )
-                token_limit = limits.total_tokens - (0 if role == AgentRole.ANSWER_COMPOSER.value else limits.finalization_reserve_tokens)
-                if cur_tokens + estimated_tokens > token_limit:
-                    raise BudgetExhaustedError(f"Run {run_id} exceeded token budget ({limits.total_tokens})")
+                ensure_within_budget(
+                    model_calls=len(existing) + 1,
+                    max_model_calls=min(limits.total_model_attempts, self._max_attempts_default),
+                    tokens=cur_tokens + estimated_tokens,
+                    max_tokens=limits.total_tokens
+                    - (0 if role == AgentRole.ANSWER_COMPOSER.value else limits.finalization_reserve_tokens),
+                    cost_usd=cur_cost + (estimated_cost_usd or Decimal("0")),
+                    ceiling_usd=hard_cost_ceiling_usd,
+                    cost_is_unknown=cost_is_unknown,
+                )
 
                 res_id = f"res_{uuid.uuid4().hex[:12]}"
                 row = BudgetReservationRow(

@@ -3320,6 +3320,27 @@
         "title": "RunAnswerOut",
         "type": "object"
       },
+      "RunErrorCode": {
+        "enum": [
+          "no_provider",
+          "provider_paused",
+          "key_refused",
+          "out_of_credit",
+          "provider_unavailable",
+          "provider_timeout",
+          "unusable_reply",
+          "request_rejected",
+          "model_refused",
+          "time_limit",
+          "run_limit",
+          "spending_limit",
+          "interrupted",
+          "database_unavailable",
+          "unexpected"
+        ],
+        "title": "RunErrorCode",
+        "type": "string"
+      },
       "RunMode": {
         "enum": [
           "quick",
@@ -3395,6 +3416,16 @@
               }
             ],
             "title": "Error"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunErrorCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "mode": {
             "anyOf": [

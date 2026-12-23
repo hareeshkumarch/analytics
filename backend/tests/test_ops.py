@@ -120,7 +120,8 @@ class TestOpsApi(unittest.TestCase):
         run_id = self._ask().json()["run_id"]
         run = self.client.get(f"/api/v1/workspaces/ws1/runs/{run_id}").json()
         self.assertEqual(run["status"], "failed")
-        self.assertIn("paused providers: openai", str(run.get("error")))
+        self.assertIn("paused providers: OpenAI", str(run.get("error")))
+        self.assertEqual(run["error_code"], "provider_paused")
 
         listed = self.client.get("/api/v1/ops/switches").json()
         self.assertIn("provider:anthropic", listed["available"])

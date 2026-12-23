@@ -369,8 +369,8 @@ class TestToolLoop(unittest.TestCase):
             finally:
                 orch_mod.time.monotonic = real_monotonic
             finished = [e for e in events if e.type.value == "run.finished"][0].payload
-            self.assertEqual(finished["status"], "failed")
-            self.assertIn("Time budget", finished["error"])
+            self.assertEqual((finished["status"], finished["error_code"]), ("failed", "time_limit"))
+            self.assertIn("120 seconds", finished["error"])
 
     def test_older_tool_results_are_trimmed(self) -> None:
         import json as _json

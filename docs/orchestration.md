@@ -88,8 +88,8 @@ a number is only found if the checking model sees it.
 
 The analyst and the composer stream: OpenAI, xAI, Anthropic, Groq, Kimi and NVIDIA NIM adapters implement
 `stream()`, also for a model that is offered tools (Gemini uses the non-streaming call). The router streams to
-streaming-capable models and calls `on_reset` before a fallback model if a stream failed part-way, and
-`AnswerStream` sends `answer.delta` events in batches of about 120 characters or 0.25 s, then replaces the text
+streaming-capable models and calls `on_reset` when a stream failed part-way, before a fallback model or when
+none is left, and `AnswerStream` sends `answer.delta` events in batches of about 120 characters or 0.25 s, then replaces the text
 with the final version if citation filtering or a correction changed it. A provider that answers a streaming
 request with a normal JSON body is retried without streaming.
 
@@ -103,6 +103,40 @@ When the analyst or the planner cannot proceed without one missing detail, the r
 Ask screen submits the answer with the current revision and resumes the same run in inline or Celery
 mode. Stale or duplicate clarification submissions return a conflict.
 
+### When a question fails
+
+A failed run carries `error`, one sentence about what happened, and `error_code`, its cause. The same pair is on
+the `run.finished` event and on the `task.status` event of a failed step. The page picks its title, its advice and
+its buttons by the code alone, never by the wording of the sentence, and only a finished answer can say that the
+data doesn't hold what was asked for.
+
+| `error_code` | What happened | What the page offers |
+| --- | --- | --- |
+| `no_provider` | No chosen model has a key or can do the step | Settings, retry |
+| `provider_paused` | An operator paused every chosen provider | Settings, retry |
+| `key_refused` | The provider refused the API key | Settings, retry |
+| `out_of_credit` | The provider's account has no credit left or reached its own limit | Settings, retry |
+| `request_rejected` | The provider rejected the request, for example an unknown model | Settings, retry |
+| `provider_unavailable` | The provider is down, overloaded or can't be reached | Retry |
+| `provider_timeout` | The provider didn't finish its reply in time | Retry |
+| `unusable_reply` | The reply was empty or couldn't be read | Retry |
+| `interrupted` | The server stopped while it worked on the question | Retry |
+| `database_unavailable` | The app couldn't reach its database | Retry |
+| `unexpected` | Anything else, and runs that failed before codes existed | Retry |
+| `model_refused` | The model declined to answer | Ask differently |
+| `time_limit` | The run used all its time without an answer | Ask differently; from Deep, ask again in Quick |
+| `run_limit` | The question needed more model calls, tokens or text than one run may use | Ask differently; from Deep, ask again in Quick |
+| `spending_limit` | The run reached the spending limit | Ask differently, the limit in Settings |
+
+`domain/run_errors.py` holds the codes and maps the app's own errors to them. The adapters tell a refused key, an
+empty account and an outage apart by HTTP status and by the machine-readable codes in the reply
+(`adapters/providers/http_utils.py`), also when a provider sends its error inside a `200` reply or in the middle
+of a stream. The start of the provider's own text goes to the log, not to the page. After a refused key or an
+empty account the provider's other models are skipped, so that the next attempt goes to another provider.
+
+A step that fails doesn't fail a Deep run that has other findings: the answer says that its findings may be
+partial. A run in which nobody wrote an answer has failed, whatever it gathered.
+
 ### Persistence and workers
 
 When `DATABASE_URL` points to PostgreSQL, the outer LangGraph workflow and each specialist use a
@@ -115,8 +149,11 @@ breakers and the latency figures the speed preset sorts by carry over from run t
 saved keys are replaced on every run, so a key removed in Settings stops being used. When every eligible
 model's provider is at its concurrency limit, the router waits briefly before trying the next model
 (longer for the last one) and then fails with `provider_busy` rather than `circuit_open`.
-A step's first model call keeps the timeout its caller chose; retries, rate-limit waits, schema repairs,
-fallback models and the pinned-model fallback only run while the run's deadline has time left, and each
+A model call may take 120 s, but no more than half of the time the run has left or 45 s, whichever is longer, so
+that another try fits in when a provider hangs. The limit covers the whole reply: a provider that keeps the
+line open without sending any of the answer is cut off too. When a call fails, the next model is tried at once,
+and only a step's last attempt waits a moment if its provider has just failed. Retries, rate-limit waits, schema
+repairs, fallback models and the pinned-model fallback only run while the run's deadline has time left, and each
 gets no more than that time, so a step overruns the budget by at most one call's minimum timeout.
 The worker persists status, events, evidence, and answers; SSE replays and polls the
 shared PostgreSQL event log. Celery acknowledges tasks after completion and rejects tasks whose

@@ -78,6 +78,8 @@ STEP_MAX_OUTPUT_TOKENS = 12_000
 STRUCTURED_MAX_OUTPUT_TOKENS = 4_096
 CHECK_MAX_OUTPUT_TOKENS = 12_000
 MODEL_CALL_TIMEOUT_SECONDS = 120
+# A call may use half of the time a run has left, and at least this much, so that another try fits in when it hangs.
+HUNG_CALL_SECONDS = 45
 MIN_CALL_TIMEOUT_SECONDS = 10
 
 LOG_EXCERPT_CHARS = 300

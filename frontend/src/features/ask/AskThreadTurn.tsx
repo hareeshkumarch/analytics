@@ -8,7 +8,7 @@ import { AnswerVerification, OutcomeBadge } from "@/components/AnswerVerificatio
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Icon } from "@/components/Icon";
 import { EvidenceContext, SafeMarkdown } from "@/components/SafeMarkdown";
-import { Badge, Details, Notice, Skeleton, Spinner, btn, btnSm, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls, textBtnCls, textBtnLgCls } from "@/components/ui";
+import { Badge, Notice, Skeleton, Spinner, btn, btnSm, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls, textBtnCls, textBtnLgCls } from "@/components/ui";
 import { AnswerMenu } from "@/features/ask/AnswerMenu";
 import {
   BUDGET_RESOURCES,
@@ -16,8 +16,7 @@ import {
   ROUTE_LABELS,
   type Session,
   eventSummary,
-  failureLook,
-  friendlyError,
+  failureOf,
   isTerminal,
   statusLabel,
   statusTone,
@@ -105,6 +104,61 @@ export function RunProgress({
         </li>
       ))}
     </ol>
+  );
+}
+
+/** Why a question failed, in the server's own words, and what can be done about it. */
+function FailureNotice({
+  session: s,
+  canRetry,
+  submitting,
+  onRetry,
+  onAskDifferently,
+}: { session: Session; canRetry: boolean } & Pick<AskThreadTurnProps, "submitting" | "onRetry" | "onAskDifferently">) {
+  const failure = failureOf(s.errorCode);
+  const narrowInQuick = failure.next === "narrow" && s.mode === "deep";
+  return (
+    <Notice
+      tone={failure.tone}
+      title={failure.title}
+      action={
+        <>
+          {failure.next === "settings" && (
+            <Link href={`/settings#${failure.settings}`} className={btn.secondary}>
+              Open Settings
+            </Link>
+          )}
+          {narrowInQuick && canRetry && (
+            <button type="button" className={btn.secondary} disabled={submitting} onClick={() => onRetry(s, "quick")}>
+              Ask again in Quick mode
+            </button>
+          )}
+          {(failure.next === "rephrase" || failure.next === "narrow") && !narrowInQuick && (
+            <button type="button" className={btn.secondary} onClick={onAskDifferently}>
+              Ask differently
+            </button>
+          )}
+          {(failure.next === "retry" || failure.next === "settings") && canRetry && (
+            <button
+              type="button"
+              className={failure.next === "retry" ? btn.secondary : textBtnLgCls}
+              disabled={submitting}
+              onClick={() => onRetry(s)}
+            >
+              Retry question
+            </button>
+          )}
+          {failure.next === "narrow" && failure.settings && (
+            <Link href={`/settings#${failure.settings}`} className={textBtnLgCls}>
+              Spending limit
+            </Link>
+          )}
+        </>
+      }
+    >
+      {s.error && <p className="break-words">{s.error}</p>}
+      <p>{failure.hint}</p>
+    </Notice>
   );
 }
 
@@ -224,7 +278,7 @@ export function AskThreadTurn({
     new Set(s.events.filter((e) => e.type === "route.selected").map((e) => `${String(e.payload.provider ?? "")} · ${String(e.payload.model ?? "")}`)),
   );
   const showSteps = s.events.filter((e) => e.type !== "answer.delta");
-  const errorInfo = s.error ? friendlyError(s.error) : null;
+  const failure = s.status === "failed" ? failureOf(s.errorCode) : null;
 
   async function copyAnswer() {
     if (!s.answer) return;
@@ -274,8 +328,8 @@ export function AskThreadTurn({
             <OutcomeBadge outcome={s.outcome} />
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={s.status === "failed" ? failureLook(s.error).tone : statusTone(s.status)} dot pulse={isWorking}>
-                {s.status === "failed" ? failureLook(s.error).label : statusLabel(s.status)}
+              <Badge tone={failure?.tone ?? statusTone(s.status)} dot pulse={isWorking}>
+                {failure?.label ?? statusLabel(s.status)}
               </Badge>
               {isBusy && s.runId && (
                 <button
@@ -309,57 +363,16 @@ export function AskThreadTurn({
           </Notice>
         )}
 
-        {errorInfo && (
-          <Notice
-            tone={s.status !== "failed" ? "warn" : errorInfo.next === "retry" ? "err" : errorInfo.next === "rephrase" ? "neutral" : "warn"}
-            title={errorInfo.title}
-            action={
-              s.status !== "failed" ? undefined : errorInfo.next === "settings" ? (
-                <Link href="/settings" className={btn.secondary}>
-                  Open Settings
-                </Link>
-              ) : errorInfo.next === "data" ? (
-                <Link href="/data" className={btn.secondary}>
-                  Open Data
-                </Link>
-              ) : errorInfo.next === "quick" && canAsk && (dataset?.approved || fallbackSnapshot) ? (
-                <>
-                  <button type="button" className={btn.secondary} disabled={submitting} onClick={() => onRetry(s, "quick")}>
-                    Ask again in Quick mode
-                  </button>
-                  <Link href="/settings#answers" className={textBtnLgCls}>
-                    Spending limit
-                  </Link>
-                </>
-              ) : errorInfo.next === "rephrase" ? (
-                <>
-                  <button type="button" className={btn.secondary} onClick={onAskDifferently}>
-                    Ask differently
-                  </button>
-                  {(dataset ?? fallbackSnapshot) && (
-                    <Link
-                      href={`/data?dataset=${encodeURIComponent((dataset ?? fallbackSnapshot)!.snapshot_id)}&tab=profile`}
-                      className={textBtnLgCls}
-                    >
-                      What&apos;s in {datasetLabel((dataset ?? fallbackSnapshot)!)}
-                    </Link>
-                  )}
-                </>
-              ) : errorInfo.next === "retry" && canAsk && (dataset?.approved || fallbackSnapshot) ? (
-                <button type="button" className={btn.secondary} disabled={submitting} onClick={() => onRetry(s)}>
-                  Retry question
-                </button>
-              ) : undefined
-            }
-          >
-            {errorInfo.hint}
-            {errorInfo.showRaw && (
-              <Details summary="What the server said" className="mt-1">
-                <p className="break-words text-xs">{s.error}</p>
-              </Details>
-            )}
-          </Notice>
+        {failure && (
+          <FailureNotice
+            session={s}
+            canRetry={canAsk && Boolean(dataset?.approved || fallbackSnapshot)}
+            submitting={submitting}
+            onRetry={onRetry}
+            onAskDifferently={onAskDifferently}
+          />
         )}
+        {s.actionError && <Notice tone="err" title={s.actionError} />}
 
         {timeLimited && (
           <Notice tone="warn" title="Stopped at the time limit">
@@ -393,7 +406,7 @@ export function AskThreadTurn({
           />
         )}
 
-        {s.answer ? (
+        {s.answer && !failure ? (
           <ErrorBoundary title="This answer couldn't be formatted">
             <EvidenceContext.Provider value={s.runId ? (evId) => onOpenEvidence(s.runId!, evId) : null}>
               {/* While the answer streams in, a caret blinks after its last line (see .streaming-caret in globals.css). */}
@@ -465,6 +478,11 @@ export function AskThreadTurn({
                     {pinningRunId === s.runId ? "Pinning…" : "Pin to Dashboard"}
                   </button>
                 ))}
+              {s.outcome === "insufficient_data" && dataset && (
+                <Link href={`/data?dataset=${encodeURIComponent(dataset.snapshot_id)}&tab=profile`} className={cx(btn.secondary, "max-w-full")}>
+                  <span className="truncate">What&apos;s in {datasetLabel(dataset)}</span>
+                </Link>
+              )}
               {confirmOpen ? (
                 <>
                   {pins.length > 0 && (

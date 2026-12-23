@@ -50,6 +50,7 @@ export type ProviderStatusOut = Schemas["ProviderStatusOut"];
 export type ProvidersOut = Schemas["ProvidersOut"];
 export type RoutingPolicyOut = Schemas["RoutingPolicyOut"];
 export type RoutingPreset = Schemas["RoutingPreset"];
+export type RunErrorCode = Schemas["RunErrorCode"];
 export type RunOut = Schemas["RunOut"];
 export type RunPageOut = Schemas["RunPageOut"];
 export type RunUsageOut = Schemas["RunUsageOut"];

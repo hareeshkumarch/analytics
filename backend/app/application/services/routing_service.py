@@ -1,5 +1,6 @@
 from dataclasses import replace
 from decimal import Decimal
+from enum import IntEnum
 import json
 import random
 import threading
@@ -15,8 +16,14 @@ from app.adapters.providers.http_utils import STREAM_UNSUPPORTED
 from app.application.ports.providers import BudgetLedger, ModelRequest, ModelResponse
 from app.application.prompts import current_prompt
 from app.application.services.text_utils import clean_single_line
-from app.domain.errors import CircuitOpenError, ProviderBusyError, ProviderError
-from app.domain.limits import CHARS_PER_TOKEN, DEFAULT_GLOBAL_LIMITS, RETRY_BACKOFF_BASE_SECONDS, RETRY_BACKOFF_MAX_SECONDS
+from app.domain.errors import CircuitOpenError, DomainError, ProviderBusyError, ProviderError, SpendingLimitError
+from app.domain.limits import (
+    CHARS_PER_TOKEN,
+    DEFAULT_GLOBAL_LIMITS,
+    HUNG_CALL_SECONDS,
+    RETRY_BACKOFF_BASE_SECONDS,
+    RETRY_BACKOFF_MAX_SECONDS,
+)
 from app.domain.providers import (
     AgentRole,
     CircuitBreakerState,
@@ -92,6 +99,16 @@ def context_token_sections(request: ModelRequest) -> dict[str, int]:
     sections = {f"context.tokens.{key}": value // CHARS_PER_TOKEN for key, value in sizes.items()}
     sections["context.tokens.tool_definitions"] = tools // CHARS_PER_TOKEN
     return sections
+
+
+class _Obstacle(IntEnum):
+    UNSUITABLE = 1
+    NO_KEY = 2
+    PAUSED = 3
+    TOO_LONG = 4
+    UNPRICED = 5
+    RESTING = 6
+
 
 class CredentialSemaphorePool:
     def __init__(self) -> None:
@@ -283,39 +300,21 @@ class RoutingService:
         estimated_input_tokens: int,
         manual_model_id: str | None = None,
     ) -> list[ModelProfile]:
-        ordered_ids = [manual_model_id] if manual_model_id else list(policy.role_routes.get(role, ()))
-        eligible: list[ModelProfile] = []
-        paused = self._paused_providers()
-        for mid in ordered_ids:
-            model = self._models.get(mid)
-            if not model or not model.enabled or model.provider_id in paused:
-                continue
-            if model.provider_id not in policy.allowed_providers:
-                continue
-            if not self.api_key_for(model.provider_id, policy.workspace_id):
-                continue
-            if role not in model.roles:
-                continue
-            if estimated_input_tokens + model.max_output_tokens > model.context_window:
-                continue
-            caps = model.capabilities
-            if requires_structured and not caps.structured_output:
-                continue
-            if requires_tools and not caps.tool_calling:
-                continue
-            if requires_structured and requires_tools and not caps.structured_with_tools:
-                continue
-            if requires_streaming and not caps.streaming:
-                continue
-            if policy.hard_cost_ceiling_usd is not None and (
-                model.input_price_per_1m is None or model.output_price_per_1m is None
-            ):
-                continue
-            cb_key = f"{model.provider_id.value}:{model.model_id}"
-            if self._circuits.get_state(cb_key).status == CircuitStatus.OPEN:
-                continue
-            eligible.append(model)
+        obstacles = self._obstacles(
+            role=role,
+            policy=policy,
+            requires_structured=requires_structured,
+            requires_tools=requires_tools,
+            requires_streaming=requires_streaming,
+            estimated_input_tokens=estimated_input_tokens,
+            manual_model_id=manual_model_id,
+        )
+        return self._usable(obstacles, policy, manual_model_id)
 
+    def _usable(
+        self, obstacles: dict[str, _Obstacle | None], policy: RoutingPolicy, manual_model_id: str | None
+    ) -> list[ModelProfile]:
+        eligible = [self._models[model_id] for model_id, obstacle in obstacles.items() if obstacle is None]
         if policy.preset == RoutingPreset.COST and not manual_model_id:
             eligible.sort(
                 key=lambda m: (m.input_price_per_1m or Decimal("999999"))
@@ -326,6 +325,69 @@ class RoutingService:
         elif policy.preset == RoutingPreset.QUALITY and not manual_model_id:
             eligible.sort(key=lambda m: (not m.capabilities.reasoning_tokens, -m.context_window))
         return eligible
+
+    def _obstacles(
+        self,
+        *,
+        role: AgentRole,
+        policy: RoutingPolicy,
+        requires_structured: bool,
+        requires_tools: bool,
+        requires_streaming: bool,
+        estimated_input_tokens: int,
+        manual_model_id: str | None,
+    ) -> dict[str, _Obstacle | None]:
+        paused = self._paused_providers()
+
+        def obstacle(model: ModelProfile | None) -> _Obstacle | None:
+            if model is None or not model.enabled or model.provider_id not in policy.allowed_providers or role not in model.roles:
+                return _Obstacle.UNSUITABLE
+            caps = model.capabilities
+            if (
+                (requires_structured and not caps.structured_output)
+                or (requires_tools and not caps.tool_calling)
+                or (requires_structured and requires_tools and not caps.structured_with_tools)
+                or (requires_streaming and not caps.streaming)
+            ):
+                return _Obstacle.UNSUITABLE
+            if not self.api_key_for(model.provider_id, policy.workspace_id):
+                return _Obstacle.NO_KEY
+            if model.provider_id in paused:
+                return _Obstacle.PAUSED
+            if estimated_input_tokens + model.max_output_tokens > model.context_window:
+                return _Obstacle.TOO_LONG
+            if policy.hard_cost_ceiling_usd is not None and (model.input_price_per_1m is None or model.output_price_per_1m is None):
+                return _Obstacle.UNPRICED
+            if self._circuits.get_state(f"{model.provider_id.value}:{model.model_id}").status == CircuitStatus.OPEN:
+                return _Obstacle.RESTING
+            return None
+
+        model_ids = [manual_model_id] if manual_model_id else policy.role_routes.get(role, ())
+        return {model_id: obstacle(self._models.get(model_id)) for model_id in model_ids}
+
+    def _no_candidate(self, role: AgentRole, obstacles: dict[str, _Obstacle | None]) -> DomainError:
+        nearest = max((found for found in obstacles.values() if found is not None), default=_Obstacle.UNSUITABLE)
+        met_by = [self._models[model_id] for model_id, found in obstacles.items() if found == nearest and model_id in self._models]
+        providers = ", ".join(sorted({model.provider_id.label for model in met_by}))
+        if nearest == _Obstacle.RESTING:
+            return CircuitOpenError(
+                f"The AI provider ({providers}) failed several times in a row, so it gets {CIRCUIT_OPEN_SECONDS:g} seconds before the next try."
+            )
+        if nearest == _Obstacle.UNPRICED:
+            return SpendingLimitError("The spending limit only allows models with a known price, and none of the chosen models has one.")
+        if nearest == _Obstacle.TOO_LONG:
+            return ProviderError("The question and the data read for it are too long for every chosen model.", code="context_too_long")
+        if nearest == _Obstacle.PAUSED:
+            return ProviderError(
+                f"No chosen model can be used right now; paused providers: {providers}",
+                code="provider_paused",
+                remediation="Resume the provider in Settings, or choose a model from another one.",
+            )
+        return ProviderError(
+            f"None of the chosen models {'has an API key' if nearest == _Obstacle.NO_KEY else f'can do this step ({role.value})'}.",
+            code="no_eligible_route",
+            remediation="Add an API key or choose another model in Settings.",
+        )
 
     def execute_step(
         self,
@@ -348,7 +410,7 @@ class RoutingService:
             if on_delta is not None:
                 on_delta(piece)
 
-        candidates = self.select_candidates(
+        obstacles = self._obstacles(
             role=request.role,
             policy=policy,
             requires_structured=request.structured_schema is not None,
@@ -357,14 +419,9 @@ class RoutingService:
             estimated_input_tokens=estimated_input_tokens,
             manual_model_id=manual_model_id,
         )
+        candidates = self._usable(obstacles, policy, manual_model_id)
         if not candidates:
-            paused = sorted(p.value for p in self._paused_providers())
-            raise ProviderError(
-                f"No eligible model candidate satisfies role={request.role.value} and hard capability/policy filters"
-                + (f"; paused providers: {', '.join(paused)}" if paused else ""),
-                code="no_eligible_route",
-                retryable=False,
-            )
+            raise self._no_candidate(request.role, obstacles)
 
         max_attempts = DEFAULT_GLOBAL_LIMITS.max_attempts_per_logical_step
         prompt = current_prompt()
@@ -374,25 +431,35 @@ class RoutingService:
         repairs_used = 0
         last_error: Exception | None = None
         skipped_busy = False
+        recovering: dict[ProviderId, float] = {}
+        turned_away: set[ProviderId] = set()
 
         for idx, model in enumerate(candidates):
             if attempts_used >= max_attempts:
                 break
             if idx > 0 and not policy.fallback_enabled:
                 break
-            # The first attempt keeps the caller's timeout; retries and fallbacks only use time the step has left.
+            if model.provider_id in turned_away:
+                continue
+            # The first attempt runs even when the time is up; retries and fallbacks only use time the step has left.
             left = seconds_left() if attempts_used else None
             if left is not None and left <= 0:
+                break
+            # Another model of a failing provider is tried at once, but the last attempt gives the provider time to recover.
+            pause = recovering.get(model.provider_id, 0.0) if attempts_used == max_attempts - 1 else 0.0
+            if left is not None and pause >= left:
                 break
 
             cb_key = f"{model.provider_id.value}:{model.model_id}"
             if not self._circuits.try_acquire(cb_key):
                 continue
+            if pause:
+                self._sleep(pause)
 
             prov_profile = self._provider_profiles[model.provider_id]
             sem_key = f"cred:{model.provider_id.value}"
             # With another model to fall back to, failing over is faster than waiting. Without one, waiting is all we have.
-            last_resort = idx == len(candidates) - 1 or not policy.fallback_enabled
+            last_resort = not policy.fallback_enabled or all(other.provider_id in turned_away for other in candidates[idx + 1 :])
             slot_wait = min(float(request.timeout_seconds), BUSY_WAIT_MAX_SECONDS) if last_resort else BUSY_WAIT_SECONDS
             if left is not None:
                 slot_wait = min(slot_wait, left)
@@ -404,11 +471,13 @@ class RoutingService:
             current_request = request
             transient_retries = 0
             while attempts_used < max_attempts:
-                left = seconds_left() if attempts_used else None
+                left = seconds_left()
                 if left is not None:
-                    if left <= 0:
+                    if attempts_used and left <= 0:
                         break
-                    current_request = replace(current_request, timeout_seconds=max(1, min(current_request.timeout_seconds, int(left))))
+                    share = max(HUNG_CALL_SECONDS, left / 2)
+                    most = min(share, left) if attempts_used else share
+                    current_request = replace(current_request, timeout_seconds=max(1, min(current_request.timeout_seconds, int(most))))
                 attempts_used += 1
                 attempt_id = f"att_{uuid.uuid4().hex[:12]}"
                 op_id = f"op_{request.request_id}"
@@ -481,7 +550,7 @@ class RoutingService:
                             resp = gateway.invoke(current_request, prov_profile, model, api_key)
                         if not resp.text.strip() and not resp.tool_calls and resp.structured_output is None and not resp.refusal_reason:
                             raise ProviderError(
-                                f"{model.provider_id.value} returned an empty reply", code="provider_empty_response", retryable=True
+                                f"{model.provider_id.label} returned an empty reply", code="provider_empty_response", retryable=True
                             )
                         span.set_attribute("llm.input_tokens", resp.input_tokens)
                         span.set_attribute("llm.output_tokens", resp.output_tokens + resp.reasoning_tokens)
@@ -515,7 +584,8 @@ class RoutingService:
                             tool_choice=request.tool_choice,
                         )
                         continue
-                    if exc.retryable and last_resort and attempts_used < max_attempts:
+                    timed_out_twice = exc.code == "provider_timeout" and transient_retries > 0
+                    if exc.retryable and last_resort and not timed_out_twice and attempts_used < max_attempts:
                         transient_retries += 1
                         wait = _backoff_seconds(transient_retries, exc.retry_after, request.timeout_seconds)
                         left = seconds_left()
@@ -524,6 +594,9 @@ class RoutingService:
                             continue
                     if exc.retryable:
                         self._circuits.record_transient_failure(cb_key)
+                        recovering[model.provider_id] = _backoff_seconds(attempts_used, exc.retry_after, request.timeout_seconds)
+                    if exc.whole_account:
+                        turned_away.add(model.provider_id)
                     break
                 except Exception as exc:  # noqa: BLE001
                     last_error = exc
@@ -566,4 +639,4 @@ class RoutingService:
                 "Every eligible model is busy: its provider is already handling as many requests as it allows.",
                 remediation="Try again in a moment, or raise max_concurrent_requests for that provider in config/providers.yaml.",
             )
-        raise CircuitOpenError("All eligible provider circuits are currently open")
+        raise self._no_candidate(request.role, {model.model_id: _Obstacle.RESTING for model in candidates})

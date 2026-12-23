@@ -15,6 +15,21 @@ class ProviderId(str, Enum):
     KIMI = "kimi"
     NVIDIA_NIM = "nvidia_nim"
 
+    @property
+    def label(self) -> str:
+        return _PROVIDER_LABELS[self]
+
+
+_PROVIDER_LABELS = {
+    ProviderId.OPENAI: "OpenAI",
+    ProviderId.ANTHROPIC: "Anthropic",
+    ProviderId.GEMINI: "Gemini",
+    ProviderId.GROQ: "Groq",
+    ProviderId.XAI: "xAI",
+    ProviderId.KIMI: "Kimi",
+    ProviderId.NVIDIA_NIM: "NVIDIA NIM",
+}
+
 
 class ApiProfile(str, Enum):
     OPENAI_RESPONSES = "openai_responses"

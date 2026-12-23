@@ -6,6 +6,7 @@ from app.domain.cards import CompareMode
 from app.domain.models import RunMode
 from app.domain.polarity import Polarity
 from app.domain.providers import ProviderId, RoutingPreset
+from app.domain.run_errors import RunErrorCode
 
 
 class ApiResponse(BaseModel):
@@ -137,6 +138,7 @@ class RunOut(ApiResponse):
     semantic_version_id: str | None = None
     answer: RunAnswerOut | None = None
     error: str | None = None
+    error_code: RunErrorCode | None = None
     created_at: str | None = None
     clarification_prompt: str | None = None
     clarification_revision: int | None = None

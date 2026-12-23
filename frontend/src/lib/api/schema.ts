@@ -2037,6 +2037,11 @@ export interface components {
             [key: string]: unknown;
         };
         /**
+         * RunErrorCode
+         * @enum {string}
+         */
+        RunErrorCode: "no_provider" | "provider_paused" | "key_refused" | "out_of_credit" | "provider_unavailable" | "provider_timeout" | "unusable_reply" | "request_rejected" | "model_refused" | "time_limit" | "run_limit" | "spending_limit" | "interrupted" | "database_unavailable" | "unexpected";
+        /**
          * RunMode
          * @enum {string}
          */
@@ -2054,6 +2059,7 @@ export interface components {
             created_at?: string | null;
             /** Error */
             error?: string | null;
+            error_code?: components["schemas"]["RunErrorCode"] | null;
             mode?: components["schemas"]["RunMode"] | null;
             /** Outcome */
             outcome?: string | null;

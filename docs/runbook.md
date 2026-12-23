@@ -38,7 +38,7 @@ docker compose --profile monitoring up -d
 Pausing is the first step for most incidents. It is reversible and deletes nothing.
 
 - **Pause new questions** (`runs`): new runs, and pinned answers that need the AI to re-run, get `503 service_paused` with your reason. Runs already queued or running continue, and so do cards that re-run their saved queries.
-- **Pause a provider** (`provider:<id>`, such as `provider:openai`): routing skips that provider's models from the next model call (within about 5 seconds in every process). Roles with a fallback model on another provider keep working. A run whose only models are paused fails with "paused providers: …" in its error.
+- **Pause a provider** (`provider:<id>`, such as `provider:openai`): routing skips that provider's models from the next model call (within about 5 seconds in every process). Roles with a fallback model on another provider keep working. A run whose only models are paused fails with `provider_paused`.
 
 Every change needs a reason and is stored in `ops_switch_changes`. From the command line:
 
@@ -50,11 +50,11 @@ Resume with `"paused": false` and a reason. `StitchSwitchPaused` reminds you aft
 
 ## A provider is failing
 
-Alert `StitchModelErrorsHigh`. Also look for runs failing with `provider_error`.
+Alert `StitchModelErrorsHigh`. Also look at the `error_code` of failed runs (`docs/orchestration.md` lists them all). The log of the process that ran the question shows how the provider replied, as "<provider> returned HTTP …".
 
-1. Check the provider's status page and the API logs for `provider_error` with the provider id.
-2. If the errors are 401 or 403, the key was revoked or rotated: save a new key under Settings → Providers.
-3. If the provider is down or rate limiting, pause `provider:<id>`. Under Settings → Routing, make sure each role has a model from another provider, or turn on fallback.
+1. `key_refused`: the key was revoked or rotated. Save a new key under Settings → Providers.
+2. `out_of_credit`: add credit or raise the limit in the provider's own console.
+3. `provider_unavailable` or `provider_timeout`: check the provider's status page. If it is down or rate limiting, pause `provider:<id>`. Under Settings → Routing, make sure each role has a model from another provider, or turn on fallback.
 4. When the provider recovers, resume the switch. Circuit breakers close on their own after the cool-down.
 
 ## Runs are stuck in the queue

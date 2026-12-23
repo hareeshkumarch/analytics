@@ -6,6 +6,7 @@ from typing import Any
 from app.domain.errors import BudgetExhaustedError, ValidationError
 from app.domain.limits import RunBudgetLimits, limits_for
 from app.domain.models import Claim, PlanDAG, RunMode, TaskNode, TaskStatus
+from app.domain.run_errors import RunError
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,7 +25,7 @@ class SpecialistOutcome:
     claim: Claim | None
     provider: str
     model: str
-    error: str | None
+    error: RunError | None
     tool_trace: list[dict[str, Any]] = field(default_factory=list)
     review_verdict: ReviewVerdict | None = None
 

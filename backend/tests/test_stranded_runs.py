@@ -77,9 +77,10 @@ class TestStrandedRuns(unittest.TestCase):
         self._expire_lease("run_poison")
         self.assertEqual(self.runs.requeue_stranded_runs(), ([], ["run_poison"]))
         run = self.runs.get_run("run_poison")
-        self.assertEqual((run["status"], run["error"]), ("failed", STRANDED_RUN_ERROR))
+        told = {"error": STRANDED_RUN_ERROR.message, "error_code": "interrupted"}
+        self.assertEqual({key: run[key] for key in ("status", *told)}, {"status": "failed", **told})
         finishes = [e.payload for e in self.events.list_after("run_poison", 0) if e.type == EventType.RUN_FINISHED]
-        self.assertEqual(finishes, [{"status": "failed", "error": STRANDED_RUN_ERROR}])
+        self.assertEqual(finishes, [{"status": "failed", **told}])
         self.assertEqual(self._jobs(), [])
 
     def test_only_the_current_claim_renews_the_lease(self) -> None:

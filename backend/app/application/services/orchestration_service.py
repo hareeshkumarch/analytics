@@ -49,6 +49,7 @@ from app.application.services.task_records import (
     outcome_result,
     restored_attempt,
     restored_claim,
+    restored_error,
     restored_verdict,
     task_fingerprints,
 )
@@ -78,7 +79,7 @@ from app.application.services.text_utils import (
     strip_unknown_citations as _strip_unknown_citations,
 )
 from app.application.services.verification import stated_figures
-from app.domain.errors import BudgetExhaustedError, ClarificationRequired, public_message
+from app.domain.errors import BudgetExhaustedError, ClarificationRequired, ProviderError, public_message
 from app.domain.events import EventType, RunEvent
 from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE, business_date
 from app.domain.limits import (
@@ -92,7 +93,6 @@ from app.domain.limits import (
     MAX_TOOL_ROUNDS,
     MIN_CALL_TIMEOUT_SECONDS,
     MODEL_CALL_TIMEOUT_SECONDS,
-    PUBLIC_ERROR_CHARS,
     RECHECK_SECONDS,
     REPLAN_TASKS,
     STEP_MAX_OUTPUT_TOKENS,
@@ -100,6 +100,7 @@ from app.domain.limits import (
 )
 from app.domain.models import Answer, Claim, ExecutionRoute, PlanDAG, RunMode, RunStatus, TaskBudget, TaskKind, TaskNode, TaskStatus
 from app.domain.providers import AgentRole, RoutingPolicy, role_for_kind
+from app.domain.run_errors import RunError, RunErrorCode
 
 logger = logging.getLogger(__name__)
 
@@ -523,7 +524,7 @@ class InvestigationOrchestrator:
 
         trace: list[dict[str, Any]] = []
         evidence: list[dict[str, Any]] = []
-        error: str | None = None
+        error: RunError | None = None
         text = ""
         provider_str = "none"
         model_str = "setup_required"
@@ -657,10 +658,10 @@ class InvestigationOrchestrator:
             elif not text.strip() and used_tools:
                 text = "This step ran out of tool budget before it could write an answer."
             elif not text.strip():
-                raise RuntimeError("The model returned an empty answer")
+                raise ProviderError("The AI model returned an empty answer.", code="provider_empty_response")
         except Exception as exc:  # noqa: BLE001
             logger.warning("Task %s failed", task.task_id, exc_info=True)
-            error = public_message(exc)
+            error = RunError.of(exc)
             text = ""
             provider_str = "none"
             model_str = "setup_required"
@@ -673,7 +674,7 @@ class InvestigationOrchestrator:
             "evidence": evidence,
             "tool_calls": len(trace),
             "harness_profile": harness["harness_profile_id"],
-            "error": error,
+            "error": error.message if error else None,
         }
         r_hash = hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode("utf-8")).hexdigest()
         attempt = TaskAttemptResult(
@@ -1136,7 +1137,8 @@ class InvestigationOrchestrator:
         summary_parts: list[str] = []
         review_part_indexes: set[int] = set()
         findings: dict[str, str] = {}
-        task_errors: list[str] = []
+        task_errors: list[RunError] = []
+        unfinished_steps: set[str] = set()
         flagged: set[str] = set()
         latest_review_verdict: ReviewVerdict | None = None
         final_review_verdict: ReviewVerdict | None = None
@@ -1174,6 +1176,8 @@ class InvestigationOrchestrator:
                 text = str((record.result or {}).get("text") or "")
                 findings[task.task_id] = text
                 summary_parts.append(text)
+                if (record.result or {}).get("stopped_early"):
+                    unfinished_steps.add(task.task_id)
                 if task.kind == TaskKind.EVIDENCE_REVIEWER:
                     review_part_indexes.add(len(summary_parts) - 1)
                 restored = restored_claim(record)
@@ -1191,7 +1195,7 @@ class InvestigationOrchestrator:
             elif record.status in (TaskStatus.FAILED.value, TaskStatus.CANCELLED.value, TaskStatus.SUPERSEDED.value):
                 supervisor.restore_status(task.task_id, TaskStatus(record.status))
                 if record.status == TaskStatus.FAILED.value:
-                    task_errors.append(f"{task.task_id}: {record.error or 'failed'}")
+                    task_errors.append(restored_error(record))
 
         def _check_budget() -> None:
             totals = self._container.budget_ledger.get_run_totals(run_id)
@@ -1240,7 +1244,7 @@ class InvestigationOrchestrator:
                 )
                 return {"action": "finish"}
             if not ready_batch:
-                task_errors.append("The plan has pending work but no dependency-ready tasks.")
+                task_errors.append(RunError(RunErrorCode.UNEXPECTED, "The plan has pending work but no dependency-ready tasks."))
                 return {"action": "finish"}
             unfinished = sum(1 for st in supervisor.state.task_statuses.values() if st in (TaskStatus.PENDING, TaskStatus.RUNNING))
             for task in ready_batch:
@@ -1310,10 +1314,10 @@ class InvestigationOrchestrator:
                     TaskStatus.FAILED if outcome.error else TaskStatus.COMPLETED,
                     evidence_ids=outcome.attempt.evidence_ids,
                     result=outcome_result(outcome),
-                    error=outcome.error,
+                    error=outcome.error.message if outcome.error else None,
                 )
                 if outcome.error:
-                    task_errors.append(f"{task.task_id}: {outcome.error}")
+                    task_errors.append(outcome.error)
                     if task.kind == TaskKind.EVIDENCE_REVIEWER:
                         latest_review_verdict = ReviewVerdict(
                             approved=False,
@@ -1321,7 +1325,7 @@ class InvestigationOrchestrator:
                         )
                     _emit(
                         EventType.TASK_STATUS,
-                        {"task_id": task.task_id, "status": "failed", "error": outcome.error[:PUBLIC_ERROR_CHARS]},
+                        {"task_id": task.task_id, "status": "failed", **outcome.error.payload()},
                     )
                     continue
                 if task.kind == TaskKind.EVIDENCE_REVIEWER and outcome.review_verdict is not None:
@@ -1331,6 +1335,7 @@ class InvestigationOrchestrator:
                     collected_claims.append(outcome.claim)
                 text = str(outcome.attempt.payload["text"])
                 if outcome.attempt.payload.get("stopped_early"):
+                    unfinished_steps.add(task.task_id)
                     budget_limitations.append(
                         f"{'The analyst' if direct else f'Step {task.task_id}'} stopped before it could write a conclusion; the evidence it gathered is kept."
                     )
@@ -1500,7 +1505,7 @@ class InvestigationOrchestrator:
             try:
                 supervisor.accept_plan(new_plan, is_replan=True)
             except BudgetExhaustedError as exc:
-                task_errors.append(str(exc))
+                task_errors.append(RunError.of(exc))
                 return {"action": "finish"}
             fingerprints.update(task_fingerprints(new_plan, question_for_agents))
             ledger.add_plan(new_plan, fingerprints)
@@ -1553,8 +1558,16 @@ class InvestigationOrchestrator:
             )
         ledger.sync_statuses(supervisor.state.task_statuses)
 
-        answer_markdown = "\n\n".join(summary_parts) if summary_parts else "No output generated."
+        answer_markdown = "\n\n".join(summary_parts)
         answer_limitations: list[str] = []
+        failure: RunError | None = None
+        if not summary_parts:
+            failure = next(
+                iter(task_errors),
+                RunError(RunErrorCode.TIME_LIMIT, f"The question used all {limits.active_seconds} seconds one run may take.")
+                if timed_out
+                else RunError(RunErrorCode.RUN_LIMIT, " ".join(budget_limitations)),
+            )
         if timed_out:
             answer_limitations.append(
                 f"The run stopped at the {limits.active_seconds}s active time budget; some steps did not run."
@@ -1624,13 +1637,18 @@ class InvestigationOrchestrator:
                 answer_markdown = _compose(deadline) or answer_markdown
                 stream.finish(answer_markdown)
                 correct = _recompose
-            except Exception:
-                answer_markdown = "\n\n".join(summary_parts) if summary_parts else "No output generated."
+            except Exception as exc:
                 if _cancelled():
                     cancelled = True
+                elif findings.keys() <= unfinished_steps:
+                    failure = RunError.of(exc)
+                    answer_markdown = ""
+                    collected_claims.clear()
+                    _emit(EventType.ANSWER_RESET, {})
                 else:
                     answer_markdown = (
-                        f"{answer_markdown}\n\n> The findings are listed by analysis step because a concise summary could not be generated."
+                        "\n\n".join(summary_parts)
+                        + "\n\n> The findings are listed by analysis step because a concise summary could not be generated."
                     )
                     answer_limitations.append(
                         "The final synthesis step was unavailable, so this answer shows the completed step findings."
@@ -1676,7 +1694,7 @@ class InvestigationOrchestrator:
                 correct = _continue_analysis
 
         checked: CheckedAnswer | None = None
-        if summary_parts and not cancelled and not (direct and budget_limitations):
+        if failure is None and not cancelled and not (direct and budget_limitations):
             answer_markdown, checked = self._checked_and_corrected(
                 answer_markdown,
                 check=_check_answer,
@@ -1725,21 +1743,13 @@ class InvestigationOrchestrator:
         finished: dict[str, Any] = {"answer_id": answer.answer_id, "tool_calls": toolbox.budget.used, "route": route.value}
         if cancelled:
             finished["status"] = RunStatus.CANCELLED.value
-        elif not summary_parts and timed_out:
+        elif failure is not None:
             finished["status"] = RunStatus.FAILED.value
-            finished["error"] = f"Time budget exceeded ({limits.active_seconds}s)"
-        elif not summary_parts and task_errors:
-            finished["status"] = RunStatus.FAILED.value
-            finished["error"] = task_errors[0][:PUBLIC_ERROR_CHARS]
-        elif not summary_parts and budget_limitations:
-            finished["status"] = RunStatus.FAILED.value
-            finished["error"] = budget_limitations[0][:PUBLIC_ERROR_CHARS]
+            finished.update(failure.payload())
         else:
             finished["status"] = RunStatus.COMPLETED.value
             finished["outcome"] = outcome.value
             finished["criteria"] = [{"criterion": c.criterion, "status": c.status} for c in criteria]
-            if task_errors:
-                finished["failed_tasks"] = len(task_errors)
             if timed_out:
                 finished["time_budget_exceeded"] = True
         _emit(EventType.RUN_FINISHED, finished)

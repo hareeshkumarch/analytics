@@ -2,7 +2,7 @@ from typing import Any, Generator
 
 import httpx
 
-from app.adapters.providers.http_utils import anthropic_body, anthropic_input_tokens, classify_http_error, parse_strict_json, raise_if_truncated, read_anthropic_event, read_json_body, stream_sse_text
+from app.adapters.providers.http_utils import anthropic_body, anthropic_input_tokens, parse_strict_json, post_json, raise_if_truncated, read_anthropic_event, stream_sse_text
 from app.adapters.providers.message_format import to_anthropic
 from app.application.ports.providers import ModelRequest, ModelResponse, ToolCallResult
 from app.domain.errors import ProviderError, ValidationError
@@ -96,12 +96,9 @@ class AnthropicMessagesAdapter:
         }
         if model_profile.capabilities.refusal_fallback:
             headers["anthropic-beta"] = "server-side-fallback-2026-07-01"
-        with httpx.Client(timeout=request.timeout_seconds, transport=self._transport) as client:
-            resp = client.post(f"{provider_profile.base_url.rstrip('/')}/v1/messages", json=payload, headers=headers)
-        if resp.status_code >= 400:
-            raise classify_http_error(resp.status_code, resp.text, "Anthropic", resp.headers.get("retry-after"))
-
-        return self._response(read_json_body(resp, "Anthropic"), request, model_profile)
+        url = f"{provider_profile.base_url.rstrip('/')}/v1/messages"
+        data = post_json(url, payload, headers, request.timeout_seconds, self._transport, "Anthropic")
+        return self._response(data, request, model_profile)
 
     def _response(self, data: dict[str, Any], request: ModelRequest, model_profile: ModelProfile) -> ModelResponse:
         stop_reason = data.get("stop_reason", "end_turn")

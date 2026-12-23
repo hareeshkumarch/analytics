@@ -1,6 +1,6 @@
 import type { AnswerChart } from "@/components/AnswerCharts";
 import type { Criterion } from "@/components/AnswerVerification";
-import type { RunOut, RunPageOut } from "@/lib/api/types";
+import type { RunErrorCode, RunOut, RunPageOut } from "@/lib/api/types";
 import type { SseEnvelope } from "@/lib/sse";
 import type { RunMode } from "@/lib/types";
 import { humanize, type RunLimits } from "@/lib/workspace";
@@ -23,6 +23,9 @@ export interface Session {
   answerFromServer: boolean;
   events: SseEnvelope[];
   error: string | null;
+  errorCode: string | null;
+  /** Why the last stop, delete or clarification didn't go through. */
+  actionError: string | null;
   createdAt: string | null;
   snapshotId: string | null;
   streaming: boolean;
@@ -96,6 +99,8 @@ export function fromStored(run: StoredRun): Session {
     answerFromServer: Boolean(answer),
     events: [],
     error: run.error ?? null,
+    errorCode: run.error_code ?? null,
+    actionError: null,
     createdAt: run.created_at ?? null,
     snapshotId: run.snapshot_id ?? null,
     streaming: false,
@@ -144,62 +149,125 @@ export function applyEvent(s: Session, evt: SseEnvelope): Partial<Session> {
   if (evt.type === "run.finished") {
     next.streaming = false;
     next.connectionLost = false;
+    next.actionError = null;
     if (typeof evt.payload.outcome === "string") next.outcome = evt.payload.outcome;
     if (Array.isArray(evt.payload.criteria)) next.criteria = evt.payload.criteria as Criterion[];
     if (Array.isArray(evt.payload.limitations)) next.limitations = evt.payload.limitations.map(String);
-    const failedTasks = Number(evt.payload.failed_tasks ?? 0);
-    if (evt.payload.error) next.error = String(evt.payload.error);
-    else if (failedTasks > 0) {
-      next.error = `${failedTasks} step${failedTasks === 1 ? "" : "s"} failed, so the answer may be partial.`;
+    if (evt.payload.error) {
+      next.error = String(evt.payload.error);
+      next.errorCode = String(evt.payload.error_code ?? "unexpected");
     }
   }
   return next;
 }
 
-type ErrorNextStep = "retry" | "settings" | "data" | "quick" | "rephrase" | null;
+type FailureStep = "retry" | "settings" | "narrow" | "rephrase";
 
-/**
- * Turns a run's error into plain words and the one next step that can help. Retry is offered only where a second try
- * can succeed; setup problems lead to the page that fixes them. Server messages are written for people, so one that
- * isn't recognised is shown as it is rather than hidden behind a generic title.
- */
-export function friendlyError(raw: string): { title: string; hint: string | null; next: ErrorNextStep; showRaw: boolean } {
-  const r = raw.toLowerCase();
-  if (r.includes("may be partial")) return { title: raw, hint: null, next: null, showRaw: false };
-  if (r.includes("setup_required") || r.includes("api key") || r.includes("not configured") || r.includes("no eligible"))
-    return { title: "No AI provider is ready", hint: "Add an API key in Settings, then ask again.", next: "settings", showRaw: true };
-  if (r.includes("paused"))
-    return { title: "New questions are paused", hint: "They can be resumed in Settings, under Advanced.", next: "settings", showRaw: true };
-  if (r.includes("budget") || r.includes("ceiling"))
-    return {
-      title: "This question hit the spending limit",
-      hint: "Quick mode or a narrower question costs less. The limit itself is in Settings.",
-      next: "quick",
-      showRaw: true,
-    };
-  if (r.includes("not approved"))
-    return { title: "This dataset isn't approved yet", hint: "Approve what Ask can count on the Data page.", next: "data", showRaw: true };
-  if (r.includes("timeout") || r.includes("timed out"))
-    return { title: "The model took too long to respond", hint: "Try again, or choose Faster under Prefer in Settings.", next: "retry", showRaw: true };
-  if (r.includes("circuit") || r.includes("busy") || r.includes("rate limit"))
-    return { title: "The AI provider is busy", hint: "Wait a moment, then try again.", next: "retry", showRaw: true };
-  if (r.includes("reach") && r.includes("api")) return { title: raw, hint: null, next: "retry", showRaw: false };
-  if (r.includes("unexpected"))
-    return { title: "Something went wrong while answering", hint: "Try again. If it happens again, the server log has the details.", next: "retry", showRaw: false };
-  // Anything else is the server explaining why this data can't answer the question: asking again won't help.
-  return { title: "This data can't answer that", hint: raw, next: "rephrase", showRaw: false };
+interface FailureHelp {
+  title: string;
+  hint: string;
+  next: FailureStep;
+  /** The part of Settings that can help. */
+  settings?: "providers" | "answers" | "advanced";
 }
 
-/**
- * How a failed run is labelled on its heading line and in history: setup problems and limits in amber, a question the
- * data can't answer in grey, and only faults worth retrying in red.
- */
-export function failureLook(error: string | null): { label: string; tone: "err" | "warn" | "neutral" } {
-  const next = error ? friendlyError(error).next : "retry";
-  if (next === "settings" || next === "data") return { label: "Needs setup", tone: "warn" };
-  if (next === "quick") return { label: "Over the limit", tone: "warn" };
-  if (next === "rephrase") return { label: "Not answered", tone: "neutral" };
-  return { label: "Failed", tone: "err" };
+/** Every reason a run can fail, in plain words, with the one next step that can help. */
+export const FAILURES: Record<RunErrorCode, FailureHelp> = {
+  no_provider: {
+    title: "No AI provider is ready",
+    hint: "Add an API key or choose another model in Settings, then ask again.",
+    next: "settings",
+    settings: "providers",
+  },
+  provider_paused: {
+    title: "The AI provider is paused",
+    hint: "Resume it in Settings, under Advanced, or choose a model from another provider.",
+    next: "settings",
+    settings: "advanced",
+  },
+  key_refused: {
+    title: "The AI provider refused the key",
+    hint: "Nothing is wrong with your question or your data. Check the key in Settings, then ask again.",
+    next: "settings",
+    settings: "providers",
+  },
+  out_of_credit: {
+    title: "The AI account is out of credit",
+    hint: "Nothing is wrong with your question or your data. Add credit or raise the limit with the provider, or use another provider in Settings.",
+    next: "settings",
+    settings: "providers",
+  },
+  provider_unavailable: {
+    title: "The AI provider isn't answering",
+    hint: "Nothing is wrong with your question or your data. Wait a moment, then try again.",
+    next: "retry",
+  },
+  provider_timeout: {
+    title: "The AI model took too long to respond",
+    hint: "Try again, or choose Faster under Prefer in Settings.",
+    next: "retry",
+  },
+  unusable_reply: {
+    title: "The AI model gave no usable answer",
+    hint: "Try again. If it keeps happening, choose another model in Settings.",
+    next: "retry",
+  },
+  request_rejected: {
+    title: "The AI provider rejected the request",
+    hint: "Another model may accept it: choose one in Settings, then ask again. The server log shows what the provider replied.",
+    next: "settings",
+    settings: "answers",
+  },
+  model_refused: {
+    title: "The AI model declined to answer",
+    hint: "Ask it another way, or choose another model in Settings.",
+    next: "rephrase",
+  },
+  time_limit: {
+    title: "This question ran out of time",
+    hint: "A narrower question takes less time.",
+    next: "narrow",
+  },
+  run_limit: {
+    title: "This question was too big for one run",
+    hint: "Ask for less at once, for example one period or one breakdown.",
+    next: "narrow",
+  },
+  spending_limit: {
+    title: "This question hit the spending limit",
+    hint: "A narrower question costs less. The limit itself is in Settings.",
+    next: "narrow",
+    settings: "answers",
+  },
+  interrupted: {
+    title: "The server stopped while answering",
+    hint: "Try again. If it keeps happening, ask for less at once or check the server log.",
+    next: "retry",
+  },
+  database_unavailable: {
+    title: "The app couldn't reach its database",
+    hint: "Wait a moment, then try again. If it keeps happening, check that the database is running.",
+    next: "retry",
+  },
+  unexpected: {
+    title: "Something went wrong while answering",
+    hint: "Try again, or ask it another way.",
+    next: "retry",
+  },
+};
+
+/** Setup problems and limits in amber, a question the model turned down in grey, and only faults worth retrying in red. */
+const FAILURE_LOOKS: Record<FailureStep, { label: string; tone: "err" | "warn" | "neutral" }> = {
+  retry: { label: "Failed", tone: "err" },
+  settings: { label: "Needs setup", tone: "warn" },
+  narrow: { label: "Over the limit", tone: "warn" },
+  rephrase: { label: "Not answered", tone: "neutral" },
+};
+
+/** Runs that failed before codes existed, and codes this page doesn't know yet, read as an unexpected failure. */
+export function failureOf(code: string | null) {
+  const help = FAILURES[code as RunErrorCode] ?? FAILURES.unexpected;
+  return { ...help, ...FAILURE_LOOKS[help.next] };
 }
 
 export function statusTone(status: string): "ok" | "err" | "neutral" | "warn" {

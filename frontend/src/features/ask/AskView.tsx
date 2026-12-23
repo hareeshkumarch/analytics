@@ -43,7 +43,7 @@ import {
   StoredRun,
   applyEvents,
   budgetCopy,
-  failureLook,
+  failureOf,
   fromStored,
   isTerminal,
   statusLabel,
@@ -58,7 +58,7 @@ const HistoryItem = React.memo(function HistoryItem({
   question,
   status,
   outcome,
-  error,
+  errorCode,
   mode,
   createdAt,
   active,
@@ -70,19 +70,19 @@ const HistoryItem = React.memo(function HistoryItem({
   question: string;
   status: string;
   outcome: string | null;
-  error: string | null;
+  errorCode: string | null;
   mode: string;
   createdAt: string | null;
   active: boolean;
   followUp: boolean;
   onSelect: (id: string, runId: string | null) => void;
 }) {
-  const label = status === "completed" ? outcomeLook(outcome).label : status === "failed" ? failureLook(error).label : statusLabel(status);
+  const label = status === "completed" ? outcomeLook(outcome).label : status === "failed" ? failureOf(errorCode).label : statusLabel(status);
   const dot =
     status === "completed"
       ? outcomeLook(outcome).dot
       : status === "failed"
-        ? FAILURE_DOT[failureLook(error).tone]
+        ? FAILURE_DOT[failureOf(errorCode).tone]
         : isTerminal(status)
           ? null
           : "animate-pulse bg-warn-dot";
@@ -284,7 +284,8 @@ export function AskView() {
         const serverAnswer = r.answer?.summary_markdown ?? "";
         const serverCharts = r.answer?.charts ?? s.charts;
         const sameCharts = serverCharts.map((c) => c.chart_id).join() === s.charts.map((c) => c.chart_id).join();
-        const nextError = r.error ?? s.error;
+        const error = r.error ?? s.error;
+        const errorCode = r.error_code ?? s.errorCode;
         const outcome = r.answer?.outcome ?? s.outcome;
         const followUps = r.answer?.follow_ups ?? s.followUps;
         const limitations = r.answer?.limitations ?? s.limitations;
@@ -295,7 +296,8 @@ export function AskView() {
           (!serverAnswer || serverAnswer === s.answer) &&
           sameCharts &&
           (r.conversation_id ?? null) === s.conversationId &&
-          nextError === s.error &&
+          error === s.error &&
+          errorCode === s.errorCode &&
           outcome === s.outcome &&
           followUps.join("\n") === s.followUps.join("\n") &&
           limitations.join("\n") === s.limitations.join("\n") &&
@@ -313,7 +315,9 @@ export function AskView() {
           followUps,
           conversationId: r.conversation_id ?? s.conversationId,
           answerFromServer: Boolean(serverAnswer) || s.answerFromServer,
-          error: nextError,
+          error,
+          errorCode,
+          actionError: isTerminal(r.status) ? null : s.actionError,
           connectionLost: s.connectionLost && !isTerminal(r.status),
           clarificationPrompt: prompt,
           clarificationRevision: revision,
@@ -603,6 +607,8 @@ export function AskView() {
         answerFromServer: false,
         events: [],
         error: null,
+        errorCode: null,
+        actionError: null,
         createdAt: new Date().toISOString(),
         snapshotId: target.snapshotId,
         streaming: false,
@@ -673,13 +679,14 @@ export function AskView() {
   async function handleCancel(target: Session) {
     if (!target.runId) return;
     const id = target.id;
+    patch(id, () => ({ actionError: null }));
     try {
       const r = await cancelRun(workspaceId, target.runId);
       patch(id, () => ({ status: r.status }));
       void queryClient.invalidateQueries({ queryKey: ["runs", workspaceId] });
       if (isTerminal(r.status)) closeStream(id);
     } catch (err) {
-      patch(id, () => ({ error: errorMessage(err, "Couldn't stop the run.") }));
+      patch(id, () => ({ actionError: errorMessage(err, "Couldn't stop the run.") }));
     }
   }
 
@@ -687,6 +694,7 @@ export function AskView() {
     if (!target.runId) return;
     const { id, runId } = target;
     setConfirmDeleteId(null);
+    patch(id, () => ({ actionError: null }));
     try {
       await deleteRun(workspaceId, runId);
       closeStream(id);
@@ -703,7 +711,7 @@ export function AskView() {
       if (openEvidence?.runId === runId) setOpenEvidence(null);
       void queryClient.invalidateQueries({ queryKey: ["pins", workspaceId] });
     } catch (err) {
-      patch(id, () => ({ error: errorMessage(err, "Couldn't delete this question.") }));
+      patch(id, () => ({ actionError: errorMessage(err, "Couldn't delete this question.") }));
     }
   }
 
@@ -714,7 +722,7 @@ export function AskView() {
     if (!answer) return;
     const id = target.id;
     setClarificationSubmitting(true);
-    patch(id, () => ({ error: null }));
+    patch(id, () => ({ actionError: null }));
     try {
       const result = await clarifyRun(
         workspaceId,
@@ -731,7 +739,7 @@ export function AskView() {
       void queryClient.invalidateQueries({ queryKey: ["runs", workspaceId] });
       if (!closers.current.has(id)) attach(id, target.runId, target.lastSeq);
     } catch (err) {
-      patch(id, () => ({ error: errorMessage(err, "Couldn't send your clarification.") }));
+      patch(id, () => ({ actionError: errorMessage(err, "Couldn't send your clarification.") }));
       void queryClient.invalidateQueries({ queryKey: ["runs", workspaceId] });
     } finally {
       setClarificationSubmitting(false);
@@ -860,7 +868,7 @@ export function AskView() {
       question={s.question}
       status={s.status}
       outcome={s.outcome}
-      error={s.error}
+      errorCode={s.errorCode}
       mode={s.mode}
       createdAt={s.createdAt}
       active={s.id === activeId}

@@ -26,7 +26,7 @@ from app.domain.errors import ProviderError
 from app.domain.limits import MAX_TOOL_ROUNDS, QUICK_BUDGET_LIMITS, WIND_DOWN_SECONDS
 from app.domain.models import RunMode
 from app.domain.providers import AgentRole, ModelProfile, ProviderId, ProviderProfile
-from tests.test_tool_loop import QUERY, AlwaysToolsGateway, ToolCallingGateway, _publish_orders
+from tests.test_tool_loop import AlwaysToolsGateway, ToolCallingGateway, _publish_orders
 
 B = "/api/v1/workspaces/ws1"
 
@@ -132,6 +132,19 @@ class TestRateLimitRetry(unittest.TestCase):
         self.assertIsNone(response)
         self.assertIsInstance(error, ProviderError)
         self.assertEqual((gateway.calls, len(waits)), (3, 2))
+
+    def test_models_of_one_failing_provider_are_tried_at_once_and_the_last_time_after_a_pause(self) -> None:
+        gateway = _FlakyGateway(failures=1, retry_after=None)
+        _, waits, error = self._step(gateway, fallback=True)
+        self.assertEqual((error, gateway.calls, waits), (None, 2, []))
+        gateway = _FlakyGateway(failures=2, retry_after="7")
+        response, waits, error = self._step(gateway, fallback=True)
+        self.assertIsNone(error)
+        self.assertEqual((response.text, gateway.calls, waits), ("ok", 3, [7.0]))  # type: ignore[union-attr]
+        gateway = _FlakyGateway(failures=2, retry_after="7")
+        _, waits, error = self._step(gateway, fallback=True, seconds_left=5)
+        self.assertIsInstance(error, ProviderError)
+        self.assertEqual((gateway.calls, waits), (2, []))
 
     def test_no_wait_or_retry_runs_past_the_step_deadline(self) -> None:
         gateway = _FlakyGateway(failures=99, retry_after="7")
@@ -316,20 +329,30 @@ class _FailsAfterQueryingGateway(ToolCallingGateway):
 
 
 class TestPartialWorkIsKept(unittest.TestCase):
-    def test_a_step_interrupted_after_querying_keeps_its_evidence(self) -> None:
+    def _stop_after_querying(self, mode: RunMode):
         with tempfile.TemporaryDirectory() as td:
             c = _container(td, _FailsAfterQueryingGateway())
             seen: list[dict] = []
+            events: list = []
             answer = InvestigationOrchestrator(c).execute_local(
-                run_id="run_partial", workspace_id="ws1", question="q", mode=RunMode.QUICK,
-                snapshot_id="snap1", snapshot=_publish_orders(c), on_evidence=seen.append,
+                run_id="run_partial", workspace_id="ws1", question="q", mode=mode,
+                snapshot_id="snap1", snapshot=_publish_orders(c), on_evidence=seen.append, emit_event=events.append,
             )
             self.assertTrue(seen, "the query that ran before the failure produced no evidence")
-            self.assertTrue(
-                any("stopped before it could write a conclusion" in limitation for limitation in answer.limitations), answer.limitations
-            )
-            self.assertNotEqual(answer.outcome, "success")
-            self.assertEqual(QUERY["purpose"], "Total amount by region")
+            return answer, events[-1].payload
+
+    def test_a_step_interrupted_after_querying_keeps_its_evidence(self) -> None:
+        answer, finished = self._stop_after_querying(RunMode.DEEP)
+        self.assertTrue(
+            any("stopped before it could write a conclusion" in limitation for limitation in answer.limitations), answer.limitations
+        )
+        self.assertEqual(finished["status"], "completed")
+        self.assertNotEqual(answer.outcome, "success")
+
+    def test_a_quick_question_without_a_written_answer_has_failed(self) -> None:
+        answer, finished = self._stop_after_querying(RunMode.QUICK)
+        self.assertEqual((finished["status"], finished["error_code"]), ("failed", "request_rejected"))
+        self.assertEqual((answer.summary_markdown, answer.claims, answer.charts), ("", (), ()))
 
 
 if __name__ == "__main__":

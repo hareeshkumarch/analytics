@@ -1,6 +1,9 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from email.utils import parsedate_to_datetime
 import json
 import logging
+import time
 from typing import Any, Callable, Generator
 
 import httpx
@@ -27,30 +30,154 @@ def parse_retry_after(value: str | None) -> float | None:
         return None
 
 
+_OUT_OF_CREDIT = frozenset(
+    {
+        "billing_error",
+        "enforced_spend_limit_reached",
+        "insufficient_quota",
+        "credit_balance_exhausted",
+        "api_key_spend_limit_exceeded",
+        "project_spend_limit_exceeded",
+        "exceeded_current_quota_error",
+    }
+)
+_KEY_REFUSED = frozenset({"API_KEY_INVALID"})
+_MODEL_REFUSED = frozenset({"model_not_found", "model_permission_blocked_org", "model_permission_blocked_project"})
+
+
+def _reported_codes(body: Any) -> list[str]:
+    error = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(error, dict):
+        return []
+    details = error.get("details")
+    sources = [error, *(details if isinstance(details, list) else [details])]
+    named = [source.get(name) for source in sources if isinstance(source, dict) for name in ("code", "type", "status", "reason", "error_code")]
+    return [value for value in named if isinstance(value, str) and value.isidentifier()]
+
+
+def _account_error(provider_name: str, codes: list[str], status_code: int | None = None) -> ProviderError | None:
+    told = f" (HTTP {status_code})" if status_code else ""
+    if status_code == 402 or not _OUT_OF_CREDIT.isdisjoint(codes):
+        error = ProviderError(
+            f"The {provider_name} account has no credit left or reached its spending limit{told}",
+            code="provider_out_of_credit",
+            retryable=False,
+            remediation="Add credit or raise the limit with the provider, or choose another provider in Settings.",
+        )
+    elif not _KEY_REFUSED.isdisjoint(codes) or (status_code in (401, 403) and _MODEL_REFUSED.isdisjoint(codes)):
+        error = ProviderError(
+            f"{provider_name} refused the API key{told}",
+            code="provider_auth_error",
+            retryable=False,
+            remediation="Verify provider API key in Settings.",
+        )
+    else:
+        return None
+    error.whole_account = status_code != 403
+    return error
+
+
 def classify_http_error(
     status_code: int, body_text: str, provider_name: str, retry_after: str | None = None
 ) -> ProviderError:
     logger.warning("%s returned HTTP %s: %s", provider_name, status_code, body_text[:LOG_EXCERPT_CHARS])
+    try:
+        codes = _reported_codes(json.loads(body_text))
+    except ValueError:
+        codes = []
+    account_error = _account_error(provider_name, codes, status_code)
+    if account_error is not None:
+        return account_error
     if status_code == 429 or status_code >= 500:
         error = ProviderError(
-            f"{provider_name} is temporarily unavailable (HTTP {status_code})",
+            f"{provider_name} is getting too many requests right now (HTTP 429)"
+            if status_code == 429
+            else f"{provider_name} is temporarily unavailable (HTTP {status_code})",
             code="provider_transient_error",
             retryable=True,
         )
         error.retry_after = parse_retry_after(retry_after)
         return error
-    if status_code in (401, 403):
+    if status_code == 413 or "context_length_exceeded" in codes:
         return ProviderError(
-            f"{provider_name} authentication failed ({status_code})",
-            code="provider_auth_error",
+            f"The question and the data read for it are too long for the {provider_name} model (HTTP {status_code})",
+            code="context_too_long",
             retryable=False,
-            remediation="Verify provider API key in Settings.",
         )
     return ProviderError(
-        f"{provider_name} rejected the request (HTTP {status_code})",
+        f"{provider_name} rejected the request ({', '.join([f'HTTP {status_code}', *codes[:1]])})",
         code="provider_invalid_request",
         retryable=False,
     )
+
+
+@contextmanager
+def _reaching(provider_name: str, timeout_seconds: float) -> Iterator[None]:
+    try:
+        yield
+    except httpx.TimeoutException as exc:
+        raise ProviderError(
+            f"{provider_name} did not answer within {timeout_seconds:g} seconds", code="provider_timeout", retryable=True
+        ) from exc
+    except httpx.RequestError as exc:
+        logger.warning("The connection to %s failed: %s", provider_name, exc)
+        raise ProviderError(f"The connection to {provider_name} failed", code="provider_unreachable", retryable=True) from exc
+
+
+class _PatientStream(httpx.SyncByteStream):
+    """Ends a reply that keeps the line busy without getting anywhere: httpx limits each read, never the whole reply."""
+
+    def __init__(self, stream: httpx.SyncByteStream, seconds: float) -> None:
+        self._stream = stream
+        self._seconds = seconds
+        self.made_progress()
+
+    def made_progress(self) -> None:
+        self._until = time.monotonic() + self._seconds
+
+    def __iter__(self) -> Iterator[bytes]:
+        for chunk in self._stream:
+            if time.monotonic() > self._until:
+                raise httpx.ReadTimeout("The reply made no progress in time")
+            yield chunk
+
+    def close(self) -> None:
+        self._stream.close()
+
+
+@contextmanager
+def _posted(
+    url: str,
+    body: dict[str, Any],
+    headers: dict[str, str],
+    timeout_seconds: float,
+    transport: httpx.BaseTransport | None,
+    provider_name: str,
+) -> Iterator[tuple[httpx.Response, _PatientStream]]:
+    with (
+        _reaching(provider_name, timeout_seconds),
+        httpx.Client(timeout=timeout_seconds, transport=transport) as client,
+        client.stream("POST", url, json=body, headers=headers) as response,
+    ):
+        assert isinstance(response.stream, httpx.SyncByteStream)
+        response.stream = stream = _PatientStream(response.stream, timeout_seconds)
+        if response.status_code >= 400:
+            response.read()
+            raise classify_http_error(response.status_code, response.text, provider_name, response.headers.get("retry-after"))
+        yield response, stream
+
+
+def post_json(
+    url: str,
+    body: dict[str, Any],
+    headers: dict[str, str],
+    timeout_seconds: float,
+    transport: httpx.BaseTransport | None,
+    provider_name: str,
+) -> dict[str, Any]:
+    with _posted(url, body, headers, timeout_seconds, transport, provider_name) as (response, _):
+        response.read()
+    return read_json_body(response, provider_name)
 
 
 _FAILED_STATUSES = frozenset({"failed", "cancelled", "canceled", "expired"})
@@ -69,7 +196,9 @@ def read_json_body(response: httpx.Response, provider_name: str) -> dict[str, An
         raise ProviderError(f"{provider_name} returned an unexpected response shape", code="provider_malformed_response", retryable=True)
     if data.get("error") or data.get("type") == "error":
         logger.warning("%s returned an error inside a successful response: %s", provider_name, json.dumps(data)[:LOG_EXCERPT_CHARS])
-        raise ProviderError(f"{provider_name} reported an error", code="provider_error_body", retryable=True)
+        raise _account_error(provider_name, _reported_codes(data)) or ProviderError(
+            f"{provider_name} reported an error", code="provider_error_body", retryable=True
+        )
     status = str(data.get("status") or "").lower()
     if status in _FAILED_STATUSES:
         raise ProviderError(f"{provider_name} reported the request as {status}", code="provider_failed_response", retryable=True)
@@ -141,36 +270,35 @@ def stream_sse_text(
     url: str,
     body: dict[str, Any],
     headers: dict[str, str],
-    timeout_seconds: int,
+    timeout_seconds: float,
     transport: httpx.BaseTransport | None,
     provider_name: str,
     read_event: Callable[[dict[str, Any], StreamState], str | None],
 ) -> Generator[str, None, StreamState]:
     state: StreamState = {"input_tokens": 0, "output_tokens": 0, "finish_reason": ""}
     parts: list[str] = []
-    with httpx.Client(timeout=timeout_seconds, transport=transport) as client:
-        with client.stream("POST", url, json=body, headers={**headers, "Accept": "text/event-stream"}) as response:
-            if response.status_code >= 400:
-                response.read()
-                raise classify_http_error(response.status_code, response.text, provider_name, response.headers.get("retry-after"))
-            if "text/event-stream" not in response.headers.get("content-type", ""):
-                raise ProviderError(
-                    f"{provider_name} answered without streaming", code=STREAM_UNSUPPORTED, retryable=False
-                )
-            for event in iter_sse_data(response):
-                if event is STREAM_DONE:
-                    state["finish_reason"] = state["finish_reason"] or "stop"
-                    continue
-                piece = read_event(event, state)
-                if piece:
-                    parts.append(piece)
-                    yield piece
+    accepts = {**headers, "Accept": "text/event-stream"}
+    with _posted(url, body, accepts, timeout_seconds, transport, provider_name) as (response, stream):
+        if "text/event-stream" not in response.headers.get("content-type", ""):
+            raise ProviderError(f"{provider_name} answered without streaming", code=STREAM_UNSUPPORTED, retryable=False)
+        for event in iter_sse_data(response):
+            if event is STREAM_DONE:
+                state["finish_reason"] = state["finish_reason"] or "stop"
+                continue
+            piece = read_event(event, state)
+            if piece:
+                parts.append(piece)
+                yield piece
+            if event.get("type") != "ping":
+                stream.made_progress()
     # A stream can end three ways: finished, cut off at the token limit, or failed part-way.
     # Only the first is an answer; the text streamed so far must not be passed on as complete.
     usage = (int(state["input_tokens"]), int(state["output_tokens"]))
     if state.get("error") or not state["finish_reason"]:
         logger.warning("%s stream failed part-way: %s", provider_name, str(state.get("error") or "no end of reply")[:LOG_EXCERPT_CHARS])
-        error = ProviderError(f"{provider_name} failed while streaming the reply", code="provider_stream_error", retryable=True)
+        error = _account_error(provider_name, _reported_codes(state)) or ProviderError(
+            f"{provider_name} failed while streaming the reply", code="provider_stream_error", retryable=True
+        )
         error.billed_tokens = usage if any(usage) else None
         raise error
     raise_if_truncated(str(state["finish_reason"]), provider_name, usage=usage)
@@ -238,7 +366,7 @@ def read_responses_event(event: dict[str, Any], state: StreamState) -> str | Non
         elif kind == "response.failed":
             state["error"] = response.get("error") or "response failed"
     elif kind == "error":
-        state["error"] = event.get("message") or event.get("error") or "stream error"
+        state["error"] = event.get("error") or event
     return None
 
 

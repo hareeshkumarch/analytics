@@ -173,8 +173,8 @@ class TestDirectAnswers(unittest.TestCase):
                 snapshot=_publish_orders(c), emit_event=events.append,
             )
         finished = [e.payload for e in events if e.type.value == "run.finished"][-1]
-        self.assertEqual(finished["status"], "failed")
-        self.assertIn("declined to answer", finished["error"])
+        self.assertEqual((finished["status"], finished["error_code"]), ("failed", "model_refused"))
+        self.assertEqual(finished["error"], "gpt-6.1-sol declined to answer this request")
 
     def test_a_quick_run_planned_by_an_earlier_version_still_finishes(self) -> None:
         _, _, _, saved = self._run("Total sales")
