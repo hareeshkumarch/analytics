@@ -298,6 +298,18 @@ class DashboardVersionRow(Base):
     saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class DashboardEditRow(Base):
+    __tablename__ = "dashboard_edits"
+    dashboard_id: Mapped[str] = mapped_column(ForeignKey("dashboards.dashboard_id"), primary_key=True)
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    summary: Mapped[str] = mapped_column(String(200), nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    forward_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    backward_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    undone: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
 class PinRow(Base):
     __tablename__ = "pins"
     __table_args__ = (

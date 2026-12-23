@@ -52,7 +52,8 @@ from app.domain.limits import (
 from app.domain.providers import ProviderId
 
 from app.api.bounded_store import BoundedRunStore
-from app.api.card_service import CardService
+from app.api.card_service import CardService, CardWarmer
+from app.api.dashboard_changes import PgChangeListener
 from app.api.context import ApiContext, persistence_error
 from app.api import run_service
 from app.api.support import (
@@ -343,6 +344,12 @@ def create_app(
     ctx = ApiContext(app)
     app.state.api_context = ctx
     ctx.cards = CardService(ctx)
+    ctx.card_warmer = CardWarmer(ctx.cards, pins.CARDS_AT_ONCE, ctx.dashboard_changes.notify)
+    if app.state.database_dialect == "postgresql":
+        conninfo = sf.kw["bind"].url.set(drivername="postgresql").render_as_string(hide_password=False)
+        listener = PgChangeListener(conninfo, ctx.dashboard_changes)
+        app.state.startup_hooks.append(listener.start)
+        app.state.shutdown_hooks.append(listener.stop)
     run_service.register(ctx)
     for area in (system, connectors, snapshots, settings, runs, dashboards, pins, cards, exports, usage):
         app.include_router(area.register(ctx))

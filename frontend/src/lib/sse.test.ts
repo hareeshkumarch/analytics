@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { subscribeRunEvents, type SseEnvelope } from "@/lib/sse";
+import { subscribeDashboardChanges, subscribeRunEvents, type SseEnvelope } from "@/lib/sse";
 
 class FakeEventSource {
   static CLOSED = 2;
@@ -7,6 +7,7 @@ class FakeEventSource {
   readyState = 1;
   closed = false;
   onerror: (() => void) | null = null;
+  onopen: (() => void) | null = null;
   listeners = new Map<string, (e: { data: string }) => void>();
   constructor(public url: string) {
     FakeEventSource.last = this;
@@ -57,6 +58,38 @@ describe("subscribeRunEvents", () => {
     expect(handlers.onDisconnected).not.toHaveBeenCalled();
     es.onerror?.();
     expect(handlers.onDisconnected).toHaveBeenCalledTimes(1);
+    expect(es.closed).toBe(true);
+    close();
+  });
+});
+
+describe("subscribeDashboardChanges", () => {
+  function follow() {
+    vi.stubGlobal("EventSource", FakeEventSource);
+    vi.stubGlobal("window", { location: { href: "http://app.test/dashboard" } });
+    const handlers = { onPins: vi.fn(), onDashboard: vi.fn(), onGone: vi.fn(), onLive: vi.fn() };
+    const close = subscribeDashboardChanges("/api/v1/workspaces/ws/dashboards/dash_1/events", handlers);
+    return { handlers, close, es: FakeEventSource.last };
+  }
+
+  it("passes on which cards changed, and asks for a full reload when a frame can't be read", () => {
+    const { handlers, es } = follow();
+    expect(es.url).toBe("http://app.test/api/v1/workspaces/ws/dashboards/dash_1/events");
+    es.listeners.get("pins")?.({ data: JSON.stringify({ changed: ["pin_a"], removed: ["pin_b"] }) });
+    es.listeners.get("pins")?.({ data: "{broken" });
+    expect(handlers.onPins).toHaveBeenCalledWith({ changed: ["pin_a"], removed: ["pin_b"] });
+    expect(handlers.onDashboard).toHaveBeenCalledTimes(1);
+  });
+
+  it("is live while open and stops for good once the dashboard is gone", () => {
+    const { handlers, es, close } = follow();
+    es.onopen?.();
+    es.onerror?.();
+    es.listeners.get("dashboard")?.({ data: "{}" });
+    es.listeners.get("gone")?.({ data: "{}" });
+    expect(handlers.onLive.mock.calls).toEqual([[true], [false], [false]]);
+    expect(handlers.onDashboard).toHaveBeenCalledTimes(1);
+    expect(handlers.onGone).toHaveBeenCalledTimes(1);
     expect(es.closed).toBe(true);
     close();
   });

@@ -262,6 +262,41 @@ export interface paths {
         patch: operations["update_dashboard_api_v1_workspaces__workspace_id__dashboards__dashboard_id__patch"];
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Document */
+        get: operations["get_document_api_v1_workspaces__workspace_id__dashboards__dashboard_id__document_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit Document */
+        patch: operations["edit_document_api_v1_workspaces__workspace_id__dashboards__dashboard_id__document_patch"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Follow Dashboard */
+        get: operations["follow_dashboard_api_v1_workspaces__workspace_id__dashboards__dashboard_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/layout": {
         parameters: {
             query?: never;
@@ -273,6 +308,40 @@ export interface paths {
         /** Save Layout */
         put: operations["save_layout_api_v1_workspaces__workspace_id__dashboards__dashboard_id__layout_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/redo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Redo */
+        post: operations["redo_api_v1_workspaces__workspace_id__dashboards__dashboard_id__redo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo */
+        post: operations["undo_api_v1_workspaces__workspace_id__dashboards__dashboard_id__undo_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1187,6 +1256,18 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** CardLookOut */
+        CardLookOut: {
+            /**
+             * Chart
+             * @enum {string}
+             */
+            chart: "auto" | "bar" | "line" | "area";
+            /** Title */
+            title: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** CardOut */
         CardOut: {
             /** Card Id */
@@ -1256,7 +1337,7 @@ export interface components {
              * Trigger
              * @enum {string}
              */
-            trigger: "pin" | "manual" | "schedule" | "new_data" | "edit" | "preview";
+            trigger: "pin" | "manual" | "schedule" | "new_data" | "edit" | "preview" | "open";
             /**
              * Unfiltered
              * @default []
@@ -1521,6 +1602,46 @@ export interface components {
              */
             kind: "dashboard_card";
         };
+        /** DashboardDocumentOut */
+        DashboardDocumentOut: {
+            /** Cards */
+            cards: {
+                [key: string]: components["schemas"]["CardLookOut"];
+            };
+            /** Description */
+            description: string;
+            layout: components["schemas"]["LayoutOut"] | null;
+            /** Name */
+            name: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DashboardDocumentStateOut */
+        DashboardDocumentStateOut: {
+            /** Dashboard Id */
+            dashboard_id: string;
+            document: components["schemas"]["DashboardDocumentOut"];
+            redo: components["schemas"]["DashboardEditOut"] | null;
+            undo: components["schemas"]["DashboardEditOut"] | null;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DashboardEditOut */
+        DashboardEditOut: {
+            /** Made At */
+            made_at: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "person" | "assistant" | "layout" | "restore";
+            /** Summary */
+            summary: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** DashboardFromAnswerRequest */
         DashboardFromAnswerRequest: {
             /** Cards */
@@ -1613,6 +1734,18 @@ export interface components {
             text: string;
         } & {
             [key: string]: unknown;
+        };
+        /** EditDashboardRequest */
+        EditDashboardRequest: {
+            /** Operations */
+            operations: components["schemas"]["PatchOperationIn"][];
+            /**
+             * Summary
+             * @default
+             */
+            summary?: string;
+            /** Version */
+            version: number;
         };
         /** ExecuteCardRequest */
         ExecuteCardRequest: {
@@ -1932,6 +2065,20 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** PatchOperationIn */
+        PatchOperationIn: {
+            /** From */
+            from?: string | null;
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "add" | "remove" | "replace" | "move" | "copy" | "test";
+            /** Path */
+            path: string;
+            /** Value */
+            value?: unknown;
+        };
         /** PinAlertOut */
         PinAlertOut: {
             /**
@@ -1972,6 +2119,17 @@ export interface components {
              */
             auto_refresh?: boolean;
             card?: components["schemas"]["CardOut"] | null;
+            /**
+             * Card Building
+             * @default false
+             */
+            card_building?: boolean;
+            /**
+             * Chart
+             * @default auto
+             * @enum {string}
+             */
+            chart?: "auto" | "bar" | "line" | "area";
             /** Created At */
             created_at: string;
             /** Dashboard Id */
@@ -2353,6 +2511,11 @@ export interface components {
             version: number;
         } & {
             [key: string]: unknown;
+        };
+        /** StepDashboardRequest */
+        StepDashboardRequest: {
+            /** Version */
+            version: number;
         };
         /** TableDetailOut */
         TableDetailOut: {
@@ -3200,6 +3363,106 @@ export interface operations {
             };
         };
     };
+    get_document_api_v1_workspaces__workspace_id__dashboards__dashboard_id__document_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardDocumentStateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_document_api_v1_workspaces__workspace_id__dashboards__dashboard_id__document_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditDashboardRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardDocumentStateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    follow_dashboard_api_v1_workspaces__workspace_id__dashboards__dashboard_id__events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     save_layout_api_v1_workspaces__workspace_id__dashboards__dashboard_id__layout_put: {
         parameters: {
             query?: never;
@@ -3223,6 +3486,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DashboardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    redo_api_v1_workspaces__workspace_id__dashboards__dashboard_id__redo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepDashboardRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardDocumentStateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_api_v1_workspaces__workspace_id__dashboards__dashboard_id__undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepDashboardRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardDocumentStateOut"];
                 };
             };
             /** @description Validation Error */
@@ -3381,6 +3716,8 @@ export interface operations {
                 dashboard_id?: string | null;
                 /** @description Only the cards on this tab. The others aren't loaded or run. */
                 tab_id?: string | null;
+                /** @description Only these cards of the dashboard, such as those its event stream said changed. */
+                pin_ids?: string[] | null;
             };
             header?: never;
             path: {

@@ -5,7 +5,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiFetch, errorMessage } from "@/lib/api/client";
-import { DEFAULT_DASHBOARD, dashboardHref, dashboardPath, useDashboard, useDashboardPins, useDashboards, useReloadDashboards } from "@/lib/api/dashboards";
+import {
+  DEFAULT_DASHBOARD,
+  dashboardHref,
+  dashboardPath,
+  useDashboard,
+  useDashboardChanges,
+  useDashboardEdits,
+  useDashboardPins,
+  useDashboards,
+  useReloadDashboards,
+} from "@/lib/api/dashboards";
 import type { DashboardSummaryOut, PinOut, PinRefreshBatchOut, PinRefreshOut, RefreshPinsRequest, UpdateDashboardRequest } from "@/lib/api/types";
 import { toast } from "@/lib/toast";
 import { anyText, useUrlState } from "@/lib/url";
@@ -110,10 +120,13 @@ export function DashboardView({ dashboardId = DEFAULT_DASHBOARD }: { dashboardId
   const savedTabs = dashboard?.layout?.tabs ?? [];
   const savedTab = savedTabs.find((tab) => tab.tab_id === tabParam) ?? savedTabs[0];
 
+  const live = useDashboardChanges(dashboardId);
+  const edits = useDashboardEdits(dashboardId);
+  const [stepping, setStepping] = useState(false);
   const pinsQuery = useDashboardPins(dashboardId, savedTabs.length > 1 && !draft ? savedTab.tab_id : null, {
     enabled: !dashboardQuery.isPending,
-    // Poll only while a re-run is in flight, so its answer appears when it finishes.
-    refetchInterval: (data) => ((data?.pins ?? []).some(isUpdating) ? 5000 : false),
+    // Changes are pushed while the stream is open; without it, poll only while a card is being worked out.
+    refetchInterval: (data) => (!live && (data?.pins ?? []).some((pin) => pin.card_building || isUpdating(pin)) ? 5000 : false),
   });
 
   const [sortParam, setSort] = useUrlState<Sort>("sort", "auto", isSort);
@@ -227,6 +240,38 @@ export function DashboardView({ dashboardId = DEFAULT_DASHBOARD }: { dashboardId
     }
   }
 
+  async function step(way: "undo" | "redo") {
+    const told = edits.state?.[way];
+    if (!told || stepping) return;
+    setStepping(true);
+    setActionError(null);
+    try {
+      await (way === "undo" ? edits.undo() : edits.redo());
+      toast(`${way === "undo" ? "Undid" : "Redid"}: ${told.summary}.`);
+    } catch (err) {
+      setActionError(errorMessage(err, `Couldn't ${way} the last change.`));
+    } finally {
+      setStepping(false);
+    }
+  }
+
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  useEffect(() => {
+    if (draft) return;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      const key = event.key.toLowerCase();
+      const way = key === "z" ? (event.shiftKey ? "redo" : "undo") : key === "y" ? "redo" : null;
+      if (!way) return;
+      event.preventDefault();
+      void stepRef.current(way);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [draft]);
+
   function startEditing() {
     if (!dashboard) return;
     setActionError(null);
@@ -275,6 +320,30 @@ export function DashboardView({ dashboardId = DEFAULT_DASHBOARD }: { dashboardId
                 triggerText="Dashboards"
                 actions={dashboards.map((d) => ({ label: d.name, checked: d.dashboard_id === dashboard?.dashboard_id, onSelect: () => goTo(d) }))}
               />
+            )}
+            {edits.state && (edits.state.undo || edits.state.redo) && (
+              <span className="flex items-center gap-1">
+                <button
+                  type="button"
+                  className={btn.secondary}
+                  disabled={!edits.state.undo || stepping}
+                  aria-label={edits.state.undo ? `Undo: ${edits.state.undo.summary}` : "Nothing to undo"}
+                  title={edits.state.undo ? `Undo: ${edits.state.undo.summary}` : undefined}
+                  onClick={() => void step("undo")}
+                >
+                  Undo
+                </button>
+                <button
+                  type="button"
+                  className={btn.secondary}
+                  disabled={!edits.state.redo || stepping}
+                  aria-label={edits.state.redo ? `Redo: ${edits.state.redo.summary}` : "Nothing to redo"}
+                  title={edits.state.redo ? `Redo: ${edits.state.redo.summary}` : undefined}
+                  onClick={() => void step("redo")}
+                >
+                  Redo
+                </button>
+              </span>
             )}
             {dashboard && hasCards && (
               <button ref={editButton} type="button" className={btn.secondary} disabled={!pinsQuery.isSuccess || width === 0} onClick={startEditing}>
