@@ -75,3 +75,4 @@ export type TaskRecordListOut = Schemas["TaskRecordListOut"];
 export type TaskRecordOut = Schemas["TaskRecordOut"];
 export type OpsSwitchOut = Schemas["OpsSwitchOut"];
 export type SetOpsSwitchRequest = Schemas["SetOpsSwitchRequest"];
+export type SignInStatusOut = Schemas["SignInStatusOut"];

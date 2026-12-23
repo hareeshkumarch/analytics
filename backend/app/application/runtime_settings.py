@@ -7,12 +7,17 @@ class ExecutionMode(str, Enum):
     CELERY = "celery"
 
 
+class SignIn(str, Enum):
+    OFF = "off"
+    REQUIRED = "required"
+
+
 class AgentRuntime(str, Enum):
     DEEP_AGENTS = "deepagents"
     LEGACY = "legacy"
 
 
-def _choice(name: str, kind: type[ExecutionMode] | type[AgentRuntime], default: str) -> str:
+def _choice(name: str, kind: type[ExecutionMode] | type[AgentRuntime] | type[SignIn], default: str) -> str:
     raw = os.environ.get(name, default).strip().lower() or default
     allowed = [member.value for member in kind]
     if raw not in allowed:
@@ -35,3 +40,7 @@ def agent_runtime() -> AgentRuntime:
 def follow_up_suggestions() -> bool:
     """Whether the check of an answer also suggests next questions. On unless FOLLOW_UP_SUGGESTIONS=0."""
     return os.environ.get("FOLLOW_UP_SUGGESTIONS", "1").strip().lower() not in ("0", "false", "off", "no")
+
+
+def sign_in_required() -> bool:
+    return SignIn(_choice("SIGN_IN", SignIn, SignIn.OFF.value)) == SignIn.REQUIRED

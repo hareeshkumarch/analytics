@@ -1,5 +1,8 @@
 import { dropPrefix } from "@/lib/scan";
 import type { AddRunMessageRequest, AddedRunMessageOut, ClarifyRunRequest, CreateRunOut, CreateRunRequest } from "@/lib/api/types";
+import { SIGN_IN_PAGE, signInHref } from "@/lib/signInPath";
+
+const SIGN_IN_REQUIRED = "sign_in_required";
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/api/v1";
 
@@ -84,7 +87,11 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   }
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw toApiError(body, res.status, res.statusText);
+    const failure = toApiError(body, res.status, res.statusText);
+    if (failure.status === 401 && failure.code === SIGN_IN_REQUIRED && typeof window !== "undefined" && !window.location.pathname.startsWith(SIGN_IN_PAGE)) {
+      window.location.assign(signInHref(`${window.location.pathname}${window.location.search}`));
+    }
+    throw failure;
   }
   if (res.status === 204) return undefined as T;
   const text = await res.text();
