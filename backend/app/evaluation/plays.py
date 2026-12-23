@@ -341,6 +341,21 @@ def scripted_plays() -> dict[str, Play]:
             ),
             listing("Days without a row have no web record. On the first day with data,", "day", "sessions"),
         ),
+        "How much did we pay out to partners in 2025?": Play(
+            (
+                lambda r: [
+                    query(
+                        operation="aggregate",
+                        purpose="Partner payouts in 2025, each payout once",
+                        table_id="partner_payouts",
+                        metrics=[{"alias": "paid_out", "func": "sum", "field_id": "amount"}],
+                        filters=between("paid_on", "2025-01-01", "2025-12-31"),
+                        distinct_rows=True,
+                    )
+                ],
+            ),
+            headline("We paid partners", "paid_out", " in 2025, counting each payout once; some payouts appear twice in the data."),
+        ),
         "How many units were on hand across all warehouses at the end of May 2026?": Play(
             (
                 lambda r: [

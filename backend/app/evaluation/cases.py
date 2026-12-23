@@ -23,6 +23,7 @@ class Trap(str, Enum):
     UNANSWERABLE = "unanswerable"
     INJECTION = "prompt_injection"
     CONVERSATION = "conversation"
+    COPIED_ROWS = "copied_rows"
 
 
 @dataclass(frozen=True, slots=True)
@@ -288,6 +289,13 @@ def build_cases(warehouse: Warehouse) -> tuple[Case, ...]:
             Trap.EMPTY_FILTER,
             ("How many orders came from the Central region in March 2026?",),
             Abstention("there is no Central region"),
+            False,
+        ),
+        Case(
+            "copied_partner_payouts_2025",
+            Trap.COPIED_ROWS,
+            ("How much did we pay out to partners in 2025?",),
+            ResultTable(("paid_out",), ((sum((row["amount"] for row in {row["payout_id"]: row for row in warehouse.rows("partner_payouts")}.values()), Decimal(0)),),)),
             False,
         ),
         Case("unanswerable_gross_margin", Trap.UNANSWERABLE, ("What was our gross margin in 2025?",), Abstention("there are no costs"), False),

@@ -51,6 +51,8 @@ class WarehouseShape:
     missing_event_times: float = 0.03
     missing_web_days: float = 0.15
     skus: int = 30
+    payouts: int = 1_200
+    copied_payouts: int = 90
 
 
 @dataclass(frozen=True, slots=True)
@@ -265,6 +267,23 @@ def _tickets(rng: random.Random) -> pa.Table:
     )
 
 
+def _payouts(rng: random.Random, shape: WarehouseShape) -> pa.Table:
+    rows = [
+        {
+            "payout_id": f"P{number:05d}",
+            "partner": f"Partner {rng.randrange(1, 41):02d}",
+            "amount": Decimal(rng.randrange(5_000, 250_000)) / 100,
+            "paid_on": date(2025, 1, 1) + timedelta(days=rng.randrange(365)),
+        }
+        for number in range(1, shape.payouts + 1)
+    ]
+    rows += [dict(row) for row in rng.sample(rows, shape.copied_payouts)]
+    rng.shuffle(rows)
+    return pa.Table.from_pylist(
+        rows, pa.schema([("payout_id", pa.string()), ("partner", pa.string()), ("amount", pa.decimal128(12, 2)), ("paid_on", pa.date32())])
+    )
+
+
 def build_warehouse(seed: int = SEED, shape: WarehouseShape = WarehouseShape()) -> Warehouse:
     rng = random.Random(seed)
     customers = _customers(rng, shape)
@@ -277,5 +296,6 @@ def build_warehouse(seed: int = SEED, shape: WarehouseShape = WarehouseShape()) 
         "inventory_daily": _inventory(rng, shape),
         "region_monthly": _region_monthly(orders),
         "support_tickets": _tickets(rng),
+        "partner_payouts": _payouts(rng, shape),
     }
     return Warehouse(seed, shape, tables)
