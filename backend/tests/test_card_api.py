@@ -60,6 +60,9 @@ class CardApiCase(unittest.TestCase):
         return self.pin(published, "What are net sales?", [TOTAL, BY_REGION], "Net sales are **{0:net_sales|0|,.0f}** {0} {1}.", **changes)
 
     def listed(self, pin: dict[str, Any]) -> dict[str, Any]:
+        first = next(p for p in self.client.get(f"{B}/pins").json()["pins"] if p["pin_id"] == pin["pin_id"])
+        if not first["card_building"]:
+            return first
         return next(p for p in self.client.get(f"{B}/pins").json()["pins"] if p["pin_id"] == pin["pin_id"])
 
     def refresh(self, pin: dict[str, Any], **body: Any) -> Any:

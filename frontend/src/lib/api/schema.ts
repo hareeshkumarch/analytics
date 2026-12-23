@@ -1151,7 +1151,7 @@ export interface components {
              * Trigger
              * @enum {string}
              */
-            trigger: "pin" | "manual" | "schedule" | "new_data" | "edit" | "preview";
+            trigger: "pin" | "manual" | "schedule" | "new_data" | "edit" | "preview" | "open";
             /**
              * Unfiltered
              * @default []
@@ -1827,6 +1827,11 @@ export interface components {
              */
             auto_refresh?: boolean;
             card?: components["schemas"]["CardOut"] | null;
+            /**
+             * Card Building
+             * @default false
+             */
+            card_building?: boolean;
             /** Created At */
             created_at: string;
             /** Dashboard Id */

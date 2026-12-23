@@ -747,7 +747,8 @@
               "schedule",
               "new_data",
               "edit",
-              "preview"
+              "preview",
+              "open"
             ],
             "title": "Trigger",
             "type": "string"
@@ -2688,6 +2689,11 @@
                 "type": "null"
               }
             ]
+          },
+          "card_building": {
+            "default": false,
+            "title": "Card Building",
+            "type": "boolean"
           },
           "created_at": {
             "title": "Created At",

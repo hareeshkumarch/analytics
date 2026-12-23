@@ -48,7 +48,8 @@ class DashboardApiCase(CardApiCase):
     def pins_on(self, dashboard: dict[str, Any], **params: str) -> list[dict[str, Any]]:
         res = self.client.get(f"{B}/pins", params={"dashboard_id": dashboard["dashboard_id"], **params})
         self.assertEqual(res.status_code, 200, res.text)
-        return res.json()["pins"]
+        pins: list[dict[str, Any]] = res.json()["pins"]
+        return self.pins_on(dashboard, **params) if any(pin["card_building"] for pin in pins) else pins
 
     def count(self, row_type: type) -> int:
         with self.app.state.repo_dashboards._sf() as db:

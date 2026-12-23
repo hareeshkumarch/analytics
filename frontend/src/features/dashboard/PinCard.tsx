@@ -13,7 +13,7 @@ import { ActionMenu } from "@/components/ActionMenu";
 import { AnswerCharts } from "@/components/AnswerCharts";
 import { DatasetSource } from "@/components/DatasetSource";
 import { EvidenceContext } from "@/components/SafeMarkdown";
-import { Badge, Notice, Spinner, btn, cardCls, cx, dangerConfirmBtnCls, figureCls, inputCls } from "@/components/ui";
+import { Badge, Notice, Skeleton, Spinner, btn, cardCls, cx, dangerConfirmBtnCls, figureCls, inputCls } from "@/components/ui";
 import { AlertForm } from "@/features/dashboard/AlertForm";
 import { CardTables, FigureButton, RerunFigures, RerunNotes } from "@/features/dashboard/CardFigures";
 import { CardKpi } from "@/features/dashboard/CardKpi";
@@ -163,7 +163,7 @@ export function PinCard({
   }
 
   const run = pin.shown_run ?? undefined;
-  const updating = isUpdating(pin);
+  const updating = isUpdating(pin) || pin.card_building;
   const latestFailed = pin.latest_run_status === "failed";
   const snap = pin.snapshot ?? undefined;
   const newer = pin.newer_version ?? null;
@@ -345,6 +345,13 @@ export function PinCard({
             )}
           </div>
         )
+      )}
+      {pin.card_building && !rerunFigures && charts.length === 0 && (
+        <div role="status" className="space-y-2">
+          <span className="sr-only">Working out this card&rsquo;s figures…</span>
+          <Skeleton className="h-9 w-32" />
+          <Skeleton className="h-4 w-3/4" />
+        </div>
       )}
       <EvidenceContext.Provider value={chartSource ? (evidenceId) => openFrom(chartSource)(evidenceId, null) : null}>
         <AnswerCharts charts={charts} small contextTitle={pin.title} />

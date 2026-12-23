@@ -113,7 +113,7 @@ export function DashboardView({ dashboardId = DEFAULT_DASHBOARD }: { dashboardId
   const pinsQuery = useDashboardPins(dashboardId, savedTabs.length > 1 && !draft ? savedTab.tab_id : null, {
     enabled: !dashboardQuery.isPending,
     // Poll only while a re-run is in flight, so its answer appears when it finishes.
-    refetchInterval: (data) => ((data?.pins ?? []).some(isUpdating) ? 5000 : false),
+    refetchInterval: (data) => ((data?.pins ?? []).some((pin) => pin.card_building) ? 1000 : (data?.pins ?? []).some(isUpdating) ? 5000 : false),
   });
 
   const [sortParam, setSort] = useUrlState<Sort>("sort", "auto", isSort);

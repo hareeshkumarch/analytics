@@ -126,8 +126,10 @@ class TestDashboardFromChat(unittest.TestCase):
         kept = [{"part": c["part"], "title": c["title"]} for c in proposed["cards"]]
         made = self.client.post(f"{B}/dashboards", json={"name": "Weekly sales", "from_answer": {"run_id": run_id, "cards": kept}})
         self.assertEqual(made.status_code, 201, made.text)
+        opened = self.client.get(f"{B}/pins", params={"dashboard_id": made.json()["dashboard_id"]}).json()["pins"]
+        self.assertEqual([(p["card"], p["card_building"]) for p in opened], [(None, True), (None, True)])
         pins = self.client.get(f"{B}/pins", params={"dashboard_id": made.json()["dashboard_id"]}).json()["pins"]
-        self.assertEqual([(p["title"], p["part"]) for p in pins], [("Total sales", kept[0]["part"]), ("Sales by region", kept[1]["part"])])
+        self.assertEqual([(p["title"], p["part"], p["card_building"]) for p in pins], [("Total sales", kept[0]["part"], False), ("Sales by region", kept[1]["part"], False)])
         card = next(p for p in pins if p["title"] == "Total sales")["card"]
         self.assertTrue(card, pins)
         result = self.client.post(f"{B}/cards/{card['card_id']}/execute").json()

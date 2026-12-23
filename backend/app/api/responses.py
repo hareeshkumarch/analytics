@@ -291,7 +291,7 @@ class CardResultOut(ApiResponse):
     result_id: str | None = None
     card_id: str
     snapshot_id: str
-    trigger: Literal["pin", "manual", "schedule", "new_data", "edit", "preview"]
+    trigger: Literal["pin", "manual", "schedule", "new_data", "edit", "preview", "open"]
     executed_at: str
     duration_ms: int
     result_hash: str
@@ -355,6 +355,8 @@ class PinOut(ApiResponse):
     headline_value: float | None = None
     alert_triggered: bool | None = None
     card: CardOut | None = None
+    # The card is being worked out after the list was sent: built from its answer, or re-run because the calendar moved on.
+    card_building: bool = False
 
 
 class PinListOut(ApiResponse):

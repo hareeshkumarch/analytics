@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.schemas import (
@@ -20,7 +20,7 @@ from app.domain.dashboards import DEFAULT_DASHBOARD, pins_on_tab
 from app.domain.errors import DomainError, public_message
 from app.domain.models import RunMode, RunStatus
 
-from app.api.card_service import ShownAnswer, shown_answer
+from app.api.card_service import CardWarmer, ShownAnswer, shown_answer
 from app.api.context import ApiContext
 from app.api.responses import PinListOut, PinOut, PinRefreshBatchOut, PinRefreshOut
 from app.api.routes.cards import public_card
@@ -55,6 +55,7 @@ def register(ctx: ApiContext) -> APIRouter:
     _db_unavailable = ctx.db_unavailable
     _snapshot_record = ctx.snapshot_record
     _newest_approved_in_source = ctx.newest_approved_in_source
+    warmer = CardWarmer(ctx.cards, CARDS_AT_ONCE)
 
     def _alert_state(pin: dict[str, Any], shown: ShownAnswer, result: dict[str, Any] | None) -> dict[str, Any]:
         """The headline figure on display, and whether it crosses the pin's threshold."""
@@ -81,14 +82,29 @@ def register(ctx: ApiContext) -> APIRouter:
             return None
         return str(latest["status"])
 
-    def _describe_pins(workspace_id: str, pins: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _cards_later(workspace_id: str, answers: dict[str, ShownAnswer], later: BackgroundTasks) -> dict[str, dict[str, Any]]:
+        cards, unbuilt = ctx.cards.cached(workspace_id, answers)
+        behind = ctx.cards.behind_the_calendar(workspace_id, {pin_id: card for pin_id, card in cards.items() if pin_id not in unbuilt})
+        claimed = warmer.claim([*unbuilt, *behind])
+        if claimed:
+            builds = {pin_id: answers[pin_id] for pin_id in unbuilt if pin_id in claimed}
+            later.add_task(warmer.warm, workspace_id, builds, {pin_id: cards[pin_id] for pin_id in behind if pin_id in claimed})
+        return {pin_id: card for pin_id, card in cards.items() if pin_id not in unbuilt}
+
+    def _describe_pins(workspace_id: str, pins: list[dict[str, Any]], later: BackgroundTasks | None = None) -> list[dict[str, Any]]:
         """Add what a dashboard card shows: the answer and figures on display, their dataset, and whether newer data exists."""
         run_ids = {p["run_id"] for p in pins} | {p["latest_run_id"] for p in pins if p.get("latest_run_id")}
         runs = app.state.repo_runs.get_runs_by_ids(sorted(run_ids)) if run_ids else {}
         snapshots = app.state.repo_snapshots.list_snapshots(workspace_id) if pins else []
         by_id = {s["snapshot_id"]: s for s in snapshots}
         answers = {p["pin_id"]: shown_answer(p, runs.get(p["run_id"]), runs.get(p.get("latest_run_id") or "")) for p in pins}
-        cards = ctx.cards.cards_for(workspace_id, answers) if pins else {}
+        if not pins:
+            cards: dict[str, dict[str, Any]] = {}
+        elif later is None:
+            cards = ctx.cards.cards_for(workspace_id, answers)
+        else:
+            cards = _cards_later(workspace_id, answers, later)
+        working = warmer.working()
         described = []
         for pin in pins:
             latest = runs.get(pin.get("latest_run_id") or "")
@@ -107,6 +123,7 @@ def register(ctx: ApiContext) -> APIRouter:
                     "snapshot": snapshot,
                     "newer_version": newer_approved_version(snapshots, snapshot),
                     "card": public_card(card) if card else None,
+                    "card_building": pin["pin_id"] in working,
                     **_alert_state(pin, shown, result),
                 }
             )
@@ -125,12 +142,13 @@ def register(ctx: ApiContext) -> APIRouter:
     @router.get("/api/v1/workspaces/{workspace_id}/pins", response_model=PinListOut, response_model_exclude_unset=True)
     def list_pins(
         workspace_id: str,
+        later: BackgroundTasks,
         dashboard_id: str | None = Query(None, description="Only this dashboard's cards; `default` is the workspace's default one."),
         tab_id: str | None = Query(None, description="Only the cards on this tab. The others aren't loaded or run."),
     ) -> dict[str, Any]:
         try:
             if dashboard_id is None:
-                return {"pins": _describe_pins(workspace_id, app.state.repo_pins.list_pins(workspace_id))}
+                return {"pins": _describe_pins(workspace_id, app.state.repo_pins.list_pins(workspace_id), later)}
             dashboard = _dashboard(workspace_id, dashboard_id)
             pins = app.state.repo_pins.list_pins(workspace_id, dashboard["dashboard_id"])
             if tab_id is not None:
@@ -138,7 +156,7 @@ def register(ctx: ApiContext) -> APIRouter:
                 if on_tab is None:
                     raise HTTPException(status_code=404, detail="This tab is no longer on the dashboard")
                 pins = [pin for pin in pins if pin["pin_id"] in on_tab]
-            return {"pins": _describe_pins(workspace_id, pins)}
+            return {"pins": _describe_pins(workspace_id, pins, later)}
         except SQLAlchemyError as exc:
             logger.exception("Failed to query pins from DB")
             raise _db_unavailable("load pinned answers") from exc
