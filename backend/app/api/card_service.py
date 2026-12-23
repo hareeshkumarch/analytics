@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any
 
 from app.application.services.card_executor import CardRun, execute_card, fix_dates, refused, same_rows
 from app.application.services.card_spec import as_moment, build_card_spec, part_evidence_id
-from app.application.services.orchestration_service import PRIOR_TURNS
 from app.application.services.verification import figure_factor, headline_figure
 from app.domain.cards import CardCompare, CardSpec, DatesMode
 from app.domain.errors import DomainError, WriteConflictError, public_message
@@ -84,18 +83,8 @@ class CardService:
         return run.get("semantic_version_id") != self._ctx.semantics_for(run["snapshot_id"]).get("semantic_version_id")
 
     def _spec_of(self, run: dict[str, Any], evidence: list[dict[str, Any]], snapshot: dict[str, Any], part: str) -> CardSpec | None:
-        workspace_id, run_id = run["workspace_id"], run["run_id"]
-        asked = " ".join(str(run.get(key) or "") for key in ("question", "clarification_answer"))
-        turns = self._state.repo_runs.conversation_turns(workspace_id, str(run["conversation_id"]), run_id, PRIOR_TURNS)
-        return build_card_spec(
-            run,
-            evidence,
-            snapshot,
-            self._ctx.semantics_for(snapshot["snapshot_id"]),
-            [asked, *(turn["question"] for turn in reversed(turns))],
-            self._zone(workspace_id),
-            part,
-        )
+        semantics = self._ctx.semantics_for(snapshot["snapshot_id"])
+        return build_card_spec(run, evidence, snapshot, semantics, self._zone(run["workspace_id"]), part)
 
     def _baseline(
         self, spec: CardSpec, run: dict[str, Any], evidence: list[dict[str, Any]], snapshot: dict[str, Any], part: str

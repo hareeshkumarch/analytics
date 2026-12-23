@@ -4,11 +4,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from app.application.services.analytics_tools import cell_number, matched_metric_ids
 from app.application.services.card_spec import CHANGE_COLUMNS, group_columns, number_style, table_kinds
-from app.application.services.semantic_metrics import ROW_COUNT_FIELD, definition_filters, definition_polarity, metric_polarity
+from app.application.services.semantic_metrics import ROW_COUNT_FIELD, definition_filters
 from app.application.services.verification import restate_figure
 from app.domain.cards import CardCompare, CardFigure, CellRef
 from app.domain.column_types import ColumnKind
@@ -291,7 +291,7 @@ class HeadlineKpi:
             "so_far": current.so_far,
             "evidence_id": evidence_id,
             "is_change": subject.is_change,
-            "polarity": self._polarity(measure, label),
+            "polarity": self._polarity(measure),
             "compare": compare["mode"],
             "answer_compared": subject.earlier is not None,
             "previous": None,
@@ -525,12 +525,12 @@ class HeadlineKpi:
         self.run.sources["kpi_trend"] = source
         return {"grain": plan.grain, "points": points, "evidence_id": source.evidence["evidence_id"]}
 
-    def _polarity(self, measure: Measure, label: str) -> Polarity:
+    def _polarity(self, measure: Measure) -> Polarity:
         semantics = self.run.semantics
         measured = AggregateQueryIR(table_id=measure.table_id, metrics=(measure.metric,), filters=measure.filters)
         used = matched_metric_ids(measured, semantics)
         definition = next((d for d in semantics.get("metrics") or [] if d.get("metric_id") in used), None)
-        if definition is None:
-            return metric_polarity(f"{label} {measure.metric.alias}", measure.table_id, measure.filters)
-        extra = tuple(f for f in measure.filters if f not in definition_filters(definition))
-        return metric_polarity("", "", extra, definition_polarity(definition))
+        stated: Polarity | None = (definition or {}).get("polarity")
+        narrowed = definition is not None and any(f not in definition_filters(definition) for f in measure.filters)
+        judged = cast(Polarity, measure.metric.polarity) if measure.metric.polarity else None
+        return (judged if narrowed else stated) or stated or judged or "neutral"

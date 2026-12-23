@@ -17,7 +17,7 @@ from app.api.schemas import (
 from app.application.services.analytics_tools import json_number
 from app.application.services.dataset_notes import new_note_id
 from app.application.services.profiling import detect_currency, profile_arrow_table
-from app.application.services.semantic_metrics import new_metric_id, readable_expression, with_polarity
+from app.application.services.semantic_metrics import new_metric_id, readable_expression
 from app.domain.query_ir import (
     AggregateFunction,
     AggregateMetricSpec,
@@ -191,17 +191,17 @@ def register(ctx: ApiContext) -> APIRouter:
         if hasattr(app.state, "repo_snapshots"):
             sem = app.state.repo_snapshots.get_semantics(snapshot_id)
             if sem:
-                return with_polarity(sem)
+                return sem
         sem = app.state.semantics.get(snapshot_id)
         if not sem:
             raise HTTPException(status_code=404, detail="Semantic version not found")
-        return with_polarity(sem)
+        return sem
 
     @router.post("/api/v1/workspaces/{workspace_id}/semantics/{snapshot_id}/approve")
     async def approve_semantics(workspace_id: str, snapshot_id: str, payload: ApproveSemanticsRequest) -> dict[str, Any]:
         await asyncio.to_thread(_get_workspace_snapshot, workspace_id, snapshot_id)
         res = await asyncio.to_thread(_approve_semantics, snapshot_id, payload.expected_version)
-        return {**with_polarity(res), "refreshed_pin_ids": await ctx.auto_refresh_pins(workspace_id, snapshot_id)}
+        return {**res, "refreshed_pin_ids": await ctx.auto_refresh_pins(workspace_id, snapshot_id)}
 
     def _approve_semantics(snapshot_id: str, expected_version: int) -> dict[str, Any]:
         try:
@@ -248,7 +248,7 @@ def register(ctx: ApiContext) -> APIRouter:
             logger.exception("Failed to update semantics")
             raise _db_unavailable("update the definitions") from exc
         app.state.semantics[snapshot_id] = res
-        return with_polarity(res)
+        return res
 
     @router.get("/api/v1/workspaces/{workspace_id}/snapshots/{snapshot_id}/notes", response_model=DatasetNoteListOut)
     def list_dataset_notes(workspace_id: str, snapshot_id: str) -> dict[str, Any]:

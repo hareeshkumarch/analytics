@@ -1,6 +1,5 @@
 import calendar
-import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import date, timedelta
 from typing import Any
@@ -127,56 +126,15 @@ class RelativePeriod:
         return cls(str(data["label"]), DateBoundary(**data["start"]), DateBoundary(**data["end"]))
 
 
+TIME_FRAME_KINDS = ("relative", "fixed")
+TIME_FRAME_UNITS = ("day", "week", "month", "quarter", "year")
+
+
 @dataclass(frozen=True, slots=True)
-class DateWording:
-    relative: bool = False
-    absolute: bool = False
-    units: frozenset[str] = frozenset()
-    numbers: frozenset[int] = frozenset()
-    days: frozenset[str] = frozenset()
-
-    @property
-    def rolls_forward(self) -> bool:
-        return self.relative and not self.absolute
-
-
-_UNIT_WORDS = {
-    "day": r"days?|daily|today|yesterday|dod",
-    "week": r"weeks?|weekly|wtd|wow",
-    "month": r"months?|monthly|mtd|mom",
-    "quarter": r"quarters?|quarterly|qtd|qoq",
-    "year": r"years?|yearly|annual(?:ly)?|ytd|yoy",
-}
-_UNIT = re.compile(r"\b(?:" + "|".join(f"(?P<{unit}>{words})" for unit, words in _UNIT_WORDS.items()) + r")\b", re.IGNORECASE)
-_NUMBER_WORDS = {
-    word: number
-    for number, word in enumerate(("two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"), start=2)
-}
-_NUMBER = re.compile(r"\b(\d{1,3}|" + "|".join(_NUMBER_WORDS) + r")\b", re.IGNORECASE)
-_RELATIVE = re.compile(
-    r"\b(?:this|last|past|previous|prior|current|recent|trailing|rolling)\s+(?:[\w-]+\s+){0,2}?(?:days?|weeks?|months?|quarters?|years?)\b"
-    r"|\b(?:today|yesterday|recently|currently|right now|so far|to date|[wmqy]td|dod|wow|mom|qoq|yoy|ago)\b"
-    r"|\b(?:day|week|month|quarter|year)[\s-](?:over|on)[\s-](?:day|week|month|quarter|year)\b",
-    re.IGNORECASE,
-)
-_ABSOLUTE = re.compile(
-    r"\b(?:(?:19|20)\d{2}|q[1-4]|h[12]|fy\s?\d{2,4}|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|june?|july?|aug(?:ust)?|"
-    r"sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|\b(?:in|since|during|for|from|until|through|of|last)\s+may\b",
-    re.IGNORECASE,
-)
-_NAMED_DAY = re.compile(r"\b(?:today|yesterday)\b", re.IGNORECASE)
-_MAY = re.compile(r"\bMay\b(?!\s+(?:I|we|you)\b)")
-
-
-def read_date_wording(text: str) -> DateWording:
-    numbers = {int(n) if n.isdigit() else _NUMBER_WORDS[n.lower()] for n in _NUMBER.findall(text)}
-    return DateWording(
-        relative=_RELATIVE.search(text) is not None,
-        absolute=_ABSOLUTE.search(text) is not None or _MAY.search(text) is not None,
-        units=frozenset(str(match.lastgroup) for match in _UNIT.finditer(text)),
-        numbers=frozenset(n for n in numbers if n > 0),
-        days=frozenset(word.lower() for word in _NAMED_DAY.findall(text)),
-    )
+class TimeFrame:
+    kind: str
+    unit: str = ""
+    count: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,13 +200,18 @@ def _day_candidates(counts: Iterable[int]) -> Iterator[PeriodCandidate]:
             yield PeriodCandidate("day", count, period, (*_comparisons(period, "day", count), *week_earlier))
 
 
-def _candidates(wording: DateWording) -> Iterator[PeriodCandidate]:
-    named = {n for n in wording.numbers if n <= MAX_NAMED_COUNT}
+def _counts(frames: Sequence[TimeFrame]) -> frozenset[int]:
+    return frozenset(frame.count for frame in frames if frame.count > 0)
+
+
+def _candidates(frames: Sequence[TimeFrame]) -> Iterator[PeriodCandidate]:
+    counts = _counts(frames)
+    named = {n for n in counts if n <= MAX_NAMED_COUNT}
     for unit in CALENDAR_UNITS:
         yield from _calendar_candidates(unit, sorted({*range(1, _CALENDAR_COUNTS[unit] + 1), *named, *(n + 1 for n in named)}))
     for unit in ("month", "year"):
         yield from _rolling_candidates(unit, sorted(_ROLLING_COUNTS | named))
-    asked_days = {days for n in wording.numbers for days in (n, 7 * n) if days <= MAX_NAMED_DAYS}
+    asked_days = {days for n in counts for days in (n, 7 * n) if days <= MAX_NAMED_DAYS}
     yield from _day_candidates(sorted({n + extra for n in _COMMON_DAYS | asked_days for extra in (0, 1)}))
 
 
@@ -258,23 +221,23 @@ def _up_to(period: RelativePeriod) -> RelativePeriod:
     return replace(period, label="up to today" if period.end.offset == 0 else "up to yesterday")
 
 
-def match_period(start: date | None, end: date | None, today: date, wording: DateWording) -> list[PeriodCandidate]:
+def match_period(start: date | None, end: date | None, today: date, frames: Sequence[TimeFrame]) -> list[PeriodCandidate]:
     found: list[PeriodCandidate] = []
-    for candidate in _candidates(wording):
+    for candidate in _candidates(frames):
         first, last = candidate.period.resolve(today)
         if start is None:
             if last == end and candidate.count == 1:
                 found.append(replace(candidate, period=_up_to(candidate.period)))
         elif first == start and (last == end if end is not None else last >= today):
             found.append(candidate)
-    counts = wording.numbers | {1}
-    return sorted(found, key=lambda c: (c.period.label not in wording.days, c.unit not in wording.units, c.count not in counts))
+    units, counts = {frame.unit for frame in frames}, _counts(frames) | {1}
+    return sorted(found, key=lambda c: (c.unit not in units, c.count not in counts))
 
 
 def match_comparison(
-    current: tuple[date | None, date | None], previous: tuple[date | None, date | None], today: date, wording: DateWording
+    current: tuple[date | None, date | None], previous: tuple[date | None, date | None], today: date, frames: Sequence[TimeFrame]
 ) -> tuple[RelativePeriod, RelativePeriod] | None:
-    for candidate in match_period(*current, today, wording):
+    for candidate in match_period(*current, today, frames):
         earlier = matching_comparison(candidate, previous, today)
         if earlier is not None:
             return candidate.period, earlier

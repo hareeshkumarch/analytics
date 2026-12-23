@@ -19,15 +19,12 @@ from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudge
 from app.application.services.semantic_metrics import (
     MetricDefinitionError,
     carry_over_definitions,
-    definition_polarity,
     metric_parts,
-    metric_polarity,
     readable_expression,
     resolve_metric_refs,
 )
 from app.bootstrap.container import build_container
 from app.domain.errors import QueryValidationError
-from app.domain.polarity import read_polarity
 from app.domain.query_ir import (
     AggregateFunction as F,
     AggregateMetricSpec,
@@ -37,6 +34,7 @@ from app.domain.query_ir import (
     QueryIRParseError,
     TrendQueryIR,
     parse_query_ir,
+    query_ir_to_dict,
 )
 
 # Paid north 100 + paid south 250 = 350 paid; refunded 40; 4 orders.
@@ -138,43 +136,18 @@ class TestMetricParts:
         assert readable_expression(F.COUNT, "*") == "COUNT(*)"
 
 
-UP, DOWN, NEITHER = "higher_is_better", "lower_is_better", "neutral"
-
-
 class TestPolarity:
-    @pytest.mark.parametrize(
-        ("name", "table", "expected"),
-        [
-            ("Net sales", "orders", UP),
-            ("Orders total amount (INR)", "orders", UP),
-            ("Orders count", "orders", UP),
-            ("conversion_rate", "visits", UP),
-            ("Refunded amount", "orders", DOWN),
-            ("Refunds total amount (INR)", "refunds", DOWN),
-            ("total", "refunds", DOWN),
-            ("Churned customers", "customers", DOWN),
-            ("Average days to deliver", "orders", DOWN),
-            ("Sales after refunds", "orders", UP),
-            ("Net revenue excluding cancelled orders", "orders", UP),
-            ("Orders total discount", "orders", NEITHER),
-            ("Average temperature", "readings", NEITHER),
-            ("Latest value", "readings", NEITHER),
-        ],
-    )
-    def test_a_name_tells_whether_a_rise_is_good(self, name: str, table: str, expected: str) -> None:
-        assert read_polarity(name, table) == expected
+    def test_the_model_states_whether_a_rise_is_good_on_each_metric(self) -> None:
+        def metric(**changes: str) -> dict[str, str]:
+            return {"alias": "refunds", "func": "sum", "field_id": "amount", **changes}
 
-    def test_counting_only_unwanted_rows_turns_it_around(self) -> None:
-        refunded = FilterPredicate("status", FilterOperator.EQ, "refunded")
-        assert metric_polarity("Orders", "orders", ()) == UP
-        assert metric_polarity("Orders", "orders", (refunded,)) == DOWN
-        assert metric_polarity("Orders", "orders", (FilterPredicate("status", FilterOperator.IN, ("paid", "cancelled")),)) == DOWN
-        assert metric_polarity("Orders", "orders", (FilterPredicate("status", FilterOperator.NEQ, "refunded"),)) == UP
-
-    def test_what_people_set_wins(self) -> None:
-        assert definition_polarity(NET_SALES) == UP
-        assert definition_polarity({**NET_SALES, "polarity": NEITHER}) == NEITHER
-        assert definition_polarity({**NET_SALES, "filters": "status = paid"}) == UP
+        ir = parse_query_ir({"operation": "aggregate", "table_id": "orders", "metrics": [metric(polarity="lower_is_better"), metric(alias="n")]})
+        assert isinstance(ir, AggregateQueryIR)
+        assert [m.polarity for m in ir.metrics] == ["lower_is_better", ""]
+        assert query_ir_to_dict(ir)["metrics"][0]["polarity"] == "lower_is_better"
+        assert "polarity" not in query_ir_to_dict(ir)["metrics"][1]
+        with pytest.raises(QueryIRParseError):
+            parse_query_ir({"operation": "aggregate", "table_id": "orders", "metrics": [metric(polarity="good")]})
 
 
 class TestResolve:
@@ -380,6 +353,9 @@ class TestCarryOver:
         assert carry_over_definitions(self.PROPOSED, None, None, _tables(orders=["amount"])) == self.PROPOSED
 
 
+NEITHER = "neutral"
+
+
 class TestDefinitionsApi(unittest.TestCase):
     def setUp(self) -> None:
         self._td = tempfile.TemporaryDirectory()
@@ -423,11 +399,11 @@ class TestDefinitionsApi(unittest.TestCase):
             self.assertIn(reason, res.text)
 
     def test_people_can_say_whether_a_rise_is_good(self) -> None:
-        def polarities() -> dict[str, str]:
-            return {m["display_name"]: m["polarity"] for m in self.client.get(self.path).json()["metrics"]}
+        def polarities() -> dict[str, str | None]:
+            return {m["display_name"]: m.get("polarity") for m in self.client.get(self.path).json()["metrics"]}
 
         read = polarities()
-        self.assertEqual((read["Orders total amount (INR)"], read["Refunds total amount (INR)"]), (UP, DOWN))
+        self.assertEqual((read["Orders total amount (INR)"], read["Refunds total amount (INR)"]), (None, None))
         res = self._add({"display_name": "Late orders", "table": "orders", "func": "count", "field_id": "*", "polarity": NEITHER})
         self.assertEqual(res.status_code, 200, res.text)
         self.assertEqual(polarities()["Late orders"], NEITHER)
@@ -435,7 +411,8 @@ class TestDefinitionsApi(unittest.TestCase):
         orders = next(m for m in sem["metrics"] if m["display_name"] == "Orders total amount (INR)")
         edit = {"metric_id": orders["metric_id"], "display_name": "Order cost", "polarity": NEITHER}
         body = {"expected_version": sem["version"], "metrics": [edit]}
-        self.assertEqual(self.client.patch(self.path, json=body).json()["metrics"][0]["polarity"], NEITHER)
+        patched = self.client.patch(self.path, json=body).json()["metrics"]
+        self.assertEqual(next(m.get("polarity") for m in patched if m["metric_id"] == orders["metric_id"]), NEITHER)
         self.assertEqual(polarities()["Order cost"], NEITHER)
         renamed = {"expected_version": sem["version"] + 1, "metrics": [{**edit, "display_name": "Order value", "polarity": None}]}
         self.assertEqual(self.client.patch(self.path, json=renamed).status_code, 200)

@@ -218,6 +218,7 @@ class TestCardDates(CardApiCase):
         call = {
             **TOTAL,
             "purpose": f"Net sales in {self.end:%B %Y}",
+            "period": {"kind": "relative", "unit": "month", "count": 1},
             "filters": [
                 {"field_id": "order_date", "op": "gte", "value": self.end.replace(day=1).isoformat()},
                 {"field_id": "order_date", "op": "lt", "value": this_month.isoformat()},

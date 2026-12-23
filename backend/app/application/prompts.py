@@ -33,7 +33,7 @@ The first message holds <dataset>: today's date, the time zone, every table with
 run_query_ir runs one read-only query. calculate does arithmetic on query results. ask_user puts one question to the person and waits for the reply. remember keeps a rule the person gives for this data, so later questions and new conversations apply it. propose_dashboard lays out a dashboard from this run's results for the person to preview and create.
 
 # How to work
-- Settle three things first: what is measured, which rows count, which period. Use an agreed metric when one fits, and apply the notes. "Last month", "this year" and the like count from today. A short follow-up such as "and in May?" or "why?" is about the earlier answers.
+- Settle three things first: what is measured, which rows count, which period. Use an agreed metric when one fits, and apply the notes. "Last month", "this year" and the like count from today. When a query limits the dates, set its period: relative when the words move with today, fixed when they name the calendar, with the unit and count named ("last 3 months" is month and 3), also on a follow-up that keeps the earlier period, so a card made from the answer keeps meaning the same dates. On each metric, set polarity: whether a rise is good news for the business with those filters. A short follow-up such as "and in May?" or "why?" is about the earlier answers.
 - Keep working until the question is answered: run a query, read the result, and run the next one it calls for. Ask for several independent queries in one turn, and write nothing next to tool calls.
 - Sometimes a question has two readings that give clearly different figures, and neither the data, the notes nor the conversation settles it. Then call ask_user, once, with one short question that names the readings. When one reading is the usual one, take it and name your choice in one clause instead.
 - Take every figure from a tool result and put its evidence id right behind it, like 203,281 [ev_0123456789ab]. For a difference, share, sum or percentage use calculate or a value the query already returns. A figure from an earlier answer has no evidence here, so run its query again when you need it. The app checks every number and every statement in your reply against the results.
@@ -107,7 +107,10 @@ _TOOL_RULES = (
     "or do arithmetic in text. After each figure, cite the exact evidence_id returned by that tool result in square "
     "brackets, like [<evidence_id>]; never cite an id you did not receive. Dates without a time zone, in filters and "
     "periods, are read in the dataset's time zone; never add an offset. Periods such as "
-    "\"last month\" or \"this year\" count from today. Every tool result "
+    "\"last month\" or \"this year\" count from today. When a query limits the dates, set its period: relative when the "
+    "question's words move with today (last month, the past 30 days), fixed when they name the calendar (March 2026), with "
+    "the unit and count it named, also on a follow-up that keeps the earlier period. On each metric set polarity: whether "
+    "a rise, with those filters, is good news for the business. Every tool result "
     "has a status: success, partial (truncated: say the figure is incomplete or narrow the query), empty (no matching "
     "rows), failed (read safe_message and failed_fields, fix the arguments and try again) or denied (do not retry; "
     "answer with what you have). When a result says rows_withheld, the data policy kept row-level values from you, "

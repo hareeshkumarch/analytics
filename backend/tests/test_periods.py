@@ -3,18 +3,18 @@ from datetime import date, datetime, timedelta, timezone
 
 from app.domain.periods import (
     RelativePeriod,
+    TimeFrame,
     describe_range,
     match_comparison,
     match_period,
     range_step,
-    read_date_wording,
     shift_months,
     shift_range,
     unit_start,
     year_earlier,
 )
 from app.domain.query_dates import query_date_ranges, with_date_range
-from app.domain.query_ir import parse_query_ir
+from app.domain.query_ir import QueryIRParseError, parse_query_ir
 from app.domain.timezone import business_date
 
 TODAY = date(2026, 12, 22)
@@ -22,6 +22,10 @@ TODAY = date(2026, 12, 22)
 
 def day(text: str | None) -> date | None:
     return date.fromisoformat(text) if text else None
+
+
+def said(unit: str, count: int = 1) -> list[TimeFrame]:
+    return [TimeFrame("relative", unit, count)]
 
 
 class TestCalendarSteps(unittest.TestCase):
@@ -88,72 +92,74 @@ class TestEarlierRanges(unittest.TestCase):
 
     def test_a_named_period_tells_how_often_it_repeats(self) -> None:
         cases = {
-            ("this month so far", "2026-12-01", "2026-12-22"): ("month", 1),
-            ("this month", "2026-12-01", "2026-12-31"): ("month", 1),
-            ("last 3 months", "2026-09-01", "2026-11-30"): ("month", 3),
-            ("last 3 months", "2026-10-01", "2026-12-22"): ("month", 3),
-            ("last 7 days", "2026-12-16", "2026-12-22"): ("day", 7),
-            ("yesterday", "2026-12-21", "2026-12-21"): ("day", 1),
-            ("this year", "2026-01-01", "2026-12-22"): ("year", 1),
-            ("last week", "2026-12-14", "2026-12-20"): ("week", 1),
+            ("month", 1, "2026-12-01", "2026-12-22"): ("month", 1),
+            ("month", 1, "2026-12-01", "2026-12-31"): ("month", 1),
+            ("month", 3, "2026-09-01", "2026-11-30"): ("month", 3),
+            ("month", 3, "2026-10-01", "2026-12-22"): ("month", 3),
+            ("day", 7, "2026-12-16", "2026-12-22"): ("day", 7),
+            ("day", 1, "2026-12-21", "2026-12-21"): ("day", 1),
+            ("year", 1, "2026-01-01", "2026-12-22"): ("year", 1),
+            ("week", 1, "2026-12-14", "2026-12-20"): ("week", 1),
         }
-        for (asked, start, end), step in cases.items():
-            with self.subTest(asked):
-                found = match_period(date.fromisoformat(start), date.fromisoformat(end), TODAY, read_date_wording(asked))[0]
+        for (unit, count, start, end), step in cases.items():
+            with self.subTest(unit=unit, start=start, end=end):
+                found = match_period(date.fromisoformat(start), date.fromisoformat(end), TODAY, said(unit, count))[0]
                 self.assertEqual(found.period.step, step)
                 self.assertIsNone(found.period.back("year", 1, "a year earlier").step if found.unit == "day" else None)
 
 
 class TestReadingPeriods(unittest.TestCase):
-    def test_dates_are_named_the_way_the_question_named_them(self) -> None:
+    def test_dates_are_named_the_way_the_model_said_they_were_meant(self) -> None:
         cases = [
-            ("Net sales last month?", "2026-11-01", "2026-11-30", "last month"),
-            ("Net sales this month so far", "2026-12-01", "2026-12-22", "month to date"),
-            ("Net sales this month", "2026-12-01", "2026-12-31", "this month"),
-            ("Sales in the last 30 days", "2026-11-23", "2026-12-22", "last 30 days"),
-            ("Sales last quarter", "2026-07-01", "2026-09-30", "last quarter"),
-            ("Sales last week by day", "2026-12-14", "2026-12-20", "last week"),
-            ("Sales in the last three months", "2026-09-01", "2026-11-30", "last 3 months"),
-            ("Trend over the last 12 months", "2025-12-22", None, "the 12 months up to today"),
-            ("Revenue YTD", "2026-01-01", "2026-12-22", "year to date"),
-            ("Sales yesterday", "2026-12-21", "2026-12-21", "yesterday"),
-            ("Sales before this month", None, "2026-11-30", "up to the end of last month"),
+            (said("month"), "2026-11-01", "2026-11-30", "last month"),
+            (said("month"), "2026-12-01", "2026-12-22", "month to date"),
+            (said("month"), "2026-12-01", "2026-12-31", "this month"),
+            (said("day", 30), "2026-11-23", "2026-12-22", "last 30 days"),
+            (said("quarter"), "2026-07-01", "2026-09-30", "last quarter"),
+            (said("week"), "2026-12-14", "2026-12-20", "last week"),
+            (said("month", 3), "2026-09-01", "2026-11-30", "last 3 months"),
+            (said("month", 12), "2025-12-22", None, "the 12 months up to today"),
+            (said("year"), "2026-01-01", "2026-12-22", "year to date"),
+            (said("day"), "2026-12-21", "2026-12-21", "yesterday"),
+            (said("month"), None, "2026-11-30", "up to the end of last month"),
         ]
-        for question, start, end, label in cases:
-            with self.subTest(question):
-                found = match_period(day(start), day(end), TODAY, read_date_wording(question))
+        for frames, start, end, label in cases:
+            with self.subTest(label):
+                found = match_period(day(start), day(end), TODAY, frames)
                 self.assertEqual(found[0].period.label, label)
 
     def test_dates_that_fit_no_period_are_left_alone(self) -> None:
-        wording = read_date_wording("Sales last month")
         for start, end in (("2026-11-02", "2026-11-30"), ("2026-03-17", "2026-12-22"), ("2025-11-01", "2025-11-30")):
-            self.assertEqual(match_period(day(start), day(end), TODAY, wording), [])
+            self.assertEqual(match_period(day(start), day(end), TODAY, said("month")), [])
 
-    def test_wording_with_a_named_date_does_not_roll(self) -> None:
-        for question in ("Sales last month", "Sales month over month", "Sales in the past 90 days", "MTD sales", "How are sales today?"):
-            self.assertTrue(read_date_wording(question).rolls_forward, question)
-        for question in ("Sales in November", "Sales last month vs November 2025", "Q3 sales", "Sales in May", "How may sales grow?", "Top regions by sales"):
-            self.assertFalse(read_date_wording(question).rolls_forward, question)
+    def test_the_period_is_a_typed_part_of_every_query(self) -> None:
+        base = {"operation": "aggregate", "purpose": "Sales", "table_id": "orders", "metrics": [{"alias": "n", "func": "count", "field_id": "*"}]}
+        self.assertIsNone(parse_query_ir(base).period)
+        self.assertEqual(parse_query_ir({**base, "period": {"kind": "relative", "unit": "day", "count": 30}}).period, TimeFrame("relative", "day", 30))
+        self.assertEqual(parse_query_ir({**base, "period": {"kind": "fixed"}}).period, TimeFrame("fixed"))
+        for wrong in ({"kind": "soon"}, {"kind": "relative", "unit": "fortnight"}, {"kind": "relative", "count": -2}, {"kind": "fixed", "count": True}, "last month"):
+            with self.subTest(wrong=wrong), self.assertRaises(QueryIRParseError):
+                parse_query_ir({**base, "period": wrong})
 
     def test_comparisons_are_recognised(self) -> None:
         cases = [
-            ("Last month vs the month before", ("2026-11-01", "2026-11-30"), ("2026-10-01", "2026-10-31"), "last month", "the month before"),
-            ("Last month vs a year ago", ("2026-11-01", "2026-11-30"), ("2025-11-01", "2025-11-30"), "last month", "a year earlier"),
-            ("This month vs last month", ("2026-12-01", "2026-12-22"), ("2026-11-01", "2026-11-22"), "month to date", "the month before"),
-            ("This month vs last month", ("2026-12-01", "2026-12-22"), ("2026-11-01", "2026-11-30"), "month to date", "last month"),
-            ("Last 30 days vs the 30 before", ("2026-11-23", "2026-12-22"), ("2026-10-24", "2026-11-22"), "last 30 days", "the 30 days before"),
-            ("Yesterday vs a week ago", ("2026-12-21", "2026-12-21"), ("2026-12-14", "2026-12-14"), "yesterday", "a week earlier"),
+            (said("month"), ("2026-11-01", "2026-11-30"), ("2026-10-01", "2026-10-31"), "last month", "the month before"),
+            (said("month"), ("2026-11-01", "2026-11-30"), ("2025-11-01", "2025-11-30"), "last month", "a year earlier"),
+            (said("month"), ("2026-12-01", "2026-12-22"), ("2026-11-01", "2026-11-22"), "month to date", "the month before"),
+            (said("month"), ("2026-12-01", "2026-12-22"), ("2026-11-01", "2026-11-30"), "month to date", "last month"),
+            (said("day", 30), ("2026-11-23", "2026-12-22"), ("2026-10-24", "2026-11-22"), "last 30 days", "the 30 days before"),
+            (said("day"), ("2026-12-21", "2026-12-21"), ("2026-12-14", "2026-12-14"), "yesterday", "a week earlier"),
         ]
-        for question, current, previous, label, earlier in cases:
-            with self.subTest(question):
-                pair = match_comparison((day(current[0]), day(current[1])), (day(previous[0]), day(previous[1])), TODAY, read_date_wording(question))
+        for frames, current, previous, label, earlier in cases:
+            with self.subTest(label=label, earlier=earlier):
+                pair = match_comparison((day(current[0]), day(current[1])), (day(previous[0]), day(previous[1])), TODAY, frames)
                 assert pair is not None
                 self.assertEqual((pair[0].label, pair[1].label), (label, earlier))
 
     def test_every_match_rolls_forward_across_leap_days_and_year_ends(self) -> None:
-        wording = read_date_wording("last month, last 30 days, last quarter, last year, last week")
+        frames = [*said("month"), *said("day", 30), *said("quarter"), *said("year"), *said("week")]
         day_by_day = [date(2027, 12, 1) + timedelta(days=i) for i in range(130)]
-        first = {c.period.label: RelativePeriod.from_dict(c.period.to_dict()) for t in day_by_day[:1] for c in match_period(date(2027, 11, 1), date(2027, 11, 30), t, wording)}
+        first = {c.period.label: RelativePeriod.from_dict(c.period.to_dict()) for t in day_by_day[:1] for c in match_period(date(2027, 11, 1), date(2027, 11, 30), t, frames)}
         last_month = first["last month"]
         for today in day_by_day:
             start, end = last_month.resolve(today)

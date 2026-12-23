@@ -301,7 +301,8 @@ class TestOnePartOfAnAnswer(DashboardApiCase):
         self.snapshot_id = self.publish(order_rows(self.today, 10))["snapshot"]["snapshot_id"]
         week = [{"field_id": "order_date", "op": "gte", "value": (self.today - timedelta(days=6)).isoformat()}]
         orders = {"alias": "orders", "func": "count", "field_id": "*"}
-        both = {**TOTAL, "metrics": [SALES, orders], "purpose": "Sales and orders in the last 7 days", "filters": week}
+        both = {**TOTAL, "metrics": [SALES, orders], "purpose": "Sales and orders in the last 7 days", "filters": week,
+                "period": {"kind": "relative", "unit": "day", "count": 7}}
         leader = {**BY_REGION, "purpose": "Leading region", "order_by": [{"field_id": "net_sales", "direction": "desc"}], "limit": 1}
         run_id = save_answered_run(self.app, self.snapshot_id, "Build a sales dashboard", [both, leader], "Two cards {0} {1}")
         ids = [e["evidence_id"] for e in self.app.state.repo_evidence.list_run(run_id)]

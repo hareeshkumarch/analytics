@@ -62,7 +62,7 @@ Pinning an answer keeps the typed queries behind it, so a card can be brought up
 
 ### Dates
 
-A card rolls forward when the question used a relative period ("last month", "past 30 days", "this year so far") and every date in its queries matches that wording in the workspace's business time zone (`app/domain/periods.py`). "Last month" pinned in December shows January's last month in January. Anything else keeps its dates and is labelled "Fixed dates". **Dates follow the calendar** in the card's More menu switches between the two when the dates can be matched to a period.
+A card rolls forward when every query behind it carries a relative `period` ("last month", "past 30 days", "this year so far") and every date in its queries matches a period of that unit and count in the workspace's business time zone (`app/domain/periods.py`). The model sets `period` on `run_query_ir` (`kind` relative or fixed, with `unit` and `count`); the app never reads dates out of the question's words. "Last month" pinned in December shows January's last month in January. Anything else keeps its dates and is labelled "Fixed dates". **Dates follow the calendar** in the card's More menu switches between the two when the dates can be matched to a period.
 
 ### Comparison and trend
 
@@ -72,7 +72,7 @@ A card whose headline is one metric over one period also shows how it moved: the
 - **Fair ranges.** An unfinished period is compared with the same number of days: month to date on 20 December is set against 1–20 November. A whole month is compared with a whole month, whatever their lengths. If the answer itself set an unfinished period against a whole one, the comparison is cut to match, or shown without a judgement and with the note "This compares 21 days with 30."
 - **How far the data goes.** Days after the last row count as missing data only when that many silent days would be unusual for the table (under 1% likely at its usual rate). Then the period ends where the data does, and the card says so. Earlier dates the data doesn't reach are not compared.
 - **Small starts.** From zero the card says "New". Below zero, or when the change is ten times or more, it shows the amount instead of a percentage. A percentage moves in points.
-- **Good or bad.** Green and "better than", or red and "worse than", follow the metric's `polarity` in the [semantic layer](semantic-layer.md). Without an approved metric it is read from the names, and a metric that counts only refunded or cancelled rows is bad news when it rises. When neither says anything, the change is shown without a judgement.
+- **Good or bad.** Green and "better than", or red and "worse than", follow the metric's `polarity` in the [semantic layer](semantic-layer.md). Otherwise it follows the `polarity` the model set on the metric in `run_query_ir`, judged with the query's filters, so a metric that keeps only refunded rows is bad news when it rises; the model's judgement also wins when the query narrows an approved metric with filters of its own. When nobody said, the change is shown without a judgement.
 
 If an extra query fails, the card keeps its figures and leaves out what that query was for.
 

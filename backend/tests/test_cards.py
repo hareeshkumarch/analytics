@@ -19,7 +19,8 @@ from tests.support import answer_from, publish_tables
 
 ASKED_AT = "2026-12-22T06:00:00+00:00"
 ASKED_ON = date(2026, 12, 22)
-NET_SALES = {"alias": "net_sales", "func": "sum", "field_id": "amount"}
+NET_SALES = {"alias": "net_sales", "func": "sum", "field_id": "amount", "polarity": "higher_is_better"}
+LAST_MONTH = {"kind": "relative", "unit": "month", "count": 1}
 NOVEMBER_V_OCTOBER = {
     "operation": "compare_periods",
     "purpose": "Net sales in November 2026 against October 2026",
@@ -30,7 +31,9 @@ NOVEMBER_V_OCTOBER = {
     "current_end": "2026-11-30",
     "previous_start": "2026-10-01",
     "previous_end": "2026-10-31",
+    "period": LAST_MONTH,
 }
+NAMED_NOVEMBER = {**NOVEMBER_V_OCTOBER, "period": {"kind": "fixed", "unit": "month", "count": 1}}
 CHANGE = {
     "operation": "percent_change",
     "purpose": "Change from October to November 2026",
@@ -64,10 +67,10 @@ class CardCase(unittest.TestCase):
     def publish(self, table: pa.Table, name: str = "orders", **snapshot: Any) -> dict[str, Any]:
         return publish_tables(self.container, {name: table}, **snapshot)
 
-    def spec(self, question: str, calls: list[dict[str, Any]], markdown: str, *, earlier: tuple[str, ...] = (), **options: Any) -> CardSpec:
+    def spec(self, question: str, calls: list[dict[str, Any]], markdown: str, **options: Any) -> CardSpec:
         run, evidence = answer_from(self.engine, self.snapshot, question, calls, markdown, asked_at=ASKED_AT, **options)
         self.markdown = run["answer"]["summary_markdown"]
-        spec = build_card_spec(run, evidence, self.snapshot, options.get("semantics"), [question, *earlier], options.get("business_timezone", "UTC"))
+        spec = build_card_spec(run, evidence, self.snapshot, options.get("semantics"), options.get("business_timezone", "UTC"))
         assert spec is not None
         return spec
 
@@ -120,9 +123,9 @@ class TestCardShowsTheAnswersFigures(CardCase):
     def test_an_answer_without_query_definitions_cannot_be_repeated(self) -> None:
         run, evidence = answer_from(self.engine, self.snapshot, "Sales?", [NOVEMBER_V_OCTOBER], "**₹{0:current_value|0|,.0f}** {0}", asked_at=ASKED_AT)
         old = [{k: v for k, v in item.items() if k != "query_ir"} for item in evidence]
-        self.assertIsNone(build_card_spec(run, old, self.snapshot, None, ["Sales?"], "UTC"))
+        self.assertIsNone(build_card_spec(run, old, self.snapshot, None, "UTC"))
         run["answer"]["summary_markdown"] = "Net sales were **₹999,999,999**."
-        self.assertIsNone(build_card_spec(run, evidence, self.snapshot, None, ["Sales?"], "UTC"))
+        self.assertIsNone(build_card_spec(run, evidence, self.snapshot, None, "UTC"))
 
 
 class TestCardFollowsTheCalendar(CardCase):
@@ -139,23 +142,30 @@ class TestCardFollowsTheCalendar(CardCase):
         self.assertEqual(card.result["figures"][0]["text"], "+4.5%")
 
     def test_named_months_stay_where_they_are_until_the_card_is_switched(self) -> None:
-        spec = self.spec("What were net sales in November 2026?", [NOVEMBER_V_OCTOBER], "**₹{0:current_value|0|,.0f}** {0}")
+        spec = self.spec("What were net sales in November 2026?", [NAMED_NOVEMBER], "**₹{0:current_value|0|,.0f}** {0}")
         self.assertEqual(spec["dates"], {"mode": "fixed", "can_roll": True})
         january = self.publish(orders(date(2027, 1, 3)))
         self.assertEqual(self.execute(spec, january, date(2027, 1, 4)).result["periods"][0]["text"], "Nov 2026")
         spec["dates"]["mode"] = "rolling"
         self.assertEqual(self.execute(spec, january, date(2027, 1, 4)).result["periods"][0]["text"], "Dec 2026")
 
-    def test_a_follow_up_takes_its_period_from_the_question_before(self) -> None:
+    def test_a_card_rolls_only_when_every_query_says_its_dates_move_with_today(self) -> None:
         by_region = {**NOVEMBER_V_OCTOBER, "group_by": ["region"], "purpose": "Net sales by region"}
-        spec = self.spec("And by region?", [by_region], "North leads with **₹{0:current_value|0|,.0f}** {0}", earlier=("Net sales last month?",))
+        spec = self.spec("And by region?", [by_region], "North leads with **₹{0:current_value|0|,.0f}** {0}")
         self.assertEqual(spec["dates"]["mode"], "rolling")
-        self.assertEqual(self.spec("And by region?", [by_region], "**₹{0:current_value|0|,.0f}** {0}")["dates"]["mode"], "fixed")
+        unsaid = {key: value for key, value in by_region.items() if key != "period"}
+        self.assertEqual(self.spec("And by region?", [unsaid], "**₹{0:current_value|0|,.0f}** {0}")["dates"]["mode"], "fixed")
+        named = {**by_region, "purpose": "Net sales in October 2025", "period": {"kind": "fixed"}}
+        both = self.spec("And against October 2025?", [by_region, named], "**₹{0:current_value|0|,.0f}** {0} {1}")
+        self.assertEqual(both["dates"]["mode"], "fixed")
 
     def test_two_filtered_queries_are_read_as_a_period_and_the_one_before(self) -> None:
         def month(first: str, last: str) -> dict[str, Any]:
             bounds = [{"field_id": "order_date", "op": "gte", "value": first}, {"field_id": "order_date", "op": "lte", "value": last}]
-            return {"operation": "aggregate", "purpose": f"Net sales {first}", "table_id": "orders", "metrics": [NET_SALES], "filters": bounds}
+            return {
+                "operation": "aggregate", "purpose": f"Net sales {first}", "table_id": "orders", "metrics": [NET_SALES], "filters": bounds,
+                "period": LAST_MONTH,
+            }
 
         change = {**CHANGE, "values": [{"evidence_id": 0, "row": 0, "column": "net_sales"}, {"evidence_id": 1, "row": 0, "column": "net_sales"}]}
         spec = self.spec(
@@ -336,13 +346,16 @@ class TestNumberCards(CardCase):
         self.assertEqual(self.told(self.execute(self.spec("Net sales?", [december], self.SALES), planned).result["kpi"])[:2], ("Dec 2026", "Nov 2026"))
 
     def test_leap_days_and_long_spans_are_compared_in_step(self) -> None:
+        def said(kind: str, unit: str, count: int = 1) -> dict[str, Any]:
+            return {"kind": kind, "unit": unit, "count": count}
+
         cases = [
-            (sales_between("2026-02-01", "2026-03-01"), "Feb 2026", "Jan 2026", "month", 12),
-            (sales_between("2026-01-01"), "1 Jan – 22 Dec 2026", "1 Jan – 22 Dec 2025", "month", 24),
-            (sales_between("2026-07-01", "2026-10-01"), "Q3 2026", "Q2 2026", "quarter", 7),
-            (sales_between("2026-12-14", "2026-12-21"), "14–20 Dec 2026", "7–13 Dec 2026", "week", 12),
-            (sales_between("2026-11-23", "2026-12-23"), "23 Nov – 22 Dec 2026", "24 Oct – 22 Nov 2026", "day", 60),
-            (sales_between("2026-09-24", "2026-12-23"), "24 Sep – 22 Dec 2026", "26 Jun – 23 Sep 2026", "week", 27),
+            (sales_between("2026-02-01", "2026-03-01", period=said("fixed", "month")), "Feb 2026", "Jan 2026", "month", 12),
+            (sales_between("2026-01-01", period=said("relative", "year")), "1 Jan – 22 Dec 2026", "1 Jan – 22 Dec 2025", "month", 24),
+            (sales_between("2026-07-01", "2026-10-01", period=said("relative", "quarter")), "Q3 2026", "Q2 2026", "quarter", 7),
+            (sales_between("2026-12-14", "2026-12-21", period=said("relative", "week")), "14–20 Dec 2026", "7–13 Dec 2026", "week", 12),
+            (sales_between("2026-11-23", "2026-12-23", period=said("relative", "day", 30)), "23 Nov – 22 Dec 2026", "24 Oct – 22 Nov 2026", "day", 60),
+            (sales_between("2026-09-24", "2026-12-23", period=said("relative", "day", 90)), "24 Sep – 22 Dec 2026", "26 Jun – 23 Sep 2026", "week", 27),
         ]
         self.snapshot = self.publish(orders(date(2026, 12, 22)))
         questions = ["in February 2026", "this year", "last quarter", "last week", "in the last 30 days", "in the last 90 days"]
@@ -365,7 +378,7 @@ class TestNumberCards(CardCase):
         self.assertEqual(run["notes"], [])
 
     def test_data_that_stopped_before_the_period_gives_no_comparison(self) -> None:
-        self.number(sales_between("2026-11-01", "2026-12-01"), "Net sales last month?")
+        self.number(sales_between("2026-11-01", "2026-12-01", period=LAST_MONTH), "Net sales last month?")
         later = self.execute(self.card, today=date(2027, 2, 3)).result
         self.assertIsNone(later["kpi"])
         self.assertEqual(later["notes"], ["The data ends on 21 Dec 2026, so it doesn't cover Jan 2027."])
@@ -375,7 +388,8 @@ class TestNumberCards(CardCase):
         self.snapshot = self.publish(table_of(rows, status=pa.array(["refunded", "paid"] * 2)))
         december = sales_between("2026-12-01", "2027-01-01")
         self.assertEqual(self.told(self.number(december))[2:], ("up", "25%", "good"))
-        refunded = sales_between("2026-12-01", "2027-01-01", {"field_id": "status", "op": "eq", "value": "refunded"})
+        refunded_only = {"field_id": "status", "op": "eq", "value": "refunded"}
+        refunded = sales_between("2026-12-01", "2027-01-01", refunded_only, metrics=[{**NET_SALES, "polarity": "lower_is_better"}])
         kpi = self.number(refunded)
         self.assertEqual((kpi["polarity"], self.told(kpi)[2:]), ("lower_is_better", ("up", "200%", "bad")))
         heads = {**december, "metrics": [{"alias": "visits_logged", "func": "count", "field_id": "*"}]}
@@ -390,6 +404,12 @@ class TestNumberCards(CardCase):
         for polarity, tone in ((None, "good"), ("lower_is_better", "bad"), ("neutral", "neutral")):
             kpi = self.execute(self.card, semantics=semantics(**({"polarity": polarity} if polarity else {}))).result["kpi"]
             self.assertEqual((kpi["polarity"], kpi["change"]["tone"]), (polarity or "higher_is_better", tone))
+        rows = [("2026-11-03", 10), ("2026-11-04", 90), ("2026-12-03", 30), ("2026-12-04", 95)]
+        self.snapshot = self.publish(table_of(rows, status=pa.array(["refunded", "paid"] * 2)))
+        refunded = sales_between("2026-12-01", "2027-01-01", {"field_id": "status", "op": "eq", "value": "refunded"})
+        self.number({**refunded, "metrics": [{**NET_SALES, "polarity": "lower_is_better"}]})
+        kpi = self.execute(self.card, semantics=semantics(polarity="higher_is_better")).result["kpi"]
+        self.assertEqual(kpi["polarity"], "lower_is_better")
 
     def test_nothing_before_is_new_and_a_small_or_negative_start_has_no_percentage(self) -> None:
         cases = [
@@ -410,7 +430,7 @@ class TestNumberCards(CardCase):
                 self.assertTrue(kpi["summary"].startswith(f"{summary}, "), kpi["summary"])
 
     def test_a_share_moves_in_points(self) -> None:
-        rate = {"alias": "conversion_rate", "func": "avg", "field_id": "amount"}
+        rate = {"alias": "conversion_rate", "func": "avg", "field_id": "amount", "polarity": "higher_is_better"}
         for before, now, expected in ((4, 6, ("up", "2.0 pts", "good")), (0, 3, ("up", "3.0 pts", "good")), (5, 5, ("flat", "", "neutral"))):
             self.snapshot = self.publish(table_of([("2026-10-05", 1), ("2026-11-05", before), ("2026-12-05", now)]))
             query = sales_between("2026-12-01", "2026-12-23", metrics=[rate])
@@ -448,13 +468,13 @@ class TestNumberCards(CardCase):
 
     def test_figures_the_comparison_shows_are_marked(self) -> None:
         written = "**₹{0:current_value|0|,.0f}** {0}, {1:result|0|+.1f}% {1} from ₹{0:previous_value|0|,.0f} {0}"
-        self.number([NOVEMBER_V_OCTOBER, CHANGE], markdown=written)
+        self.number([NAMED_NOVEMBER, CHANGE], markdown=written)
         self.assertEqual([(f["text"], f["in_kpi"]) for f in self.result["figures"]], [("-2.2%", True), ("₹5,580", True)])
         self.assertNotIn("Change", card_markdown(self.result))
         a_year_before = self.execute({**self.card, "compare": {"mode": "previous_year"}}).result
         self.assertEqual([f["in_kpi"] for f in a_year_before["figures"]], [False, False])
         self.assertIn("- Change, vs Oct 2026: **-2.2%**", card_markdown(a_year_before))
-        self.number([NOVEMBER_V_OCTOBER, CHANGE], markdown="Sales fell **{1:result|0|.1f}%** {1} to ₹{0:current_value|0|,.0f} {0}")
+        self.number([NAMED_NOVEMBER, CHANGE], markdown="Sales fell **{1:result|0|.1f}%** {1} to ₹{0:current_value|0|,.0f} {0}")
         self.assertEqual([(f["text"], f["in_kpi"]) for f in self.result["figures"]], [("₹5,460", True)])
 
     def test_one_group_and_a_sum_of_groups_compare_with_themselves(self) -> None:

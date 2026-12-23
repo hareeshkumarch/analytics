@@ -34,7 +34,7 @@ from app.domain.cards import CardFigure, CardQuery, CardSpec, CellRef, DerivedVa
 from app.domain.column_types import ColumnKind
 from app.domain.errors import CardRefusedError, DomainError, QueryValidationError
 from app.domain.models import Answer
-from app.domain.periods import RelativePeriod, describe_range, describe_unit, read_date_wording
+from app.domain.periods import RelativePeriod, describe_range, describe_unit
 from app.domain.query_dates import DateRange, query_date_ranges, with_date_range
 from app.domain.query_ir import (
     MAX_QUERY_ROWS,
@@ -90,6 +90,7 @@ class Source:
     evidence: dict[str, Any]
     ir: QueryIR | None = None
     query: CardQuery | None = None
+    named: frozenset[str] = frozenset()
 
     @property
     def rows(self) -> list[list[Any]]:
@@ -138,7 +139,7 @@ class CardExecution:
             max_rows=max_rows,
             limit_requested=query is None or "limit" in query["ir"],
         )
-        return Source({**evidence, "key": key}, resolved, query)
+        return Source({**evidence, "key": key}, resolved, query, frozenset([requested.period.kind] if requested.period else []))
 
     def imported_on(self) -> date | None:
         created = self.snapshot.get("created_at")
@@ -189,13 +190,14 @@ class CardExecution:
                     return f"column `{column}` in `{table}` was {_KIND_TEXT[kind]} and is now {_KIND_TEXT[now]}"
         return None
 
-    def _keeps_purpose(self, purpose: str) -> bool:
-        wording = read_date_wording(purpose)
-        mode = self.spec["dates"]["mode"]
-        return bool(purpose) and not (mode == "rolling" and wording.absolute) and not (mode == "fixed" and wording.relative)
+    def _keeps_purpose(self, purpose: str, named: frozenset[str]) -> bool:
+        return bool(purpose) and (not named or (not self.rolling and named == {"fixed"}))
+
+    def _named_by(self, derived: DerivedValue) -> frozenset[str]:
+        return frozenset(kind for ref in derived["inputs"] if (source := self.sources.get(ref["source"])) for kind in source.named)
 
     def with_purpose(self, ir: QueryIR, dates: Sequence[DateRange]) -> QueryIR:
-        if self._keeps_purpose(ir.purpose):
+        if self._keeps_purpose(ir.purpose, frozenset([ir.period.kind] if ir.period else [])):
             return ir
         name = self.metric_label(ir) if metric_specs(ir) else readable_name(query_tables(ir)[0])
         if isinstance(ir, TrendQueryIR):
@@ -237,7 +239,8 @@ class CardExecution:
         cells = [self._input_cells(ref) for ref in derived["inputs"]]
         if not all(cells):
             return
-        purpose = derived["purpose"] if self._keeps_purpose(derived["purpose"]) else ""
+        named = self._named_by(derived)
+        purpose = derived["purpose"] if self._keeps_purpose(derived["purpose"], named) else ""
         try:
             evidence = calculated_evidence(
                 derived["operation"], [c for group in cells for c in group], purpose=purpose, snapshot_id=self.snapshot.get("snapshot_id")
@@ -245,7 +248,7 @@ class CardExecution:
         except (DivisionByZero, InvalidOperation):
             self.without_baseline.add(derived["key"])
             return
-        self.sources[derived["key"]] = Source({**evidence, "key": derived["key"]})
+        self.sources[derived["key"]] = Source({**evidence, "key": derived["key"]}, named=named)
 
     def metric_label(self, ir: QueryIR, alias: str = "") -> str:
         spec = next((m for m in metric_specs(ir) if not alias or m.alias == alias), None)
@@ -293,7 +296,7 @@ class CardExecution:
 
     def _derived_label(self, derived: DerivedValue) -> tuple[str, str]:
         operation, inputs = derived["operation"], derived["inputs"]
-        purpose = derived["purpose"] if self._keeps_purpose(derived["purpose"]) else ""
+        purpose = derived["purpose"] if self._keeps_purpose(derived["purpose"], self._named_by(derived)) else ""
         fallback = ((purpose or readable_name(operation))[:MAX_LABEL_CHARS], "")
         sources = [self.sources.get(ref["source"]) for ref in inputs]
         first, last = sources[0], sources[-1]
@@ -441,19 +444,21 @@ def _on_calendar(query: CardQuery, today: date) -> QueryIR:
     return ir
 
 
-def _undated(purpose: str) -> str:
-    wording = read_date_wording(purpose)
-    return "" if wording.relative or wording.absolute else purpose
-
-
 def fix_dates(spec: CardSpec, today: date) -> CardSpec:
     """The same card with its dates held where they stand today."""
     queries: list[CardQuery] = []
+    dated: set[str] = set()
     for query in spec["queries"]:
         held = query_ir_to_dict(_on_calendar(query, today))
-        ir = {**{key: held[key] for key in query["ir"]}, "purpose": _undated(held["purpose"])}
+        if held.get("period"):
+            dated.add(query["key"])
+        ir = {**{key: held[key] for key in query["ir"]}, "purpose": "" if held.get("period") else held["purpose"]}
         queries.append({"key": query["key"], "ir": ir, "dates": query["dates"]})
-    derived: list[DerivedValue] = [{**item, "purpose": _undated(item["purpose"])} for item in spec["derived"]]
+    derived: list[DerivedValue] = []
+    for item in spec["derived"]:
+        if any(cell["source"] in dated for cell in item["inputs"]):
+            dated.add(item["key"])
+        derived.append({**item, "purpose": "" if item["key"] in dated else item["purpose"]})
     return {**spec, "queries": queries, "derived": derived, "dates": {**spec["dates"], "mode": "fixed"}}
 
 

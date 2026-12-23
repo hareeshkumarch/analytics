@@ -13,13 +13,12 @@ from app.application.services.verification import StatedFigure, cited_figures, f
 from app.domain.cards import PART_SEPARATOR, CardFigure, CardQuery, CardSpec, CellRef, DateSlot, DerivedValue, RowPick
 from app.domain.column_types import ColumnKind, column_kind
 from app.domain.periods import (
-    DateWording,
     PeriodCandidate,
     RelativePeriod,
+    TimeFrame,
     match_comparison,
     match_period,
     matching_comparison,
-    read_date_wording,
 )
 from app.domain.query_dates import DateRange, query_date_ranges
 from app.domain.query_ir import (
@@ -308,7 +307,7 @@ class _SpecBuilder:
         return count != 1 and count < int(item["query_ir"].get("limit") or MAX_QUERY_ROWS)
 
 
-def _date_slots(irs: Sequence[QueryIR], kinds: ColumnKinds, today: date, wording: DateWording) -> tuple[list[list[DateSlot]], bool]:
+def _date_slots(irs: Sequence[QueryIR], kinds: ColumnKinds, today: date, frames: Sequence[TimeFrame]) -> tuple[list[list[DateSlot]], bool]:
     slots: list[list[DateSlot]] = [[] for _ in irs]
     unmatched: list[tuple[int, DateRange]] = []
     matched: list[PeriodCandidate] = []
@@ -323,13 +322,13 @@ def _date_slots(irs: Sequence[QueryIR], kinds: ColumnKinds, today: date, wording
         by_target = {r.target: r for r in ranges if r.target != "filters"}
         current, previous = by_target.get("current"), by_target.get("previous")
         if current and previous:
-            pair = match_comparison((current.start, current.end), (previous.start, previous.end), today, wording)
+            pair = match_comparison((current.start, current.end), (previous.start, previous.end), today, frames)
             complete = complete and pair is not None
             if pair:
                 add(index, current, pair[0])
                 add(index, previous, pair[1])
         for found in (r for r in ranges if r.target == "filters"):
-            candidates = match_period(found.start, found.end, today, wording)
+            candidates = match_period(found.start, found.end, today, frames)
             if candidates:
                 add(index, found, candidates[0].period)
                 matched += candidates
@@ -344,9 +343,8 @@ def _date_slots(irs: Sequence[QueryIR], kinds: ColumnKinds, today: date, wording
     return slots, complete
 
 
-def _wording(questions: Sequence[str]) -> DateWording:
-    readings = [read_date_wording(question) for question in questions]
-    return next((w for w in readings if w.relative or w.absolute), readings[0] if readings else DateWording())
+def _rolls_forward(frames: Sequence[TimeFrame]) -> bool:
+    return {frame.kind for frame in frames} == {"relative"}
 
 
 def as_moment(value: Any) -> datetime:
@@ -401,21 +399,20 @@ def build_card_spec(
     evidence: Sequence[dict[str, Any]],
     snapshot: dict[str, Any],
     semantics: dict[str, Any] | None,
-    questions: Sequence[str],
     business_timezone: str,
     part: str = "",
 ) -> CardSpec | None:
     kinds = column_kinds(snapshot)
     builder = _SpecBuilder(evidence, kinds)
-    purpose = str((builder.items.get(part_evidence_id(part)) or {}).get("purpose") or "")
-    wording = _wording([*questions, purpose])
     zones = [str(item["business_timezone"]) for item in evidence if item.get("business_timezone")]
     today = business_date(as_moment(run["created_at"]), zones[0] if zones else business_timezone)
     columns: ColumnKinds = {}
+    frames: list[TimeFrame] = []
     try:
         shown = _single_part(builder, part) if part else _whole_answer(builder, run.get("answer") or {})
         irs = [parse_query_ir(query["ir"]) for query in builder.queries]
-        slots, complete = _date_slots(irs, kinds, today, wording)
+        frames = [ir.period for ir in irs if ir.period is not None]
+        slots, complete = _date_slots(irs, kinds, today, frames)
         for query, ir, dates in zip(builder.queries, irs, slots):
             query["dates"] = dates
             for table, column in query_columns(resolve_metric_refs(ir, semantics)[0], kinds):
@@ -438,7 +435,7 @@ def build_card_spec(
         "tables": shown.tables,
         "columns": columns,
         "dates": {
-            "mode": "rolling" if can_roll and wording.rolls_forward else "none" if complete and not has_dates else "fixed",
+            "mode": "rolling" if can_roll and _rolls_forward(frames) else "none" if complete and not has_dates else "fixed",
             "can_roll": can_roll,
         },
     }

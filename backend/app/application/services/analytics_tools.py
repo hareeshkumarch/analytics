@@ -48,10 +48,13 @@ from app.domain.limits import (
     ROW_LEVEL_SHEET_REPEATS,
 )
 from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE, business_date
+from app.domain.periods import TIME_FRAME_KINDS, TIME_FRAME_UNITS
+from app.domain.polarity import POLARITIES
 from app.domain.query_ir import (
     AggregateQueryIR,
     ComparePeriodsQueryIR,
     MAX_BUCKETS,
+    MAX_PERIOD_COUNT,
     MAX_QUERY_ROWS,
     AggregateFunction,
     AggregateMetricSpec,
@@ -152,6 +155,14 @@ _METRIC = {
         },
         "func": {"type": "string", "enum": [f.value for f in AggregateFunction]},
         "field_id": {"type": "string", "description": "Column to aggregate; '*' with count counts rows."},
+        "polarity": {
+            "type": "string",
+            "enum": list(POLARITIES),
+            "description": (
+                "Whether a rise in this figure, with these filters, is good news for the business: revenue "
+                "higher_is_better, refunded orders or delivery days lower_is_better, temperature neutral."
+            ),
+        },
     },
     "required": ["alias"],
 }
@@ -188,6 +199,21 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
             ),
         },
         "purpose": {"type": "string", "description": "One sentence: what this query is for."},
+        "period": {
+            "type": "object",
+            "description": (
+                "Set whenever the question limits the dates, so a dashboard card made from this answer keeps meaning the "
+                "same dates. kind relative: the words move with today (last month, the past 30 days, this year so far, "
+                "yesterday, the quarter to date). kind fixed: the words name dates on the calendar (March 2026, Q1, 2025, "
+                "since 1 June). unit and count say how it was named: last 3 months is month and 3, yesterday is day and 1."
+            ),
+            "properties": {
+                "kind": {"type": "string", "enum": list(TIME_FRAME_KINDS)},
+                "unit": {"type": "string", "enum": list(TIME_FRAME_UNITS)},
+                "count": {"type": "integer", "minimum": 1, "maximum": MAX_PERIOD_COUNT},
+            },
+            "required": ["kind"],
+        },
         "table_id": {"type": "string", "description": "Table name, as the dataset lists it."},
         "metrics": {"type": "array", "items": _METRIC, "description": "aggregate only."},
         "metric": {**_METRIC, "description": "compare_periods, contribution_breakdown and trend."},
@@ -277,7 +303,7 @@ RUN_QUERY_TOOL = ToolDefinition(
         "evidence_id. Use only the table and column names the dataset lists. Raw SQL is not accepted. "
         "Values of individual records (detail queries, a grouping or filter that picks out single people or orders) "
         "are withheld from you by the data policy; the person still sees them through placeholders, as the result's note explains.\n"
-        "Each operation accepts only its own parameters, plus filters, limit and purpose; anything else is rejected:\n"
+        "Each operation accepts only its own parameters, plus filters, limit, purpose and period; anything else is rejected:\n"
         "- aggregate: table_id, metrics, group_by, order_by\n"
         "- detail: table_id, select_fields, order_by\n"
         "- compare_periods: table_id, date_field, metric, current_start, current_end, previous_start, previous_end, group_by\n"
@@ -298,7 +324,8 @@ RUN_QUERY_TOOL = ToolDefinition(
         "Example, this March against last March: "
         '{"operation": "compare_periods", "purpose": "March revenue year on year", "table_id": "orders", '
         '"date_field": "order_date", "metric": {"alias": "revenue", "func": "sum", "field_id": "amount"}, '
-        '"current_start": "2026-03-01", "current_end": "2026-03-31", "previous_start": "2025-03-01", "previous_end": "2025-03-31"}\n'
+        '"current_start": "2026-03-01", "current_end": "2026-03-31", "previous_start": "2025-03-01", "previous_end": "2025-03-31", '
+        '"period": {"kind": "fixed", "unit": "month", "count": 1}}\n'
         "compare_periods start and end dates are both inclusive: a date-only end covers that whole day.\n"
         "Example, monthly revenue with a 3-month moving average and month-on-month growth: "
         '{"operation": "trend", "purpose": "Monthly revenue trend", "table_id": "orders", "date_field": "order_date", '
