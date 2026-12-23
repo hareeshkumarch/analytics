@@ -342,7 +342,7 @@ class TestToolLoop(unittest.TestCase):
                 max_tokens=QUICK_BUDGET_LIMITS.total_tokens,
                 finalization_reserve_tokens=QUICK_BUDGET_LIMITS.finalization_reserve_tokens,
             )
-            seed = QUICK_BUDGET_LIMITS.total_tokens - QUICK_BUDGET_LIMITS.finalization_reserve_tokens - 20_000
+            seed = QUICK_BUDGET_LIMITS.total_tokens - QUICK_BUDGET_LIMITS.finalization_reserve_tokens - 30_000
             c.budget_ledger.reserve("run_tokens", "seed", "seed", seed, Decimal("0"), False, None)
             os.environ["AGENT_RUNTIME"] = "deepagents"
             ans = InvestigationOrchestrator(c).execute_local(
