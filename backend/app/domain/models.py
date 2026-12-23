@@ -265,6 +265,17 @@ class ChartSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class AnswerAssumption:
+    """A reading the analyst chose where the question left room, with the others the person can flip it to."""
+
+    assumption_id: str
+    about: str
+    assumed: str
+    alternatives: tuple[str, ...]
+    evidence_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class AnswerFigure:
     """A figure in the answer, tied by the answer check to the one result cell it states."""
 
@@ -304,3 +315,6 @@ class Answer:
     # The answer as the model wrote it, with placeholders for values the data policy kept from it; set when they differ.
     sealed_markdown: str = ""
     figures: tuple[AnswerFigure, ...] = ()
+    assumptions: tuple[AnswerAssumption, ...] = ()
+    # Messages the person added while the answer was being written, all of which it takes into account.
+    added_messages: tuple[str, ...] = ()

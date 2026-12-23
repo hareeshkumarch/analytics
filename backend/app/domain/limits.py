@@ -82,6 +82,17 @@ DATASET_NOTE_CHARS = 300
 # A dashboard the analyst lays out from a chat answer, for the person to preview and create.
 MAX_PROPOSED_CARDS = 12
 CARD_TITLE_CHARS = 120
+# Messages a person can add while an answer is being written; the analyst takes them in before it finishes.
+MAX_ADDED_MESSAGES = 5
+# Assumptions an answer names for the person to flip, each with a few other readings.
+MAX_ASSUMPTIONS = 4
+MAX_ASSUMPTION_CHOICES = 3
+ASSUMPTION_CHARS = 160
+ASSUMPTION_TOPICS = ("period", "rows", "definition", "grain")
+# Why a figure changed: the columns one call may test, and the share of rows below which a value is pooled.
+MAX_EXPLAIN_DIMENSIONS = 6
+DEFAULT_MIN_SHARE = 0.02
+MAX_MIN_SHARE = 0.2
 CHARS_PER_TOKEN = 3
 TOKEN_HEADROOM_FACTOR = 2
 STEP_MAX_OUTPUT_TOKENS = 12_000

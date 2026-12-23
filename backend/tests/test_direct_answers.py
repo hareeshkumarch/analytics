@@ -136,7 +136,7 @@ class TestDirectAnswers(unittest.TestCase):
         self.assertIn('"question": "Sales in April?"', first)
         self.assertEqual(first.count("</conversation>"), 1)
         self.assertTrue(first.endswith("<question>\nAnd in May?\n</question>"), first[-200:])
-        self.assertEqual({t.name for t in analyst.requests[0].tools}, {"run_query_ir", "calculate", "propose_dashboard", "ask_user"})
+        self.assertEqual({t.name for t in analyst.requests[0].tools}, {"run_query_ir", "calculate", "explain_change", "propose_dashboard", "state_assumptions", "ask_user"})
 
     def test_a_question_back_pauses_the_run_and_the_reply_comes_with_tools(self) -> None:
         def turn(results: list[dict[str, Any]], can_query: bool) -> Reply:

@@ -32,6 +32,8 @@ export const RUN_EVENT_TYPES = [
   "answer.delta",
   "answer.reset",
   "run.finished",
+  "message.added",
+  "message.applied",
 ] as const;
 
 const MAX_FAILED_RECONNECTS = 5;

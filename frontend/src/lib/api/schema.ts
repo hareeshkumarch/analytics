@@ -590,6 +590,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/runs/{run_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Run Message */
+        post: operations["add_run_message_api_v1_workspaces__workspace_id__runs__run_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/runs/{run_id}/model-calls": {
         parameters: {
             query?: never;
@@ -903,6 +920,29 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AddRunMessageRequest */
+        AddRunMessageRequest: {
+            /** Text */
+            text: string;
+        };
+        /** AddedMessageOut */
+        AddedMessageOut: {
+            /** Message Id */
+            message_id: string;
+            /** Text */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AddedRunMessageOut */
+        AddedRunMessageOut: {
+            /** Message Id */
+            message_id: string;
+            /** Run Id */
+            run_id: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** AnswerCardRequest */
         AnswerCardRequest: {
             /** Part */
@@ -935,10 +975,50 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** AnswerResultOnScreen */
+        AnswerResultOnScreen: {
+            /** Evidence Id */
+            evidence_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "answer_result";
+            /** Run Id */
+            run_id: string;
+        };
         /** ApproveSemanticsRequest */
         ApproveSemanticsRequest: {
             /** Expected Version */
             expected_version: number;
+        };
+        /** AssumptionFlip */
+        AssumptionFlip: {
+            /** Assumption Id */
+            assumption_id: string;
+            /** Choice */
+            choice: number;
+        };
+        /** AssumptionOut */
+        AssumptionOut: {
+            /**
+             * About
+             * @enum {string}
+             */
+            about: "period" | "rows" | "definition" | "grain";
+            /** Alternatives */
+            alternatives: string[];
+            /** Assumed */
+            assumed: string;
+            /** Assumption Id */
+            assumption_id: string;
+            /**
+             * Evidence Ids
+             * @default []
+             */
+            evidence_ids?: string[];
+        } & {
+            [key: string]: unknown;
         };
         /** CardCompareIn */
         CardCompareIn: {
@@ -1204,6 +1284,17 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** ChangedAssumptionOut */
+        ChangedAssumptionOut: {
+            /** Assumed */
+            assumed: string;
+            /** Assumption Id */
+            assumption_id: string;
+            /** Instead */
+            instead: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** ChartOut */
         ChartOut: {
             /** Chart Id */
@@ -1374,6 +1465,8 @@ export interface components {
         };
         /** CreateRunRequest */
         CreateRunRequest: {
+            /** About */
+            about?: (components["schemas"]["AnswerResultOnScreen"] | components["schemas"]["DashboardCardOnScreen"]) | null;
             /**
              * Background Async
              * @default true
@@ -1384,6 +1477,7 @@ export interface components {
              * @default false
              */
             execute_inline?: boolean;
+            flip?: components["schemas"]["AssumptionFlip"] | null;
             /** Follow Up Of */
             follow_up_of?: string | null;
             /** @default quick */
@@ -1416,6 +1510,16 @@ export interface components {
             status: "verified" | "unmet" | "failed" | "blocked" | "unreviewed" | "not_applicable";
         } & {
             [key: string]: unknown;
+        };
+        /** DashboardCardOnScreen */
+        DashboardCardOnScreen: {
+            /** Card Id */
+            card_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "dashboard_card";
         };
         /** DashboardFromAnswerRequest */
         DashboardFromAnswerRequest: {
@@ -1788,6 +1892,22 @@ export interface components {
             /** Unit */
             unit?: string | null;
         };
+        /** OnScreenOut */
+        OnScreenOut: {
+            /** Evidence Id */
+            evidence_id?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "answer_result" | "dashboard_card";
+            /** Source Id */
+            source_id: string;
+            /** Title */
+            title: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** OpsSwitchListOut */
         OpsSwitchListOut: {
             /** Available */
@@ -2059,6 +2179,8 @@ export interface components {
         RunAnswerOut: {
             /** Answer Id */
             answer_id?: string | null;
+            /** Assumptions */
+            assumptions?: components["schemas"]["AssumptionOut"][] | null;
             /** Charts */
             charts?: components["schemas"]["ChartOut"][] | null;
             /** Criteria */
@@ -2075,6 +2197,18 @@ export interface components {
             route?: string | null;
             /** Summary Markdown */
             summary_markdown?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** RunContextOut */
+        RunContextOut: {
+            /**
+             * Added Messages
+             * @default []
+             */
+            added_messages?: components["schemas"]["AddedMessageOut"][];
+            changed_assumption?: components["schemas"]["ChangedAssumptionOut"] | null;
+            on_screen?: components["schemas"]["OnScreenOut"] | null;
         } & {
             [key: string]: unknown;
         };
@@ -2095,6 +2229,7 @@ export interface components {
             clarification_prompt?: string | null;
             /** Clarification Revision */
             clarification_revision?: number | null;
+            context?: components["schemas"]["RunContextOut"] | null;
             /** Conversation Id */
             conversation_id?: string | null;
             /** Created At */
@@ -3881,6 +4016,42 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_run_message_api_v1_workspaces__workspace_id__runs__run_id__messages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddRunMessageRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddedRunMessageOut"];
                 };
             };
             /** @description Validation Error */

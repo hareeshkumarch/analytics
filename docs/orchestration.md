@@ -35,6 +35,51 @@ kept and saves it as a dataset note (`dataset_notes.py`, at most 20 per source).
 so the rule reaches new conversations and every version of the source. The answer shows "Kept for later
 questions" with an Undo, and the Data page lists the notes.
 
+### Talking while it works, what is on screen, and flipped assumptions
+
+These three let a person steer an answer without starting over. Each is typed on the wire and decided by the model,
+never read out of the question's words (`conversation.py`, `api/run_context.py`).
+
+- **Adding to a running answer.** The follow-up box stays open while an answer is written. A message sent then goes
+  to `POST /runs/{run_id}/messages`, is kept on the run (`orchestration_json.added_messages`, at most 5) and shows
+  in the thread as `message.added`. The analyst gets it on its next tool result as `person_added_while_you_worked`.
+  If it arrives after the reply is written, the run closes its inbox and continues the same analyst conversation
+  with the messages, rewriting the reply before it is checked; Deep passes them to the composer. A message the run
+  could not take in is named in the answer's limitations. Once the inbox is closed the route answers 409 and the
+  Ask screen asks the message as the next question when the answer finishes. `message.applied` marks each message
+  the analyst has.
+- **Asking about a chart or card.** "Ask about this" on a chart, or "Ask about this card" on a dashboard, sends a
+  typed `about` reference (`answer_result` with run and evidence id, or `dashboard_card`). The server resolves it to
+  the stored result: the analyst gets an `<on_screen>` block with its title, query, columns and, unless the data
+  policy withholds them, its rows; the result is added to the run's evidence so it can be cited and used by
+  `calculate`.
+- **Flippable assumptions.** Where a question leaves room (no period, which rows count, what a measure means, the
+  level of detail), the analyst calls `state_assumptions` with the reading it took, up to three others and the
+  results that rest on it. Code checks the topic, the lengths, that the readings differ and that the results
+  exist. The answer shows them as chips; a tap starts a follow-up with `flip` (assumption id and choice), the server
+  checks it against the earlier answer, and the analyst gets `<changed_assumption>` and answers the same question
+  again with that one reading changed. Later turns read the flip, what was on screen and the added messages as part
+  of the question.
+
+### Why a figure changed
+
+`explain_change` answers "why did it go up or down" in code (`why_changed.py`). It takes the figure (sum, count,
+average, or a sum or count `per` another), two inclusive periods and up to six columns. For each column it runs two
+`compare_periods` queries (the figure and its weight) and splits the change across the column's values with a
+symmetric Kitagawa decomposition, so the parts add up to the change exactly:
+
+- a ratio or average splits into **mix** (values gaining or losing share of the weight) and **rate** (the figure
+  moving inside each value);
+- a sum or count splits into **volume** (more or fewer rows) and **rate** (more or less per row).
+
+Values with less than `min_share` (2% by default) of the rows in both periods are pooled. Each value gets
+`beyond_size`: how much more it moved the figure than an even change would give it. A column explains the change
+when one value pushed at least a quarter of it beyond its size, or (for a ratio) when mix carries a quarter;
+otherwise it is ruled out, and the result says so. Drivers are the values that pushed at least a tenth of the change
+beyond their size. The result is one piece of evidence with a row per column and per driver, charted as mix or
+volume against rate. The usual data policy applies: when a column picks out single records the rows are withheld
+from the model like any other query.
+
 ### Deep: a plan, specialists and a review
 
 The planner returns a validated, bounded `PlanDAG`; the supervisor owns DAG readiness, task limits and tool

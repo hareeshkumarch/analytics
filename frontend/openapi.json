@@ -1,6 +1,60 @@
 {
   "components": {
     "schemas": {
+      "AddRunMessageRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "AddRunMessageRequest",
+        "type": "object"
+      },
+      "AddedMessageOut": {
+        "additionalProperties": true,
+        "properties": {
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id",
+          "text"
+        ],
+        "title": "AddedMessageOut",
+        "type": "object"
+      },
+      "AddedRunMessageOut": {
+        "additionalProperties": true,
+        "properties": {
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "message_id"
+        ],
+        "title": "AddedRunMessageOut",
+        "type": "object"
+      },
       "AnswerCardRequest": {
         "additionalProperties": false,
         "properties": {
@@ -68,6 +122,34 @@
         "title": "AnswerFigureOut",
         "type": "object"
       },
+      "AnswerResultOnScreen": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Evidence Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "answer_result",
+            "title": "Kind",
+            "type": "string"
+          },
+          "run_id": {
+            "maxLength": 64,
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "run_id",
+          "evidence_id"
+        ],
+        "title": "AnswerResultOnScreen",
+        "type": "object"
+      },
       "ApproveSemanticsRequest": {
         "additionalProperties": false,
         "properties": {
@@ -81,6 +163,75 @@
           "expected_version"
         ],
         "title": "ApproveSemanticsRequest",
+        "type": "object"
+      },
+      "AssumptionFlip": {
+        "additionalProperties": false,
+        "properties": {
+          "assumption_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Assumption Id",
+            "type": "string"
+          },
+          "choice": {
+            "exclusiveMaximum": 3.0,
+            "minimum": 0.0,
+            "title": "Choice",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assumption_id",
+          "choice"
+        ],
+        "title": "AssumptionFlip",
+        "type": "object"
+      },
+      "AssumptionOut": {
+        "additionalProperties": true,
+        "properties": {
+          "about": {
+            "enum": [
+              "period",
+              "rows",
+              "definition",
+              "grain"
+            ],
+            "title": "About",
+            "type": "string"
+          },
+          "alternatives": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Alternatives",
+            "type": "array"
+          },
+          "assumed": {
+            "title": "Assumed",
+            "type": "string"
+          },
+          "assumption_id": {
+            "title": "Assumption Id",
+            "type": "string"
+          },
+          "evidence_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "assumption_id",
+          "about",
+          "assumed",
+          "alternatives"
+        ],
+        "title": "AssumptionOut",
         "type": "object"
       },
       "CardCompareIn": {
@@ -871,6 +1022,30 @@
         "title": "CardTableOut",
         "type": "object"
       },
+      "ChangedAssumptionOut": {
+        "additionalProperties": true,
+        "properties": {
+          "assumed": {
+            "title": "Assumed",
+            "type": "string"
+          },
+          "assumption_id": {
+            "title": "Assumption Id",
+            "type": "string"
+          },
+          "instead": {
+            "title": "Instead",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assumption_id",
+          "assumed",
+          "instead"
+        ],
+        "title": "ChangedAssumptionOut",
+        "type": "object"
+      },
       "ChartOut": {
         "additionalProperties": true,
         "properties": {
@@ -1346,6 +1521,31 @@
       "CreateRunRequest": {
         "additionalProperties": false,
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "answer_result": "#/components/schemas/AnswerResultOnScreen",
+                    "dashboard_card": "#/components/schemas/DashboardCardOnScreen"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AnswerResultOnScreen"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DashboardCardOnScreen"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "About"
+          },
           "background_async": {
             "default": true,
             "title": "Background Async",
@@ -1355,6 +1555,16 @@
             "default": false,
             "title": "Execute Inline",
             "type": "boolean"
+          },
+          "flip": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssumptionFlip"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "follow_up_of": {
             "anyOf": [
@@ -1445,6 +1655,28 @@
           "status"
         ],
         "title": "CriterionOut",
+        "type": "object"
+      },
+      "DashboardCardOnScreen": {
+        "additionalProperties": false,
+        "properties": {
+          "card_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Card Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "dashboard_card",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "card_id"
+        ],
+        "title": "DashboardCardOnScreen",
         "type": "object"
       },
       "DashboardFromAnswerRequest": {
@@ -2569,6 +2801,45 @@
         "title": "NewMetricDefinition",
         "type": "object"
       },
+      "OnScreenOut": {
+        "additionalProperties": true,
+        "properties": {
+          "evidence_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Id"
+          },
+          "kind": {
+            "enum": [
+              "answer_result",
+              "dashboard_card"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "source_id"
+        ],
+        "title": "OnScreenOut",
+        "type": "object"
+      },
       "OpsSwitchListOut": {
         "additionalProperties": true,
         "properties": {
@@ -3324,6 +3595,20 @@
             ],
             "title": "Answer Id"
           },
+          "assumptions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AssumptionOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assumptions"
+          },
           "charts": {
             "anyOf": [
               {
@@ -3431,6 +3716,41 @@
         "title": "RunAnswerOut",
         "type": "object"
       },
+      "RunContextOut": {
+        "additionalProperties": true,
+        "properties": {
+          "added_messages": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AddedMessageOut"
+            },
+            "title": "Added Messages",
+            "type": "array"
+          },
+          "changed_assumption": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangedAssumptionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "on_screen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnScreenOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "RunContextOut",
+        "type": "object"
+      },
       "RunErrorCode": {
         "enum": [
           "no_provider",
@@ -3494,6 +3814,16 @@
               }
             ],
             "title": "Clarification Revision"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunContextOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "conversation_id": {
             "anyOf": [
@@ -6907,6 +7237,64 @@
           }
         },
         "summary": "Get Run Evidence"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/runs/{run_id}/messages": {
+      "post": {
+        "operationId": "add_run_message_api_v1_workspaces__workspace_id__runs__run_id__messages_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddRunMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedRunMessageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Run Message"
       }
     },
     "/api/v1/workspaces/{workspace_id}/runs/{run_id}/model-calls": {

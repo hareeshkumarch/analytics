@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.adapters.persistence.database import run_error
 from app.application.runtime_settings import uses_celery
+from app.application.services.conversation import conversation_for
 from app.application.services.dataset_notes import note_keeper
 from app.application.services.artifact_lifecycle import SWEEP_INTERVAL_SECONDS, sweep_artifacts
 from app.application.services.orchestration_service import PRIOR_TURNS, InvestigationOrchestrator, context_turns_for
@@ -119,6 +120,7 @@ def register(ctx: ApiContext) -> None:
                     keep_note=note_keeper(app.state.repo_snapshots, workspace_id, str(snapshot.get("source_id") or ""))
                     if snapshot is not None
                     else None,
+                    conversation=conversation_for(app.state.repo_runs, run_id, orchestration_state),
                 )
                 if _is_cancelled():
                     return

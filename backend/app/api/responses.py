@@ -125,6 +125,44 @@ class AnswerFigureOut(ApiResponse):
     bold: bool = False
 
 
+class AssumptionOut(ApiResponse):
+    assumption_id: str
+    about: Literal["period", "rows", "definition", "grain"]
+    assumed: str
+    alternatives: list[str]
+    evidence_ids: list[str] = []
+
+
+class AddedMessageOut(ApiResponse):
+    message_id: str
+    text: str
+
+
+class OnScreenOut(ApiResponse):
+    kind: Literal["answer_result", "dashboard_card"]
+    title: str
+    source_id: str
+    evidence_id: str | None = None
+
+
+class ChangedAssumptionOut(ApiResponse):
+    assumption_id: str
+    assumed: str
+    instead: str
+
+
+class RunContextOut(ApiResponse):
+    # Sent while the answer was being written; the analyst took each one in before it finished.
+    added_messages: list[AddedMessageOut] = []
+    on_screen: OnScreenOut | None = None
+    changed_assumption: ChangedAssumptionOut | None = None
+
+
+class AddedRunMessageOut(ApiResponse):
+    run_id: str
+    message_id: str
+
+
 class RunAnswerOut(ApiResponse):
     answer_id: str | None = None
     summary_markdown: str | None = None
@@ -135,6 +173,7 @@ class RunAnswerOut(ApiResponse):
     route: str | None = None
     follow_ups: list[str] | None = None
     limitations: list[str] | None = None
+    assumptions: list[AssumptionOut] | None = None
 
 
 class RunOut(ApiResponse):
@@ -153,6 +192,7 @@ class RunOut(ApiResponse):
     created_at: str | None = None
     clarification_prompt: str | None = None
     clarification_revision: int | None = None
+    context: RunContextOut | None = None
 
 
 class RunPageOut(ApiResponse):

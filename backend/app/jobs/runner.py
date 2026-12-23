@@ -30,6 +30,7 @@ from app.adapters.persistence.pg_repositories import (
 from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.application.services.ops_controls import OpsSwitches
+from app.application.services.conversation import conversation_for
 from app.application.services.dataset_notes import note_keeper
 from app.application.services.orchestration_service import PRIOR_TURNS, InvestigationOrchestrator, context_turns_for
 from app.application.services.routing_service import routing_policy_from_saved
@@ -281,6 +282,7 @@ def _execute_persisted_run(run_id: str, lease: _LeaseKeeper) -> dict[str, str]:
             on_plan=save_plan,
             business_timezone=PgWorkspaceSettings(session_factory).get_business_timezone(workspace_id),
             keep_note=note_keeper(snapshots, workspace_id, str(snapshot.get("source_id") or "")) if snapshot is not None else None,
+            conversation=conversation_for(runs, run_id, orchestration_state),
         )
     except ClarificationRequired as exc:
         runs.pause_for_clarification(run_id, exc.prompt, fence=fence)

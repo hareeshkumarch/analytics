@@ -16,6 +16,7 @@ from app.application.runtime_settings import ExecutionMode, uses_celery
 from app.application.runtime_settings import execution_mode as execution_mode_setting
 from app.domain.events import RunEvent
 from app.api.schemas import (
+    AddRunMessageRequest,
     ClarifyRunRequest,
     CreateRunRequest,
 )
@@ -26,6 +27,7 @@ from app.domain.errors import (
 )
 from app.domain.limits import (
     DEFAULT_GLOBAL_LIMITS,
+    MAX_ADDED_MESSAGES,
 )
 from app.domain.models import RunStatus
 
@@ -34,7 +36,8 @@ from app.api.support import all_workspaces_daily_quota, start_of_business_day, w
 from app.api.support import TERMINAL_RUN_STATUSES, SSE_HEARTBEAT_SECONDS, SSE_WORKER_POLL_SECONDS, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_LIST_ANSWER_KEYS
 from app.api.context import ApiContext
 from app.jobs.outbox import dispatch_pending
-from app.api.responses import CreateRunOut, RunOut, RunPageOut
+from app.api.responses import AddedRunMessageOut, CreateRunOut, RunOut, RunPageOut
+from app.api.run_context import changed_assumption, on_screen
 
 logger = logging.getLogger(__name__)
 
@@ -166,6 +169,11 @@ def register(ctx: ApiContext) -> APIRouter:
             payload.snapshot_id or (parent["snapshot_id"] if parent else None),
             payload.semantic_version_id,
         )
+        context: dict[str, Any] = {}
+        if payload.about is not None:
+            context["on_screen"] = await asyncio.to_thread(on_screen, app.state, workspace_id, payload.about)
+        if payload.flip is not None and parent is not None:
+            context["changed_assumption"] = changed_assumption(parent, payload.flip)
         run_id = f"run_{uuid.uuid4().hex[:12]}"
         now = datetime.now(timezone.utc).isoformat()
         conv_id = str(parent["conversation_id"]) if parent else f"conv_{run_id.removeprefix('run_')}"
@@ -188,6 +196,7 @@ def register(ctx: ApiContext) -> APIRouter:
                 semantic_version_id=semantic_version_id or None,
                 enqueue=execution_mode == ExecutionMode.CELERY and not payload.execute_inline,
                 context_turns=context_turns,
+                context=context,
                 idempotency_key=idem_key,
                 payload_hash=payload_hash,
                 response=resp_body,
@@ -465,6 +474,27 @@ def register(ctx: ApiContext) -> APIRouter:
             "status": run_rec["status"],
             "revision": run_rec["clarification_revision"],
         }
+
+    @router.post(
+        "/api/v1/workspaces/{workspace_id}/runs/{run_id}/messages", status_code=202, response_model=AddedRunMessageOut
+    )
+    async def add_run_message(workspace_id: str, run_id: str, payload: AddRunMessageRequest) -> dict[str, Any]:
+        run_rec = await asyncio.to_thread(app.state.repo_runs.get_run, run_id)
+        if not run_rec or run_rec["workspace_id"] != workspace_id:
+            raise HTTPException(status_code=404, detail="Run not found")
+        text = " ".join(payload.text.split())
+        if not text:
+            raise HTTPException(status_code=422, detail="The message is blank")
+        message_id = f"msg_{uuid.uuid4().hex[:12]}"
+        try:
+            event = await asyncio.to_thread(app.state.repo_runs.add_run_message, run_id, message_id, text, MAX_ADDED_MESSAGES)
+        except SQLAlchemyError as exc:
+            logger.exception("Could not add a message to run %s", run_id)
+            raise _db_unavailable("add the message") from exc
+        if event is None:
+            raise HTTPException(status_code=409, detail="This answer is no longer taking messages; ask it as a new question.")
+        _broadcast_persisted_event(event)
+        return {"run_id": run_id, "message_id": message_id}
 
     @router.post("/api/v1/workspaces/{workspace_id}/runs/{run_id}/cancel")
     async def cancel_run(workspace_id: str, run_id: str) -> dict[str, Any]:
