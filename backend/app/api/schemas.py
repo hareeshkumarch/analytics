@@ -2,9 +2,11 @@ from datetime import date
 from typing import Annotated, Any, Literal, Union, cast
 from decimal import Decimal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import ValidationError as PydanticValidationError
 
 from app.domain.cards import CompareMode
-from app.domain.dashboards import GRID_COLUMNS, Layout
+from app.domain.errors import ValidationError as DomainValidationError
+from app.domain.dashboards import GRID_COLUMNS, ChartStyle, DashboardDocument, Layout
 from app.domain.limits import (
     CARD_TITLE_CHARS,
     DATASET_NOTE_CHARS,
@@ -509,6 +511,77 @@ def _clean_name(name: str) -> str:
 
 
 DashboardName = Annotated[str, Field(min_length=1, max_length=DISPLAY_NAME_CHARS), AfterValidator(_clean_name)]
+
+
+def _clean_title(title: str) -> str:
+    clean = " ".join(title.split())
+    if not clean:
+        raise ValueError("A card needs a title")
+    return clean
+
+
+class CardLookIn(StrictApiModel):
+    title: Annotated[str, Field(min_length=1, max_length=DEFAULT_GLOBAL_LIMITS.max_pin_title_chars), AfterValidator(_clean_title)]
+    chart: ChartStyle = "auto"
+
+
+class DashboardDocumentIn(StrictApiModel):
+    name: DashboardName
+    description: str = Field(default="", max_length=500)
+    layout: LayoutIn | None = None
+    cards: dict[Annotated[str, Field(min_length=1, max_length=IDENTIFIER_CHARS)], CardLookIn] = Field(default_factory=dict, max_length=MAX_ITEMS)
+
+    def to_domain(self) -> DashboardDocument:
+        return {
+            "name": self.name,
+            "description": self.description,
+            "layout": self.layout.to_domain() if self.layout else None,
+            "cards": {pin_id: {"title": look.title, "chart": look.chart} for pin_id, look in self.cards.items()},
+        }
+
+
+def checked_document(candidate: Any) -> DashboardDocument:
+    try:
+        return DashboardDocumentIn.model_validate(candidate).to_domain()
+    except PydanticValidationError as exc:
+        problems = "; ".join(f"{'/'.join(str(part) for part in error['loc']) or 'the document'}: {error['msg']}" for error in exc.errors()[:5])
+        raise DomainValidationError(
+            f"The dashboard wouldn't be valid after these changes. {problems}", remediation="Read the dashboard again and change only what fits it."
+        ) from exc
+
+
+class PatchOperationIn(StrictApiModel):
+    op: Literal["add", "remove", "replace", "move", "copy", "test"]
+    path: str = Field(..., max_length=500)
+    value: Any = None
+    source: str | None = Field(default=None, alias="from", max_length=500)
+
+    @model_validator(mode="after")
+    def _complete(self) -> "PatchOperationIn":
+        if self.op in ("add", "replace", "test") and "value" not in self.model_fields_set:
+            raise ValueError(f"“{self.op}” needs a value")
+        if self.op in ("move", "copy") and self.source is None:
+            raise ValueError(f"“{self.op}” needs from")
+        return self
+
+    def to_domain(self) -> dict[str, Any]:
+        operation: dict[str, Any] = {"op": self.op, "path": self.path}
+        if self.op in ("add", "replace", "test"):
+            operation["value"] = self.value
+        if self.source is not None:
+            operation["from"] = self.source
+        return operation
+
+
+class EditDashboardRequest(StrictApiModel):
+    # The document version the changes were written against; a newer one means someone else changed it in between.
+    version: int = Field(..., ge=1)
+    operations: list[PatchOperationIn] = Field(..., min_length=1, max_length=100)
+    summary: str = Field(default="", max_length=200)
+
+
+class StepDashboardRequest(StrictApiModel):
+    version: int = Field(..., ge=1)
 
 
 class AnswerCardRequest(StrictApiModel):

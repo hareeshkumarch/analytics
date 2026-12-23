@@ -4,13 +4,14 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiFetch, errorMessage } from "@/lib/api/client";
-import { useDashboards } from "@/lib/api/dashboards";
+import { DEFAULT_DASHBOARD, cardPath, useDashboardEdits, useDashboards } from "@/lib/api/dashboards";
 import type { PinListOut, PinOut, PinRefreshOut, RefreshPinRequest, UpdateCardRequest, UpdatePinRequest } from "@/lib/api/types";
 import { EXPORT_FORMATS, downloadAnswerExport, type ExportFormat } from "@/lib/exportAnswer";
 import { toast } from "@/lib/toast";
 import { relativeTime, useHealth, useWorkspace } from "@/lib/workspace";
 import { ActionMenu } from "@/components/ActionMenu";
 import { AnswerCharts } from "@/components/AnswerCharts";
+import type { ChartLook } from "@/components/ChartPlot";
 import { DatasetSource } from "@/components/DatasetSource";
 import { EvidenceContext } from "@/components/SafeMarkdown";
 import { Badge, Notice, Skeleton, Spinner, btn, cardCls, cx, dangerConfirmBtnCls, figureCls, inputCls } from "@/components/ui";
@@ -31,7 +32,14 @@ import {
   shownHeadline,
 } from "@/features/dashboard/cards";
 
-type OpenForm = "rename" | "compare" | "alert" | "move" | "unpin";
+type OpenForm = "rename" | "look" | "compare" | "alert" | "move" | "unpin";
+
+const LOOKS: { look: ChartLook; label: string }[] = [
+  { look: "auto", label: "Automatic" },
+  { look: "bar", label: "Bars" },
+  { look: "line", label: "Line" },
+  { look: "area", label: "Area" },
+];
 
 /** "in 5 h" for a time that has not come yet; "soon" once it is due. */
 function timeUntil(iso: string): string {
@@ -62,6 +70,7 @@ export function PinCard({
   const qc = useQueryClient();
   const maxPinTitleChars = useHealth().data?.input_limits?.max_pin_title_chars;
   const elsewhere = useDashboards().filter((dashboard) => dashboard.dashboard_id !== pin.dashboard_id);
+  const edits = useDashboardEdits(pin.dashboard_id ?? DEFAULT_DASHBOARD);
   const [form, setForm] = useState<OpenForm | null>(null);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
@@ -102,6 +111,21 @@ export function PinCard({
   const updateCard = (cardId: string, body: UpdateCardRequest, message: string) =>
     save(ws.path(`/cards/${encodeURIComponent(cardId)}`), body, message, "Couldn't change this card.");
   const closeAfter = (saved: Promise<boolean>) => void saved.then((ok) => ok && setForm(null));
+
+  async function change(field: "title" | "chart", value: string, summary: string): Promise<boolean> {
+    onError(null);
+    setSaving(true);
+    try {
+      await edits.edit([{ op: "replace", path: cardPath(pin.pin_id, field), value }], summary);
+      toast(`${summary}. Undo is at the top of the dashboard.`);
+      return true;
+    } catch (err) {
+      onError(errorMessage(err, "Couldn't change this card."));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
 
   /** Runs a card's saved queries again. A card without them, or `askAgain`, puts the question to the AI instead. */
   async function rerun(askAgain = false) {
@@ -214,6 +238,7 @@ export function PinCard({
   };
   const menuActions = [
     { label: "Rename title…", onSelect: openForm("rename") },
+    ...(charts.length > 0 ? [{ label: "Chart type…", onSelect: openForm("look") }] : []),
     ...(elsewhere.length > 0 ? [{ label: "Move to another dashboard…", onSelect: openForm("move") }] : []),
     ...(canRefresh && card?.repeatable
       ? [{ label: "Ask again", hint: "Writes a new answer with the AI, which counts towards your daily limits", onSelect: () => void rerun(true) }]
@@ -277,7 +302,7 @@ export function PinCard({
             className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              if (title.trim()) closeAfter(updatePin({ title: title.trim() }, "Pin renamed."));
+              if (title.trim()) closeAfter(change("title", title.trim(), `Renamed “${pin.title}” to “${title.trim()}”`));
             }}
           >
             <input
@@ -354,7 +379,7 @@ export function PinCard({
         </div>
       )}
       <EvidenceContext.Provider value={chartSource ? (evidenceId) => openFrom(chartSource)(evidenceId, null) : null}>
-        <AnswerCharts charts={charts} small contextTitle={pin.title} />
+        <AnswerCharts charts={charts} small contextTitle={pin.title} look={pin.chart} />
       </EvidenceContext.Provider>
       <EvidenceContext.Provider value={figureSource ? (evidenceId) => openFrom(figureSource)(evidenceId, null) : null}>
         <CardTables tables={result?.tables ?? []} contextTitle={pin.title} fill={fill} />
@@ -451,6 +476,26 @@ export function PinCard({
           </span>
         )}
       </div>
+      {form === "look" && (
+        <div role="group" aria-label={`Chart type for ${pin.title}`} className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+          <span className="text-sm text-body">Draw charts as</span>
+          {LOOKS.map(({ look, label }) => (
+            <button
+              key={look}
+              type="button"
+              aria-pressed={pin.chart === look}
+              disabled={saving}
+              className={pin.chart === look ? btn.primary : btn.secondary}
+              onClick={() => closeAfter(change("chart", look, `Drew “${pin.title}” as ${label.toLowerCase()}`))}
+            >
+              {label}
+            </button>
+          ))}
+          <button type="button" className={btn.ghost} onClick={() => setForm(null)} disabled={saving}>
+            Cancel
+          </button>
+        </div>
+      )}
       {form === "compare" && card && kpi && (
         <CompareForm
           title={pin.title}

@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -23,6 +23,7 @@ from app.adapters.persistence.orm_models import (
     CardResultRow,
     CredentialRefRow,
     DashboardCardRow,
+    DashboardEditRow,
     DashboardRow,
     DashboardVersionRow,
     ExportArtifactRow,
@@ -44,7 +45,8 @@ from app.adapters.persistence.orm_models import (
     WorkspaceRow,
 )
 from app.application.ports.tools import ToolExecution
-from app.domain.dashboards import DEFAULT_DASHBOARD, Layout, keep_cards, rename_pins
+from app.domain.dashboards import DEFAULT_DASHBOARD, CardLook, DashboardDocument, EditSource, Layout, keep_cards, placed_pins, rename_pins
+from app.domain.json_patch import Operation, PatchFailed, apply_patch, diff, guarded
 from app.domain.budget import ensure_within_budget
 from app.domain.errors import (
     IdempotencyKeyTaken,
@@ -1314,6 +1316,7 @@ def _pin_from_row(p: PinRow) -> dict[str, Any]:
         "schedule": state.get("schedule") or "off",
         "next_run_at": state.get("next_run_at"),
         "alert": state.get("alert"),
+        "chart": state.get("chart") or "auto",
     }
 
 
@@ -1583,6 +1586,7 @@ class PgCardRepository:
 
 
 MAX_DASHBOARD_VERSIONS = 20
+MAX_DASHBOARD_EDITS = 50
 _COSTS_AI_CALLS = ("schedule", "next_run_at", "auto_refresh")
 
 
@@ -1678,6 +1682,142 @@ class PgDashboardRepository:
                 db.flush()
                 return self._described(db, row)
 
+    def _document(self, db: Session, row: DashboardRow) -> DashboardDocument:
+        pins = db.scalars(select(PinRow).where(PinRow.dashboard_id == row.dashboard_id).order_by(PinRow.created_at.desc())).all()
+        layout = keep_cards(cast(Layout, row.layout_json), [pin.pin_id for pin in pins]) if row.layout_json else None
+        cards: dict[str, CardLook] = {pin.pin_id: {"title": pin.title, "chart": (pin.artifact_json or {}).get("chart") or "auto"} for pin in pins}
+        return {"name": row.name, "description": row.description, "layout": layout, "cards": cards}
+
+    @staticmethod
+    def _edits(db: Session, dashboard_id: str) -> list[DashboardEditRow]:
+        return list(db.scalars(select(DashboardEditRow).where(DashboardEditRow.dashboard_id == dashboard_id).order_by(DashboardEditRow.seq)))
+
+    def _documented(self, db: Session, row: DashboardRow) -> dict[str, Any]:
+        edits = self._edits(db, row.dashboard_id)
+        done = [edit for edit in edits if not edit.undone]
+        undone = [edit for edit in edits if edit.undone]
+
+        def told(edit: DashboardEditRow | None) -> dict[str, Any] | None:
+            return {"summary": edit.summary, "source": edit.source, "made_at": _aware(edit.created_at).isoformat()} if edit else None
+
+        return {
+            "dashboard_id": row.dashboard_id,
+            "version": row.layout_version,
+            "document": self._document(db, row),
+            "undo": told(done[-1] if done else None),
+            "redo": told(undone[0] if undone else None),
+        }
+
+    def document(self, workspace_id: str, dashboard_id: str) -> dict[str, Any] | None:
+        with self._sf() as db:
+            with db.begin():
+                row = self._find(db, workspace_id, dashboard_id)
+                return self._documented(db, row) if row is not None else None
+
+    def _write(self, db: Session, row: DashboardRow, before: DashboardDocument, after: DashboardDocument) -> None:
+        shown, wanted = set(before["cards"]), set(after["cards"])
+        if not set(placed_pins(after["layout"])) <= wanted:
+            raise ValidationError("The layout places a card that isn't on this dashboard.", remediation="Place only the cards under cards.")
+        if after["name"].casefold() != before["name"].casefold():
+            others = db.scalars(select(DashboardRow.name).where(DashboardRow.workspace_id == row.workspace_id, DashboardRow.dashboard_id != row.dashboard_id))
+            if any(name.casefold() == after["name"].casefold() for name in others):
+                raise ValidationError(f"There is already a dashboard called “{after['name']}”.", remediation="Choose another name.")
+        returning = wanted - shown
+        if returning:
+            was_here = {pin_id for version in db.scalars(select(DashboardVersionRow).where(DashboardVersionRow.dashboard_id == row.dashboard_id)) for pin_id in version.pin_ids}
+            on_show = {(pin.run_id, pin.part) for pin in db.scalars(select(PinRow).where(PinRow.pin_id.in_(shown & wanted)))}
+            back = {pin.pin_id: pin for pin in db.scalars(select(PinRow).where(PinRow.pin_id.in_(returning), PinRow.workspace_id == row.workspace_id, PinRow.dashboard_id.is_(None)))}
+            for pin_id in sorted(returning):
+                pin = back.get(pin_id)
+                if pin is None or pin_id not in was_here or (pin.run_id, pin.part) in on_show:
+                    raise ValidationError(f"Card {pin_id} wasn't taken off this dashboard, so it can't come back.", remediation="Add cards by pinning answers.")
+        rearranged = before["layout"] != after["layout"] or shown != wanted
+        if rearranged:
+            self._keep_version(db, row)
+        db.execute(update(PinRow).where(PinRow.dashboard_id == row.dashboard_id, PinRow.pin_id.in_(shown - wanted)).values(dashboard_id=None))
+        for pin in db.scalars(select(PinRow).where(PinRow.pin_id.in_(wanted), PinRow.workspace_id == row.workspace_id)):
+            look = after["cards"][pin.pin_id]
+            state = {key: value for key, value in (pin.artifact_json or {}).items() if key != "chart"}
+            pin.title, pin.dashboard_id = look["title"], row.dashboard_id
+            pin.artifact_json = {**state, "chart": look["chart"]} if look["chart"] != "auto" else state
+        row.name, row.description = after["name"], after["description"]
+        db.flush()
+        if rearranged:
+            self._set_layout(db, row, after["layout"])
+        else:
+            row.layout_version += 1
+            row.updated_at = datetime.now(timezone.utc)
+            db.flush()
+
+    def _record(self, db: Session, row: DashboardRow, before: DashboardDocument, after: DashboardDocument, summary: str, source: EditSource) -> None:
+        forward = diff(before, after)
+        if not forward:
+            return
+        db.execute(delete(DashboardEditRow).where(DashboardEditRow.dashboard_id == row.dashboard_id, DashboardEditRow.undone.is_(True)))
+        seq = (db.scalar(select(func.max(DashboardEditRow.seq)).where(DashboardEditRow.dashboard_id == row.dashboard_id)) or 0) + 1
+        db.add(
+            DashboardEditRow(
+                dashboard_id=row.dashboard_id,
+                seq=seq,
+                summary=summary[:200],
+                source=source,
+                forward_json=guarded(forward, before),
+                backward_json=guarded(diff(after, before), after),
+                undone=False,
+                created_at=datetime.now(timezone.utc),
+            )
+        )
+        db.execute(delete(DashboardEditRow).where(DashboardEditRow.dashboard_id == row.dashboard_id, DashboardEditRow.seq <= seq - MAX_DASHBOARD_EDITS))
+        db.flush()
+
+    def edit_document(
+        self,
+        workspace_id: str,
+        dashboard_id: str,
+        expected_version: int,
+        operations: Sequence[Operation],
+        summary: str,
+        source: EditSource,
+        checked: Callable[[Any], DashboardDocument],
+    ) -> dict[str, Any] | None:
+        with self._sf() as db:
+            with db.begin():
+                row = self._editable(db, workspace_id, dashboard_id, expected_version)
+                if row is None:
+                    return None
+                before = self._document(db, row)
+                after = checked(apply_patch(before, operations))
+                if after != before:
+                    self._write(db, row, before, after)
+                    self._record(db, row, before, after, summary, source)
+                return self._documented(db, row)
+
+    def step(
+        self, workspace_id: str, dashboard_id: str, expected_version: int, *, back: bool, checked: Callable[[Any], DashboardDocument]
+    ) -> dict[str, Any] | None:
+        with self._sf() as db:
+            with db.begin():
+                row = self._editable(db, workspace_id, dashboard_id, expected_version)
+                if row is None:
+                    return None
+                edits = self._edits(db, row.dashboard_id)
+                waiting = [edit for edit in edits if edit.undone != back]
+                if not waiting:
+                    raise VersionConflictError(f"There is nothing to {'undo' if back else 'redo'} on this dashboard.")
+                edit = waiting[-1] if back else waiting[0]
+                before = self._document(db, row)
+                try:
+                    after = checked(apply_patch(before, edit.backward_json if back else edit.forward_json))
+                except PatchFailed as exc:
+                    raise VersionConflictError(
+                        f"“{edit.summary}” can't be {'undone' if back else 'redone'}: the dashboard changed in the same place since.",
+                        remediation="Make the change by hand instead.",
+                    ) from exc
+                self._write(db, row, before, after)
+                edit.undone = back
+                db.flush()
+                return self._documented(db, row)
+
     def delete_dashboard(self, workspace_id: str, dashboard_id: str) -> bool:
         with self._sf() as db:
             with db.begin():
@@ -1688,6 +1828,7 @@ class PgDashboardRepository:
                 taken_off = and_(PinRow.dashboard_id.is_(None), PinRow.pin_id.in_({pin_id for v in versions for pin_id in v.pin_ids}))
                 _delete_pins(db, and_(PinRow.workspace_id == workspace_id, or_(PinRow.dashboard_id == row.dashboard_id, taken_off)))
                 db.execute(delete(DashboardVersionRow).where(DashboardVersionRow.dashboard_id == row.dashboard_id))
+                db.execute(delete(DashboardEditRow).where(DashboardEditRow.dashboard_id == row.dashboard_id))
                 db.delete(row)
                 return True
 
@@ -1734,11 +1875,14 @@ class PgDashboardRepository:
                 row = self._editable(db, workspace_id, dashboard_id, expected_version)
                 if row is None:
                     return None
+                before = self._document(db, row)
                 self._keep_version(db, row)
                 db.execute(
                     update(PinRow).where(PinRow.dashboard_id == row.dashboard_id, PinRow.pin_id.in_(removed_pin_ids)).values(dashboard_id=None)
                 )
-                return self._set_layout(db, row, layout)
+                saved = self._set_layout(db, row, layout)
+                self._record(db, row, before, self._document(db, row), "Arrangement saved", "layout")
+                return saved
 
     def list_versions(self, workspace_id: str, dashboard_id: str) -> list[dict[str, Any]] | None:
         with self._sf() as db:
@@ -1758,6 +1902,7 @@ class PgDashboardRepository:
                 earlier = db.get(DashboardVersionRow, (row.dashboard_id, version)) if row is not None else None
                 if row is None or earlier is None:
                     return None
+                before = self._document(db, row)
                 self._keep_version(db, row)
                 shown = {(run_id, part) for run_id, part in db.execute(select(PinRow.run_id, PinRow.part).where(PinRow.dashboard_id == row.dashboard_id))}
                 taken_off = and_(PinRow.workspace_id == workspace_id, PinRow.dashboard_id.is_(None), PinRow.pin_id.in_(earlier.pin_ids))
@@ -1765,7 +1910,9 @@ class PgDashboardRepository:
                     if (pin.run_id, pin.part) not in shown:
                         pin.dashboard_id = row.dashboard_id
                 db.flush()
-                return self._set_layout(db, row, cast(Layout | None, earlier.layout_json))
+                restored = self._set_layout(db, row, cast(Layout | None, earlier.layout_json))
+                self._record(db, row, before, self._document(db, row), f"Arrangement of version {version} restored", "restore")
+                return restored
 
     def marks(self, workspace_id: str, dashboard_id: str) -> dict[str, Any] | None:
         with self._sf() as db:

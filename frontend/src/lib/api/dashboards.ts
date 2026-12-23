@@ -3,7 +3,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { API_BASE, apiFetch } from "@/lib/api/client";
-import type { DashboardListOut, DashboardOut, DashboardSummaryOut, PinListOut, PinOut } from "@/lib/api/types";
+import type {
+  DashboardDocumentStateOut,
+  DashboardListOut,
+  DashboardOut,
+  DashboardSummaryOut,
+  EditDashboardRequest,
+  PatchOperationIn,
+  PinListOut,
+  PinOut,
+  StepDashboardRequest,
+} from "@/lib/api/types";
 import { subscribeDashboardChanges } from "@/lib/sse";
 import { useWorkspace, workspacePath } from "@/lib/workspace";
 
@@ -38,7 +48,8 @@ export function useReloadDashboards() {
   const ws = useWorkspace();
   const qc = useQueryClient();
   return useCallback(
-    () => Promise.all(["dashboards", "dashboard", "dashboard-versions", "pins"].map((key) => qc.invalidateQueries({ queryKey: [key, ws.id] }))),
+    () =>
+      Promise.all(["dashboards", "dashboard", "dashboard-versions", "dashboard-document", "pins"].map((key) => qc.invalidateQueries({ queryKey: [key, ws.id] }))),
     [qc, ws.id],
   );
 }
@@ -92,4 +103,31 @@ export function useDashboardChanges(dashboardId: string): boolean {
     });
   }, [qc, reload, ws.id, dashboardId]);
   return live;
+}
+
+export const cardPath = (pinId: string, field: "title" | "chart"): string =>
+  `/cards/${pinId.replaceAll("~", "~0").replaceAll("/", "~1")}/${field}`;
+
+export function useDashboardEdits(dashboardId: string) {
+  const ws = useWorkspace();
+  const qc = useQueryClient();
+  const reload = useReloadDashboards();
+  const key = ["dashboard-document", ws.id, dashboardId];
+  const url = workspacePath(ws.id, dashboardPath(dashboardId));
+  const state = useQuery({ queryKey: key, queryFn: () => apiFetch<DashboardDocumentStateOut>(`${url}/document`) });
+
+  async function send(path: string, method: "PATCH" | "POST", body: (version: number) => EditDashboardRequest | StepDashboardRequest) {
+    const { version } = await qc.fetchQuery({ queryKey: key, queryFn: () => apiFetch<DashboardDocumentStateOut>(`${url}/document`), staleTime: 0 });
+    const next = await apiFetch<DashboardDocumentStateOut>(`${url}${path}`, { method, body: JSON.stringify(body(version)) });
+    qc.setQueryData(key, next);
+    await reload();
+    return next;
+  }
+
+  return {
+    state: state.data ?? null,
+    edit: (operations: PatchOperationIn[], summary: string) => send("/document", "PATCH", (version) => ({ version, operations, summary })),
+    undo: () => send("/undo", "POST", (version) => ({ version })),
+    redo: () => send("/redo", "POST", (version) => ({ version })),
+  };
 }

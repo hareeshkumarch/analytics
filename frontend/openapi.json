@@ -566,6 +566,31 @@
         "title": "CardKpiTrendOut",
         "type": "object"
       },
+      "CardLookOut": {
+        "additionalProperties": true,
+        "properties": {
+          "chart": {
+            "enum": [
+              "auto",
+              "bar",
+              "line",
+              "area"
+            ],
+            "title": "Chart",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "chart"
+        ],
+        "title": "CardLookOut",
+        "type": "object"
+      },
       "CardOut": {
         "additionalProperties": true,
         "properties": {
@@ -1448,6 +1473,119 @@
         "title": "CriterionOut",
         "type": "object"
       },
+      "DashboardDocumentOut": {
+        "additionalProperties": true,
+        "properties": {
+          "cards": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CardLookOut"
+            },
+            "title": "Cards",
+            "type": "object"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LayoutOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "layout",
+          "cards"
+        ],
+        "title": "DashboardDocumentOut",
+        "type": "object"
+      },
+      "DashboardDocumentStateOut": {
+        "additionalProperties": true,
+        "properties": {
+          "dashboard_id": {
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "document": {
+            "$ref": "#/components/schemas/DashboardDocumentOut"
+          },
+          "redo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DashboardEditOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "undo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DashboardEditOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "version",
+          "document",
+          "undo",
+          "redo"
+        ],
+        "title": "DashboardDocumentStateOut",
+        "type": "object"
+      },
+      "DashboardEditOut": {
+        "additionalProperties": true,
+        "properties": {
+          "made_at": {
+            "title": "Made At",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "person",
+              "assistant",
+              "layout",
+              "restore"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "source",
+          "made_at"
+        ],
+        "title": "DashboardEditOut",
+        "type": "object"
+      },
       "DashboardFromAnswerRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1680,6 +1818,37 @@
           "created_at"
         ],
         "title": "DatasetNoteOut",
+        "type": "object"
+      },
+      "EditDashboardRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "operations": {
+            "items": {
+              "$ref": "#/components/schemas/PatchOperationIn"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Operations",
+            "type": "array"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Summary",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "operations"
+        ],
+        "title": "EditDashboardRequest",
         "type": "object"
       },
       "ExecuteCardRequest": {
@@ -2632,6 +2801,49 @@
         "title": "OpsSwitchOut",
         "type": "object"
       },
+      "PatchOperationIn": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From"
+          },
+          "op": {
+            "enum": [
+              "add",
+              "remove",
+              "replace",
+              "move",
+              "copy",
+              "test"
+            ],
+            "title": "Op",
+            "type": "string"
+          },
+          "path": {
+            "maxLength": 500,
+            "title": "Path",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "op",
+          "path"
+        ],
+        "title": "PatchOperationIn",
+        "type": "object"
+      },
       "PinAlertOut": {
         "additionalProperties": true,
         "properties": {
@@ -2738,6 +2950,17 @@
             "default": false,
             "title": "Card Building",
             "type": "boolean"
+          },
+          "chart": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "bar",
+              "line",
+              "area"
+            ],
+            "title": "Chart",
+            "type": "string"
           },
           "created_at": {
             "title": "Created At",
@@ -3982,6 +4205,21 @@
           "tables"
         ],
         "title": "SnapshotOut",
+        "type": "object"
+      },
+      "StepDashboardRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "StepDashboardRequest",
         "type": "object"
       },
       "TableDetailOut": {
@@ -5610,6 +5848,110 @@
         "summary": "Update Dashboard"
       }
     },
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/document": {
+      "get": {
+        "operationId": "get_document_api_v1_workspaces__workspace_id__dashboards__dashboard_id__document_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardDocumentStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Document"
+      },
+      "patch": {
+        "operationId": "edit_document_api_v1_workspaces__workspace_id__dashboards__dashboard_id__document_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditDashboardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardDocumentStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Document"
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/events": {
       "get": {
         "operationId": "follow_dashboard_api_v1_workspaces__workspace_id__dashboards__dashboard_id__events_get",
@@ -5712,6 +6054,122 @@
           }
         },
         "summary": "Save Layout"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/redo": {
+      "post": {
+        "operationId": "redo_api_v1_workspaces__workspace_id__dashboards__dashboard_id__redo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepDashboardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardDocumentStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Redo"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/undo": {
+      "post": {
+        "operationId": "undo_api_v1_workspaces__workspace_id__dashboards__dashboard_id__undo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepDashboardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardDocumentStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Undo"
       }
     },
     "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/versions": {

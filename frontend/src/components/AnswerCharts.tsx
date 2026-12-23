@@ -8,6 +8,7 @@ import { EvidenceContext } from "@/components/SafeMarkdown";
 import { Skeleton, cx, tableHeadCls, textBtnCls } from "@/components/ui";
 import { columnTitle, dateFormats, fillMissingDays, periodUnit } from "@/lib/chart";
 import { useThemeColor } from "@/lib/theme";
+import type { ChartLook } from "@/components/ChartPlot";
 
 export type AnswerChart = ChartOut;
 
@@ -44,11 +45,13 @@ function ChartCard({
   small,
   showTitle,
   renderPin,
+  look,
 }: {
   chart: AnswerChart;
   small: boolean;
   showTitle: boolean;
   renderPin?: (chart: AnswerChart) => React.ReactNode;
+  look?: ChartLook;
 }) {
   const openEvidence = useContext(EvidenceContext);
   const [showData, setShowData] = useState(false);
@@ -93,7 +96,7 @@ function ChartCard({
       )}
       <div className={small ? "relative min-h-36 flex-1" : "h-52"} role="img" aria-label={label}>
         <div className={small ? "absolute inset-0" : "h-full"}>
-          <ChartPlot chart={chart} data={data} keys={keys} names={names} colors={palette} formats={formats} dates={dates} points={points.length} />
+          <ChartPlot chart={chart} data={data} keys={keys} names={names} colors={palette} formats={formats} dates={dates} points={points.length} look={look} />
         </div>
       </div>
       {/* One footer row: the data behind the chart, and the query it came from. */}
@@ -156,11 +159,13 @@ export function AnswerCharts({
   small = false,
   contextTitle,
   renderPin,
+  look,
 }: {
   charts?: AnswerChart[] | null;
   small?: boolean;
   contextTitle?: string;
   renderPin?: (chart: AnswerChart) => React.ReactNode;
+  look?: ChartLook;
 }) {
   if (!charts?.length) return null;
   const several = charts.length > 1;
@@ -170,7 +175,7 @@ export function AnswerCharts({
   return (
     <div className={layout}>
       {charts.map((chart) => (
-        <ChartCard key={chart.chart_id} chart={chart} small={small} showTitle={!contextTitle || !sameTitle(chart.title, contextTitle)} renderPin={renderPin} />
+        <ChartCard key={chart.chart_id} chart={chart} small={small} showTitle={!contextTitle || !sameTitle(chart.title, contextTitle)} renderPin={renderPin} look={look} />
       ))}
     </div>
   );

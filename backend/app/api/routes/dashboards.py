@@ -3,7 +3,7 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -13,8 +13,17 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.api import support
 from app.api.context import ApiContext
-from app.api.responses import DashboardListOut, DashboardOut, DashboardVersionListOut
-from app.api.schemas import CreateDashboardRequest, DashboardFromAnswerRequest, RestoreVersionRequest, SaveLayoutRequest, UpdateDashboardRequest
+from app.api.responses import DashboardDocumentStateOut, DashboardListOut, DashboardOut, DashboardVersionListOut
+from app.api.schemas import (
+    CreateDashboardRequest,
+    DashboardFromAnswerRequest,
+    EditDashboardRequest,
+    RestoreVersionRequest,
+    SaveLayoutRequest,
+    StepDashboardRequest,
+    UpdateDashboardRequest,
+    checked_document,
+)
 from app.domain.cards import PART_SEPARATOR
 from app.domain.dashboards import MAX_DASHBOARDS
 from app.domain.models import RunStatus
@@ -111,12 +120,13 @@ def register(ctx: ApiContext) -> APIRouter:
 
     @router.put(f"{B}/{{dashboard_id}}/layout", response_model=DashboardOut, response_model_exclude_unset=True)
     def save_layout(workspace_id: str, dashboard_id: str, payload: SaveLayoutRequest) -> dict[str, Any]:
-        with _saving("save the dashboard"):
-            return _found(
-                app.state.repo_dashboards.save_layout(
-                    workspace_id, dashboard_id, payload.layout_version, payload.layout.to_domain(), payload.removed_pin_ids
-                )
-            )
+        layout = payload.layout.to_domain()
+        return _document_state(
+            workspace_id,
+            dashboard_id,
+            "save the dashboard",
+            lambda: app.state.repo_dashboards.save_layout(workspace_id, dashboard_id, payload.layout_version, layout, payload.removed_pin_ids),
+        )
 
     @router.get(f"{B}/{{dashboard_id}}/versions", response_model=DashboardVersionListOut)
     def list_versions(workspace_id: str, dashboard_id: str) -> dict[str, Any]:
@@ -129,8 +139,49 @@ def register(ctx: ApiContext) -> APIRouter:
     @router.post(f"{B}/{{dashboard_id}}/versions/{{version}}/restore", response_model=DashboardOut, response_model_exclude_unset=True)
     def restore_version(workspace_id: str, dashboard_id: str, version: int, payload: RestoreVersionRequest) -> dict[str, Any]:
         with _saving("restore the dashboard"):
-            restored = app.state.repo_dashboards.restore_version(workspace_id, dashboard_id, version, payload.layout_version)
-            return _found(restored, "Dashboard version")
+            restored = _found(app.state.repo_dashboards.restore_version(workspace_id, dashboard_id, version, payload.layout_version), "Dashboard version")
+        ctx.dashboard_changes.notify(workspace_id)
+        return restored
+
+    def _document_state(workspace_id: str, dashboard_id: str, change: str, write: Callable[[], dict[str, Any] | None]) -> dict[str, Any]:
+        with _saving(change):
+            state = _found(write())
+        ctx.dashboard_changes.notify(workspace_id)
+        return state
+
+    @router.get(f"{B}/{{dashboard_id}}/document", response_model=DashboardDocumentStateOut)
+    def get_document(workspace_id: str, dashboard_id: str) -> dict[str, Any]:
+        with _saving("load the dashboard"):
+            return _found(app.state.repo_dashboards.document(workspace_id, dashboard_id))
+
+    @router.patch(f"{B}/{{dashboard_id}}/document", response_model=DashboardDocumentStateOut)
+    def edit_document(workspace_id: str, dashboard_id: str, payload: EditDashboardRequest) -> dict[str, Any]:
+        operations = [operation.to_domain() for operation in payload.operations]
+        summary = " ".join(payload.summary.split()) or "Dashboard changed"
+        return _document_state(
+            workspace_id,
+            dashboard_id,
+            "change the dashboard",
+            lambda: app.state.repo_dashboards.edit_document(workspace_id, dashboard_id, payload.version, operations, summary, "person", checked_document),
+        )
+
+    @router.post(f"{B}/{{dashboard_id}}/undo", response_model=DashboardDocumentStateOut)
+    def undo(workspace_id: str, dashboard_id: str, payload: StepDashboardRequest) -> dict[str, Any]:
+        return _document_state(
+            workspace_id,
+            dashboard_id,
+            "undo the change",
+            lambda: app.state.repo_dashboards.step(workspace_id, dashboard_id, payload.version, back=True, checked=checked_document),
+        )
+
+    @router.post(f"{B}/{{dashboard_id}}/redo", response_model=DashboardDocumentStateOut)
+    def redo(workspace_id: str, dashboard_id: str, payload: StepDashboardRequest) -> dict[str, Any]:
+        return _document_state(
+            workspace_id,
+            dashboard_id,
+            "redo the change",
+            lambda: app.state.repo_dashboards.step(workspace_id, dashboard_id, payload.version, back=False, checked=checked_document),
+        )
 
     def _marks(workspace_id: str, dashboard_id: str) -> dict[str, Any] | None:
         marks: dict[str, Any] | None = app.state.repo_dashboards.marks(workspace_id, dashboard_id)

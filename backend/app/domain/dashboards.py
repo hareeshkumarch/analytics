@@ -2,6 +2,8 @@ from collections.abc import Collection, Iterator, Mapping, Sequence
 from typing import Literal, NotRequired, TypedDict
 
 Breakpoint = Literal["lg", "md", "sm"]
+ChartStyle = Literal["auto", "bar", "line", "area"]
+EditSource = Literal["person", "assistant", "layout", "restore"]
 
 GRID_COLUMNS: dict[Breakpoint, int] = {"lg": 12, "md": 6, "sm": 1}
 DEFAULT_DASHBOARD = "default"
@@ -38,6 +40,22 @@ class LayoutTab(TypedDict):
 
 class Layout(TypedDict):
     tabs: list[LayoutTab]
+
+
+class CardLook(TypedDict):
+    title: str
+    chart: ChartStyle
+
+
+class DashboardDocument(TypedDict):
+    name: str
+    description: str
+    layout: Layout | None
+    cards: dict[str, CardLook]
+
+
+def placed_pins(layout: Layout | None) -> list[str]:
+    return [pin_id for tab in (layout or {"tabs": []})["tabs"] for pin_id in pins_of(tab)]
 
 
 def pins_of(tab: LayoutTab) -> Iterator[str]:
