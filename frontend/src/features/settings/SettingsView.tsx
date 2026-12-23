@@ -6,7 +6,7 @@ import { Icon } from "@/components/Icon";
 import { apiFetch, errorHint, errorMessage } from "@/lib/api/client";
 import { RichSelect, RichOption } from "@/components/RichSelect";
 import { PageHeader } from "@/components/PageHeader";
-import { Badge, Notice, SkeletonRows, Spinner, btn, btnSm, cardCls, coarseTallCls, cx, dangerConfirmBtnCls, iconBtnCls, iconBtnSmCls, iconBtnSmDangerCls, inputCls, menuItemCls, popoverCls, readingWidthCls, sectionTitleCls } from "@/components/ui";
+import { Badge, Notice, SkeletonRows, Spinner, btn, btnSm, cardCls, coarseTallCls, cx, dangerConfirmBtnCls, iconBtnCls, iconBtnSmCls, iconBtnSmDangerCls, inputCls, menuItemCls, monoLabelCls, popoverCls, readingWidthCls, sectionTitleCls } from "@/components/ui";
 import { ProviderLogo } from "@/components/ConnectorLogo";
 import { BusinessTimezone } from "@/features/settings/BusinessTimezone";
 import { IncidentControls, providerSwitchId, useOpsSwitches } from "@/features/settings/IncidentControls";
@@ -910,7 +910,7 @@ export function SettingsView() {
         </div>
       </div>
       <nav aria-label="Settings sections" className="sticky top-8 hidden self-start xl:block">
-        <p className="mb-2 text-xs font-medium text-secondary">On this page</p>
+        <p className={cx(monoLabelCls, "mb-3")}>On this page</p>
         <ul className="border-l border-border">
           {SECTIONS.map((s) => (
             <li key={s.id}>

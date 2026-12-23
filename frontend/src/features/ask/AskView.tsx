@@ -13,6 +13,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { EvidencePanel } from "@/features/ask/EvidencePanel";
 import { Icon } from "@/components/Icon";
 import { DatasetSource } from "@/components/DatasetSource";
+import { SectionRule } from "@/components/Rule";
 import { Badge, FilterChips, Notice, SearchInput, SkeletonRows, btn, btnSm, chipBtnCls, cx, navActiveCls, navIdleCls, pageTitleCls, popoverCls } from "@/components/ui";
 import {
   relativeTime,
@@ -1009,6 +1010,7 @@ export function AskView() {
     <nav aria-label="Question history" className="space-y-2 xl:flex xl:min-h-0 xl:flex-1 xl:flex-col">
       {showHistoryControls && (
         <>
+          <SectionRule heading="p" label="History" meta={historyCounts.all} className="pt-1 max-xl:hidden" />
           <SearchInput dense label="Search history" placeholder="Search questions" value={historyQuery} onChange={setHistoryQuery} />
           <FilterChips
             fill
@@ -1310,7 +1312,7 @@ export function AskView() {
           History button, sized like a menu, instead of spreading across the page and pushing everything down. */}
       <aside
         ref={historyAsideRef}
-        className="relative order-first space-y-3 xl:sticky xl:top-0 xl:-my-[var(--shell-y)] xl:-ml-[var(--shell-x)] xl:flex xl:h-[100dvh] xl:flex-col xl:border-r xl:border-border xl:px-5 xl:py-[var(--shell-y)]"
+        className="relative order-first space-y-3 xl:sticky xl:top-0 xl:-my-[var(--shell-y)] xl:-ml-[var(--shell-x)] xl:flex xl:h-[100dvh] xl:flex-col xl:border-r xl:border-border xl:bg-sidebar/40 xl:px-5 xl:py-[var(--shell-y)] dark:xl:bg-transparent"
       >
         <div className="flex items-center gap-2">
           <button type="button" onClick={startNew} className={cx(btn.secondary, "xl:flex-1", !active && "hidden")}>
