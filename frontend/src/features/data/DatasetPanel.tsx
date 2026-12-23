@@ -13,7 +13,7 @@ import { ApiError, errorMessage } from "@/lib/api/client";
 import { useSemantics } from "@/lib/api/semantics";
 import { deleteSnapshot } from "@/lib/api/snapshots";
 import { familyLabel } from "@/lib/connectors";
-import { SnapshotSummary, datasetLabel, formatBytes, relativeTime, useWorkspace } from "@/lib/workspace";
+import { SnapshotSummary, dataThrough, datasetLabel, formatBytes, relativeTime, useWorkspace } from "@/lib/workspace";
 import { DefinitionsTab } from "@/features/data/DefinitionsTab";
 import { DiagnosticsTab } from "@/features/data/DiagnosticsTab";
 import { NotesTab } from "@/features/data/NotesTab";
@@ -136,6 +136,7 @@ export function DatasetPanel({
     `${snapshot.total_rows.toLocaleString()} rows`,
     snapshot.total_normalized_bytes != null ? formatBytes(snapshot.total_normalized_bytes) : null,
     `imported ${relativeTime(snapshot.created_at)}`,
+    snapshot.data_through ? dataThrough(snapshot.data_through) : null,
   ].filter(Boolean);
 
   function renderTab() {

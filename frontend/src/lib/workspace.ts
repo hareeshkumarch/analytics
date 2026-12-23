@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "@/lib/api/client";
+import { dateFormats } from "@/lib/chart";
 import type { ColumnDetailOut, ProvidersOut, SnapshotOut } from "@/lib/api/types";
 
 export function workspacePath(workspaceId: string, path: string): string {
@@ -73,6 +74,10 @@ export function useServerDown(): boolean {
 export type ColumnDetail = ColumnDetailOut;
 
 export type SnapshotSummary = SnapshotOut;
+
+export function dataThrough(day: string): string {
+  return `data through ${dateFormats("day", [day]).medium(day)}`;
+}
 
 function createdTime(s: SnapshotSummary): number {
   const t = s.created_at ? Date.parse(s.created_at) : NaN;

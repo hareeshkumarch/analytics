@@ -1,9 +1,12 @@
 import json
 import time
+from collections.abc import Iterable
+from datetime import datetime
 from typing import Any
 
 import pyarrow as pa
 import pyarrow.compute as pc
+import pyarrow.ipc as pa_ipc
 
 from app.domain.models import ColumnProfile, ColumnSchema, MetricDefinition, TableSchema
 
@@ -228,3 +231,14 @@ def propose_metrics_from_schema(schema: TableSchema) -> tuple[MetricDefinition, 
         )
     )
     return tuple(proposals)
+
+
+def latest_date(streams: Iterable[bytes]) -> str | None:
+    found = []
+    for stream in streams:
+        for column in pa_ipc.open_stream(pa.BufferReader(stream)).read_all().columns:
+            if pa.types.is_date(column.type) or pa.types.is_timestamp(column.type):
+                newest = pc.max(column).as_py()
+                if newest is not None:
+                    found.append(newest.date() if isinstance(newest, datetime) else newest)
+    return max(found).isoformat() if found else None

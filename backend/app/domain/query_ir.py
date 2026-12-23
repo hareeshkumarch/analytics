@@ -163,6 +163,7 @@ class ReconciliationLookupQueryIR:
 
 TREND_GRAINS = ("day", "week", "month", "quarter", "year")
 MAX_TREND_WINDOW = 24
+MAX_FORECAST_HORIZON = 24
 MAX_PERCENTILES = 5
 DEFAULT_PERCENTILES = (0.25, 0.5, 0.75, 0.9)
 
@@ -217,6 +218,38 @@ class OutliersQueryIR:
     lookups: tuple[Lookup, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class ForecastQueryIR:
+    operation: Literal["forecast"] = "forecast"
+    table_id: str = ""
+    date_field: str = ""
+    metric: AggregateMetricSpec = field(default_factory=lambda: AggregateMetricSpec("value", AggregateFunction.SUM, ""))
+    grain: str = "month"
+    horizon: int = 3
+    filters: tuple[FilterPredicate, ...] = ()
+    limit: int = MAX_QUERY_ROWS
+    purpose: str = ""
+    period: TimeFrame | None = None
+    lookups: tuple[Lookup, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class AnomaliesQueryIR:
+    operation: Literal["anomalies"] = "anomalies"
+    table_id: str = ""
+    date_field: str = ""
+    metric: AggregateMetricSpec = field(default_factory=lambda: AggregateMetricSpec("value", AggregateFunction.SUM, ""))
+    grain: str = "day"
+    filters: tuple[FilterPredicate, ...] = ()
+    limit: int = MAX_QUERY_ROWS
+    purpose: str = ""
+    period: TimeFrame | None = None
+    lookups: tuple[Lookup, ...] = ()
+
+
+SeriesQueryIR = Union[ForecastQueryIR, AnomaliesQueryIR]
+SERIES_IRS = (TrendQueryIR, ForecastQueryIR, AnomaliesQueryIR)
+
 QueryIR = Union[
     AggregateQueryIR,
     DetailQueryIR,
@@ -227,7 +260,24 @@ QueryIR = Union[
     TrendQueryIR,
     PercentilesQueryIR,
     OutliersQueryIR,
+    ForecastQueryIR,
+    AnomaliesQueryIR,
 ]
+
+
+def series_trend(ir: SeriesQueryIR) -> TrendQueryIR:
+    return TrendQueryIR(
+        table_id=ir.table_id,
+        date_field=ir.date_field,
+        metric=ir.metric,
+        grain=ir.grain,
+        window=1,
+        filters=ir.filters,
+        limit=ir.limit,
+        purpose=ir.purpose,
+        period=ir.period,
+        lookups=ir.lookups,
+    )
 
 
 class QueryIRParseError(ValueError):
@@ -402,6 +452,8 @@ SUPPORTED_KEYS: dict[str, frozenset[str]] = {
         {"left_table_id", "right_table_id", "left_key", "right_key", "left_amount_field", "right_amount_field"}
     ),
     "trend": frozenset({"table_id", "date_field", "metric", "grain", "window", "lookups"}),
+    "forecast": frozenset({"table_id", "date_field", "metric", "grain", "horizon", "lookups"}),
+    "anomalies": frozenset({"table_id", "date_field", "metric", "grain", "lookups"}),
     "percentiles": frozenset({"table_id", "field_id", "percentiles", "group_by", "lookups"}),
     "outliers": frozenset({"table_id", "field_id", "group_by", "lookups"}),
 }
@@ -508,6 +560,27 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             purpose=_purpose(payload),
             period=_period(payload),
         )
+    if operation in ("forecast", "anomalies"):
+        grain = payload.get("grain") or ("month" if operation == "forecast" else "day")
+        if grain not in TREND_GRAINS:
+            raise QueryIRParseError(f"'grain' must be one of: {', '.join(TREND_GRAINS)}", failed_fields=("grain",))
+        series: dict[str, Any] = {
+            "table_id": _ident(payload, "table_id"),
+            "date_field": _ident(payload, "date_field"),
+            "metric": _metric(payload.get("metric"), "metric"),
+            "grain": grain,
+            "filters": _filters(payload),
+            "limit": _limit(payload, MAX_QUERY_ROWS),
+            "purpose": _purpose(payload),
+            "period": _period(payload),
+            "lookups": _lookups(payload),
+        }
+        if operation == "anomalies":
+            return AnomaliesQueryIR(**series)
+        horizon = payload.get("horizon", 3)
+        if not isinstance(horizon, int) or isinstance(horizon, bool) or not 1 <= horizon <= MAX_FORECAST_HORIZON:
+            raise QueryIRParseError(f"'horizon' must be an integer between 1 and {MAX_FORECAST_HORIZON}", failed_fields=("horizon",))
+        return ForecastQueryIR(horizon=horizon, **series)
     if operation == "trend":
         grain = payload.get("grain") or "month"
         if grain not in TREND_GRAINS:
@@ -561,7 +634,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
         )
     raise QueryIRParseError(
         "'operation' must be one of: aggregate, detail, compare_periods, contribution_breakdown, "
-        "distribution, reconciliation_lookup, trend, percentiles, outliers",
+        "distribution, reconciliation_lookup, trend, percentiles, outliers, forecast, anomalies",
         failed_fields=("operation",),
     )
 

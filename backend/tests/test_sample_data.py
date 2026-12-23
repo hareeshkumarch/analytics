@@ -27,6 +27,8 @@ class TestSampleData(unittest.TestCase):
         orders = next(t for t in snap["table_details"] if t["name"] == "orders")
         order_id = next(c for c in orders["columns"] if c["name"] == "order_id")
         self.assertTrue(order_id["leading_zero_id"])
+        self.assertEqual(next(s for s in listed if s["snapshot_id"] == snap["snapshot_id"])["data_through"], snap["data_through"])
+        self.assertEqual(snap["data_through"], "2026-10-10")
         again = self.client.post("/api/v1/workspaces/ws1/samples/inr_acceptance/import").json()["snapshot"]
         self.assertEqual((again["source_id"], again["version"]), (snap["source_id"], 2))
 

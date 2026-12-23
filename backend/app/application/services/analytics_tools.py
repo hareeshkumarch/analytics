@@ -60,7 +60,10 @@ from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE, business_date
 from app.domain.periods import TIME_FRAME_KINDS, TIME_FRAME_UNITS
 from app.domain.polarity import POLARITIES
 from app.domain.query_ir import (
+    MAX_FORECAST_HORIZON,
     MAX_LOOKUPS,
+    SERIES_IRS,
+    ForecastQueryIR,
     AggregateQueryIR,
     ComparePeriodsQueryIR,
     Lookup,
@@ -77,7 +80,6 @@ from app.domain.query_ir import (
     QueryIR,
     QueryIRParseError,
     ReconciliationLookupQueryIR,
-    TrendQueryIR,
     parse_query_ir,
     query_ir_to_dict,
 )
@@ -107,8 +109,8 @@ def _metric_currencies(ir: QueryIR, snapshot: dict[str, Any]) -> dict[str, str]:
     found = {m.alias: detect_currency(m.field_id, currency_of[m.field_id]) for m in specs if m.func not in _COUNTING and m.field_id in currency_of}
     if isinstance(ir, ComparePeriodsQueryIR):
         found = {column: found.get(ir.metric.alias) for column in ("current_value", "previous_value")}
-    elif isinstance(ir, TrendQueryIR):
-        found |= {column: found.get(ir.metric.alias) for column in ("moving_average", "change")}
+    elif isinstance(ir, SERIES_IRS):
+        found |= {column: found.get(ir.metric.alias) for column in ("moving_average", "change", "forecast", "lower", "upper", "expected")}
     return {column: currency for column, currency in found.items() if currency}
 
 
@@ -116,6 +118,8 @@ def _additive_columns(ir: QueryIR) -> list[str]:
     metric = getattr(ir, "metric", None)
     specs = [*getattr(ir, "metrics", ()), *([metric] if isinstance(metric, AggregateMetricSpec) else [])]
     additive = [m.alias for m in specs if m.func in _ADDING]
+    if isinstance(ir, ForecastQueryIR):
+        return [*additive, "forecast"] if additive else []
     if isinstance(ir, ComparePeriodsQueryIR):
         return ["current_value", "previous_value"] if additive else []
     return additive
@@ -214,6 +218,8 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
                 "distribution",
                 "reconciliation_lookup",
                 "trend",
+                "forecast",
+                "anomalies",
                 "percentiles",
                 "outliers",
             ],
@@ -229,6 +235,10 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
                 "change from the period before, and growth as a fraction of the size of the period before (0.18 means +18%); "
                 "when there are more periods than fit, the most recent are kept. "
                 "percentiles: chosen percentiles of a numeric column (median is 0.5), overall or per group. "
+                "forecast: the metric per period like trend, then `horizon` periods ahead with lower and upper bounds (95%), the "
+                "method picked by testing each on the latest periods, and its backtest_error (mean absolute error as a share of the "
+                "values). anomalies: the metric per period with the value expected from the 12 periods before, how many standard "
+                "deviations it lies away (score) and unusual when that is 3 or more; the first 6 periods have too little history. "
                 "outliers: how many values of a numeric column lie beyond 1.5 interquartile ranges, with the bounds."
             ),
         },
@@ -269,7 +279,8 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
             },
         },
         "metrics": {"type": "array", "items": _METRIC, "description": "aggregate only."},
-        "metric": {**_METRIC, "description": "compare_periods, contribution_breakdown and trend."},
+        "metric": {**_METRIC, "description": "compare_periods, contribution_breakdown, trend, forecast and anomalies."},
+        "horizon": {"type": "integer", "minimum": 1, "maximum": MAX_FORECAST_HORIZON, "description": "forecast only: periods ahead."},
         "group_by": {**_STRING_LIST, "description": "aggregate, compare_periods, percentiles and outliers (one column for outliers)."},
         "select_fields": {**_STRING_LIST, "description": "detail only."},
         "filters": {
@@ -711,11 +722,11 @@ def arithmetic(operation: str, numbers: list[Decimal]) -> Decimal:
 
 
 def _is_requested_cut(ir: QueryIR, result: QueryResult, limit_requested: bool) -> bool:
-    return result.truncated and limit_requested and not isinstance(ir, TrendQueryIR) and result.row_count == getattr(ir, "limit", None)
+    return result.truncated and limit_requested and not isinstance(ir, SERIES_IRS) and result.row_count == getattr(ir, "limit", None)
 
 
 def _shown_rows(ir: QueryIR, result: QueryResult, max_rows: int) -> tuple[tuple[Any, ...], ...]:
-    return result.rows[-max_rows:] if isinstance(ir, TrendQueryIR) else result.rows[:max_rows]
+    return result.rows[-max_rows:] if isinstance(ir, SERIES_IRS) else result.rows[:max_rows]
 
 
 def query_evidence(
@@ -1706,7 +1717,7 @@ class AnalyticsToolbox:
             limit_requested=limit_requested,
         )
         evidence_id = evidence["evidence_id"]
-        is_trend = isinstance(ir, TrendQueryIR)
+        is_trend = isinstance(ir, SERIES_IRS)
         requested_cut = _is_requested_cut(ir, result, limit_requested)
         shown = _shown_rows(ir, result, cap)
         withheld_reason = "" if self.raw_record_egress else self._row_level_reason(ir, semantic_version_id, spec.timeout_seconds)

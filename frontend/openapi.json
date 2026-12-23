@@ -4181,6 +4181,17 @@
             ],
             "title": "Created At"
           },
+          "data_through": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Through"
+          },
           "display_name": {
             "anyOf": [
               {
