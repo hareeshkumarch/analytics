@@ -22,6 +22,8 @@ from app.domain.polarity import POLARITIES
 from app.domain.query_ir import (
     MAX_BUCKETS,
     MAX_COHORT_PERIODS,
+    MAX_FUNNEL_STEPS,
+    MAX_FUNNEL_WINDOW_DAYS,
     MAX_FORECAST_HORIZON,
     MAX_LOOKUPS,
     MAX_PERIOD_COUNT,
@@ -79,6 +81,7 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
                 "percentiles",
                 "outliers",
                 "cohort_retention",
+                "funnel",
             ],
             "description": (
                 "aggregate: metrics grouped by columns. detail: raw rows. compare_periods: one metric for two "
@@ -101,7 +104,11 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
                 "cohort_retention: groups each entity_field value (a customer, a user) by the period of its first row, then for "
                 "that period and each of the next `periods` periods counts how many of them have a row again: one line per "
                 "cohort and period_number (0 is the first period), with cohort_size, active_count and retention as a fraction "
-                "of cohort_size (0.4 means 40%); periods not reached yet are left out."
+                "of cohort_size (0.4 means 40%); periods not reached yet are left out. "
+                "funnel: counts the entity_field values that reach each of `steps` in order, where a step is a value of "
+                "step_field: an entity reaches a step at its earliest row of that step on or after the time it reached the step "
+                "before, and within `within_days` of its first step when that is set. One line per step with entities, "
+                "conversion_from_start and conversion_from_previous as fractions (0.25 means 25%)."
             ),
         },
         "purpose": {"type": "string", "description": "One sentence: what this query is for."},
@@ -164,7 +171,7 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
         },
         "entity_field": {
             "type": "string",
-            "description": "cohort_retention only: the column that names who returns, such as customer_id.",
+            "description": "cohort_retention and funnel: the column that names who returns or moves through the steps, such as customer_id.",
         },
         "periods": {
             "type": "integer",
@@ -182,6 +189,22 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
         "cohorts_to": {
             "type": "string",
             "description": "cohort_retention only: ISO date; keep only cohorts whose first period is on or before it.",
+        },
+        "step_field": {
+            "type": "string",
+            "description": "funnel only: the column whose values name the steps, such as event_type.",
+        },
+        "steps": {
+            **_STRING_LIST,
+            "minItems": 2,
+            "maxItems": MAX_FUNNEL_STEPS,
+            "description": "funnel only: values of step_field in the order they must happen, such as [\"view\", \"purchase\"].",
+        },
+        "within_days": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": MAX_FUNNEL_WINDOW_DAYS,
+            "description": "funnel only: count a later step only when it happens within this many days of the entity's first step; 0 or unset sets no limit.",
         },
         "group_by": {
             **_STRING_LIST,
@@ -225,7 +248,7 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
         "date_field": {
             "type": "string",
             "description": (
-                "compare_periods, trend, forecast, anomalies and cohort_retention. A text column is read as ISO dates, honouring any time zone offset; "
+                "compare_periods, trend, forecast, anomalies, cohort_retention and funnel. A text column is read as ISO dates, honouring any time zone offset; "
                 "unreadable_dates then counts the rows whose date could not be read, which are left out."
             ),
         },

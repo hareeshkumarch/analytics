@@ -86,7 +86,7 @@ def query_columns(ir: QueryIR, kinds: ColumnKinds) -> list[tuple[str, str]]:
             *((ir.left_table_id, c) for c in (ir.left_key, ir.left_amount_field, *(f for f in filtered if f in left or f not in right))),
             *((ir.right_table_id, c) for c in (ir.right_key, ir.right_amount_field, *(f for f in filtered if f in right))),
         ]
-    named = [getattr(ir, name, "") for name in ("date_field", "field_id", "dimension_field", "entity_field")]
+    named = [getattr(ir, name, "") for name in ("date_field", "field_id", "dimension_field", "entity_field", "step_field")]
     listed = [*getattr(ir, "group_by", ()), *getattr(ir, "select_fields", ())]
     ordered = [o.field_id for o in ir.order_by] if isinstance(ir, DetailQueryIR) else []
     measured = [m.field_id for m in metric_specs(ir) if m.field_id != ROW_COUNT_FIELD]
@@ -108,6 +108,8 @@ def group_columns(ir: QueryIR) -> tuple[str, ...]:
         return ("group_value",) if ir.group_by else ()
     if ir.operation == "cohort_retention":
         return ("cohort", "period_number")
+    if ir.operation == "funnel":
+        return ("step_number", "step")
     return tuple(getattr(ir, "group_by", ()))
 
 

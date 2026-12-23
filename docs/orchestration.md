@@ -195,6 +195,12 @@ rather than shown as 0. `cohorts_from` and `cohorts_to` pick the cohorts after f
 row: a date filter would hide earlier rows and make a returning customer look new. Trends of a sum or count also carry
 `running_total`, counted from the first period even when only the most recent ones are returned.
 
+`funnel` follows each `entity_field` value through `steps`, values of `step_field` in the order they must happen. An
+entity enters at its earliest row of the first step and reaches each later step at its earliest row of that step on or
+after the step before, so a purchase before the first view never counts; with `within_days`, a later step counts only
+within that many days of the first step. Text timestamps are compared as instants, so offsets such as `+05:30` and `Z`
+order correctly. Each step returns `entities`, `conversion_from_start` and `conversion_from_previous`.
+
 Each import records `data_through`, the newest date in any date column of the data. The dataset page, the Ask
 dataset line and every dashboard card show it next to the dataset ("data through 10 Oct 2026"), so a figure is never
 read as newer than its data.

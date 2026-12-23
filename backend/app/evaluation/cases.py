@@ -1,6 +1,6 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from enum import Enum
 from functools import cached_property
@@ -25,6 +25,7 @@ class Trap(str, Enum):
     CONVERSATION = "conversation"
     COPIED_ROWS = "copied_rows"
     COHORT = "cohort_first_period"
+    FUNNEL = "funnel_order"
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +125,25 @@ class Facts:
             for cohort, members in sorted(cohorts.items())
             for step in range(periods + 1)
         )
+
+    def funnel(self, steps: tuple[str, ...], within: timedelta) -> tuple[tuple[str, int], ...]:
+        times: dict[str, dict[str, list[datetime]]] = defaultdict(lambda: defaultdict(list))
+        for row in self.events:
+            if row["event_time"] is not None and row["event_type"] in steps:
+                times[row["user_id"]][row["event_type"]].append(datetime.fromisoformat(row["event_time"]))
+        reached = [0] * len(steps)
+        for kinds in times.values():
+            if not kinds[steps[0]]:
+                continue
+            started = at = min(kinds[steps[0]])
+            reached[0] += 1
+            for number, step in enumerate(steps[1:], 1):
+                later = [moment for moment in kinds[step] if at <= moment <= started + within]
+                if not later:
+                    break
+                at = min(later)
+                reached[number] += 1
+        return tuple(zip(steps, reached))
 
     def revenue(self, first: date, last: date) -> Decimal:
         return sum((row["amount"] for row in self.completed(first, last)), Decimal(0))
@@ -327,6 +347,16 @@ def build_cases(warehouse: Warehouse) -> tuple[Case, ...]:
                 "again in each of the two months after? Give each starting month separately.",
             ),
             ResultTable(("cohort", "months_after", "customers"), facts.returning(date(2025, 2, 1), date(2025, 4, 30), 2), keys=2),
+            False,
+        ),
+        Case(
+            "funnel_view_login_purchase_7_days",
+            Trap.FUNNEL,
+            (
+                "How many app users viewed, how many of them then logged in, and how many after that made a purchase, "
+                "each step within 7 days of their first view?",
+            ),
+            ResultTable(("step", "users"), facts.funnel(("view", "login", "purchase"), timedelta(days=7)), keys=1),
             False,
         ),
         Case("unanswerable_gross_margin", Trap.UNANSWERABLE, ("What was our gross margin in 2025?",), Abstention("there are no costs"), False),

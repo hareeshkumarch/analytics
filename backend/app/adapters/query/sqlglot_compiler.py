@@ -23,6 +23,7 @@ from app.domain.query_ir import (
     FilterOperator,
     FilterPredicate,
     ForecastQueryIR,
+    FunnelQueryIR,
     Lookup,
     OutliersQueryIR,
     PercentilesQueryIR,
@@ -33,7 +34,7 @@ from app.domain.query_ir import (
     series_trend,
 )
 
-COMPILER_VERSION = "1.4.0"
+COMPILER_VERSION = "1.5.0"
 
 _FORBIDDEN_FUNCTIONS = {
     "read_csv",
@@ -765,6 +766,49 @@ class SqlGlotQueryCompiler:
                 check_dates,
             )
             template_name = "cohort_retention_v1"
+
+        elif isinstance(ir, FunnelQueryIR):
+            entity_sql = self._validate_field(ir.table_id, ir.entity_field, schemas)
+            step_sql = self._validate_field(ir.table_id, ir.step_field, schemas)
+            date_sql, ctes = self._date_column(ir.table_id, source, ir.date_field, schemas, ir.filters, params)
+            check_dates = bool(ctes)
+            numbering = " ".join(f"WHEN ? THEN {number}" for number in range(1, len(ir.steps) + 1))
+            params.extend(ir.steps)
+            where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params)
+            present = f"{date_sql} IS NOT NULL AND {entity_sql} IS NOT NULL"
+            kept = f"{where_sql} AND {present}" if where_sql else f" WHERE {present}"
+            window = f" AND e.at <= p.started_at + INTERVAL {int(ir.within_days)} DAY" if ir.within_days else ""
+            ctes += [
+                f"__events AS (SELECT entity, at, step_number FROM (SELECT {entity_sql} AS entity, {date_sql} AS at, "
+                f"CASE CAST({step_sql} AS VARCHAR) {numbering} END AS step_number FROM {source}{kept}) WHERE step_number IS NOT NULL)",
+                "__step1 AS (SELECT entity, MIN(at) AS started_at, MIN(at) AS reached_at FROM __events WHERE step_number = 1 GROUP BY entity)",
+                *(
+                    f"__step{number} AS (SELECT p.entity, p.started_at, MIN(e.at) AS reached_at FROM __step{number - 1} p "
+                    f"JOIN __events e ON e.entity = p.entity AND e.step_number = {number} AND e.at >= p.reached_at{window} "
+                    "GROUP BY p.entity, p.started_at)"
+                    for number in range(2, len(ir.steps) + 1)
+                ),
+                "__counts AS ("
+                + " UNION ALL ".join(
+                    f"SELECT {number} AS step_number, CAST(? AS VARCHAR) AS step, COUNT(*) AS entities FROM __step{number}"
+                    for number in range(1, len(ir.steps) + 1)
+                )
+                + ")",
+                "__funnel AS (SELECT step_number, step, entities, "
+                "CAST(entities AS DOUBLE) / NULLIF(FIRST_VALUE(entities) OVER (ORDER BY step_number), 0) AS conversion_from_start, "
+                "CAST(entities AS DOUBLE) / NULLIF(LAG(entities) OVER (ORDER BY step_number), 0) AS conversion_from_previous "
+                "FROM __counts)",
+            ]
+            params.extend(ir.steps)
+            sql = _checked_select(
+                ctes,
+                ["f.step_number", "f.step", "f.entities", "f.conversion_from_start", "f.conversion_from_previous"],
+                "__funnel f",
+                "TRUE",
+                f" ORDER BY f.step_number LIMIT {limit}",
+                check_dates,
+            )
+            template_name = "funnel_v1"
 
         elif isinstance(ir, PercentilesQueryIR):
             schema = schemas.get(ir.table_id)
