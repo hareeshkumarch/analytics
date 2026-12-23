@@ -87,14 +87,22 @@ class TestLookups(unittest.TestCase):
             self.assertIn(None, [row[0] for row in sliced.evidence["rows"]])
             self.assertEqual(sliced.evidence["query_ir"]["lookups"], BY_SEGMENT["lookups"])
 
-    def test_a_key_that_repeats_is_refused_before_it_can_double_count(self) -> None:
+    def test_rows_copied_twice_count_once(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            box = lookup_box(td, pa.concat_tables([CUSTOMERS, CUSTOMERS.slice(0, 1)]))
+            copied = self._run(lookup_box(td, pa.concat_tables([CUSTOMERS, CUSTOMERS.slice(0, 4)])), BY_SEGMENT)
+            plain = self._run(lookup_box(td), BY_SEGMENT)
+            self.assertFalse(copied.is_error, copied.content)
+            self.assertEqual(copied.evidence["rows"], plain.evidence["rows"])
+
+    def test_a_key_whose_rows_differ_is_refused_before_it_can_double_count(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            moved = CUSTOMERS.slice(0, 1).set_column(2, "segment", pa.array(["public"]))
+            box = lookup_box(td, pa.concat_tables([CUSTOMERS, moved]))
             out = self._run(box, BY_SEGMENT)
             self.assertTrue(out.is_error)
             envelope = json.loads(out.content)
             self.assertEqual(envelope["code"], "JOIN_FANOUT")
-            self.assertIn("customers.customer_id repeats", envelope["safe_message"])
+            self.assertIn("customers.customer_id has values whose rows differ", envelope["safe_message"])
             self.assertEqual(envelope["failed_fields"], ["lookups"])
 
     def test_keys_of_different_kinds_and_unknown_tables_are_named(self) -> None:

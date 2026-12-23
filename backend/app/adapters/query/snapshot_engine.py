@@ -138,7 +138,9 @@ class SnapshotQueryEngine:
             if not wanted:
                 continue
             on = f"{lookup.table_id}.{lookup.key}"
-            dim = self.load_table(snapshot, lookup.table_id).select([lookup.key, *(c for c in dict.fromkeys(wanted) if c != lookup.key)])
+            whole = self.load_table(snapshot, lookup.table_id)
+            dim = whole.group_by(whole.column_names, use_threads=False).aggregate([])
+            dim = dim.select([lookup.key, *(c for c in dict.fromkeys(wanted) if c != lookup.key)])
             dim = dim.rename_columns([on, *(f"{lookup.table_id}.{c}" for c in dim.column_names[1:])])
             dim = dim.set_column(0, on, pc.cast(dim[on], table.schema.field(lookup.on).type))
             table = table.join(dim, keys=lookup.on, right_keys=on, join_type="left outer", coalesce_keys=False, use_threads=False)

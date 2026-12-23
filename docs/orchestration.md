@@ -159,8 +159,8 @@ A query can bring in columns of other tables through `lookups`: each names a tab
 (`on`) and the matching column of the other (`key`), and the looked-up columns read as `table.column` wherever a
 column goes. The compiler turns them into a left join, so every row of the queried table is counted exactly once and
 unmatched rows group under null; totals sliced by a looked-up column therefore add up to the unsliced total. Before any
-row is read, the joined query checks that each `key` is unique; if it repeats, the query stops with `JOIN_FANOUT` and
-names the column instead of counting rows twice. Keys of different kinds (a number against text) are refused before
+row is read, the looked-up table's exact duplicate rows are collapsed and each `key` is checked for uniqueness; if a
+key still has rows that differ, the query stops with `JOIN_FANOUT` and names the column instead of counting rows twice. Keys of different kinds (a number against text) are refused before
 the query runs. The single-record rule counts records over the joined columns, so a looked-up column with one value
 per row is withheld like any other.
 
