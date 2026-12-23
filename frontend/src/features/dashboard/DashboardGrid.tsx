@@ -147,7 +147,7 @@ export function DashboardSection({
   );
 }
 
-export const tabPanelId = (tabId: string) => `dashboard-panel-${tabId}`;
+const tabPanelId = (tabId: string) => `dashboard-panel-${tabId}`;
 const tabButtonId = (tabId: string) => `dashboard-tab-${tabId}`;
 
 export function DashboardTabs({ tabs, open, onOpen }: { tabs: Tab[]; open: string; onOpen: (tabId: string) => void }) {

@@ -11,13 +11,13 @@ export interface SseEnvelope {
   payload: Record<string, unknown>;
 }
 
-export interface RunStreamHandlers {
+interface RunStreamHandlers {
   onEvent: (evt: SseEnvelope) => void;
   onResetDraft: (replacementAttemptId: string, replacementDraftId: string) => void;
   onDisconnected: () => void;
 }
 
-export const RUN_EVENT_TYPES = [
+const RUN_EVENT_TYPES = [
   "run.status",
   "run.progress",
   "plan.updated",
@@ -84,7 +84,7 @@ export function subscribeRunEvents(
   return () => es.close();
 }
 
-export interface DashboardNewsHandlers {
+interface DashboardNewsHandlers {
   onPins: (news: { changed: string[]; removed: string[] }) => void;
   onDashboard: () => void;
   onGone: () => void;

@@ -9,7 +9,7 @@ export const cellCls = "px-3.5 py-2.5";
 
 export type SortDir = "asc" | "desc";
 
-export type HeadCell =
+type HeadCell =
   | string
   | {
       label: string;

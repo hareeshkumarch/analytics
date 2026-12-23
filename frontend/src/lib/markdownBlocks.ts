@@ -43,7 +43,7 @@ export function withoutQuoteMark(trimmed: string): string {
   return isSpace(body[0]) ? body.slice(1) : body;
 }
 
-export interface ListLine {
+interface ListLine {
   indent: string;
   marker: string;
   text: string;

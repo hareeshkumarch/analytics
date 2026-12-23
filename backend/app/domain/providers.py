@@ -164,15 +164,6 @@ class RoutingPolicy:
     workspace_id: str = ""
 
 
-@dataclass(frozen=True, slots=True)
-class ModelUsage:
-    input_tokens: int
-    output_tokens: int
-    reasoning_tokens: int = 0
-    reported_cost_usd: Decimal | None = None
-    estimated_cost_usd: Decimal | None = None
-    cost_is_unknown: bool = False
-
 
 _ROLE_FOR_KIND = {
     TaskKind.DATA_SPECIALIST: AgentRole.DATA_SPECIALIST,

@@ -10,10 +10,6 @@ class StoredArtifact:
     content_type: str
 
 
-class WorkspaceQuota(Protocol):
-    def reserve_workspace_bytes(self, workspace_id: str, byte_count: int) -> None: ...
-    def release_workspace_bytes(self, workspace_id: str, byte_count: int) -> None: ...
-
 
 class ArtifactStore(Protocol):
     def stage_bytes(self, job_id: str, name: str, data: bytes, content_type: str) -> str: ...

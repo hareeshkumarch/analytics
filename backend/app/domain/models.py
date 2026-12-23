@@ -150,16 +150,6 @@ class MetricDefinition:
     field_id: str = ""
 
 
-@dataclass(frozen=True, slots=True)
-class SemanticVersion:
-    semantic_version_id: str
-    workspace_id: str
-    snapshot_id: str
-    version: int
-    metrics: tuple[MetricDefinition, ...]
-    approved: bool
-    created_at: datetime
-
 
 @dataclass(frozen=True, slots=True)
 class TaskNode:

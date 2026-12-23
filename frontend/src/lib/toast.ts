@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-export interface ToastItem {
+interface ToastItem {
   id: number;
   text: string;
   leaving?: boolean;

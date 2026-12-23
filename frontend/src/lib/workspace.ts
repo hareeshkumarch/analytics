@@ -21,7 +21,7 @@ export interface RunLimits {
   active_seconds: number;
 }
 
-export interface HealthResponse {
+interface HealthResponse {
   status: string;
   connectors: string[];
   providers: string[];
@@ -110,7 +110,7 @@ export function useSnapshots<T extends SnapshotSummary = SnapshotSummary>() {
   });
 }
 
-export type ProvidersResponse = ProvidersOut;
+type ProvidersResponse = ProvidersOut;
 
 export function useProviders() {
   const ws = useWorkspace();

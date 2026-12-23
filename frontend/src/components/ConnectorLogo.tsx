@@ -2,7 +2,7 @@ import React from "react";
 import type { ConnectorId } from "@/lib/connectors";
 import { BRAND_PATHS, BrandSlug } from "@/components/brandPaths";
 
-export type LogoId = ConnectorId | "sqlite" | "duckdb" | "uploaded_file";
+type LogoId = ConnectorId | "sqlite" | "duckdb" | "uploaded_file";
 
 type Glyph = "upload" | "table" | "link" | "bucket" | "cloud" | "braces";
 

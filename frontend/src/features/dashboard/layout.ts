@@ -29,7 +29,7 @@ export interface Layout {
   tabs: Tab[];
 }
 
-export interface Arrangement {
+interface Arrangement {
   places: Placed[];
   auto: boolean;
 }
@@ -200,7 +200,7 @@ export function carry(
   return next.set(over, move(places.get(over) ?? [], card, target, columns));
 }
 
-export function sectionWith(layout: Layout, itemId: string): Section | undefined {
+function sectionWith(layout: Layout, itemId: string): Section | undefined {
   return sectionsOf(layout).find((section) => section.items.some((item) => item.item_id === itemId));
 }
 

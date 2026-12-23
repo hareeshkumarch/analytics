@@ -107,6 +107,51 @@ class TestEvidenceNumbers(unittest.TestCase):
             self.assertEqual(out.evidence["rows"], [["9007199254740993", 3.0], [12, 7.0]])
 
 
+class TestCohortRetention(unittest.TestCase):
+    VISITS = pa.table(
+        {
+            "customer": ["a", "a", "b", "b", "c", "c", "a", "d"],
+            "visited_on": [date(2025, 1, 5), date(2025, 2, 7), date(2025, 1, 20), date(2025, 3, 1), date(2025, 2, 2), date(2025, 2, 9), date(2025, 3, 3), None],
+        }
+    )
+    QUERY = {"operation": "cohort_retention", "table_id": "visits", "entity_field": "customer", "date_field": "visited_on", "grain": "month", "periods": 3}
+
+    def _visits(self, td: str, query: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+        box = _box(td, {"visits": self.VISITS})
+        out = box.execute(ToolCallResult("c", "run_query_ir", {"purpose": "p", **query}))
+        return out, json.loads(out.content)
+
+    def test_each_cohort_counts_who_came_back_each_month(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out, payload = self._visits(td, self.QUERY)
+            self.assertFalse(out.is_error, payload)
+            self.assertEqual(payload["columns"], ["cohort", "period_number", "cohort_size", "active_count", "retention"])
+            self.assertEqual(
+                [(r[0][:7], *r[1:]) for r in payload["rows"]],
+                [("2025-01", 0, 2, 2, 1.0), ("2025-01", 1, 2, 1, 0.5), ("2025-01", 2, 2, 2, 1.0), ("2025-02", 0, 1, 1, 1.0), ("2025-02", 1, 1, 0, 0.0)],
+            )
+
+    def test_two_visits_in_one_month_count_the_customer_once(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            _, payload = self._visits(td, {**self.QUERY, "filters": [{"field_id": "customer", "op": "eq", "value": "c"}]})
+            self.assertEqual([(r[0][:7], *r[1:]) for r in payload["rows"]], [("2025-02", 0, 1, 1, 1.0)])
+
+    def test_cohorts_can_be_picked_without_hiding_earlier_visits(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            _, picked = self._visits(td, {**self.QUERY, "cohorts_from": "2025-02-01"})
+            self.assertEqual([(r[0][:7], *r[1:]) for r in picked["rows"]], [("2025-02", 0, 1, 1, 1.0), ("2025-02", 1, 1, 0, 0.0)])
+            _, filtered = self._visits(td, {**self.QUERY, "filters": [{"field_id": "visited_on", "op": "gte", "value": "2025-02-01"}]})
+            self.assertEqual((filtered["rows"][0][0][:7], filtered["rows"][0][2]), ("2025-02", 2))
+            failed, payload = self._visits(td, {**self.QUERY, "cohorts_from": "2025-03-01", "cohorts_to": "2025-01-01"})
+            self.assertTrue(failed.is_error, payload)
+
+    def test_bad_arguments_name_the_field(self) -> None:
+        for bad, field in (({"grain": "year"}, "grain"), ({"periods": 0}, "periods"), ({"periods": True}, "periods"), ({"metric": {"alias": "x", "func": "sum", "field_id": "y"}}, "metric")):
+            with self.assertRaises(QueryIRParseError) as ctx:
+                parse_query_ir({"purpose": "p", **self.QUERY, **bad})
+            self.assertEqual(ctx.exception.failed_fields, (field,))
+
+
 class TestTrend(unittest.TestCase):
     QUERY = {"operation": "trend", "date_field": "sold_on", "metric": {"alias": "revenue", "func": "sum", "field_id": "amount"}, "grain": "month", "window": 2}
 
@@ -114,7 +159,7 @@ class TestTrend(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             out, payload = _run(_toolbox(td), self.QUERY)
             self.assertFalse(out.is_error, payload)
-            self.assertEqual(payload["columns"], ["period", "revenue", "moving_average", "change", "growth"])
+            self.assertEqual(payload["columns"], ["period", "revenue", "moving_average", "change", "growth", "running_total"])
             rows = payload["rows"]
             self.assertEqual([r[0][:7] for r in rows], ["2026-01", "2026-02", "2026-03", "2026-04"])
             self.assertEqual([r[1] for r in rows], [100.0, 200.0, 300.0, 1000.0])
@@ -122,6 +167,12 @@ class TestTrend(unittest.TestCase):
             self.assertEqual([r[3] for r in rows], [None, 100.0, 100.0, 700.0])
             self.assertEqual(rows[1][4], 1.0)
             self.assertAlmostEqual(rows[3][4], 700 / 300)
+            self.assertEqual([r[5] for r in rows], [100.0, 300.0, 600.0, 1600.0])
+
+    def test_an_average_has_no_running_total(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            _, payload = _run(_toolbox(td), {**self.QUERY, "metric": {"alias": "revenue", "func": "avg", "field_id": "amount"}})
+            self.assertNotIn("running_total", payload["columns"])
 
     def test_a_trend_is_charted_as_a_line_with_its_moving_average(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -146,7 +197,7 @@ class TestTrend(unittest.TestCase):
             _, total = _run(box, self.QUERY)
             self.assertEqual(
                 [(r[0][:7], *r[1:]) for r in total["rows"]],
-                [("2026-01", 100.0, 100.0, None, None), ("2026-02", 0.0, 50.0, -100.0, -1.0), ("2026-03", 300.0, 150.0, 300.0, None)],
+                [("2026-01", 100.0, 100.0, None, None, 100.0), ("2026-02", 0.0, 50.0, -100.0, -1.0, 100.0), ("2026-03", 300.0, 150.0, 300.0, None, 400.0)],
             )
             _, average = _run(box, {**self.QUERY, "metric": {"alias": "revenue", "func": "avg", "field_id": "amount"}})
             self.assertEqual([r[1:4] for r in average["rows"]], [[100.0, 100.0, None], [None, 100.0, None], [300.0, 300.0, None]])
@@ -167,7 +218,7 @@ class TestTrend(unittest.TestCase):
             self.assertEqual(payload["row_count"], 1000)
             self.assertEqual([r[0][:10] for r in payload["rows"]][-2:], [days[-2].isoformat(), days[-1].isoformat()])
             self.assertEqual(payload["rows"][0][0][:10], days[-50].isoformat())
-            self.assertEqual(payload["rows"][-1][1:], [1099.0, 1098.5, 1.0, 1 / 1098])
+            self.assertEqual(payload["rows"][-1][1:], [1099.0, 1098.5, 1.0, 1 / 1098, 1099 * 1100 / 2])
             self.assertIn("most recent 50 periods", payload["note"])
             self.assertEqual(out.evidence["rows"][-1][0][:10], days[-1].isoformat())
 
@@ -181,8 +232,8 @@ class TestTrend(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             out, payload = _run(_box(td, {"sales": sales}, business_timezone="Asia/Kolkata"), self.QUERY)
             self.assertFalse(out.is_error, payload)
-            self.assertEqual(payload["columns"], ["period", "revenue", "moving_average", "change", "growth", "unreadable_dates"])
-            self.assertEqual([(r[0][:7], r[1], r[5]) for r in payload["rows"]], [("2026-01", 10.0, 1), ("2026-02", 60.0, 1)])
+            self.assertEqual(payload["columns"], ["period", "revenue", "moving_average", "change", "growth", "running_total", "unreadable_dates"])
+            self.assertEqual([(r[0][:7], r[1], r[6]) for r in payload["rows"]], [("2026-01", 10.0, 1), ("2026-02", 60.0, 1)])
 
     def test_a_text_date_column_with_no_readable_date_is_an_error_not_an_empty_trend(self) -> None:
         sales = pa.table({"sold_on": ["31/01/2026", "02/02/2026"], "amount": [10.0, 20.0]})

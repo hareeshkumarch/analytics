@@ -23,7 +23,7 @@ export function Skeleton({ className }: { className: string }) {
 
 type IndicatorBox = { left: number; top: number; width: number; height: number };
 
-export function useSlidingIndicator<T extends HTMLElement>(key: string) {
+function useSlidingIndicator<T extends HTMLElement>(key: string) {
   const ref = useRef<T>(null);
   const [box, setBox] = useState<IndicatorBox | null>(null);
   const [placed, setPlaced] = useState(false);

@@ -7,7 +7,7 @@ import type { RichOption } from "@/components/RichSelect";
 import type { RoutingPolicyOut, UpdateRoutingRequest } from "@/lib/api/types";
 
 export type { RoutingPreset } from "@/lib/api/types";
-export type RoutingPolicy = RoutingPolicyOut;
+type RoutingPolicy = RoutingPolicyOut;
 
 export const PRESET_OPTIONS: RichOption[] = [
   { value: "balanced", label: "Balanced", sublabel: "A good mix of cost and speed", badge: "Recommended" },

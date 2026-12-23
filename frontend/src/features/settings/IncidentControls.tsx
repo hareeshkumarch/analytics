@@ -24,7 +24,7 @@ export function useOpsSwitches() {
   return useQuery({ queryKey: KEY, queryFn: () => apiFetch<OpsSwitchListOut>("/ops/switches") });
 }
 
-export function PauseControl({ switchId, data }: { switchId: string; data: OpsSwitchListOut }) {
+function PauseControl({ switchId, data }: { switchId: string; data: OpsSwitchListOut }) {
   const qc = useQueryClient();
   const id = useId();
   const [editing, setEditing] = useState(false);

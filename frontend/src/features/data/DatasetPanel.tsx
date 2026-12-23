@@ -36,7 +36,7 @@ export function datasetTabFromParam(value: string | null): DatasetTab | null {
   return TABS.some((t) => t.id === value) ? (value as DatasetTab) : null;
 }
 
-export function defaultDatasetTab(approved: boolean): DatasetTab {
+function defaultDatasetTab(approved: boolean): DatasetTab {
   return approved ? "preview" : "definitions";
 }
 

@@ -251,6 +251,28 @@ class AnomaliesQueryIR:
     distinct_rows: bool = False
 
 
+COHORT_GRAINS = ("day", "week", "month", "quarter")
+MAX_COHORT_PERIODS = 24
+
+
+@dataclass(frozen=True, slots=True)
+class CohortRetentionQueryIR:
+    operation: Literal["cohort_retention"] = "cohort_retention"
+    table_id: str = ""
+    entity_field: str = ""
+    date_field: str = ""
+    grain: str = "month"
+    periods: int = 6
+    cohorts_from: str = ""
+    cohorts_to: str = ""
+    filters: tuple[FilterPredicate, ...] = ()
+    limit: int = MAX_QUERY_ROWS
+    purpose: str = ""
+    period: TimeFrame | None = None
+    lookups: tuple[Lookup, ...] = ()
+    distinct_rows: bool = False
+
+
 SeriesQueryIR = Union[ForecastQueryIR, AnomaliesQueryIR]
 SERIES_IRS = (TrendQueryIR, ForecastQueryIR, AnomaliesQueryIR)
 
@@ -266,6 +288,7 @@ QueryIR = Union[
     OutliersQueryIR,
     ForecastQueryIR,
     AnomaliesQueryIR,
+    CohortRetentionQueryIR,
 ]
 
 
@@ -468,6 +491,9 @@ SUPPORTED_KEYS: dict[str, frozenset[str]] = {
     "anomalies": frozenset({"table_id", "date_field", "metric", "grain", "lookups", "distinct_rows"}),
     "percentiles": frozenset({"table_id", "field_id", "percentiles", "group_by", "lookups", "distinct_rows"}),
     "outliers": frozenset({"table_id", "field_id", "group_by", "lookups", "distinct_rows"}),
+    "cohort_retention": frozenset(
+        {"table_id", "entity_field", "date_field", "grain", "periods", "cohorts_from", "cohorts_to", "lookups", "distinct_rows"}
+    ),
 }
 
 
@@ -649,9 +675,31 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             lookups=_lookups(payload),
             distinct_rows=_distinct_rows(payload),
         )
+    if operation == "cohort_retention":
+        grain = payload.get("grain") or "month"
+        if grain not in COHORT_GRAINS:
+            raise QueryIRParseError(f"'grain' must be one of: {', '.join(COHORT_GRAINS)}", failed_fields=("grain",))
+        periods = payload.get("periods", 6)
+        if not isinstance(periods, int) or isinstance(periods, bool) or not 1 <= periods <= MAX_COHORT_PERIODS:
+            raise QueryIRParseError(f"'periods' must be an integer between 1 and {MAX_COHORT_PERIODS}", failed_fields=("periods",))
+        return CohortRetentionQueryIR(
+            table_id=_ident(payload, "table_id"),
+            entity_field=_ident(payload, "entity_field"),
+            date_field=_ident(payload, "date_field"),
+            grain=grain,
+            periods=periods,
+            cohorts_from=_ident(payload, "cohorts_from", required=False),
+            cohorts_to=_ident(payload, "cohorts_to", required=False),
+            filters=_filters(payload),
+            limit=_limit(payload, MAX_QUERY_ROWS),
+            purpose=_purpose(payload),
+            period=_period(payload),
+            lookups=_lookups(payload),
+            distinct_rows=_distinct_rows(payload),
+        )
     raise QueryIRParseError(
         "'operation' must be one of: aggregate, detail, compare_periods, contribution_breakdown, "
-        "distribution, reconciliation_lookup, trend, percentiles, outliers, forecast, anomalies",
+        "distribution, reconciliation_lookup, trend, percentiles, outliers, forecast, anomalies, cohort_retention",
         failed_fields=("operation",),
     )
 

@@ -43,7 +43,7 @@ import type { RunMode } from "@/lib/types";
 import { datasetLabel, relativeTime, workspacePath } from "@/lib/workspace";
 import type { SseEnvelope } from "@/lib/sse";
 
-export function RunProgress({
+function RunProgress({
   events,
   workspaceId,
   runId,

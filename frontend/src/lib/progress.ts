@@ -1,7 +1,7 @@
 import type { SseEnvelope } from "@/lib/sse";
 import type { TaskRecordOut } from "@/lib/api/types";
 
-export type StepProgress = { taskId: string; status: string; queries: number; objective: string | null };
+type StepProgress = { taskId: string; status: string; queries: number; objective: string | null };
 
 const NOT_SOURCES = new Set(["inspect_schema", "remember", "propose_dashboard", "state_assumptions", "read_dashboard", "edit_dashboard"]);
 
