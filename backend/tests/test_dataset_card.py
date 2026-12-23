@@ -82,6 +82,12 @@ class TestDatasetCard(unittest.TestCase):
         self.assertEqual(card.text.count("</dataset>"), 1)
         self.assertTrue(card.text.endswith("\n</dataset>"))
 
+    def test_it_says_how_many_rows_are_exact_copies(self) -> None:
+        orders = pa.table({"order_id": ["00101", "00102", "00102", "00103"], "amount": [1000, 2000, 2000, 3000]})
+        card = self._card({"orders": orders, "clean": pa.table({"order_id": ["1", "2"]})})
+        self.assertIn('Table "orders", 4 rows (1 is an exact copy of another row), 2 columns:', card.text)
+        self.assertIn('Table "clean", 2 rows, 1 column:', card.text)
+
     def test_a_dataset_that_is_too_wide_is_outlined_and_keeps_the_schema_tool(self) -> None:
         wide = pa.table({f"a fairly long column name, number {i}": [1] for i in range(900)})
         card = self._card({"wide": wide})

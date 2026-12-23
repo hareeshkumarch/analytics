@@ -186,6 +186,12 @@ def _facts(column: pa.ChunkedArray, *, count: bool) -> list[str]:
     return facts
 
 
+def copied_rows(table: pa.Table) -> int:
+    if not table.num_rows:
+        return 0
+    return int(table.num_rows - table.group_by(table.column_names, use_threads=False).aggregate([]).num_rows)
+
+
 def column_facts(table: pa.Table) -> dict[str, str]:
     """What each column holds, in words."""
     stop_counting = time.monotonic() + FACTS_SECONDS

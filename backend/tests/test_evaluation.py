@@ -9,6 +9,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from app.application.ports.providers import ModelRequest
+from app.domain.providers import AgentRole
 from app.evaluation import suite
 from app.evaluation.cases import Abstention, Case, ResultTable, Trap, build_cases
 from app.evaluation.grading import Trial, grade, period_numbers, table_matches
@@ -152,8 +154,8 @@ class TestGrading(unittest.TestCase):
 class TestCellCheck(unittest.TestCase):
     prompt = (
         "<question>\nOrders in 2025?\n</question>\n<results>\n"
-        '<result id="E1">\nquery: {}\nrows: 2\ncolumns: ["channel", "rate"]\nr0 ["web", 0.55]\nr1 ["store", 1234]\n</result>\n</results>\n'
-        "<reply>\nS1: In [#1: 2025] web was at **[#2: 55.0]%** [E1] and store at [#3: 1,234] on [#4: 9] March.\nS2: About [#5: 77] more in Q[#6: 3], over [#7: 2] groups.\n</reply>\n"
+        '<result id="E1">\nquery: {}\nrows: 2\ncolumns: ["channel", "rate", "order_id"]\nr0 ["web", 0.55, "00103"]\nr1 ["store", 1234, "00104"]\n</result>\n</results>\n'
+        "<reply>\nS1: In [#1: 2025] web was at **[#2: 55.0]%** [E1] and store at [#3: 1,234] on [#4: 9] March.\nS2: About [#5: 77] more in Q[#6: 3], over [#7: 2] groups, order [#8: 00103] from Oct [#9: 1].\n</reply>\n"
         "<criteria>\n1. Answers it\n</criteria>\n"
     )
 
@@ -167,6 +169,8 @@ class TestCellCheck(unittest.TestCase):
         self.assertEqual(sources[5], ("nothing", [], False))
         self.assertEqual(sources[6], ("name", [], False))
         self.assertEqual(sources[7], ("row_count", ["E1"], False))
+        self.assertEqual(sources[8], ("name", [], False))
+        self.assertEqual(sources[9], ("period", [], False))
         self.assertEqual([p["passage"] for p in report["passages"]], [1, 2])
         self.assertEqual(report["criteria"], [{"criterion": 1, "met": True}])
 
@@ -281,6 +285,43 @@ class TestBridgeSeat(unittest.TestCase):
                 helper.join()
         self.assertTrue(records[0].passed, records[0].reasons)
         self.assertEqual(records[0].queries, 1)
+
+    def test_tasks_working_side_by_side_get_their_own_asks(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            seat = BridgeSeat(root, timeout_seconds=10, poll_seconds=0.02)
+            asks = [
+                ModelRequest(f"req_{n}", "run_same", role, "model", ({"role": "system", "content": ""}, {"role": "user", "content": "<question>q</question>"}))
+                for n, role in enumerate((AgentRole.DATA_SPECIALIST, AgentRole.DATA_SPECIALIST, AgentRole.EVIDENCE_REVIEWER))
+            ]
+
+            seen_briefs: list[str] = []
+
+            def answer() -> None:
+                answered: set[str] = set()
+                seen_briefs.clear()
+                while len(answered) < len(asks):
+                    for ask in (root / "asks").glob("*.json") if (root / "asks").exists() else []:
+                        if ask.name not in answered:
+                            seen = json.loads(ask.read_text())
+                            seen_briefs.append(seen["brief"])
+                            (root / "answers" / ask.name).write_text(json.dumps({"text": seen["role"] + ask.stem}))
+                            answered.add(ask.name)
+                    time.sleep(0.02)
+
+            helper = threading.Thread(target=answer)
+            helper.start()
+            replies: list[str] = []
+            threads = [threading.Thread(target=lambda r=r: replies.append(seat.play(r)[0])) for r in asks]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            helper.join()
+            self.assertEqual(len(list((root / "asks").glob("*.json"))), 3)
+        self.assertEqual(len(set(replies)), 3)
+        self.assertEqual(seen_briefs, ["<question>q</question>"] * 3)
+        self.assertEqual(sorted(reply.partition("run_same")[0] for reply in replies), ["data_specialist", "data_specialist", "evidence_reviewer"])
 
 
 class TestReport(unittest.TestCase):
