@@ -91,7 +91,8 @@ The analyst and the composer stream: OpenAI, xAI, Anthropic, Groq, Kimi and NVID
 streaming-capable models and calls `on_reset` when a stream failed part-way, before a fallback model or when
 none is left, and `AnswerStream` sends `answer.delta` events in batches of about 120 characters or 0.25 s, then replaces the text
 with the final version if citation filtering or a correction changed it. A provider that answers a streaming
-request with a normal JSON body is retried without streaming.
+request with a normal JSON body is retried without streaming. The event stream is sent with `no-transform`:
+Next.js would otherwise compress it and hold every event back until the run has ended.
 
 Set `AGENT_RUNTIME=legacy` to use the previous hand-written specialist loop with the bounded default
 plan and summary assembly.

@@ -418,7 +418,8 @@ def register(ctx: ApiContext) -> APIRouter:
         return StreamingResponse(
             event_gen(),
             media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            # Without no-transform the web server compresses the stream and holds every event back until the run has ended.
+            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         )
 
     @router.post("/api/v1/workspaces/{workspace_id}/runs/{run_id}/clarify")

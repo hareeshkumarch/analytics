@@ -131,6 +131,7 @@ class TestApiAndInfra(unittest.TestCase):
                 stream = client.get(f"/api/v1/workspaces/ws1/runs/{run_id}/events?after=0", headers={"Accept-Encoding": "gzip"})
                 self.assertTrue(stream.headers["content-type"].startswith("text/event-stream"))
                 self.assertIsNone(stream.headers.get("content-encoding"))
+                self.assertIn("no-transform", stream.headers["cache-control"])
                 self.assertIn("run.status", stream.text)
 
     def test_credential_cipher_requires_master_key(self) -> None:
