@@ -360,6 +360,23 @@ def scripted_plays() -> dict[str, Play]:
             ),
             listing("Counting each customer from their first completed order,", ("cohort", "period_number"), "active_count"),
         ),
+        "How many app users viewed, how many of them then logged in, and how many after that made a purchase, each step within 7 days of their first view?": Play(
+            (
+                lambda r: [
+                    query(
+                        operation="funnel",
+                        purpose="Users who viewed, then logged in, then purchased, within 7 days of their first view",
+                        table_id="app_events",
+                        entity_field="user_id",
+                        step_field="event_type",
+                        steps=["view", "login", "purchase"],
+                        date_field="event_time",
+                        within_days=7,
+                    )
+                ],
+            ),
+            listing("Following each user from their first view, in order,", "step", "entities"),
+        ),
         "How much did we pay out to partners in 2025?": Play(
             (
                 lambda r: [

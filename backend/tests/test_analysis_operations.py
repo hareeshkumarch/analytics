@@ -166,6 +166,64 @@ class TestCohortRetention(unittest.TestCase):
             self.assertEqual(ctx.exception.failed_fields, (field,))
 
 
+class TestFunnel(unittest.TestCase):
+    EVENTS = pa.table(
+        {
+            "user": ["a", "a", "b", "b", "c", "c", "d", "d", "e", "f"],
+            "kind": ["view", "purchase", "purchase", "view", "view", "purchase", "view", "purchase", "login", "purchase"],
+            "at": [
+                "2026-03-01T10:00:00Z",
+                "2026-03-01T11:00:00Z",
+                "2026-03-01T09:00:00Z",
+                "2026-03-01T10:00:00Z",
+                "2026-03-01T12:00:00+05:30",
+                "2026-03-01T07:00:00Z",
+                "2026-03-01T10:00:00Z",
+                "2026-03-11T10:00:00Z",
+                "2026-03-01T10:00:00Z",
+                None,
+            ],
+        }
+    )
+    QUERY = {"operation": "funnel", "table_id": "events", "entity_field": "user", "step_field": "kind", "date_field": "at", "steps": ["view", "purchase"]}
+
+    def _events(self, td: str, query: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+        box = _box(td, {"events": self.EVENTS})
+        out = box.execute(ToolCallResult("c", "run_query_ir", {"purpose": "p", **query}))
+        return out, json.loads(out.content)
+
+    def test_steps_count_only_in_order_comparing_times_as_instants(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out, payload = self._events(td, self.QUERY)
+            self.assertFalse(out.is_error, payload)
+            self.assertEqual(payload["columns"][:5], ["step_number", "step", "entities", "conversion_from_start", "conversion_from_previous"])
+            self.assertEqual([r[:5] for r in payload["rows"]], [[1, "view", 4, 1.0, None], [2, "purchase", 3, 0.75, 0.75]])
+            self.assertEqual(payload["rows"][0][5], 0)
+
+    def test_a_window_drops_steps_reached_too_late(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            _, payload = self._events(td, {**self.QUERY, "within_days": 7})
+            self.assertEqual([r[:3] for r in payload["rows"]], [[1, "view", 4], [2, "purchase", 2]])
+
+    def test_filters_narrow_who_enters_the_funnel(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            _, payload = self._events(td, {**self.QUERY, "filters": [{"field_id": "user", "op": "in", "value": ["a", "b"]}]})
+            self.assertEqual([r[:3] for r in payload["rows"]], [[1, "view", 2], [2, "purchase", 1]])
+
+    def test_bad_arguments_name_the_field(self) -> None:
+        for bad, field in (
+            ({"steps": ["view"]}, "steps"),
+            ({"steps": ["view", "view"]}, "steps"),
+            ({"steps": ["view", 3]}, "steps"),
+            ({"within_days": -1}, "within_days"),
+            ({"within_days": True}, "within_days"),
+            ({"grain": "month"}, "grain"),
+        ):
+            with self.assertRaises(QueryIRParseError) as ctx:
+                parse_query_ir({"purpose": "p", **self.QUERY, **bad})
+            self.assertEqual(ctx.exception.failed_fields, (field,))
+
+
 class TestTrend(unittest.TestCase):
     QUERY = {"operation": "trend", "date_field": "sold_on", "metric": {"alias": "revenue", "func": "sum", "field_id": "amount"}, "grain": "month", "window": 2}
 

@@ -81,6 +81,7 @@ export const OPERATION_LABELS: Record<string, string> = {
   forecast: "Forecast",
   anomalies: "Unusual periods",
   cohort_retention: "Cohort retention",
+  funnel: "Funnel",
 };
 
 export const BUDGET_RESOURCES: Record<string, string> = {
