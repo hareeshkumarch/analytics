@@ -43,6 +43,9 @@ from app.domain.query_ir import (
     PercentilesQueryIR,
     QueryIR,
     QueryIRParseError,
+    SERIES_IRS,
+    AnomaliesQueryIR,
+    ForecastQueryIR,
     TrendQueryIR,
     parse_query_ir,
     query_ir_to_dict,
@@ -200,7 +203,7 @@ class CardExecution:
         if self._keeps_purpose(ir.purpose, frozenset([ir.period.kind] if ir.period else [])):
             return ir
         name = self.metric_label(ir) if metric_specs(ir) else readable_name(query_tables(ir)[0])
-        if isinstance(ir, TrendQueryIR):
+        if isinstance(ir, SERIES_IRS):
             return replace(ir, purpose=f"{name} by {ir.grain}")
         groups = ", ".join(readable_name(g).lower() for g in group_columns(ir))
         title = f"{name} by {groups}" if groups else name
@@ -276,6 +279,9 @@ class CardExecution:
         if isinstance(ir, ComparePeriodsQueryIR) and column in ("current_value", "previous_value"):
             name = self.metric_label(ir)
             return name if column == "current_value" else f"{name}, {self._period_label(source, 'previous')}"
+        if isinstance(ir, (ForecastQueryIR, AnomaliesQueryIR)):
+            extra = {"forecast": "forecast", "lower": "forecast low", "upper": "forecast high", "expected": "expected"}.get(column)
+            return f"{self.metric_label(ir)}, {extra}" if extra else self.metric_label(ir)
         if isinstance(ir, TrendQueryIR):
             changed = f"change from the {ir.grain} before"
             extra = {"moving_average": f"{ir.window}-{ir.grain} average", "change": changed, "growth": changed}.get(column)

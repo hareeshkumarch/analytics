@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isSampleDataset } from "@/lib/sample";
 import { ApiError } from "@/lib/api/client";
-import { datasetLabel, datasetTables, isApiUnreachable, providerLabel, sortSnapshotsNewestFirst, type SnapshotSummary } from "@/lib/workspace";
+import { dataThrough, datasetLabel, datasetTables, isApiUnreachable, providerLabel, sortSnapshotsNewestFirst, type SnapshotSummary } from "@/lib/workspace";
 
 const snap = (id: string, created_at: string | null, tables = ["t"]): SnapshotSummary => ({
   snapshot_id: id,
@@ -62,5 +62,11 @@ describe("isApiUnreachable", () => {
     expect(isApiUnreachable(new ApiError("Unauthorized", { status: 401 }))).toBe(false);
     expect(isApiUnreachable(new Error("boom"))).toBe(false);
     expect(isApiUnreachable(null)).toBe(false);
+  });
+});
+
+describe("dataThrough", () => {
+  it("names the newest day in the data", () => {
+    expect(dataThrough("2026-10-10")).toBe(`data through ${new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" }).format(new Date(2026, 9, 10))}`);
   });
 });

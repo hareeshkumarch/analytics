@@ -11,7 +11,17 @@ MAX_SERIES = 3
 MAX_TITLE_CHARS = 120
 MIN_CHART_POINTS = 2
 CHARTABLE_OPERATIONS = frozenset(
-    {"aggregate", "contribution_breakdown", "compare_periods", "distribution", "reconciliation_lookup", "trend", "explain_change"}
+    {
+        "aggregate",
+        "contribution_breakdown",
+        "compare_periods",
+        "distribution",
+        "reconciliation_lookup",
+        "trend",
+        "explain_change",
+        "forecast",
+        "anomalies",
+    }
 )
 
 Row = tuple[str | float | None, ...]
@@ -95,6 +105,14 @@ def _trend(columns: list[str], rows: list[list[Any]]) -> tuple[str, str, tuple[s
     return "line", "period", (columns[value], "moving_average"), points
 
 
+def _line(columns: list[str], rows: list[list[Any]], extra: tuple[str, ...]) -> tuple[str, str, tuple[str, ...], list[Row]] | None:
+    if len(columns) < 2 or any(name not in columns for name in extra):
+        return None
+    picked = [1, *(columns.index(name) for name in extra)]
+    points: list[Row] = [(_label(r[0]), *(_number(r[i]) for i in picked)) for r in rows]
+    return "line", columns[0], tuple(columns[i] for i in picked), points
+
+
 def _grouped(columns: list[str], rows: list[list[Any]]) -> tuple[str, str, tuple[str, ...], list[Row]] | None:
     if len(rows) < MIN_CHART_POINTS or len(columns) < MIN_CHART_POINTS:
         return None
@@ -127,6 +145,10 @@ def _chart_for(evidence: dict[str, Any]) -> ChartSpec | None:
         shape = _trend(columns, rows)
     elif operation == "explain_change":
         shape = _drivers(columns, rows)
+    elif operation == "forecast":
+        shape = _line(columns, rows, ("forecast", "lower", "upper"))
+    elif operation == "anomalies":
+        shape = _line(columns, rows, ("expected",))
     else:
         shape = _grouped(columns, rows)
     if shape is None:

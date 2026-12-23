@@ -14,12 +14,14 @@ from app.domain.query_ir import (
     AggregateFunction,
     AggregateMetricSpec,
     AggregateQueryIR,
+    AnomaliesQueryIR,
     ComparePeriodsQueryIR,
     ContributionBreakdownQueryIR,
     DetailQueryIR,
     DistributionQueryIR,
     FilterOperator,
     FilterPredicate,
+    ForecastQueryIR,
     Lookup,
     OutliersQueryIR,
     PercentilesQueryIR,
@@ -27,6 +29,7 @@ from app.domain.query_ir import (
     ReconciliationLookupQueryIR,
     SortSpec,
     TrendQueryIR,
+    series_trend,
 )
 
 COMPILER_VERSION = "1.2.0"
@@ -474,6 +477,12 @@ class SqlGlotQueryCompiler:
         schemas: dict[str, TableSchema],
         max_rows: int = MAX_QUERY_ROWS,
     ) -> CompiledQuery:
+        if isinstance(ir, (ForecastQueryIR, AnomaliesQueryIR)):
+            base = self.compile(series_trend(ir), schemas, max_rows)
+            horizon = ir.horizon if isinstance(ir, ForecastQueryIR) else 0
+            return replace(
+                base, query_ir_hash=_hash_ir(ir), operation=ir.operation, template_name=f"{ir.operation}_v1", shape=(ir.operation, horizon, ir.grain)
+            )
         params: list[Any] = []
         source, schemas, joined = self._source(ir, schemas)
         row_limit = min(max(1, getattr(ir, "limit", max_rows)), max_rows)

@@ -2324,6 +2324,8 @@ export interface components {
             consistency_level?: string | null;
             /** Created At */
             created_at?: string | null;
+            /** Data Through */
+            data_through?: string | null;
             /** Display Name */
             display_name?: string | null;
             reimport?: components["schemas"]["ReimportOut"] | null;

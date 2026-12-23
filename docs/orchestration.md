@@ -171,6 +171,17 @@ calendar days between two dates in code (average per day in February divides by 
 any other constant. Both are shown in the formula and the evidence panel; a dashboard card keeps such a figure as the
 answer wrote it rather than re-running it.
 
+`forecast` and `anomalies` are typed operations on a metric per period, computed by fixed server code
+(`domain/series.py`), never by code the model writes. A forecast tries three methods (last value, trend line, same period
+last season) on the latest periods it holds back, keeps the one with the smallest error, and returns `horizon` periods
+ahead with 95% bounds, the method and its `backtest_error`; fewer than four periods of history is refused with the fix.
+Anomalies compare each period with the mean of the 12 before and mark it `unusual` at three standard deviations or more.
+Both re-run on dashboard cards like any saved query.
+
+Each import records `data_through`, the newest date in any date column of the data. The dataset page, the Ask
+dataset line and every dashboard card show it next to the dataset ("data through 10 Oct 2026"), so a figure is never
+read as newer than its data.
+
 A filter that gives a date for a text column holding timestamps compares instants, not text: the column is read as a
 timestamp with its own offset, and a day means the business time zone's day.
 

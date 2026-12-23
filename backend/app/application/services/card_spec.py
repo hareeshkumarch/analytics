@@ -30,7 +30,7 @@ from app.domain.query_ir import (
     QueryIR,
     QueryIRParseError,
     ReconciliationLookupQueryIR,
-    TrendQueryIR,
+    SERIES_IRS,
     parse_query_ir,
 )
 from app.domain.timezone import business_date
@@ -97,7 +97,7 @@ def table_kinds(ir: QueryIR, kinds: ColumnKinds) -> dict[str, ColumnKind]:
 
 
 def group_columns(ir: QueryIR) -> tuple[str, ...]:
-    if isinstance(ir, TrendQueryIR):
+    if isinstance(ir, SERIES_IRS):
         return ("period",)
     if isinstance(ir, ContributionBreakdownQueryIR):
         return (ir.dimension_field,)
@@ -109,7 +109,7 @@ def group_columns(ir: QueryIR) -> tuple[str, ...]:
 
 
 def is_chronological(ir: QueryIR, kinds: ColumnKinds) -> bool:
-    if isinstance(ir, TrendQueryIR):
+    if isinstance(ir, SERIES_IRS):
         return True
     if not isinstance(ir, AggregateQueryIR) or len(ir.group_by) != 1:
         return False

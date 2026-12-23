@@ -16,7 +16,7 @@ from app.api.schemas import (
 )
 from app.application.ports.connectors import ExtractionRequest
 from app.application.services.ingestion import table_artifact_id, table_key
-from app.application.services.profiling import propose_metrics_from_schema
+from app.application.services.profiling import latest_date, propose_metrics_from_schema
 from app.application.services.semantic_metrics import MetricDefinitionError, carry_over_definitions, metric_parts
 from app.bootstrap.container import AppContainer
 from app.domain.errors import (
@@ -233,6 +233,7 @@ def register(ctx: ApiContext) -> APIRouter:
                     b.table_name: table_artifact_id(manifest.artifact_id, b.table_name) for b in batches
                 },
                 "tables": [t.table_name for t in manifest.tables],
+                "data_through": latest_date(b.arrow_ipc_bytes for b in batches),
                 "table_details": [
                     {
                         "name": t.table_name,

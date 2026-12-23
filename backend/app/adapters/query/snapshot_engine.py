@@ -19,6 +19,7 @@ from app.domain.query_ir import Lookup, QueryIR
 
 from app.adapters.query.duckdb_executor import EXECUTOR_VERSION, DuckDbQueryExecutor
 from app.adapters.query.result_cache import SingleFlightCache
+from app.adapters.query.series_shape import shaped
 
 SHARED_RESULT_CACHE: SingleFlightCache[QueryResult] = SingleFlightCache()
 SHARED_FACTS_CACHE: SingleFlightCache[dict[str, str]] = SingleFlightCache()
@@ -200,16 +201,20 @@ class SnapshotQueryEngine:
             EXECUTOR_VERSION,
             compiled.sql,
             tuple(repr(p) for p in compiled.parameters),
+            compiled.shape,
         )
 
         def execute() -> QueryResult:
-            return self._executor.execute_tables(
-                compiled,
-                self._load_tables(snapshot),
-                snapshot_id=snapshot_id,
-                semantic_version_id=semantic_version_id,
-                timeout_seconds=timeout_seconds,
-                business_timezone=business_timezone,
+            return shaped(
+                self._executor.execute_tables(
+                    compiled,
+                    self._load_tables(snapshot),
+                    snapshot_id=snapshot_id,
+                    semantic_version_id=semantic_version_id,
+                    timeout_seconds=timeout_seconds,
+                    business_timezone=business_timezone,
+                ),
+                compiled.shape,
             )
 
         result, hit = self._results.get_or_compute(key, execute)

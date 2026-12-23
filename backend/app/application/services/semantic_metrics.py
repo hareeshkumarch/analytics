@@ -20,7 +20,7 @@ from app.domain.query_ir import (
     FilterPredicate,
     QueryIR,
     QueryIRParseError,
-    TrendQueryIR,
+    SERIES_IRS,
 )
 
 ROW_COUNT_FIELD = "*"
@@ -222,7 +222,7 @@ def resolve_metric_refs(ir: QueryIR, semantics: dict[str, Any] | None) -> tuple[
     ids = list(dict.fromkeys(used))
     if isinstance(ir, AggregateQueryIR):
         return replace(ir, metrics=tuple(resolved), filters=filters), ids
-    if isinstance(ir, (ComparePeriodsQueryIR, ContributionBreakdownQueryIR, TrendQueryIR)):
+    if isinstance(ir, (ComparePeriodsQueryIR, ContributionBreakdownQueryIR, *SERIES_IRS)):
         return replace(ir, metric=resolved[0], filters=filters), ids
     return ir, ids  # no other operation carries a metric, so there was nothing to resolve
 

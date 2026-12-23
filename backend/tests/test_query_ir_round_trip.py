@@ -8,6 +8,7 @@ from app.domain.query_ir import (
     MAX_BUCKETS,
     MAX_PERCENTILES,
     MAX_QUERY_ROWS,
+    MAX_FORECAST_HORIZON,
     MAX_TREND_WINDOW,
     SUPPORTED_KEYS,
     TREND_GRAINS,
@@ -87,6 +88,15 @@ QUERIES = {
         grain=st.sampled_from(TREND_GRAINS),
         window=st.integers(1, MAX_TREND_WINDOW),
     ),
+    "forecast": query(
+        "forecast",
+        table_id=NAMES,
+        date_field=NAMES,
+        metric=METRIC,
+        grain=st.sampled_from(TREND_GRAINS),
+        horizon=st.integers(1, MAX_FORECAST_HORIZON),
+    ),
+    "anomalies": query("anomalies", table_id=NAMES, date_field=NAMES, metric=METRIC, grain=st.sampled_from(TREND_GRAINS)),
     "percentiles": query(
         "percentiles",
         table_id=NAMES,

@@ -239,6 +239,7 @@ class SnapshotOut(ApiResponse):
     table_details: list[TableDetailOut] | None = None
     reimport: ReimportOut | None = None
     unavailable_tables: list[str] | None = None
+    data_through: str | None = None
 
 
 class SnapshotListOut(ApiResponse):

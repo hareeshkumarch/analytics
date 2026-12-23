@@ -14,6 +14,7 @@ class CompiledQuery:
     operation: str
     template_name: str
     row_limit: int
+    shape: tuple[str, int, str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
