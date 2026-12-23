@@ -10,7 +10,8 @@ from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.api.main import create_app
 from app.application.ports.providers import ModelRequest, ModelResponse, ToolCallResult
 from app.application.ports.query import CompiledQuery
-from app.application.services.analytics_tools import RUN_QUERY_TOOL, TOOL_SPECS, ToolEffect, args_fingerprint
+from app.application.services.tool_definitions import RUN_QUERY_TOOL, TOOL_SPECS, ToolEffect
+from app.application.services.tool_evidence import args_fingerprint
 from app.application.services.orchestration_service import InvestigationOrchestrator
 from app.bootstrap.container import build_container
 from app.domain.errors import QueryTimeoutError

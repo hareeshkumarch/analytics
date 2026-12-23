@@ -9,7 +9,8 @@ from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.api.main import create_app
 from app.api.schemas import checked_document
 from app.application.ports.providers import ModelRequest, ModelResponse, ToolCallResult
-from app.application.services.analytics_tools import QUERY_TOOLS, AnalyticsToolbox, ToolBudget
+from app.application.services.tool_definitions import QUERY_TOOLS
+from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
 from app.application.services.dashboard_desk import EDIT_DASHBOARD_TOOL, READ_DASHBOARD_TOOL, DashboardDesk
 from app.bootstrap.container import build_container
 from app.domain.providers import ModelProfile, ProviderId, ProviderProfile

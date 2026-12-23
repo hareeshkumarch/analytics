@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, cast
 
-from app.application.services.analytics_tools import cell_number, matched_metric_ids
+from app.application.services.tool_evidence import cell_number, matched_metric_ids
 from app.application.services.card_spec import CHANGE_COLUMNS, group_columns, number_style, table_kinds
 from app.application.services.semantic_metrics import ROW_COUNT_FIELD, definition_filters
 from app.application.services.verification import restate_figure

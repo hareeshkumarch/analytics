@@ -10,7 +10,8 @@ import pyarrow as pa
 from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.application.ports.providers import ToolCallResult
-from app.application.services.analytics_tools import EXPLAIN_CHANGE_TOOL, AnalyticsToolbox, ToolBudget
+from app.application.services.tool_definitions import EXPLAIN_CHANGE_TOOL
+from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
 from app.application.services.charts import build_answer_charts
 from app.application.services.why_changed import SMALL_SEGMENTS, Segment, decompose, drivers
 from app.bootstrap.container import build_container

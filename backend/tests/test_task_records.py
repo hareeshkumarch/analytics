@@ -10,7 +10,8 @@ from app.adapters.persistence.repositories.runs import PgRunRepository
 from app.adapters.persistence.repositories.tasks import PgTaskRepository
 from app.application.ports.providers import ModelRequest, ModelResponse, ToolCallResult
 from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
-from app.application.services.orchestration_service import InvestigationOrchestrator, _default_plan
+from app.application.services.orchestration_service import InvestigationOrchestrator
+from app.application.services.run_planning import default_plan
 from app.application.services.task_records import budget_slice, task_fingerprints
 from app.application.services.task_store import InMemoryTaskStore
 from app.bootstrap.container import build_container
@@ -90,7 +91,7 @@ class TestTaskStores(unittest.TestCase):
 
 class TestFingerprintsAndSlices(unittest.TestCase):
     def test_changing_an_input_changes_only_its_dependents(self) -> None:
-        plan = _default_plan("q", RunMode.DEEP, "snap", "sem")
+        plan = default_plan("q", RunMode.DEEP, "snap", "sem")
         before = task_fingerprints(plan, "q")
         tasks = tuple(t if t.task_id != "t1_reconcile" else type(t)(**{**{f: getattr(t, f) for f in t.__slots__}, "objective": "other"}) for t in plan.tasks)
         after = task_fingerprints(type(plan)(plan.revision, plan.goal, plan.completion_criteria, tasks), "q")

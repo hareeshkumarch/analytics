@@ -4,7 +4,8 @@ from datetime import date
 from decimal import Decimal, DivisionByZero, InvalidOperation
 from typing import Any, NamedTuple
 
-from app.application.services.analytics_tools import CALCULATED_PREFIX, arithmetic, cell_number
+from app.application.services.tool_definitions import CALCULATED_PREFIX
+from app.application.services.tool_evidence import arithmetic, cell_number
 from app.application.services.context_compiler import clip_statement
 from app.application.services.text_scan import (
     bold_spans,

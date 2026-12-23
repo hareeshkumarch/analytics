@@ -14,7 +14,7 @@ from app.api.schemas import (
     NewMetricDefinition,
     UpdateSemanticsRequest,
 )
-from app.application.services.analytics_tools import json_number
+from app.application.services.tool_evidence import json_number
 from app.application.services.dataset_notes import new_note_id
 from app.application.services.profiling import detect_currency, profile_arrow_table
 from app.application.services.semantic_metrics import new_metric_id, readable_expression

@@ -13,7 +13,8 @@ from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.api.main import create_app
 from app.application.ports.providers import ToolCallResult
-from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget, matched_metric_ids
+from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
+from app.application.services.tool_evidence import matched_metric_ids
 from app.application.services.semantic_metrics import (
     MetricDefinitionError,
     carry_over_definitions,

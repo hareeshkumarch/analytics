@@ -8,7 +8,8 @@ import pyarrow as pa
 from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.application.ports.providers import ToolCallResult
-from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget, copied_rows_notes
+from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
+from app.application.services.tool_evidence import copied_rows_notes
 from app.application.services.orchestration_service import InvestigationOrchestrator
 from app.bootstrap.container import build_container
 from app.domain.models import RunMode

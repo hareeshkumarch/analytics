@@ -25,7 +25,7 @@ from app.adapters.parsers.registry import ParserRegistry
 from app.api.support import _redacted_source_config
 from app.application.ports.clock import SystemClock
 from app.application.ports.connectors import ExtractionRequest
-from app.application.services.orchestration_service import _strip_unknown_citations
+from app.application.services.text_utils import strip_unknown_citations as _strip_unknown_citations
 from app.domain.errors import LimitExceededError, ValidationError
 from app.domain.limits import DEFAULT_DATA_LIMITS
 

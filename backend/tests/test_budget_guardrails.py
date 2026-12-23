@@ -6,7 +6,8 @@ from unittest.mock import patch
 from app.adapters.orchestration import supervisor as supervisor_module
 from app.adapters.orchestration.supervisor import DeterministicSupervisor, ReviewVerdict
 from app.application.ports.providers import ModelRequest, ModelResponse
-from app.application.services.orchestration_service import InvestigationOrchestrator, _default_plan
+from app.application.services.orchestration_service import InvestigationOrchestrator
+from app.application.services.run_planning import default_plan
 from app.bootstrap.container import build_container
 from app.domain.limits import DEEP_BUDGET_LIMITS, QUICK_BUDGET_LIMITS, REPLAN_TASKS, RunBudgetLimits
 from app.domain.models import Claim, PlanDAG, RunMode, TaskNode, TaskStatus
@@ -52,7 +53,7 @@ class TestBudgetLimitInvariants(unittest.TestCase):
 
     def test_default_plans_fit_planner_capacity(self) -> None:
         for mode, limits in ((RunMode.QUICK, QUICK_BUDGET_LIMITS), (RunMode.DEEP, DEEP_BUDGET_LIMITS)):
-            plan = _default_plan("q", mode, "s1", "sem1")
+            plan = default_plan("q", mode, "s1", "sem1")
             self.assertLessEqual(len(plan.tasks), limits.planner_task_limit)
 
     def test_limits_without_planner_capacity_are_rejected(self) -> None:

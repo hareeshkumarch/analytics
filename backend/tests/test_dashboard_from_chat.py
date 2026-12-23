@@ -10,7 +10,8 @@ from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.api.main import create_app
 from app.application.ports.providers import ModelRequest, ModelResponse, ToolCallResult
-from app.application.services.analytics_tools import PROPOSE_DASHBOARD_TOOL, QUERY_TOOLS, AnalyticsToolbox, ToolBudget
+from app.application.services.tool_definitions import PROPOSE_DASHBOARD_TOOL, QUERY_TOOLS
+from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
 from app.bootstrap.container import build_container
 from app.domain.limits import MAX_PROPOSED_CARDS
 from app.domain.providers import ModelProfile, ProviderId, ProviderProfile

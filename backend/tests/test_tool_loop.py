@@ -379,18 +379,18 @@ class TestToolLoop(unittest.TestCase):
 
     def test_older_tool_results_are_trimmed(self) -> None:
         import json as _json
-        from app.application.services.orchestration_service import _compact_older_results
+        from app.application.services.context_compiler import compact_older_tool_results
 
         big = _json.dumps({"evidence_id": "ev_x", "rows": [[i, "x" * 200] for i in range(50)], "row_count": 50})
         msgs = [{"role": "tool", "tool_call_id": "c1", "name": "run_query_ir", "content": big}]
-        _compact_older_results(msgs, 1)
+        compact_older_tool_results(msgs, 1)
         data = _json.loads(msgs[0]["content"])
         self.assertEqual(len(data["rows"]), 10)
         self.assertEqual(data["evidence_id"], "ev_x")
         self.assertTrue(data["older_result_trimmed"])
 
     def test_evidence_verdict_flags_uncited_claims_once(self) -> None:
-        from app.application.services.orchestration_service import _evidence_verdict
+        from app.application.services.run_planning import review_evidence
         from app.domain.models import Claim
 
         def claim(cid: str, ev: tuple[str, ...]) -> Claim:
@@ -398,12 +398,12 @@ class TestToolLoop(unittest.TestCase):
 
         flagged: set[str] = set()
         claims = [claim("clm_t1_analyze", ()), claim("clm_t1_reconcile", ("ev_1",)), claim("clm_t3_remediate", ())]
-        verdict = _evidence_verdict(claims, flagged, {"clm_t3_remediate"})
+        verdict = review_evidence(claims, flagged, {"clm_t3_remediate"})
         self.assertFalse(verdict.approved)
         self.assertEqual(len(verdict.gaps), 1)
-        self.assertTrue(_evidence_verdict(claims, flagged, {"clm_t3_remediate"}).approved)
+        self.assertTrue(review_evidence(claims, flagged, {"clm_t3_remediate"}).approved)
         sneaky = [claim("clm_t1_review_refunds", ())]
-        self.assertFalse(_evidence_verdict(sneaky, set(), set()).approved)
+        self.assertFalse(review_evidence(sneaky, set(), set()).approved)
 
     def _toolbox(self, c, budget=(20, 20)) -> AnalyticsToolbox:
         return AnalyticsToolbox(
@@ -472,7 +472,7 @@ class TestToolLoop(unittest.TestCase):
 
     def test_token_estimate_counts_provider_state_and_tools(self) -> None:
         from app.adapters.orchestration.deep_agents_bridge import estimate_input_tokens
-        from app.application.services.analytics_tools import RUN_QUERY_TOOL
+        from app.application.services.tool_definitions import RUN_QUERY_TOOL
 
         plain = ({"role": "user", "content": "q"},)
         with_state = plain + (

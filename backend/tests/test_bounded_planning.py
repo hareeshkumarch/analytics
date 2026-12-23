@@ -10,7 +10,7 @@ from app.application.services.context_compiler import (
     clip_statement,
     fit_text,
 )
-from app.application.services.orchestration_service import MAX_TASK_CRITERIA, _plan_from_agent
+from app.application.services.run_planning import MAX_TASK_CRITERIA, plan_from_agent
 from app.domain.models import RunMode
 
 
@@ -52,7 +52,7 @@ class TestHelpers(unittest.TestCase):
 
 class TestPlanNotes(unittest.TestCase):
     def test_dropped_criteria_are_reported(self) -> None:
-        plan, fell_back, notes = _plan_from_agent(_plan(MAX_COMPLETION_CRITERIA + 2, MAX_TASK_CRITERIA + 1), **KW)
+        plan, fell_back, notes = plan_from_agent(_plan(MAX_COMPLETION_CRITERIA + 2, MAX_TASK_CRITERIA + 1), **KW)
         self.assertFalse(fell_back)
         self.assertEqual(len(plan.completion_criteria), MAX_COMPLETION_CRITERIA)
         self.assertEqual(len(plan.tasks[0].acceptance_criteria), MAX_TASK_CRITERIA)
@@ -60,7 +60,7 @@ class TestPlanNotes(unittest.TestCase):
         self.assertIn(f"listed {MAX_COMPLETION_CRITERIA + 2} completion criteria", notes[1])
 
     def test_plans_within_limits_have_no_notes(self) -> None:
-        _, _, notes = _plan_from_agent(_plan(2, 2), **KW)
+        _, _, notes = plan_from_agent(_plan(2, 2), **KW)
         self.assertEqual(notes, [])
 
 

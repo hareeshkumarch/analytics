@@ -1,0 +1,684 @@
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any
+
+from app.application.ports.providers import ToolDefinition
+from app.application.services.dashboard_desk import EDIT_DASHBOARD_TOOL, READ_DASHBOARD_TOOL
+from app.domain.limits import (
+    ASSUMPTION_TOPICS,
+    CARD_TITLE_CHARS,
+    DATASET_NOTE_CHARS,
+    DEFAULT_GLOBAL_LIMITS,
+    DEFAULT_MIN_SHARE,
+    DISPLAY_NAME_CHARS,
+    MAX_ASSUMPTION_CHOICES,
+    MAX_ASSUMPTIONS,
+    MAX_EXPLAIN_DIMENSIONS,
+    MAX_MIN_SHARE,
+    MAX_PROPOSED_CARDS,
+)
+from app.domain.periods import TIME_FRAME_KINDS, TIME_FRAME_UNITS
+from app.domain.polarity import POLARITIES
+from app.domain.query_ir import (
+    MAX_BUCKETS,
+    MAX_COHORT_PERIODS,
+    MAX_FORECAST_HORIZON,
+    MAX_LOOKUPS,
+    MAX_PERIOD_COUNT,
+    AggregateFunction,
+    FilterOperator,
+)
+
+MAX_ROWS_TO_MODEL = 50
+
+_STRING_LIST = {"type": "array", "items": {"type": "string"}}
+_METRIC = {
+    "type": "object",
+    "description": "Either metric_id (an approved metric) or func and field_id.",
+    "properties": {
+        "alias": {
+            "type": "string",
+            "description": "Output column name for the result, e.g. total_amount.",
+        },
+        "metric_id": {
+            "type": "string",
+            "description": "An approved metric's metric_id: computed exactly as approved, including its filters.",
+        },
+        "func": {"type": "string", "enum": [f.value for f in AggregateFunction]},
+        "field_id": {
+            "type": "string",
+            "description": "Column to aggregate; '*' with count counts rows.",
+        },
+        "polarity": {
+            "type": "string",
+            "enum": list(POLARITIES),
+            "description": (
+                "Whether a rise in this figure, with these filters, is good news for the business: revenue "
+                "higher_is_better, refunded orders or delivery days lower_is_better, temperature neutral."
+            ),
+        },
+    },
+    "required": ["alias"],
+}
+
+RUN_QUERY_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "operation": {
+            "type": "string",
+            "enum": [
+                "aggregate",
+                "detail",
+                "compare_periods",
+                "contribution_breakdown",
+                "distribution",
+                "reconciliation_lookup",
+                "trend",
+                "forecast",
+                "anomalies",
+                "percentiles",
+                "outliers",
+                "cohort_retention",
+            ],
+            "description": (
+                "aggregate: metrics grouped by columns. detail: raw rows. compare_periods: one metric for two "
+                "date ranges; an empty range is 0 for sum and count, and calculate gives the change. contribution_breakdown: one metric per value of a dimension, largest first, with share as a fraction of the total over every value. "
+                "distribution: for a numeric column, a histogram with `buckets` bins plus min/max/avg/count; for other "
+                "columns, min/max/count/distinct count. reconciliation_lookup: join two tables on a key "
+                "and compare amount totals, largest variance first, with mismatched_keys and keys_compared counted over every key; "
+                "each filter applies to whichever table has that column. "
+                "trend: one metric per day, week, month, quarter or year, every period from the first to the last (a period "
+                "with no rows is 0 for sum and count, null otherwise), with its moving average over `window` periods, the "
+                "change from the period before, and growth as a fraction of the size of the period before (0.18 means +18%); "
+                "for sum and count it also gives running_total, the total from the first period up to that one; "
+                "when there are more periods than fit, the most recent are kept. "
+                "percentiles: chosen percentiles of a numeric column (median is 0.5), overall or per group. "
+                "forecast: the metric per period like trend, then `horizon` periods ahead with lower and upper bounds (95%), the "
+                "method picked by testing each on the latest periods, and its backtest_error (mean absolute error as a share of the "
+                "values). anomalies: the metric per period with the value expected from the 12 periods before, how many standard "
+                "deviations it lies away (score) and unusual when that is 3 or more; the first 6 periods have too little history. "
+                "outliers: how many values of a numeric column lie beyond 1.5 interquartile ranges, with the bounds. "
+                "cohort_retention: groups each entity_field value (a customer, a user) by the period of its first row, then for "
+                "that period and each of the next `periods` periods counts how many of them have a row again: one line per "
+                "cohort and period_number (0 is the first period), with cohort_size, active_count and retention as a fraction "
+                "of cohort_size (0.4 means 40%); periods not reached yet are left out."
+            ),
+        },
+        "purpose": {"type": "string", "description": "One sentence: what this query is for."},
+        "period": {
+            "type": "object",
+            "description": (
+                "Set whenever the question limits the dates, so a dashboard card made from this answer keeps meaning the "
+                "same dates. kind relative: the words move with today (last month, the past 30 days, this year so far, "
+                "yesterday, the quarter to date). kind fixed: the words name dates on the calendar (March 2026, Q1, 2025, "
+                "since 1 June). unit and count say how it was named: last 3 months is month and 3, yesterday is day and 1."
+            ),
+            "properties": {
+                "kind": {"type": "string", "enum": list(TIME_FRAME_KINDS)},
+                "unit": {"type": "string", "enum": list(TIME_FRAME_UNITS)},
+                "count": {"type": "integer", "minimum": 1, "maximum": MAX_PERIOD_COUNT},
+                "column": {
+                    "type": "string",
+                    "description": "Only when the dates are limited through a column that is not a date, such as a year or month number.",
+                },
+            },
+            "required": ["kind"],
+        },
+        "table_id": {"type": "string", "description": "Table name, as the dataset lists it."},
+        "distinct_rows": {
+            "type": "boolean",
+            "description": (
+                "Count each row of table_id once when the table holds exact copies of a row (the dataset says how many): "
+                "set it when a copy is the same record twice, as from a double export. Not for reconciliation_lookup."
+            ),
+        },
+        "lookups": {
+            "type": "array",
+            "maxItems": MAX_LOOKUPS,
+            "description": (
+                "Bring in columns of other tables, matched row by row: on is a column of table_id, key the matching column "
+                "of the other table, whose values must be unique. Name a looked-up column as table.column anywhere a column "
+                "goes (group_by, filters, metrics). Every row of table_id is kept once, so totals stay the same; rows with no "
+                "match group under null. Not for reconciliation_lookup."
+            ),
+            "items": {
+                "type": "object",
+                "properties": {
+                    "table_id": {"type": "string"},
+                    "on": {"type": "string"},
+                    "key": {"type": "string"},
+                },
+                "required": ["table_id", "on", "key"],
+            },
+        },
+        "metrics": {"type": "array", "items": _METRIC, "description": "aggregate only."},
+        "metric": {
+            **_METRIC,
+            "description": "compare_periods, contribution_breakdown, trend, forecast and anomalies.",
+        },
+        "horizon": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": MAX_FORECAST_HORIZON,
+            "description": "forecast only: periods ahead.",
+        },
+        "entity_field": {
+            "type": "string",
+            "description": "cohort_retention only: the column that names who returns, such as customer_id.",
+        },
+        "periods": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": MAX_COHORT_PERIODS,
+            "description": "cohort_retention only: periods after the first to follow; default 6.",
+        },
+        "cohorts_from": {
+            "type": "string",
+            "description": (
+                "cohort_retention only: ISO date; keep only cohorts whose first period starts on or after it. Use this, "
+                "not a date filter, to pick cohorts: a date filter hides earlier rows, so a returning customer looks new."
+            ),
+        },
+        "cohorts_to": {
+            "type": "string",
+            "description": "cohort_retention only: ISO date; keep only cohorts whose first period is on or before it.",
+        },
+        "group_by": {
+            **_STRING_LIST,
+            "description": "aggregate, compare_periods, percentiles and outliers (one column for outliers).",
+        },
+        "select_fields": {**_STRING_LIST, "description": "detail only."},
+        "filters": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "field_id": {"type": "string"},
+                    "op": {"type": "string", "enum": [o.value for o in FilterOperator]},
+                    "value": {
+                        "anyOf": [
+                            {"type": "string"},
+                            {"type": "number"},
+                            {"type": "boolean"},
+                            {"type": "array", "items": {"type": "string"}},
+                        ],
+                        "description": "Omit for is_null / is_not_null; a list for 'in'. On a date column a date-only value means that whole day.",
+                    },
+                },
+                "required": ["field_id", "op"],
+            },
+        },
+        "order_by": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "field_id": {
+                        "type": "string",
+                        "description": "A metric alias or group_by column.",
+                    },
+                    "direction": {"type": "string", "enum": ["asc", "desc"]},
+                },
+                "required": ["field_id"],
+            },
+        },
+        "date_field": {
+            "type": "string",
+            "description": (
+                "compare_periods, trend, forecast, anomalies and cohort_retention. A text column is read as ISO dates, honouring any time zone offset; "
+                "unreadable_dates then counts the rows whose date could not be read, which are left out."
+            ),
+        },
+        "grain": {
+            "type": "string",
+            "enum": ["day", "week", "month", "quarter", "year"],
+            "description": "trend, forecast and anomalies (default month, day for anomalies); cohort_retention takes day, week, month or quarter.",
+        },
+        "window": {
+            "type": "integer",
+            "description": "trend only: periods in the moving average, 1-24; default 3.",
+        },
+        "percentiles": {
+            "type": "array",
+            "items": {"type": "number"},
+            "description": "percentiles only: up to 5 values between 0 and 1; default [0.25, 0.5, 0.75, 0.9].",
+        },
+        "current_start": {
+            "type": "string",
+            "description": "ISO date, compare_periods only: the first day included.",
+        },
+        "current_end": {
+            "type": "string",
+            "description": "ISO date, compare_periods only: the last day included (March ends 2026-03-31).",
+        },
+        "previous_start": {
+            "type": "string",
+            "description": "ISO date, compare_periods only: the first day included.",
+        },
+        "previous_end": {
+            "type": "string",
+            "description": "ISO date, compare_periods only: the last day included.",
+        },
+        "dimension_field": {"type": "string", "description": "contribution_breakdown only."},
+        "field_id": {"type": "string", "description": "distribution, percentiles and outliers."},
+        "buckets": {"type": "integer", "description": f"distribution only, 1-{MAX_BUCKETS}."},
+        "left_table_id": {"type": "string", "description": "reconciliation_lookup only."},
+        "right_table_id": {"type": "string", "description": "reconciliation_lookup only."},
+        "left_key": {"type": "string", "description": "reconciliation_lookup only."},
+        "right_key": {"type": "string", "description": "reconciliation_lookup only."},
+        "left_amount_field": {"type": "string", "description": "reconciliation_lookup only."},
+        "right_amount_field": {"type": "string", "description": "reconciliation_lookup only."},
+        "limit": {"type": "integer", "description": "Maximum rows, 1-1000."},
+    },
+    "required": ["operation", "purpose"],
+}
+
+INSPECT_SCHEMA_TOOL = ToolDefinition(
+    name="inspect_schema",
+    description=(
+        "List the tables in the dataset snapshot bound to this run, with column names, types, row counts and "
+        "any approved metric definitions. Call this before writing queries. Pass table_id to see one table "
+        "when the full schema is too large."
+    ),
+    parameters_schema={
+        "type": "object",
+        "properties": {"table_id": {"type": "string", "description": "Only describe this table."}},
+    },
+    strict=False,
+)
+
+RUN_QUERY_TOOL = ToolDefinition(
+    name="run_query_ir",
+    description=(
+        "Run a read-only, typed query against the bound dataset snapshot and get the result rows plus an "
+        "evidence_id. Use only the table and column names the dataset lists. Raw SQL is not accepted. "
+        "Values of individual records (detail queries, a grouping or filter that picks out single people or orders) "
+        "are withheld from you by the data policy; the person still sees them through placeholders, as the result's note explains.\n"
+        "Each operation accepts only its own parameters, plus filters, limit, purpose and period; anything else is rejected:\n"
+        "- aggregate: table_id, metrics, group_by, order_by\n"
+        "- detail: table_id, select_fields, order_by\n"
+        "- compare_periods: table_id, date_field, metric, current_start, current_end, previous_start, previous_end, group_by\n"
+        "- contribution_breakdown: table_id, metric, dimension_field\n"
+        "- distribution: table_id, field_id, buckets\n"
+        "- reconciliation_lookup: left_table_id, right_table_id, left_key, right_key, left_amount_field, right_amount_field\n"
+        "- trend: table_id, date_field, metric, grain, window\n"
+        "- percentiles: table_id, field_id, percentiles, group_by\n"
+        "- outliers: table_id, field_id, group_by\n"
+        "sum and avg need a numeric column. count counts the rows where field_id is not null; field_id '*' counts all rows.\n"
+        "When an approved metric fits, use it instead of func and field_id: "
+        '{"alias": "net_sales", "metric_id": "<metric_id>"}. It is computed exactly as approved, including its filters; '
+        "set table_id to the metric's table, and put metrics with different filters in separate queries.\n"
+        "Example, revenue by region, largest first: "
+        '{"operation": "aggregate", "purpose": "Revenue by region", "table_id": "orders", '
+        '"metrics": [{"alias": "revenue", "func": "sum", "field_id": "amount"}], "group_by": ["region"], '
+        '"order_by": [{"field_id": "revenue", "direction": "desc"}]}\n'
+        "Example, this March against last March: "
+        '{"operation": "compare_periods", "purpose": "March revenue year on year", "table_id": "orders", '
+        '"date_field": "order_date", "metric": {"alias": "revenue", "func": "sum", "field_id": "amount"}, '
+        '"current_start": "2026-03-01", "current_end": "2026-03-31", "previous_start": "2025-03-01", "previous_end": "2025-03-31", '
+        '"period": {"kind": "fixed", "unit": "month", "count": 1}}\n'
+        "compare_periods start and end dates are both inclusive: a date-only end covers that whole day.\n"
+        "Example, monthly revenue with a 3-month moving average and month-on-month growth: "
+        '{"operation": "trend", "purpose": "Monthly revenue trend", "table_id": "orders", "date_field": "order_date", '
+        '"metric": {"alias": "revenue", "func": "sum", "field_id": "amount"}, "grain": "month", "window": 3}\n'
+        "Example, revenue by customer segment when segment lives in another table: "
+        '{"operation": "aggregate", "purpose": "Revenue by customer segment", "table_id": "orders", '
+        '"lookups": [{"table_id": "customers", "on": "customer_id", "key": "customer_id"}], '
+        '"metrics": [{"alias": "revenue", "func": "sum", "field_id": "amount"}], "group_by": ["customers.segment"]}'
+    ),
+    parameters_schema=RUN_QUERY_SCHEMA,
+    strict=False,
+)
+
+
+CALCULATE_TOOL = ToolDefinition(
+    name="calculate",
+    description=(
+        "Compute a figure from values already returned by run_query_ir, so derived numbers are traceable. "
+        "operation is sum, difference (a - b), ratio (a / b) or percent_change ((a - b) / |b| * 100, a = current, "
+        "b = baseline, so a loss shrinking from -100 to -50 is +50). Each value names an evidence_id, a 0-based row in that result and a column, "
+        'or is a fixed number: {"days": {"start", "end"}} counts the calendar days from start to end inclusive (February 2026 is 28), '
+        'and {"number", "label"} is any other fixed number with what it is, such as 7 days in a week. Average per day in February: '
+        "ratio of February's total and its days. Returns a new evidence_id to cite. Never do arithmetic in text instead."
+    ),
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "operation": {
+                "type": "string",
+                "enum": ["sum", "difference", "ratio", "percent_change"],
+            },
+            "purpose": {"type": "string"},
+            "values": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 50,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "evidence_id": {"type": "string"},
+                        "row": {"type": "integer", "minimum": 0},
+                        "column": {"type": "string"},
+                        "days": {
+                            "type": "object",
+                            "properties": {"start": {"type": "string"}, "end": {"type": "string"}},
+                            "required": ["start", "end"],
+                        },
+                        "number": {"type": "number"},
+                        "label": {"type": "string"},
+                    },
+                    "description": "A result cell (evidence_id, row, column), or a fixed number (days, or number with label).",
+                },
+            },
+        },
+        "required": ["operation", "values", "purpose"],
+    },
+    strict=False,
+)
+ASK_USER_TOOL = ToolDefinition(
+    name="ask_user",
+    description=(
+        "Put one short question to the person and wait for the reply. Only for a question with two readings that give "
+        "clearly different figures, when neither the data, the notes nor the conversation settles it."
+    ),
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "question": {
+                "type": "string",
+                "description": "One question, in the person's language, that names the readings to choose from.",
+            }
+        },
+        "required": ["question"],
+    },
+    strict=False,
+)
+REMEMBER_TOOL = ToolDefinition(
+    name="remember",
+    description=(
+        "Keep a rule, definition or correction the person gave about this data so every later question applies it, "
+        "in this conversation and in new ones: which rows to leave out, what a column or term means, which figure "
+        "to use. Only for what the person says should hold from now on, never for a filter they want for one "
+        "question or something you worked out. The person sees what you kept and can undo it."
+    ),
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "note": {
+                "type": "string",
+                "description": (
+                    f"The rule as one sentence that stands alone, in the person's language, naming the columns and "
+                    f"values it is about (at most {DATASET_NOTE_CHARS} characters)."
+                ),
+            }
+        },
+        "required": ["note"],
+    },
+    strict=False,
+)
+PROPOSE_DASHBOARD_TOOL = ToolDefinition(
+    name="propose_dashboard",
+    description=(
+        "Lay out a dashboard the person asked for, from results of this run: run the queries for each card first, "
+        "then name them here. A card is one result: a one-row result shows as a figure (name its column), a longer "
+        "one as a chart or table. The person sees a preview and decides whether to create it; nothing is saved by "
+        "this call. Calling it again replaces the earlier proposal."
+    ),
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "name": {
+                "type": "string",
+                "description": f"The dashboard's name, at most {DISPLAY_NAME_CHARS} characters.",
+            },
+            "cards": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MAX_PROPOSED_CARDS,
+                "description": "In the order they should appear: the headline figures first.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "evidence_id": {
+                            "type": "string",
+                            "description": "A result of run_query_ir or calculate in this run.",
+                        },
+                        "title": {
+                            "type": "string",
+                            "description": f"What the card shows, at most {CARD_TITLE_CHARS} characters.",
+                        },
+                        "column": {
+                            "type": "string",
+                            "description": "One-row results only: the value to show as the figure.",
+                        },
+                    },
+                    "required": ["evidence_id", "title"],
+                },
+            },
+        },
+        "required": ["name", "cards"],
+    },
+    strict=False,
+)
+EXPLAIN_KEYS = frozenset(
+    {
+        "table_id",
+        "date_field",
+        "metric",
+        "current_start",
+        "current_end",
+        "previous_start",
+        "previous_end",
+        "filters",
+        "period",
+        "purpose",
+    }
+)
+EXPLAIN_CHANGE_TOOL = ToolDefinition(
+    name="explain_change",
+    description=(
+        "Explain why a figure changed between two periods, computed in code. For each column in dimensions the change is "
+        "split across its values: a ratio or average into mix (values gaining or losing share) and rate (the figure moving "
+        "inside each value); a sum or count into volume (more or fewer rows) and rate (more or less per row). Values that "
+        "moved more than their size explains are ranked as drivers, each column is marked as explaining the change or "
+        "ruled out, and values too small to judge are pooled. metric: sum, count, avg or metric_id. For a rate built from "
+        "two columns set per to what it is divided by (metric sum of converted, per count of visits). Dates are inclusive "
+        "ISO dates; filters and period as in run_query_ir. Returns an evidence_id to cite."
+    ),
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "purpose": {"type": "string"},
+            "table_id": {"type": "string"},
+            "date_field": {"type": "string"},
+            "metric": {
+                "type": "object",
+                "description": "As in run_query_ir: alias with func and field_id, or metric_id.",
+            },
+            "per": {
+                "type": "object",
+                "properties": {
+                    "func": {"type": "string", "enum": ["sum", "count"]},
+                    "field_id": {"type": "string"},
+                },
+            },
+            "dimensions": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MAX_EXPLAIN_DIMENSIONS,
+                "items": {"type": "string"},
+            },
+            "current_start": {"type": "string"},
+            "current_end": {"type": "string"},
+            "previous_start": {"type": "string"},
+            "previous_end": {"type": "string"},
+            "filters": {"type": "array", "items": {"type": "object"}},
+            "period": {"type": "object"},
+            "min_share": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": MAX_MIN_SHARE,
+                "description": f"Values below this share of the rows in both periods are pooled; default {DEFAULT_MIN_SHARE}.",
+            },
+        },
+        "required": [
+            "purpose",
+            "table_id",
+            "date_field",
+            "metric",
+            "dimensions",
+            "current_start",
+            "current_end",
+            "previous_start",
+            "previous_end",
+        ],
+    },
+    strict=False,
+)
+STATE_ASSUMPTIONS_TOOL = ToolDefinition(
+    name="state_assumptions",
+    description=(
+        "Show the person the readings you chose where the question left room, so they can flip one and get the answer "
+        "again: about is period (which dates), rows (which rows count), definition (what a measure means) or grain (level "
+        "of detail). Only readings that change the figures. Call it once your results are in; a new call replaces the list."
+    ),
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "assumptions": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MAX_ASSUMPTIONS,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "about": {"type": "string", "enum": list(ASSUMPTION_TOPICS)},
+                        "assumed": {
+                            "type": "string",
+                            "description": "The reading you took, a short phrase in the person's language.",
+                        },
+                        "alternatives": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": MAX_ASSUMPTION_CHOICES,
+                            "items": {"type": "string"},
+                            "description": "Other readings the person may have meant, each a short phrase to tap.",
+                        },
+                        "evidence_ids": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": {"type": "string"},
+                            "description": "Results that rest on it.",
+                        },
+                    },
+                    "required": ["about", "assumed", "alternatives", "evidence_ids"],
+                },
+            }
+        },
+        "required": ["assumptions"],
+    },
+    strict=False,
+)
+QUERY_TOOLS = (RUN_QUERY_TOOL, CALCULATE_TOOL, EXPLAIN_CHANGE_TOOL)
+PAIRWISE_OPERATIONS = ("difference", "ratio", "percent_change")
+CALCULATED_PREFIX = "calculate_"
+MAX_CALCULATE_REFS = 50
+MAX_CONSTANT_DAYS = 3660
+MAX_CONSTANT_LABEL = 80
+PAIRWISE_REFS = 2
+
+
+class ToolEffect(str, Enum):
+    READ = "read"
+    COMPUTE = "compute"
+    WRITE = "write"
+
+
+@dataclass(frozen=True, slots=True)
+class ToolSpec:
+    definition: ToolDefinition
+    version: str
+    effect: ToolEffect
+    timeout_seconds: int
+    max_inline_rows: int
+    max_inline_bytes: int
+    retry_class: str
+    max_argument_bytes: int = 16_384
+
+
+_INLINE_BYTES = DEFAULT_GLOBAL_LIMITS.max_model_tool_result_bytes
+TOOL_SPECS: dict[str, ToolSpec] = {
+    spec.definition.name: spec
+    for spec in (
+        ToolSpec(INSPECT_SCHEMA_TOOL, "1", ToolEffect.READ, 5, 0, _INLINE_BYTES, "idempotent"),
+        ToolSpec(
+            RUN_QUERY_TOOL,
+            "1",
+            ToolEffect.READ,
+            DEFAULT_GLOBAL_LIMITS.query_timeout_seconds,
+            MAX_ROWS_TO_MODEL,
+            _INLINE_BYTES,
+            "idempotent",
+        ),
+        ToolSpec(CALCULATE_TOOL, "1", ToolEffect.COMPUTE, 5, 1, _INLINE_BYTES, "idempotent"),
+        ToolSpec(
+            EXPLAIN_CHANGE_TOOL,
+            "1",
+            ToolEffect.READ,
+            DEFAULT_GLOBAL_LIMITS.query_timeout_seconds,
+            MAX_ROWS_TO_MODEL,
+            _INLINE_BYTES,
+            "idempotent",
+        ),
+        ToolSpec(
+            PROPOSE_DASHBOARD_TOOL,
+            "1",
+            ToolEffect.COMPUTE,
+            5,
+            0,
+            _INLINE_BYTES,
+            "idempotent",
+            max_argument_bytes=8_192,
+        ),
+        ToolSpec(
+            REMEMBER_TOOL,
+            "1",
+            ToolEffect.WRITE,
+            5,
+            0,
+            _INLINE_BYTES,
+            "deduplicated",
+            max_argument_bytes=2_048,
+        ),
+        ToolSpec(
+            READ_DASHBOARD_TOOL,
+            "1",
+            ToolEffect.READ,
+            5,
+            0,
+            _INLINE_BYTES,
+            "idempotent",
+            max_argument_bytes=512,
+        ),
+        ToolSpec(
+            EDIT_DASHBOARD_TOOL,
+            "1",
+            ToolEffect.WRITE,
+            5,
+            0,
+            _INLINE_BYTES,
+            "versioned",
+            max_argument_bytes=16_384,
+        ),
+        ToolSpec(
+            STATE_ASSUMPTIONS_TOOL,
+            "1",
+            ToolEffect.COMPUTE,
+            5,
+            0,
+            _INLINE_BYTES,
+            "idempotent",
+            max_argument_bytes=4_096,
+        ),
+    )
+}
