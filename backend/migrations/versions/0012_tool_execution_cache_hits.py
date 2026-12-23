@@ -1,5 +1,3 @@
-"""Mark tool executions answered from the query result cache."""
-
 from alembic import op
 import sqlalchemy as sa
 

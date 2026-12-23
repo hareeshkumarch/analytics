@@ -14,7 +14,6 @@ def new_note_id() -> str:
 
 
 def note_keeper(store: DatasetNoteStore, workspace_id: str, source_id: str) -> Callable[[str], dict[str, Any] | None]:
-    """Saves what a person asked to keep about a data source; None when it already holds as many notes as it may."""
 
     def keep(text: str) -> dict[str, Any] | None:
         return store.add_dataset_note(workspace_id, source_id, new_note_id(), text, MAX_DATASET_NOTES)

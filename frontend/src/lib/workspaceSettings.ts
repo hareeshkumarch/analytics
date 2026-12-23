@@ -6,8 +6,6 @@ import { allDigits } from "@/lib/scan";
 import { workspacePath } from "@/lib/workspace";
 import type { UpdateWorkspaceSettingsRequest, WorkspaceSettingsOut } from "@/lib/api/types";
 
-// Chrome and Edge still list these zones under names that have since changed, so a search for "Kolkata" or
-// "Kyiv" found nothing. Show today's names; the server knows both spellings.
 const RENAMED_ZONES: Record<string, string> = {
   "Africa/Asmera": "Africa/Asmara",
   "America/Coral_Harbour": "America/Atikokan",
@@ -27,7 +25,6 @@ export function currentZoneName(zone: string): string {
   return RENAMED_ZONES[zone] ?? zone;
 }
 
-/** The time zone of the computer the page is open on, under today's name. */
 export function deviceTimeZone(): string | undefined {
   try {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -45,7 +42,6 @@ function gmtOffset(name: string): number | null {
   return (sign === "-" ? -1 : 1) * (Number(hours) * 60 + Number(minutes));
 }
 
-/** Minutes to add to UTC to get the zone's clock at a moment ("Asia/Kolkata" → 330), or null for an unknown zone. */
 export function zoneOffsetMinutes(zone: string, at = new Date()): number | null {
   try {
     const name = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" }).formatToParts(at).find((p) => p.type === "timeZoneName")?.value ?? "";
@@ -64,7 +60,6 @@ function offsetText(minutes: number): string {
 
 const zoneNames = new Map<string, { label: string; sublabel?: string }>();
 
-/** A zone as people say it: "Kolkata (GMT+5:30)", with its name, "India Standard Time", to go beside it. */
 export function zoneName(zone: string): { label: string; sublabel?: string } {
   const known = zoneNames.get(zone);
   if (known) return known;
@@ -88,7 +83,6 @@ export function zonePlace(zone: string): string {
   return zone === "UTC" ? "UTC" : zone.split("/").pop()!.replaceAll("_", " ");
 }
 
-/** Names every zone in slices of a few milliseconds, so building ~400 labels never holds up the page. */
 export function warmZoneNames(zones: string[], onDone: () => void): () => void {
   let next = 0;
   const step = () => {
@@ -101,7 +95,6 @@ export function warmZoneNames(zones: string[], onDone: () => void): () => void {
   return () => clearTimeout(timer);
 }
 
-/** UTC first, then the saved zone and this device's zone, so the likely choices are at the top. */
 export function timeZoneOptions(current: string | undefined): string[] {
   const zones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
   const device = deviceTimeZone();

@@ -32,10 +32,6 @@ function Step({ n, done, title, body, children }: { n: number; done: boolean | n
   );
 }
 
-/**
- * The three steps to a first answer, ticked off from the app's own state: a provider key, an approved dataset, then a
- * question. When the app can't be reached the steps show without ticks.
- */
 export function GetStarted() {
   const providers = useProviders();
   const snapshots = useSnapshots();

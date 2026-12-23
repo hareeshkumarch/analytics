@@ -23,7 +23,6 @@ class KimiChatAdapter:
             )
         messages = to_chat_completions(request.messages, "kimi")
         if request.structured_schema:
-            # Kimi's JSON mode takes no schema, so the message has to carry it.
             shape = json.dumps(request.structured_schema, ensure_ascii=False)
             messages.append({"role": "system", "content": f"Reply with one JSON object that follows this JSON Schema, and nothing else:\n{shape}"})
         payload: dict[str, Any] = {

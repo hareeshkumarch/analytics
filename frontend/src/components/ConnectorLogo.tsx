@@ -2,18 +2,6 @@ import React from "react";
 import type { ConnectorId } from "@/lib/connectors";
 import { BRAND_PATHS, BrandSlug } from "@/components/brandPaths";
 
-/*
- * Connector logos. Where Simple Icons has the brand, this draws the official mark (see brandPaths.ts);
- * otherwise a simple drawn glyph or monogram. Each logo is a self-contained tile with its own
- * background and foreground (the one place fixed brand colours are allowed, see docs/design.md). A white or cream
- * tile is the exception: in dark mode it takes the panel colour (see LogoTile). AWS and Microsoft marks are not available in Simple Icons,
- * so S3, RDS and the Azure connectors keep drawn marks.
- */
-
-/**
- * Catalog connectors plus file types that appear as dataset sources. "file" is the upload source (an upload arrow);
- * "uploaded_file" is a dataset that came from one (a table), so a dataset never reads as an Upload button.
- */
 export type LogoId = ConnectorId | "sqlite" | "duckdb" | "uploaded_file";
 
 type Glyph = "upload" | "table" | "link" | "bucket" | "cloud" | "braces";
@@ -26,7 +14,6 @@ type Mark =
 
 const WHITE = "#FFFFFF";
 
-/** Relative brightness of a #RRGGBB colour, 0 (black) to 1 (white). */
 const brightness = (hex: string) => {
   const n = parseInt(hex.slice(1), 16);
   return (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
@@ -42,7 +29,6 @@ const MARKS: Record<LogoId, Mark> = {
   supabase: { kind: "brand", slug: "supabase", fg: "#3FCF8E", bg: "#1C1C1C" },
   neon: { kind: "brand", slug: "neon", fg: "#00E599", bg: "#0C0D0D" },
   cloud_sql_postgres: { kind: "brand", slug: "googlecloud", fg: "#4285F4", bg: WHITE },
-  // The MySQL mark is a wordmark that turns to specks at 16px, so it is drawn as text, like Azure's.
   mysql: { kind: "text", text: "My", fg: WHITE, bg: "#00758F" },
   mariadb: { kind: "brand", slug: "mariadb", fg: "#003545", bg: WHITE },
   bigquery: { kind: "brand", slug: "googlebigquery", fg: "#4285F4", bg: WHITE },
@@ -57,7 +43,6 @@ const MARKS: Record<LogoId, Mark> = {
   sqlite: { kind: "brand", slug: "sqlite", fg: "#003B57", bg: WHITE },
   duckdb: { kind: "brand", slug: "duckdb", fg: "#FFF000", bg: "#1C1C1C" },
 
-  // Not in Simple Icons (brand owners asked for removal): drawn marks in brand colours.
   s3: { kind: "glyph", glyph: "bucket", fg: WHITE, bg: "#3F8624" },
   azure_blob: { kind: "glyph", glyph: "cloud", fg: WHITE, bg: "#0078D4" },
   aws_rds_postgres: { kind: "text", text: "RDS", fg: "#FF9900", bg: "#232F3E" },
@@ -66,7 +51,6 @@ const MARKS: Record<LogoId, Mark> = {
   azure_mysql: { kind: "text", text: "My", fg: WHITE, bg: "#0078D4" },
 };
 
-/** Logo for a dataset's backend family (used in the Data datasets list). */
 export function logoIdForFamily(family: string | null | undefined): LogoId | null {
   const map: Record<string, LogoId> = {
     uploaded_file: "uploaded_file",
@@ -146,10 +130,6 @@ const SIZES = {
   lg: { box: "h-12 w-12", mark: "h-7 w-7", text: "text-md" },
 } as const;
 
-/*
- * LLM provider logos (keys are backend ProviderId values). All seven providers render vendored
- * brand marks from brandPaths.ts.
- */
 const PROVIDER_MARKS: Record<string, Mark> = {
   anthropic: { kind: "brand", slug: "anthropic", fg: "#191919", bg: "#F0EEE6" },
   gemini: { kind: "brand", slug: "googlegemini", fg: "#8E75B2", bg: WHITE },
@@ -181,7 +161,6 @@ function LogoTile({ mark, size }: { mark: Mark; size: keyof typeof SIZES }) {
     );
   }
 
-  // A mid-tone mark (PostgreSQL's blue, Gemini's violet) is faint on the dark panel, so in dark mode it is brightened.
   const lift = brightness(mark.bg) > 0.85 && brightness(mark.fg) >= 0.25 && brightness(mark.fg) < 0.6 ? "dark:brightness-150" : "";
   const content =
     mark.kind === "brand" ? (
@@ -194,8 +173,6 @@ function LogoTile({ mark, size }: { mark: Mark; size: keyof typeof SIZES }) {
       <span className={s.text}>{mark.text}</span>
     );
 
-  // A white or cream tile would be the brightest thing on a dark page: in dark mode it takes the panel colour (its
-  // hairline still frames it), and a near-black mark on it turns light so it stays visible.
   if (brightness(mark.bg) > 0.85) {
     return (
       <span

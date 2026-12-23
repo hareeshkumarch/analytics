@@ -19,7 +19,6 @@ const FALLBACK_OPTIONS: RichOption[] = [
   { value: "off", label: "Stop and show the error", sublabel: "Useful when you need one particular model" },
 ];
 
-/** What each internal agent role does, in the words a non-specialist would use. */
 const ROLE_NAMES: Record<string, string> = {
   planner: "Planning",
   data_specialist: "Analysis",
@@ -32,7 +31,6 @@ const roleName = (role: string) => ROLE_NAMES[role] ?? humanize(role);
 const ROLE_ORDER = Object.keys(ROLE_NAMES);
 const roleRank = (role: string) => (ROLE_ORDER.includes(role) ? ROLE_ORDER.indexOf(role) : ROLE_ORDER.length);
 
-/** Where each provider hands out API keys, so "Add key" can say where to get one. */
 const KEY_PAGES: Record<string, string> = {
   openai: "https://platform.openai.com/api-keys",
   anthropic: "https://console.anthropic.com/settings/keys",
@@ -154,7 +152,6 @@ const SECTIONS = [
 ];
 const PAGE_DESCRIPTION = "Connect an AI provider and choose how answers are made.";
 
-/** The section whose top has scrolled past the page's top edge; the last one once the page is scrolled to the end. */
 function useCurrentSection(): string {
   const [current, setCurrent] = useState(SECTIONS[0].id);
   useEffect(() => {
@@ -196,9 +193,7 @@ export function SettingsView() {
   const [probing, setProbing] = useState(false);
   const [confirmRemoveKey, setConfirmRemoveKey] = useState(false);
   const [removingKey, setRemovingKey] = useState(false);
-  /** Whether the key editor is open. It sits inside the row of the provider it is for. */
   const [keyOpen, setKeyOpen] = useState(false);
-  /** Providers whose model list is shown. Folded by default: most people only need to add a key. */
   const [modelsOpen, setModelsOpen] = useState<Set<string>>(() => new Set());
 
   const keyCardRef = useRef<HTMLFormElement>(null);
@@ -209,7 +204,6 @@ export function SettingsView() {
     if (confirmRemoveKey) cancelRemoveKeyRef.current?.focus();
   }, [confirmRemoveKey]);
 
-  // When the key editor opens in a provider's row, bring it into view and put the caret in its field.
   useEffect(() => {
     if (!keyOpen) return;
     keyCardRef.current?.scrollIntoView({ block: "nearest" });
@@ -225,7 +219,6 @@ export function SettingsView() {
   const providerId =
     chosenProvider ?? data?.providers.find((p) => !p.configured)?.provider_id ?? data?.providers[0]?.provider_id ?? "";
   const provider = data?.providers.find((p) => p.provider_id === providerId);
-  // Steps in the order an answer goes through them, so "Planning" comes first and "Writing the answer" near the end.
   const routeRoles = useMemo(
     () => Array.from(new Set((data?.models ?? []).flatMap((m) => m.roles))).sort((a, b) => roleRank(a) - roleRank(b) || a.localeCompare(b)),
     [data],
@@ -239,9 +232,6 @@ export function SettingsView() {
     return map;
   }, [data]);
 
-  // The default routes also name models that are switched off in the catalogue. Answers skip those, and the
-  // server refuses to save a route that includes them, so the editor shows and saves only usable models;
-  // otherwise every edit would be blocked until someone removed models they never added.
   const savedRoutes = useMemo(() => {
     const out: Record<string, string[]> = {};
     for (const [role, models] of Object.entries(routing.data?.role_routes ?? {})) {
@@ -252,8 +242,6 @@ export function SettingsView() {
   }, [routing.data, data, enabledModelsByRole]);
   const savedCeiling = routing.data?.hard_cost_ceiling_usd ?? "";
 
-  // Load saved values into the form when they actually change on the server. Saving only the preset or
-  // fallback leaves routes and the ceiling unchanged, so unsaved edits to those fields are kept.
   const savedRoutesKey = JSON.stringify(savedRoutes);
   const routingLoaded = Boolean(routing.data);
   useEffect(() => {
@@ -446,8 +434,6 @@ export function SettingsView() {
   const configuredCount = (data?.providers ?? []).filter((p) => p.configured).length;
   const rolesExpanded = customRolesOpen || hasRoleErrors;
 
-  // The key editor. It is shown inside the row of the provider it belongs to, not as a separate card with a
-  // provider picker, so the key, the provider's status and its models are all in one place.
   const keyEditor = provider ? (
     <form
       id="provider-key"
@@ -551,13 +537,10 @@ export function SettingsView() {
   }
 
   return (
-    // One readable column: forms this short don't gain anything from spreading across a wide screen. From 1280px the
-    // section list moves beside it and stays in view, marking the section being read.
     <div className="xl:grid xl:grid-cols-[minmax(0,920px)_10rem] xl:gap-10">
       <div className={cx("min-w-0 space-y-6", readingWidthCls)}>
         <PageHeader title="Settings" description={PAGE_DESCRIPTION} />
 
-        {/* Jump links, not actions: quiet text so they don't read as a row of buttons or as tabs with nothing selected. */}
         <nav aria-label="Settings sections" className="-ml-2.5 flex flex-wrap items-center gap-x-0.5 gap-y-1 xl:hidden">
           {SECTIONS.map((s) => (
             <a
@@ -591,7 +574,6 @@ export function SettingsView() {
               </span>
             )}
           </div>
-          {/* One placeholder per provider row at its real height, so the sections below don't move when the list arrives. */}
           {isLoading && <SkeletonRows rows={KNOWN_PROVIDER_COUNT} rowClassName="h-[101px] sm:h-[50px]" />}
           {error && <Notice tone="err" title="Couldn't load providers">{errorMessage(error)}</Notice>}
           {data && data.providers.length > 0 && (
@@ -601,8 +583,6 @@ export function SettingsView() {
                 const showModels = modelsOpen.has(p.provider_id);
                 const listId = `models-${p.provider_id}`;
                 return (
-                  // One row per provider: who it is, whether it is connected, and the one action most people need. Its
-                  // models are folded away under "Show models" for anyone who wants to know which ones it brings.
                   <li key={p.provider_id} className="px-3.5 py-3.5 sm:px-4">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                       <span className="inline-flex min-h-[28px] min-w-0 items-center gap-2.5 text-base font-medium text-ink">
@@ -620,7 +600,6 @@ export function SettingsView() {
                       ) : (
                         <span className="text-sm text-secondary">Not connected</span>
                       )}
-                      {/* Paused under Advanced: say so here too, or a connected provider would be skipped with no visible reason. */}
                       {pausedSwitches.has(providerSwitchId(p.provider_id)) && (
                         <Badge tone="warn" dot>
                           Paused
@@ -664,7 +643,6 @@ export function SettingsView() {
                       </p>
                     )}
                     {showModels && (
-                      // Indented to sit under the provider's name, past its logo.
                       <div id={listId} className="mt-3 sm:pl-[38px]">
                         <ModelList models={models.map((m) => ({ id: m.model_id, roles: m.roles, enabled: m.enabled }))} hasKey={p.configured} />
                       </div>
@@ -686,7 +664,6 @@ export function SettingsView() {
             {routing.updating && <span className="shrink-0 text-xs text-secondary">Saving…</span>}
           </div>
 
-          {/* These two apply as soon as they are chosen; the limit and the models below wait for Save. */}
           <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
             <RichSelect
               label="Prefer"
@@ -863,8 +840,6 @@ export function SettingsView() {
               </div>
             )}
 
-            {/* Save and Discard appear once something here changes. The row keeps its height either way, so nothing below
-                it moves. */}
             {routing.data && (
               <div className={cx("border-t pt-4", dirty || routing.updating ? "border-border" : "border-transparent")}>
                 <div className={cx("flex min-h-[32px] flex-wrap items-center gap-x-3 gap-y-2", coarseTallCls)}>
@@ -932,14 +907,12 @@ export function SettingsView() {
   );
 }
 
-/** Every model a provider offers: its name, which steps of an answer it is used for, and whether it can run now. */
 function ModelList({ models, hasKey }: { models: { id: string; roles: string[]; enabled: boolean }[]; hasKey: boolean }) {
   if (models.length === 0) return <span className="text-sm text-secondary">No models listed</span>;
   return (
     <ul className="space-y-1.5">
       {models.map((m) => (
         <li key={m.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          {/* A fixed column for the name from tablet width up, so the tags of every model line up. */}
           <span className={cx("font-mono text-sm sm:min-w-[190px]", m.enabled ? "text-ink" : "text-secondary")}>{m.id}</span>
           <span className="text-xs text-secondary">{m.roles.map(roleName).join(" · ")}</span>
           {!m.enabled && <span className="text-xs text-secondary">{hasKey ? "Not enabled" : "Needs a key"}</span>}

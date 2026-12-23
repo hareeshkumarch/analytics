@@ -10,7 +10,6 @@ const AXIS_LABEL_CHARS = 24;
 
 export type ChartLook = "auto" | "bar" | "line" | "area";
 
-/** A bar whose value is a real zero is drawn as a 2px line, so it isn't mistaken for a day with no data (left empty). */
 function ZeroAwareBar(props: unknown) {
   const bar = props as RectangleProps & { value?: unknown };
   if (bar.value !== 0) return <Rectangle {...bar} />;
@@ -40,7 +39,6 @@ export function ChartPlot({
   colors: string[];
   formats: NumberFormats;
   dates: DateLabels | null;
-  /** How many points the answer has, before missing days were added. */
   points: number;
   look?: ChartLook;
 }) {
@@ -48,7 +46,6 @@ export function ChartPlot({
   const colorFor = (idx: number) => colors[Math.min(idx, colors.length - 1)];
   const values = data.flatMap((p) => keys.map((k) => p[k])).filter((v): v is number => typeof v === "number");
   const ticks = niceTicks(values);
-  // A handful of separate days reads better as bars: a line implies a continuous trend between them.
   const shape = look !== "auto" ? look : chart.chart_type === "line" && points > 7 ? "line" : "bar";
   const asLine = shape !== "bar";
   const axes = [

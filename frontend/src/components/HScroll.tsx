@@ -12,10 +12,8 @@ export function HScroll({
 }: {
   children: React.ReactNode;
   className?: string;
-  /** Colour the edge fades blend into: the background the content sits on (`from-canvas`, `from-panel`…). */
   fadeFrom?: string;
   label?: string;
-  /** Keep a thin scrollbar for mouse users. Use it for tables and code; leave it off for tab strips. */
   bar?: boolean;
   scrollClassName?: string;
 }) {

@@ -51,7 +51,6 @@ def _clock_end(text: str, at: int, *, seconds_optional: bool = True) -> int | No
 
 
 def date_bound(text: str) -> tuple[str, str] | None:
-    """An ISO date, optionally with a time: ("2026-03-01", " 10:30:00.5")."""
     day = _shaped(text, 0, ((4, "-"), (2, "-"), (2, "")))
     if day is None:
         return None
@@ -82,7 +81,6 @@ def is_end_of_day(clock: str) -> bool:
 
 
 def is_iso_moment(text: str) -> bool:
-    """A year and month, a date, or a date and time as ISO writes them: 2026-03, 2026-03-01, 2026-03-01T10:30:15.5."""
     month = _shaped(text, 0, ((4, "-"), (2, "")))
     if month is None:
         return False
@@ -108,7 +106,6 @@ def is_zero_date(text: str) -> bool:
 
 
 def is_decimal_text(text: str) -> bool:
-    """-12, 3.5 or 1.2e-3: a number as a program writes it."""
     body = text[1:] if text.startswith("-") else text
     whole = digits_end(body, 0)
     if whole == 0:

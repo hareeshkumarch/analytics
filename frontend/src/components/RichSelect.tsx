@@ -108,7 +108,6 @@ export function RichSelect({
     const spaceBelow = window.innerHeight - rect.bottom;
     const up = spaceBelow < panelHeight + 16 && rect.top > spaceBelow;
     setDropUp(up);
-    // Never taller than the room on the side it opens to: the list scrolls instead of running off the screen.
     const room = (up ? rect.top : spaceBelow) - 24 - (searchable ? 52 : 0);
     setListMax(Math.max(128, Math.min(288, room)));
     const minMenuWidth = Math.min(Math.max(rect.width, 260), window.innerWidth - 32);
@@ -208,7 +207,7 @@ export function RichSelect({
         onKeyDown={handleKeyDown}
         className={`flex w-full items-center justify-between gap-1.5 rounded-md text-left text-base text-ink transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${coarseTallCls} ${
           dense
-            ? // Filter-bar selectors are 28px and filled like the small buttons beside them, so they read as controls.
+            ?
               `h-7 px-2.5 font-medium ${tonalCls} ${open ? "!bg-ink/[0.1] dark:!bg-ink/[0.15]" : ""}`
             : `min-h-[32px] border bg-surface px-2.5 dark:bg-ink/[0.05] ${open ? "border-focus ring-1 ring-focus" : "border-border-strong"}`
         } ${triggerClassName}`}
@@ -258,7 +257,7 @@ export function RichSelect({
               const isSelected = opt.value === value;
               const isActive = idx === activeIdx;
               return (
-                // eslint-disable-next-line jsx-a11y/click-events-have-key-events -- the combobox handles keys via aria-activedescendant
+                // eslint-disable-next-line jsx-a11y/click-events-have-key-events
                 <li
                   key={opt.value}
                   id={optionId(idx)}

@@ -35,9 +35,7 @@ logger = logging.getLogger(__name__)
 TERMINAL_RUN_STATUSES = frozenset(
     {RunStatus.COMPLETED.value, RunStatus.FAILED.value, RunStatus.CANCELLED.value}
 )
-# Runs an executor may still be working on. Their in-memory records are never evicted from the run cache.
 EXECUTING_RUN_STATUSES = frozenset({RunStatus.QUEUED.value, RunStatus.RUNNING.value})
-# Caps on the per-run maps the API keeps in memory (see app/api/bounded_store.py). The database holds everything.
 MAX_CACHED_RUNS = 1000
 MAX_CACHED_ANSWERS = 200
 MAX_CACHED_EVENT_LOGS = 200
@@ -49,8 +47,6 @@ RUN_PAGE_DEFAULT = 200
 RUN_PAGE_MAX = 500
 EXPORT_ARTIFACT_PREFIX = "exp_"
 RUN_LIST_ANSWER_KEYS = ("answer_id", "summary_markdown", "charts", "outcome", "criteria", "route", "follow_ups", "assumptions")
-
-
 
 
 @contextlib.contextmanager
@@ -135,12 +131,6 @@ def _without_url_secrets(value: str) -> str:
 
 
 def _redacted_source_config(raw_config: dict[str, Any]) -> dict[str, Any]:
-    """Connector config safe to persist: no uploaded file bytes, no URL query strings.
-
-    Uploaded files arrive base64-encoded in the config (up to ~53 MB) and pre-signed or
-    token-bearing URLs carry credentials in the query string; neither belongs in the
-    sources table.
-    """
     safe: dict[str, Any] = {}
     for key, value in raw_config.items():
         if key in _DROPPED_CONFIG_KEYS:
@@ -188,13 +178,10 @@ async def _call_connector(fn: Any, *args: Any) -> Any:
 MAX_RUNS_WITH_EVIDENCE = 200
 
 
-
 DAILY_LIMIT_OFF = frozenset({"off", "none", "unlimited"})
 
 
 def _daily_limit(name: str, default: Any, parse: Callable[[str], Any]) -> Any:
-    """An env override for a daily limit: empty keeps the default, "off" removes it, and a value must be positive.
-    A typo fails loudly at the first request instead of silently leaving the workspace unlimited."""
     raw = os.environ.get(name, "").strip()
     if not raw:
         return default

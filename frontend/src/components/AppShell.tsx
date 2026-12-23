@@ -18,7 +18,6 @@ import { useHealth, useReady, useServerDown } from "@/lib/workspace";
 
 const APPLE_DEVICES = ["mac", "iphone", "ipad"];
 
-// Order follows the user journey: ask, bring in data, keep answers, watch spend, configure.
 const NAV = [
   { href: "/ask", label: "Ask", icon: "chat" },
   { href: "/data", label: "Data", icon: "db" },
@@ -47,11 +46,6 @@ function RailTip({ show, children }: { show: boolean; children: React.ReactNode 
   );
 }
 
-/**
- * After moving to another page, put focus on that page's heading (or <main>) so keyboard and screen-reader users
- * start at the new content instead of on the sidebar link they used. Skipped on first load, for query-string
- * changes, and when the page has already focused something inside <main> itself.
- */
 function useFocusPageOnNavigate(pathname: string | null) {
   const previous = useRef(pathname);
   useEffect(() => {
@@ -99,7 +93,6 @@ function DashboardLinks({ pathname, className }: { pathname: string | null; clas
   );
 }
 
-/** One explanation for the whole app when the API is unreachable, instead of an error per request. */
 function ServerDownNotice() {
   const health = useHealth();
   const ready = useReady();
@@ -142,7 +135,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     () =>
       new QueryClient({
         defaultOptions: {
-          // Retry network and server errors only; a 404 or 409 won't change on retry.
           queries: { retry: shouldRetry, staleTime: 15_000 },
           mutations: { retry: false },
         },
@@ -153,8 +145,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [animate, setAnimate] = useState(false);
   const [isMac, setIsMac] = useState(false);
   const isActive = (href: string) => pathname === href || Boolean(pathname?.startsWith(`${href}/`));
-  // When the user expands the sidebar, its labels fade in a beat behind the width so they don't pop in clipped.
-  // Only after a toggle: on a page load the labels are simply there.
   const [fadeLabels, setFadeLabels] = useState(false);
   useFocusPageOnNavigate(pathname);
   useUnsavedDraftWarning();
@@ -202,8 +192,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     </a>
   );
 
-  // The landing page is the product's front door: it brings its own header and footer, and needs no sidebar or
-  // server check around it.
   if (pathname === "/") {
     return (
       <QueryClientProvider client={queryClient}>
@@ -251,7 +239,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <aside
           aria-label="Sidebar"
           className={`${
-            // On touch screens the collapsed rail is a little wider, so each icon row is 44 by 44.
             collapsed ? "md:w-[52px] md:[@media(pointer:coarse)]:w-[62px]" : "md:w-[216px]"
           } sticky top-0 z-20 hidden h-screen shrink-0 flex-col border-r border-border bg-sidebar py-4 md:flex ${
             animate ? "transition-[width] duration-200 ease-out" : ""
@@ -289,7 +276,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     className={`group relative flex h-8 items-center gap-2.5 rounded-md text-base transition-colors [@media(pointer:coarse)]:h-11 ${
                       collapsed ? "justify-center" : "px-2"
                     } ${
-                      // The current page: a stronger tint and a heavier label. No accent bar.
                       active ? `${navActiveCls} font-semibold` : `font-medium text-ink ${navIdleCls}`
                     }`}
                   >
@@ -342,11 +328,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           tabIndex={-1}
           className={cx("min-w-0 flex-1 focus:outline-none", shellPadCls)}
         >
-          {/* Ask spans the full width so its history rail stays flush with the sidebar; other pages keep a readable cap,
-              anchored to the same left edge, so the page title doesn't move between pages on a wide screen. */}
           <div className={cx("w-full", pathname !== "/ask" && pageWidthCls)}>
             <ServerDownNotice />
-            {/* Keyed by route so each page fades in on arrival; query-string changes within a page don't replay it. */}
             <div key={pathname} className="animate-fade-in">
               {children}
             </div>

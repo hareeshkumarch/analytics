@@ -140,10 +140,7 @@ def _source_lines(evidence: Sequence[dict[str, Any]]) -> list[str]:
     return lines
 
 
-
-
 def _render_inline_html(text: str) -> str:
-    """Escape text safely, then apply inline Markdown formatting and citation badges."""
     parts: list[str] = []
     for is_code, chunk in code_spans(text):
         if not chunk:
@@ -169,7 +166,6 @@ def _split_table_cells(row: str) -> list[str]:
 
 
 def _render_markdown_html(markdown: str) -> str:
-    """Convert common Markdown blocks into sanitized HTML matching SafeMarkdown."""
     lines = markdown.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     out: list[str] = []
     i = 0

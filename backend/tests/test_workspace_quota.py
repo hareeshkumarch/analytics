@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.adapters.persistence.database import create_db_engine, create_session_factory
 from app.adapters.persistence.orm_models import WorkspaceRow
-from app.adapters.persistence.pg_repositories import PgWorkspaceQuota
+from app.adapters.persistence.repositories.budgets import PgWorkspaceQuota
 from app.api.main import create_app
 from app.bootstrap.container import build_container
 from app.domain.errors import LimitExceededError

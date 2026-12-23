@@ -58,8 +58,6 @@ def _sniff_delimiter(text: str) -> str:
 
 
 def _columns(data_rows: list[list[str]], width: int, limits: DataLimits) -> list[Sequence[str]]:
-    """Rows to columns, short rows padded with "". Checks run in bulk; the per-cell loop runs only to name the
-    first bad row or cell in the error, so messages are the same as before."""
     if not data_rows:
         return [[] for _ in range(width)]
     if max(map(len, data_rows)) > width:
@@ -143,7 +141,6 @@ class CsvFileParser:
 
 
 class TsvFileParser(CsvFileParser):
-    """Tab-separated values. Same type inference as CSV with a fixed tab delimiter."""
 
     format_name = "tsv"
 

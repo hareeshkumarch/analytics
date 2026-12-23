@@ -41,8 +41,6 @@ function EvidenceChip({ id, suffix }: { id: string; suffix?: string }) {
   const open = useContext(EvidenceContext);
   const number = useContext(CitationNumbers).get(id) ?? 0;
   const label = number ? String(number) : "•";
-  // Fixed 12px text rather than a <sup> scaled by em: a superscript of a scaled font came out near 7.5px. The
-  // chip is 18px tall so it doesn't stretch the line, and the ::after layer widens the tap area to 24px.
   if (!open) {
     return (
       <span className="ml-0.5 align-[0.15em] text-xs font-medium text-secondary">
@@ -57,7 +55,6 @@ function EvidenceChip({ id, suffix }: { id: string; suffix?: string }) {
       onClick={() => open(id)}
       aria-label={`Source ${label}: show the query and rows behind this figure`}
       title="Show the query and rows behind this figure"
-      // The hairline ring gives the chip an edge at rest: its soft fill alone is nearly the page colour in light theme.
       className="relative ml-1 inline-flex h-[18px] min-w-[20px] items-center justify-center rounded-sm bg-accent-soft px-1 align-[0.15em] text-xs font-semibold leading-none text-accent transition-colors after:absolute after:-inset-[3px] after:content-[''] hover:bg-ink/[0.12] dark:hover:bg-ink/20"
     >
       {label}
@@ -290,15 +287,12 @@ type Block =
 type Align = "left" | "right" | "center" | null;
 type CellKind = "figure" | "date" | "text";
 
-/** `:---` left, `---:` right, `:---:` centre, `---` unset. */
 function alignOf(cell: string): Align {
   const left = cell.startsWith(":");
   const right = cell.endsWith(":");
   return left && right ? "center" : right ? "right" : left ? "left" : null;
 }
 
-
-/** A column is a figure or a date column when every filled cell is one; those never wrap. */
 function columnKinds(rows: string[][], columns: number): CellKind[] {
   return Array.from({ length: columns }, (_, c) => {
     const filled = rows.map((row) => plainCell(row[c] ?? "")).filter((cell) => !isEmptyCell(cell));
@@ -308,7 +302,6 @@ function columnKinds(rows: string[][], columns: number): CellKind[] {
   });
 }
 
-/** Columns without an explicit alignment are right-aligned when they hold figures, so digits line up. */
 const columnAlign = (explicit: Align[], kinds: CellKind[]): Align[] => kinds.map((kind, c) => explicit[c] ?? (kind === "figure" ? "right" : null));
 
 const ALIGN_CLS: Record<Exclude<Align, null>, string> = { left: "text-left", right: "text-right", center: "text-center" };
@@ -420,10 +413,6 @@ const CELL_CLS: Record<CellKind, string> = {
   text: "min-w-[14ch] max-w-[28ch]",
 };
 
-/**
- * A table from an answer. Figures and dates never wrap and text columns keep a readable width, so a wide table scrolls
- * sideways instead of squeezing names onto four lines. Up to three columns it is only as wide as its content.
- */
 function AnswerTable({ table, keyPrefix }: { table: Extract<Block, { kind: "table" }>; keyPrefix: string }) {
   const [all, setAll] = useState(false);
   const narrow = table.head.length <= 3;
@@ -479,7 +468,6 @@ const HEADING_CLS: Record<number, string> = {
   6: "text-sm font-semibold text-secondary",
 };
 
-/** With `lead`, the first sentence of an opening paragraph (or of the one after an opening heading) becomes its own paragraph. */
 function withLead(blocks: Block[]): (Block | { kind: "lead"; text: string })[] {
   const at = blocks[0]?.kind === "para" ? 0 : blocks[0]?.kind === "heading" && blocks[1]?.kind === "para" ? 1 : -1;
   if (at === -1) return blocks;
@@ -505,7 +493,6 @@ export const SafeMarkdown = memo(function SafeMarkdown({ content, lead = false }
               );
             }
             case "lead":
-              // 30em at 17px is the same width as the body's 34em at 15px.
               return (
                 <p key={key} className="!max-w-[30em] text-pretty text-lg leading-[1.6] text-ink [&_strong]:tabular-nums">
                   {renderInline(b.text, key)}

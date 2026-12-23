@@ -42,7 +42,6 @@ class FilterPredicate:
     value: str | int | float | bool | list[str | int | float] | tuple[str | int | float, ...] | None = None
 
     def __post_init__(self) -> None:
-        # Predicates are compared as sets when queries are matched to approved metrics, so lists become tuples.
         if isinstance(self.value, list):
             object.__setattr__(self, "value", tuple(self.value))
 
@@ -58,8 +57,6 @@ class AggregateMetricSpec:
     alias: str
     func: AggregateFunction
     field_id: str
-    # An approved metric definition to compute. Set by the parser when the query names one; func and field_id are
-    # placeholders until resolve_metric_refs fills them from the definition (docs/semantic-layer.md).
     metric_id: str = ""
     polarity: str = ""
 
@@ -175,7 +172,6 @@ DEFAULT_PERCENTILES = (0.25, 0.5, 0.75, 0.9)
 
 @dataclass(frozen=True, slots=True)
 class TrendQueryIR:
-    """One metric per period, with its moving average and the change from the period before."""
 
     operation: Literal["trend"] = "trend"
     table_id: str = ""
@@ -195,7 +191,6 @@ class TrendQueryIR:
 
 @dataclass(frozen=True, slots=True)
 class PercentilesQueryIR:
-    """Chosen percentiles of a numeric column, overall or per group."""
 
     operation: Literal["percentiles"] = "percentiles"
     table_id: str = ""
@@ -212,7 +207,6 @@ class PercentilesQueryIR:
 
 @dataclass(frozen=True, slots=True)
 class OutliersQueryIR:
-    """How many values of a numeric column fall outside 1.5 interquartile ranges, and where the bounds are."""
 
     operation: Literal["outliers"] = "outliers"
     table_id: str = ""
@@ -478,10 +472,6 @@ SUPPORTED_KEYS: dict[str, frozenset[str]] = {
 
 
 def _reject_unsupported(payload: dict[str, Any], operation: str) -> None:
-    """Fail on parameters this operation ignores, so the model is never left believing a sort or grouping applied.
-
-    Empty values are let through: models often send `"group_by": []` or null for parameters they are not using.
-    """
     supported = SUPPORTED_KEYS[operation] | _COMMON_KEYS
     extra = sorted(key for key, value in payload.items() if key not in supported and value not in (None, "", [], {}))
     if extra:

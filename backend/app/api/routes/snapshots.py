@@ -41,7 +41,6 @@ from app.api.responses import DatasetNoteListOut, DatasetNoteOut, SnapshotListOu
 
 logger = logging.getLogger(__name__)
 
-# Notes are handed to the agents with the schema, so a dataset keeps only a short, curated list.
 MAX_CACHED_PROFILES = 64
 
 
@@ -49,7 +48,6 @@ _COUNTING = (AggregateFunction.COUNT, AggregateFunction.COUNT_DISTINCT)
 
 
 def _user_metric(snapshot: dict[str, Any], metric: NewMetricDefinition) -> dict[str, Any]:
-    """Validate a user-defined metric by compiling it against the snapshot's schema, then build its stored form."""
     func = AggregateFunction(metric.func)
     filters = tuple(FilterPredicate(field_id=f.field_id, op=FilterOperator(f.op), value=f.value) for f in metric.filters)
     name = " ".join(metric.display_name.split())
@@ -68,8 +66,6 @@ def _user_metric(snapshot: dict[str, Any], metric: NewMetricDefinition) -> dict[
         raise HTTPException(status_code=422, detail=f"{name}: {exc}") from exc
     currency = metric.currency.strip().upper() if metric.currency and metric.currency.strip() else None
     if currency is None and func not in _COUNTING:
-        # Amounts get the currency proposals would give them (from the values, or a name such as amount_inr)
-        # unless the user names another.
         table: dict[str, Any] = next((t for t in snapshot.get("table_details") or [] if t.get("name") == metric.table), {})
         column: dict[str, Any] = next((c for c in table.get("columns") or [] if c.get("name") == metric.field_id), {})
         currency = detect_currency(metric.field_id, column.get("currency"))
@@ -124,7 +120,6 @@ def register(ctx: ApiContext) -> APIRouter:
                     "approved": bool(sem.get("approved")),
                 }
             )
-        # Same contract as the database path: newest first.
         items.sort(key=lambda s: str(s.get("created_at") or ""), reverse=True)
         return {"snapshots": items}
 

@@ -1,5 +1,3 @@
-"""An installation mark shared with the data folder, so a sweep never removes files that belong to another database."""
-
 from alembic import op
 import sqlalchemy as sa
 

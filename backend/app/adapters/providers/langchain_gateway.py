@@ -1,5 +1,3 @@
-"""LangChain chat-model adapter for the application's existing model gateway."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
@@ -92,7 +90,6 @@ def _tool_definition(tool: BaseTool | dict[str, Any] | type[Any] | Callable[...,
 
 
 class GatewayChatModel(BaseChatModel):
-    """Expose RoutingService as a LangChain model without bypassing its policies."""
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
@@ -108,11 +105,9 @@ class GatewayChatModel(BaseChatModel):
     timeout_provider: Callable[[], int] | None = Field(default=None, exclude=True)
     response_observer: Callable[[ModelResponse], None] | None = Field(default=None, exclude=True)
     token_budget: int | None = None
-    # Model calls the run has left, and seconds until its deadline. Either one running low ends tool use early.
     attempts_left: Callable[[], int] | None = Field(default=None, exclude=True)
     seconds_left: Callable[[], float | None] | None = Field(default=None, exclude=True)
     deadline: float | None = Field(default=None, exclude=True)
-    # Set when this agent's final text is the answer a person is reading: pieces go out as they arrive.
     on_delta: Callable[[str], None] | None = Field(default=None, exclude=True)
     on_reset: Callable[[], None] | None = Field(default=None, exclude=True)
     _tool_rounds: int = PrivateAttr(default=0)
@@ -147,7 +142,6 @@ class GatewayChatModel(BaseChatModel):
         return self.bind(tools=definitions, tool_choice=tool_choice, **kwargs)
 
     def _must_wind_down(self) -> bool:
-        """True when this must be the step's last model call: one more round would leave no call or time for an answer."""
         if self.attempts_left is not None and self.attempts_left() <= FINAL_ANSWER_ATTEMPT_RESERVE + 1:
             return True
         if self.seconds_left is not None:
@@ -175,11 +169,9 @@ class GatewayChatModel(BaseChatModel):
         tool_choice = kwargs.get("tool_choice")
         structured_schema = kwargs.get("structured_schema")
         tools_requested = bool(raw_tools)
-        # Decide this before the per-call timeout, which raises once the deadline has passed.
         winding_down = tools_requested and self._must_wind_down()
         timeout = self.timeout_provider() if self.timeout_provider else self.timeout_seconds
         gateway_messages = [_message_to_gateway(message) for message in messages]
-        # The newest round of tool results is read in full; earlier ones have already been used and are cut to their first rows.
         newest_round = max((i for i, m in enumerate(gateway_messages) if m.get("role") == "assistant"), default=0)
         compact_older_tool_results(gateway_messages, newest_round)
         estimated_input_tokens = estimate_input_tokens(tuple(gateway_messages), tools)
@@ -230,8 +222,6 @@ class GatewayChatModel(BaseChatModel):
 
         streaming: dict[str, Any] = {"on_delta": emit, "on_reset": reset} if self.on_delta is not None and tools_requested else {}
         try:
-            # Stay on the model that started this step: switching provider mid-conversation drops its
-            # reasoning state and can change how it reads its own earlier tool calls.
             response = self.routing_service.execute_step(
                 request=request,
                 policy=self.policy,
@@ -244,7 +234,6 @@ class GatewayChatModel(BaseChatModel):
             reset()
             if self._pinned_model is None or (self.deadline is not None and time.monotonic() >= self.deadline):
                 raise
-            # The pinned model is unavailable; finishing on another one beats losing the step.
             self._pinned_model = None
             response = self.routing_service.execute_step(
                 request=request,
@@ -259,8 +248,6 @@ class GatewayChatModel(BaseChatModel):
         if response.tool_calls and tools:
             with self._tool_round_lock:
                 if tool_rounds_exhausted:
-                    # Some providers may ignore tool_choice="none". Keep the round cap
-                    # authoritative and leave any proposed extra call unexecuted.
                     response = replace(response, tool_calls=())
                 else:
                     self._tool_rounds += 1

@@ -1,5 +1,3 @@
-"""Per-run maps that the API keeps in memory, capped so a long-lived process does not grow with every question."""
-
 from __future__ import annotations
 
 from collections import OrderedDict
@@ -11,12 +9,6 @@ V = TypeVar("V")
 
 
 class BoundedRunStore(OrderedDict[K, V]):
-    """A dict that forgets its least recently written entries past ``max_entries``.
-
-    ``keep`` marks entries that must survive eviction (a run that is still going); they are skipped, so the store can
-    briefly hold more than ``max_entries`` when every entry is in use. Everything here is a cache of what the database
-    holds, so a forgotten entry is read back from there when it is next needed.
-    """
 
     def __init__(self, max_entries: int, keep: Callable[[K, V], bool] | None = None) -> None:
         super().__init__()

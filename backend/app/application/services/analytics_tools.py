@@ -691,15 +691,12 @@ def _metric_specs(ir: Any) -> list[tuple[str, AggregateFunction, str]]:
 
 
 def matched_metric_ids(ir: Any, semantics: dict[str, Any] | None) -> list[str]:
-    """Approved metrics a query computed: the ones it named by metric_id, plus any definition its func(field) and
-    filters happen to reproduce. A definition with built-in filters only matches when the query has those filters,
-    so a plain SUM(amount) is never labelled as a filtered metric such as net sales."""
     definitions = (semantics or {}).get("metrics") or []
     query_filters = set(getattr(ir, "filters", ()) or ())
     found: list[str] = [spec.metric_id for spec in _metric_spec_objects(ir) if spec.metric_id]
     for spec in _metric_spec_objects(ir):
         if spec.metric_id:
-            continue  # named explicitly: that is the metric, not whichever others share its column
+            continue
         table = str(getattr(ir, "table_id", "") or "")
         matches: list[tuple[str, frozenset[Any]]] = []
         for definition in definitions:
@@ -712,7 +709,6 @@ def matched_metric_ids(ir: Any, semantics: dict[str, Any] | None) -> list[str]:
                 continue
             if (d_func, d_field) == (spec.func, spec.field_id) and d_filters <= query_filters:
                 matches.append((str(definition.get("metric_id") or definition.get("display_name") or ""), d_filters))
-        # Only the most specific: sum(amount) where status = paid is net sales, not also the unfiltered total.
         found.extend(mid for mid, f in matches if not any(f < other for _, other in matches))
     return list(dict.fromkeys(m for m in found if m))
 
@@ -1089,7 +1085,6 @@ class AnalyticsToolbox:
         return self._error(tool, message, code)
 
     def restore(self, evidence: list[dict[str, Any]]) -> None:
-        """Let calculate use results from before a pause or restart; withheld rows stay withheld in what it returns."""
         for item in evidence:
             if "rows_withheld" in item:
                 self._results[str(item["evidence_id"])] = item
@@ -1226,8 +1221,6 @@ class AnalyticsToolbox:
             "definitions_approved": bool(semantics.get("approved")),
             "business_timezone": self.business_timezone,
             "today": business_date(datetime.now(timezone.utc), self.business_timezone).isoformat(),
-            # metric_id lets a query compute a definition exactly as approved (run_query_ir metric_id); table is
-            # the table it is computed over and filters are built in.
             "metric_definitions": [
                 {
                     "metric_id": m.get("metric_id"),
@@ -1244,7 +1237,6 @@ class AnalyticsToolbox:
         }
         notes = [str(n) for n in (self.snapshot.get("dataset_notes") or []) if str(n).strip()]
         if notes:
-            # Definitions and corrections the user confirmed for this data source.
             payload["notes_from_user"] = notes
         return ToolOutcome(
             content=_cap_schema(payload, TOOL_SPECS[INSPECT_SCHEMA_TOOL.name].max_inline_bytes),
@@ -1610,13 +1602,6 @@ class AnalyticsToolbox:
         return {"table": table_id, "rows": rows} if rows else {}
 
     def _row_level_reason(self, ir: Any, semantic_version_id: str, timeout_seconds: int) -> str:
-        """Why this query's rows count as individual records under the data policy, or "" when they are real aggregates.
-
-        A detail query is records by definition, and so is MIN/MAX or a distribution of a text column, which returns
-        stored values. Otherwise the rows are records when the columns that pick them out, grouped by or filtered on,
-        name single records across the whole table and most rows of this result rest on one record. Checks that
-        cannot run count as records: the policy fails closed.
-        """
         if ir.operation == "detail":
             return "detail queries return individual records."
         table_id = str(getattr(ir, "table_id", "") or "")
@@ -1731,7 +1716,6 @@ class AnalyticsToolbox:
             return self._invalid(RUN_QUERY_TOOL.name, "Tool arguments were not valid JSON. Send a JSON object.")
         try:
             requested = parse_query_ir(arguments)
-            # metric_id references become the approved aggregate and filters before anything is compiled.
             ir, _ = resolve_metric_refs(requested, self.semantics)
         except QueryIRParseError as exc:
             self.budget.refund(analytical=True)
@@ -1766,7 +1750,6 @@ class AnalyticsToolbox:
         except DomainError as exc:
             return self._error(RUN_QUERY_TOOL.name, f"{exc}", _code_for(exc), retryable=exc.retryable)
         except Exception:  # noqa: BLE001
-            # Engine messages can quote stored values, so they stay in the server log.
             logger.warning("Query %s failed in the engine", ir.operation, exc_info=True)
             return self._error(
                 RUN_QUERY_TOOL.name,

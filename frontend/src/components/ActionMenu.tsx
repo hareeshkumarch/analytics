@@ -4,22 +4,15 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { btn, menuItemCls, menuItemDangerCls, popoverCls } from "@/components/ui";
 
-/** Widest the menu can grow (it sizes to its longest item); used to decide which edge it opens from. */
 const MENU_WIDTH_PX = 300;
-// Keyboard focus shows the app's standard 2px focus outline (from globals.css), drawn inside the item; the tint
-// alone was about 1.1:1 against the menu and invisible to most people.
-/** Both plain items and on/off items take part in focus and arrow-key movement. */
 const ITEM_SELECTOR = "[role=menuitem],[role=menuitemcheckbox]";
 
 export interface MenuAction {
   label: string;
   onSelect: () => void;
   danger?: boolean;
-  /** Draws a rule above this item to start a new group (ignored on the first item). */
   separatorAbove?: boolean;
-  /** Makes the item an on/off setting: shown with a check mark and announced as checked or not. */
   checked?: boolean;
-  /** One short line under the label for what the item does, readable on touch screens (unlike a tooltip). */
   hint?: string;
 }
 
@@ -36,7 +29,6 @@ export function ActionMenu({
   menuLabel: string;
   triggerText?: React.ReactNode;
   triggerLabel?: string;
-  /** Button style of the trigger. Outlined by default so it reads as a control next to other buttons. */
   triggerClassName?: string;
   actions: MenuAction[];
   chevron?: boolean;
@@ -76,7 +68,6 @@ export function ActionMenu({
   }, [open]);
 
   function onMenuKey(e: React.KeyboardEvent<HTMLDivElement>) {
-    // Tabbing away closes the menu instead of leaving it open behind the focus.
     if (e.key === "Tab") {
       setOpen(false);
       return;

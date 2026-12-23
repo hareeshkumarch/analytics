@@ -1,5 +1,3 @@
-"""The vectorised import path must give exactly what the per-cell rules give, and only take the shapes it can."""
-
 import pytest
 
 from app.adapters.parsers.inference import _infer_clean_column, _infer_column_exact, infer_column

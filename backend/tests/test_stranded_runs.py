@@ -9,7 +9,7 @@ from sqlalchemy.exc import OperationalError
 
 from app.adapters.persistence.database import create_db_engine, create_session_factory
 from app.adapters.persistence.orm_models import OutboxJobRow, RunRow
-from app.adapters.persistence.pg_repositories import MAX_RUN_REQUEUES, STRANDED_RUN_ERROR, PgEventLog, PgRunRepository
+from app.adapters.persistence.repositories.runs import MAX_RUN_REQUEUES, STRANDED_RUN_ERROR, PgEventLog, PgRunRepository
 from app.bootstrap.container import build_container
 from app.domain.events import EventType
 from app.domain.providers import ProviderId

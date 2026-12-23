@@ -1,11 +1,3 @@
-"""Allocate snapshot versions on the server.
-
-- sources.last_version: per-source counter the API increments under a row lock before
-  extraction, so concurrent imports of one source get distinct versions.
-- snapshot_manifests: (source_id, version) becomes unique. Duplicates from browser-chosen
-  versions are renumbered above the source's highest version first, oldest kept.
-"""
-
 from alembic import op
 import sqlalchemy as sa
 

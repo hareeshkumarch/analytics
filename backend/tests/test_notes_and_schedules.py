@@ -1,5 +1,3 @@
-"""Dataset notes the agents can read, and pinned answers that re-run on a schedule with an alert threshold."""
-
 import asyncio
 import base64
 import json
@@ -60,7 +58,6 @@ class TestDatasetNotes(_Case):
         self.assertEqual(created.json()["text"], "Revenue means paid orders only.")
         self.assertEqual(self.client.post(notes_url, json={"text": "x"}).status_code, 422)
 
-        # A new version of the same source keeps the notes; another source has none.
         v2 = self._import("orders", "1,10\n2,20\n")
         other = self._import("refunds", "1,5\n")
         self.assertEqual([n["text"] for n in self.client.get(f"{B}/snapshots/{v2['snapshot_id']}/notes").json()["notes"]], ["Revenue means paid orders only."])
@@ -127,7 +124,7 @@ class TestHeadlineValue(unittest.TestCase):
 
         started = time.perf_counter()
         stated_figures(" ".join(str(n) for n in range(4000)))
-        self.assertLess(time.perf_counter() - started, 1.0)  # ~2.8s for 2,000 numbers before the context cap
+        self.assertLess(time.perf_counter() - started, 1.0)
 
 
 class TestScheduledPinsAndAlerts(_Case):
@@ -158,7 +155,6 @@ class TestScheduledPinsAndAlerts(_Case):
         self.assertFalse(self.client.patch(url, json={"alert": {"direction": "below", "value": 5000}}).json()["alert_triggered"])
         cleared = self.client.patch(url, json={"clear_alert": True}).json()
         self.assertEqual((cleared["alert"], cleared["alert_triggered"]), (None, None))
-        # Older clients that only send auto_refresh keep working, and nothing else changes.
         self.assertTrue(self.client.patch(url, json={"auto_refresh": True}).json()["auto_refresh"])
         self.assertEqual(self.client.patch(url, json={"schedule": "hourly"}).status_code, 422)
 
@@ -181,7 +177,6 @@ class TestScheduledPinsAndAlerts(_Case):
         self.assertGreater(datetime.fromisoformat(after["next_run_at"]), datetime.now(timezone.utc) + timedelta(hours=23))
         self.assertEqual(asyncio.run(run_due()), [], "the same slot was run twice")
 
-        # Two processes that both saw the pin as due: only the first claim wins.
         repo = self.app.state.repo_pins
         slot = after["next_run_at"]
         later = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()

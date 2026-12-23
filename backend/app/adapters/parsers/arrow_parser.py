@@ -27,7 +27,6 @@ def _bounded(batches: Iterable[pa.RecordBatch], schema: pa.Schema, limits: DataL
 
 
 def _read_arrow_bytes(raw_bytes: bytes, limits: DataLimits) -> pa.Table:
-    """Read an Arrow IPC file (Feather v2) or an Arrow IPC stream."""
     try:
         reader = pa_ipc.open_file(io.BytesIO(raw_bytes))
         return _bounded((reader.get_batch(i) for i in range(reader.num_record_batches)), reader.schema, limits)
@@ -44,7 +43,6 @@ def _read_arrow_bytes(raw_bytes: bytes, limits: DataLimits) -> pa.Table:
 
 
 class ArrowIpcFileParser:
-    """Parses Arrow IPC files (.arrow, .feather v2) and Arrow IPC streams (.arrows)."""
 
     format_name = "arrow"
 

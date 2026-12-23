@@ -18,8 +18,8 @@ MONTH_FIRST = "month_first"
 DATE_ORDERS = (DAY_FIRST, MONTH_FIRST)
 MAX_DAY_OR_MONTH_AMBIGUITY = 12
 MAX_DECIMAL_SCALE = 18
-_SCRIPT_JOINERS = frozenset({"‌", "‍"})  # ZWNJ/ZWJ shape Malayalam, Devanagari and other words
-MAX_COLUMN_NAME_CHARS = 128  # same as the API's METRIC_COLUMN_CHARS, so every column can back a metric
+_SCRIPT_JOINERS = frozenset({"‌", "‍"})
+MAX_COLUMN_NAME_CHARS = 128
 DECIMAL_SCALE_NOTE = (
     f"Some values have more than {MAX_DECIMAL_SCALE} decimal places, more than a decimal column can hold exactly, "
     "so this column was kept as text."
@@ -80,9 +80,6 @@ def _typed(name: str, values: list[Any], arrow_type: pa.DataType) -> tuple[pa.Ar
 
 
 def _dot_may_group_thousands(amounts: list[_Amount]) -> bool:
-    """True when every value with a decimal point has 1-3 digits before it and exactly 3 after ("1.500", "12.000")
-    and nothing shows the dot is a decimal point: another number of decimals, a value below 1, or 1000 or more
-    written another way ("1500", "1,500.25")."""
     dotted = False
     for amount in amounts:
         size = abs(amount.value)
@@ -163,11 +160,6 @@ def _infer_temporal(name: str, texts: list[str | None], date_order: str | None) 
     return _typed(name, moments, pa.timestamp("us"))
 
 
-# Vectorised fast path. Plain numbers ("1234", "-0.5") and ISO dates ("2026-10-31") are most real columns, and
-# parsing them cell by cell in Python was ~75% of import time. Everything these shape checks accept, the exact
-# per-cell rules below accept with the same result, so any column that isn't entirely in one of these shapes
-# (currency symbols, digit grouping, accounting negatives, leading-zero ids, loose dates, timestamps, odd
-# whitespace) simply goes through the exact path.
 _CLEAN_PAD = " \t"
 ISO_DAY_CHARS = 10
 DOT_GROUP_DIGITS = 3
@@ -182,7 +174,6 @@ def _unsigned(column: pa.Array) -> pa.Array:
 
 
 def _plain_numbers(column: pa.Array) -> pa.Array:
-    """-12 or 3.25: ASCII digits, an optional leading minus and at most one dot between digits."""
     unsigned = _unsigned(column)
     one_dot = pc.less_equal(pc.count_substring(unsigned, "."), 1)
     inside = pc.invert(pc.or_(pc.starts_with(unsigned, "."), pc.ends_with(unsigned, ".")))
@@ -194,7 +185,6 @@ def _leading_zero_ids(column: pa.Array) -> pa.Array:
 
 
 def _maybe_dot_grouped(plain: pa.Array) -> pa.Array:
-    """"1.500": 1-3 digits worth at least 1, a dot, 3 digits. The exact path decides whether the dot groups thousands."""
     unsigned = _unsigned(plain)
     point = pc.find_substring(unsigned, ".")
     shaped = pc.and_(
@@ -213,7 +203,6 @@ def _iso_days(column: pa.Array) -> pa.Array:
 
 
 def _infer_clean_column(name: str, values: Sequence[str | None]) -> tuple[pa.Array, ColumnSchema] | None:
-    """The same result as the exact rules for all-plain-number and all-ISO-date columns; None for anything else."""
     try:
         raw = pa.array(values, type=pa.string())
     except (pa.ArrowInvalid, pa.ArrowTypeError):
@@ -227,13 +216,13 @@ def _infer_clean_column(name: str, values: Sequence[str | None]) -> tuple[pa.Arr
 
     if pc.all(_plain_numbers(present)).as_py():
         if pc.any(_leading_zero_ids(present)).as_py():
-            return None  # identifiers such as "00123": the exact path keeps them as flagged text
+            return None
         points = pc.find_substring(present, ".")
         if not pc.any(pc.greater_equal(points, 0)).as_py():
             try:
                 return pc.cast(column, pa.int64()), ColumnSchema(name=name, arrow_type="int64")
             except (pa.ArrowInvalid, OverflowError):
-                return None  # too big for int64: the exact path decides between decimal and text
+                return None
         if pc.any(_maybe_dot_grouped(present)).as_py():
             return None
         fraction = pc.if_else(pc.greater_equal(points, 0), pc.subtract(pc.subtract(pc.utf8_length(present), points), 1), 0)
@@ -254,9 +243,6 @@ def _infer_clean_column(name: str, values: Sequence[str | None]) -> tuple[pa.Arr
             moments = pc.strptime(column, format="%Y-%m-%d", unit="s", error_is_null=False)
         except (pa.ArrowInvalid, ValueError):
             return None
-        # Some strptime builds roll impossible dates over (2026-02-30 -> 2026-03-02) instead of failing. Only
-        # dates whose day and month survive parsing qualify; the exact path keeps such a column as text.
-        # (Compared as numbers: pc.strftime needs a time zone database that Windows installs lack.)
         for part, start in ((pc.day, 8), (pc.month, 5)):
             written = pc.cast(pc.utf8_slice_codeunits(column, start, start + 2), pa.int64())
             if not pc.all(pc.equal(part(moments), written)).as_py():
@@ -279,8 +265,6 @@ def _infer_column_exact(
 ) -> tuple[pa.Array, ColumnSchema]:
     texts = [v.strip() if v else None for v in values]
     present = [t for t in texts if t]
-    # Same rule as _LEADING_ZERO.fullmatch on each stripped value ([0-9] is ASCII in both engines), run over the
-    # column at once: on text columns this per-cell scan was most of what import time remained.
     is_leading_zero_id = bool(present) and bool(pc.any(_leading_zero_ids(pa.array(present, type=pa.string()))).as_py())
     note: str | None = None
     if present and not is_leading_zero_id:
@@ -295,9 +279,6 @@ def _infer_column_exact(
 
 
 def clean_label(raw: Any, limit: int = MAX_COLUMN_NAME_CHARS) -> str:
-    """A name read from a file, safe to show the model: control and invisible format characters (zero-width spaces,
-    bidi overrides, Unicode tags) can hide text from the person reading the schema while the model still reads it,
-    so they go, except the joiners Indic scripts need. Any run of whitespace becomes one space."""
     kept = (
         " " if ch.isspace() else ch
         for ch in str(raw if raw is not None else "")
@@ -307,12 +288,6 @@ def clean_label(raw: Any, limit: int = MAX_COLUMN_NAME_CHARS) -> str:
 
 
 def clean_column_names(headers: Sequence[Any]) -> list[str]:
-    """Header cells as column names: cleaned, at most MAX_COLUMN_NAME_CHARS, "column_N" when blank, and unique.
-
-    Column names reach the model in the schema it reads, so a header row can't carry a paragraph of instructions.
-    Duplicates get the first free "_2", "_3"... suffix, checked against every name so far ("a,a,a_2" gives
-    a, a_2, a_2_2 rather than two columns called a_2, one of which a table would silently drop). Names are compared
-    ignoring case, as DuckDB resolves them: "Amount" and "amount" become Amount and amount_2."""
     names: list[str] = []
     taken: set[str] = set()
     for index, raw in enumerate(headers):
@@ -328,7 +303,6 @@ def clean_column_names(headers: Sequence[Any]) -> list[str]:
 
 
 def with_clean_names(table: pa.Table, columns: Sequence[ColumnSchema]) -> tuple[pa.Table, tuple[ColumnSchema, ...]]:
-    """clean_column_names applied to a table read from a typed source, keeping each column's schema details."""
     names = clean_column_names(table.column_names)
     return table.rename_columns(names), tuple(replace(column, name=name) for column, name in zip(columns, names))
 

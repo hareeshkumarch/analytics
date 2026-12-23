@@ -1,5 +1,3 @@
-"""Tell open dashboards when a pin, a card, a dashboard or a run's status changes, whichever process made the change."""
-
 from alembic import op
 
 revision = "0022_dashboard_changes"

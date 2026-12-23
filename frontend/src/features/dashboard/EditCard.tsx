@@ -56,7 +56,6 @@ export function EditCard({
 }) {
   const content = useRef<HTMLDivElement>(null);
 
-  // How many rows the card needs at this width, read with its height let go for a moment.
   useLayoutEffect(() => {
     const card = content.current?.firstElementChild;
     if (!(card instanceof HTMLElement)) return;

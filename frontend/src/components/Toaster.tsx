@@ -5,11 +5,6 @@ import { Icon } from "@/components/Icon";
 import { iconBtnLgCls } from "@/components/ui";
 import { useToastStore } from "@/lib/toast";
 
-/**
- * Stack of short confirmations at the top of the screen: the bottom belongs to Ask's pinned question box and the
- * phone tab bar, and a toast there covered the send button. Below md it clears the sticky header (55px on phones,
- * 99px with the nav row from sm); from md there is no header, so it takes the top-right corner.
- */
 export function Toaster() {
   const toasts = useToastStore((s) => s.toasts);
   const dismiss = useToastStore((s) => s.dismiss);

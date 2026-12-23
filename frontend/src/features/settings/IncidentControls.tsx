@@ -53,7 +53,6 @@ export function PauseControl({ switchId, data }: { switchId: string; data: OpsSw
     mutation.mutate({ paused: true, reason: reason.trim() });
   }
 
-  // Resuming is undoing a pause, so it takes one click; the history still records it.
   function resume() {
     setError(null);
     mutation.mutate({ paused: false, reason: RESUME_REASON });
@@ -96,7 +95,7 @@ export function PauseControl({ switchId, data }: { switchId: string; data: OpsSw
         maxLength={REASON_CHARS}
         placeholder={switchId === RUNS_SWITCH ? "e.g. Updating our data" : `e.g. ${label} is having an outage`}
         onChange={(e) => setReason(e.target.value)}
-        // eslint-disable-next-line jsx-a11y/no-autofocus -- the field appears in response to the user's click
+        // eslint-disable-next-line jsx-a11y/no-autofocus
         autoFocus
       />
       <span className="flex flex-wrap gap-2">
@@ -120,11 +119,6 @@ export function PauseControl({ switchId, data }: { switchId: string; data: OpsSw
   );
 }
 
-/**
- * The "Advanced" section of Settings, folded by default: switches for an outage or incident. Pause every new question,
- * or pause one provider so its models are skipped. A pause needs a reason; every change is kept in the history. It opens
- * by itself while anything is paused, so a pause is never hidden, and stays open after a resume.
- */
 export function IncidentControls() {
   const id = useId();
   const query = useOpsSwitches();

@@ -1,4 +1,3 @@
-
 from app.domain.errors import SecurityPolicyError
 
 ALLOWED_ANALYTICAL_TOOLS = frozenset({

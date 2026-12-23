@@ -1,12 +1,3 @@
-"""Import a CSV / TSV / JSON / NDJSON / Parquet / Excel / Arrow file from an HTTPS URL.
-
-Covers public files, pre-signed object-storage links (Amazon S3, Google Cloud Storage,
-Azure Blob SAS) and Google Sheets "export as CSV" links. Every hop is validated with the
-destination policy (HTTPS only, no private/loopback/metadata addresses) and pinned to the
-validated IP, redirects are followed manually (max 5) and re-validated, an optional bearer
-token is only ever sent to the original origin, and the download is capped while streaming.
-"""
-
 from collections import OrderedDict
 import hashlib
 import threading
@@ -81,7 +72,6 @@ RECENT_DOWNLOAD_TTL_SECONDS = 600
 
 
 def detect_remote_format(url: str, content_type: str | None, explicit: str | None) -> str:
-    """Pick a parser format from an explicit choice, the URL, or the response Content-Type."""
     if explicit and explicit.lower() not in ("", "auto"):
         fmt = explicit.lower()
         if fmt not in REMOTE_FORMATS:
@@ -386,7 +376,6 @@ class RemoteFileConnector:
             is_sampled=False,
             artifact_id=f"art_{request.job_id}",
             sha256=hasher.hexdigest(),
-            # Host only: pre-signed URLs carry credentials in the query string.
             source_config_summary={
                 "family": self.family.value,
                 "format": fmt,

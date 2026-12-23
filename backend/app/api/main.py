@@ -18,26 +18,20 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.adapters.persistence.crypto import CredentialCipher
 from app.adapters.persistence.database import create_session_factory
-from app.adapters.persistence.accounts import PgAccountRepository
-from app.adapters.persistence.pg_repositories import (
-    PgCredentialRepository,
-    PgArtifactRepository,
-    PgOpsMetrics,
-    PgOpsSwitches,
-    PgBudgetLedger,
-    PgToolExecutionLedger,
-    PgEventLog,
-    PgEvidenceRepository,
-    PgCardRepository,
-    PgDashboardRepository,
-    PgPinRepository,
-    PgWorkspaceQuota,
-    PgWorkspaceSettings,
-    PgRoutingRepository,
-    PgRunRepository,
-    PgSnapshotRepository,
-    PgTaskRepository,
-)
+from app.adapters.persistence.repositories.accounts import PgAccountRepository
+from app.adapters.persistence.repositories.artifacts import PgArtifactRepository
+from app.adapters.persistence.repositories.budgets import PgBudgetLedger, PgWorkspaceQuota
+from app.adapters.persistence.repositories.cards import PgCardRepository
+from app.adapters.persistence.repositories.credentials import PgCredentialRepository
+from app.adapters.persistence.repositories.dashboards import PgDashboardRepository
+from app.adapters.persistence.repositories.ops import PgOpsMetrics, PgOpsSwitches
+from app.adapters.persistence.repositories.pins import PgPinRepository
+from app.adapters.persistence.repositories.routing import PgRoutingRepository
+from app.adapters.persistence.repositories.runs import PgEventLog, PgEvidenceRepository, PgRunRepository
+from app.adapters.persistence.repositories.snapshots import PgSnapshotRepository
+from app.adapters.persistence.repositories.tasks import PgTaskRepository
+from app.adapters.persistence.repositories.tool_executions import PgToolExecutionLedger
+from app.adapters.persistence.repositories.workspace_settings import PgWorkspaceSettings
 from app.application.services.ops_controls import OpsSwitches
 from app.bootstrap.tracing import instrument_app
 from app.bootstrap.logging_setup import clean_request_id, configure_logging, request_id_var
@@ -71,8 +65,6 @@ from app.api.routes.auth import session_hash
 
 ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "testserver", "api", "edge"})
 DEFAULT_CORS_ORIGINS = "http://127.0.0.1:3000,http://localhost:3000,http://127.0.0.1:8080,http://localhost:8080"
-# Methods that change something. A page on another site can make the browser send these without any CORS approval
-# (a form post, or fetch with mode "no-cors"), so they are checked against the request's Origin.
 STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 WORKSPACE_PATH = "/api/v1/workspaces/"
 AUTH_PATH = "/api/v1/auth/"
@@ -90,8 +82,6 @@ def validate_loopback_bind(host: str) -> None:
 
 
 def is_foreign_origin(origin: str | None, allowed: frozenset[str]) -> bool:
-    """True when a browser says the request comes from a page that is not this app. No Origin (a script, curl, the
-    app's own server-side proxy calls) is not foreign: the loopback and Host checks cover those."""
     if origin is None:
         return False
     return origin.strip().rstrip("/") not in allowed
@@ -125,7 +115,7 @@ def create_app(
     session_factory: sessionmaker[Session] | None = None,
 ) -> FastAPI:
     configure_logging()
-    all_workspaces_daily_quota()  # a typo in WORKSPACE_DAILY_* or GLOBAL_DAILY_* stops startup instead of failing every question
+    all_workspaces_daily_quota()
     app = FastAPI(
         title="Agentic Analytics Workspace API",
         version="0.1.0",
@@ -165,8 +155,6 @@ def create_app(
     app.state.ops_switches = OpsSwitches(PgOpsSwitches(sf))
     app.state.container.routing_service.set_paused_providers(app.state.ops_switches.paused_providers)
 
-    # Caches of what the database holds, capped so a long-running API does not grow with every question or every page
-    # of history someone opens. A run that is queued or running is never dropped from `runs`.
     app.state.runs = BoundedRunStore(
         MAX_CACHED_RUNS, keep=lambda _run_id, rec: isinstance(rec, dict) and rec.get("status") in EXECUTING_RUN_STATUSES
     )
@@ -228,9 +216,6 @@ def create_app(
 
     @app.middleware("http")
     async def public_client_guard(request: Request, call_next: Any) -> Any:
-        # The API has no sign-in. The Host check below stops browsers (DNS rebinding) but any script can send
-        # "Host: localhost", so a request that arrives from an internet address is refused outright: that only
-        # happens when the port was published beyond 127.0.0.1 by mistake.
         if not allow_public_clients and request.client is not None and is_public_client(request.client.host):
             return JSONResponse(
                 status_code=403,
@@ -240,7 +225,6 @@ def create_app(
 
     @app.middleware("http")
     async def host_header_guard(request: Request, call_next: Any) -> Any:
-        # A proxy hop (the web server's /api rewrite) sets Host to "api" and passes the browser's Host as X-Forwarded-Host.
         forwarded = [part for value in request.headers.getlist("x-forwarded-host") for part in value.split(",")]
         names = [host.strip().split(":")[0].lower() for host in (request.headers.get("host") or "", *forwarded)]
         if any(name and name not in ALLOWED_LOCAL_HOSTS for name in names):
@@ -252,9 +236,6 @@ def create_app(
 
     @app.middleware("http")
     async def cross_site_write_guard(request: Request, call_next: Any) -> Any:
-        # CORS only stops another site from reading responses; it does not stop the browser sending a form post or a
-        # no-cors fetch. With no sign-in and a predictable workspace id ("default"), any page the user opens could
-        # otherwise upload files, import samples or call providers here. Browsers send Origin on those requests.
         if request.method in STATE_CHANGING_METHODS and is_foreign_origin(request.headers.get("origin"), allowed_origin_set):
             return JSONResponse(
                 status_code=403,

@@ -1,7 +1,6 @@
 import type { IconName } from "@/components/Icon";
 import type { ConnectorId } from "@/lib/connectors";
 
-/** One width for everything, the top bar included, so every edge on the page lines up. */
 export const container = "mx-auto w-full max-w-[1200px] px-5 sm:px-8";
 
 export const SECTIONS = [
@@ -21,7 +20,6 @@ export const APP_LINKS: { href: string; label: string; icon: IconName }[] = [
   { href: "/settings", label: "Settings", icon: "sliders" },
 ];
 
-/** A dozen familiar sources; the full catalog is on the Data page. */
 export const CONNECTOR_PICKS: { id: ConnectorId; label: string }[] = [
   { id: "file", label: "CSV, Excel, Parquet" },
   { id: "postgresql", label: "PostgreSQL" },

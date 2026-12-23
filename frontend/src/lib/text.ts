@@ -64,10 +64,6 @@ function firstSentence(text: string): string {
   return text;
 }
 
-/**
- * The first sentence of an answer as plain text, for previews. Heading lines are skipped so a
- * "## Summary" heading doesn't run into the sentence after it; they're used only when nothing else is left.
- */
 export function excerptMarkdown(markdown: string | undefined, max = 240): string {
   if (!markdown) return "";
   const lines = stripEvidenceIds(markdown).split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
@@ -78,7 +74,6 @@ export function excerptMarkdown(markdown: string | undefined, max = 240): string
   return text.length > max ? `${text.slice(0, max).trimEnd()}…` : text;
 }
 
-/** Parse a `[ev_..., ev_...]` citation group starting at `start`, returning the IDs and end index. */
 export function parseEvidenceCitation(text: string, start: number): { ids: string[]; end: number } | null {
   return citationAt(text, start);
 }
@@ -99,7 +94,6 @@ function startsSentence(ch: string | undefined): boolean {
   return ch !== undefined && (isUpper(ch) || isCurrencySign(ch) || isDigit(ch) || OPENING_MARKS.includes(ch));
 }
 
-/** Split a markdown paragraph after its first sentence, never inside bold or code, nor at "e.g." or an initial. */
 export function splitLeadSentence(text: string): [string, string] {
   for (let at = 0; at < text.length; at += 1) {
     if (!SENTENCE_ENDS.includes(text[at]) || !isSpace(text[at + 1])) continue;
@@ -130,10 +124,6 @@ function tightPunctuation(text: string): string {
   return out;
 }
 
-/**
- * The sentence of an answer that cites `evidenceId`, without citations or markdown, so the evidence sheet can quote
- * what was clicked. Null when the citation sits in a table or isn't found.
- */
 export function citedSentence(markdown: string, evidenceId: string): string | null {
   for (let index = markdown.indexOf("[ev_"); index >= 0; index = markdown.indexOf("[ev_", index + 1)) {
     const close = markdown.indexOf("]", index);

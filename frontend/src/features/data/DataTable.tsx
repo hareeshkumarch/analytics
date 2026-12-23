@@ -9,7 +9,6 @@ export const cellCls = "px-3.5 py-2.5";
 
 export type SortDir = "asc" | "desc";
 
-/** A column header: plain text, or an object when it is right-aligned, hidden, or sortable. */
 export type HeadCell =
   | string
   | {
@@ -17,7 +16,6 @@ export type HeadCell =
       align?: "right";
       srOnly?: boolean;
       className?: string;
-      /** `dir` is null when another column is the active sort. */
       sort?: { dir: SortDir | null; onToggle: () => void };
     };
 
@@ -35,14 +33,6 @@ export function DataTable({
   minWidth?: string;
   rawHead?: boolean;
   scrollY?: boolean;
-  /**
-   * When the table's box is narrower than 560px (a phone, or a narrow card), show each row as a block instead of a wide
-   * row (`.table-stack` in globals.css): the cell marked
-   * `data-stack-lead` on its own line, then every cell with a `data-label` under that column name, two to a line
-   * (`data-stack-wide` for a long one that takes the whole line; `data-stack-hide` to leave a cell out). Give such a table a
-   * `minWidth` that starts at `sm:`, so nothing is pushed off-screen on a phone. The column headers are hidden there, so
-   * sortable columns are offered as a "Sort by" select and a direction button above the blocks.
-   */
   stack?: boolean;
   children: React.ReactNode;
 }) {
@@ -108,7 +98,6 @@ export function DataTable({
   if (!stack) return framed;
   const active = sorts.find((s) => s.dir !== null);
   return (
-    // The wrapper is what the stacking measures (an inline-size container), so a narrow card stacks as a phone does.
     <div className="[container-type:inline-size]">
       {sorts.length > 0 && (
         <div className="table-stack-sort mb-2 items-center gap-2">

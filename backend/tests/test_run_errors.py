@@ -15,7 +15,7 @@ from sqlalchemy.exc import OperationalError
 
 from app.adapters.persistence.database import create_db_engine, create_session_factory, run_error
 from app.adapters.persistence.orm_models import RunRow
-from app.adapters.persistence.pg_repositories import PgRunRepository
+from app.adapters.persistence.repositories.runs import PgRunRepository
 from app.adapters.providers.anthropic_adapter import AnthropicMessagesAdapter
 from app.adapters.providers.http_utils import classify_http_error, post_json, read_anthropic_event, stream_sse_text
 from app.adapters.providers.openai_adapter import OpenAiResponsesAdapter

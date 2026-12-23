@@ -123,8 +123,6 @@ class OpenAiResponsesAdapter:
             else None
         )
         usage = data.get("usage", {})
-        # OpenAI's output_tokens already includes the reasoning tokens. Report them apart, so the
-        # router's input + output + reasoning adds up to what was billed instead of counting them twice.
         reasoning_tokens = int((usage.get("output_tokens_details") or {}).get("reasoning_tokens") or 0)
         return ModelResponse(
             provider_id=self.provider_id,

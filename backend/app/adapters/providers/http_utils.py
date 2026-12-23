@@ -125,7 +125,6 @@ def _reaching(provider_name: str, timeout_seconds: float) -> Iterator[None]:
 
 
 class _PatientStream(httpx.SyncByteStream):
-    """Ends a reply that keeps the line busy without getting anywhere: httpx limits each read, never the whole reply."""
 
     def __init__(self, stream: httpx.SyncByteStream, seconds: float) -> None:
         self._stream = stream
@@ -291,8 +290,6 @@ def stream_sse_text(
                 yield piece
             if event.get("type") != "ping":
                 stream.made_progress()
-    # A stream can end three ways: finished, cut off at the token limit, or failed part-way.
-    # Only the first is an answer; the text streamed so far must not be passed on as complete.
     usage = (int(state["input_tokens"]), int(state["output_tokens"]))
     if state.get("error") or not state["finish_reason"]:
         logger.warning("%s stream failed part-way: %s", provider_name, str(state.get("error") or "no end of reply")[:LOG_EXCERPT_CHARS])
@@ -377,12 +374,6 @@ def responses_body(state: StreamState) -> dict[str, Any]:
 
 
 def anthropic_input_tokens(usage: dict[str, Any]) -> int:
-    """Every input token of an Anthropic call.
-
-    Anthropic reports `input_tokens` as the uncached part only; tokens read from or written to the prompt
-    cache are counted separately. This adapter always caches the system prompt, so leaving them out would
-    hide most of the input from the run's token budget.
-    """
     return (
         int(usage.get("input_tokens") or 0)
         + int(usage.get("cache_read_input_tokens") or 0)

@@ -50,7 +50,6 @@ class TestSpecialistToolManifest(unittest.TestCase):
 
 
 class _NoFiguresGateway:
-    """Planner plans one analysis step and a review; the analysis step answers without querying or giving figures."""
 
     provider_id = ProviderId.OPENAI
 

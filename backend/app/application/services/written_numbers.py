@@ -17,7 +17,6 @@ _MINUS_SIGNS = ("-", "−", "–")
 
 @dataclass(frozen=True, slots=True)
 class Figure:
-    """A number as it stands in a text. Where the separators leave it open, `readings` holds every value it can mean."""
 
     text: str
     readings: tuple[tuple[Decimal, int], ...]

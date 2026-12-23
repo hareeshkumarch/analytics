@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from fastapi.testclient import TestClient
 
-from app.adapters.persistence.pg_repositories import PgBudgetLedger
+from app.adapters.persistence.repositories.budgets import PgBudgetLedger
 from app.application.services.budget_service import AtomicBudgetLedger
 from app.api.main import create_app
 from app.bootstrap.container import build_container
@@ -140,7 +140,6 @@ if __name__ == "__main__":
 
 
 class TestUsageIsTotalledByTheDatabase(unittest.TestCase):
-    """The window queries must give the same numbers as the per-run-id queries they replace."""
 
     def test_window_queries_match_the_per_run_queries_and_respect_workspace_and_time(self) -> None:
         from unittest.mock import patch
@@ -182,7 +181,6 @@ class TestUsageIsTotalledByTheDatabase(unittest.TestCase):
             self.assertEqual([r["run_id"] for r in usage["runs"]], [mine[0]])
             self.assertEqual((usage["summary"]["tokens"], usage["models"][0]["model_id"], usage["tools"][0]["calls"]), (1200, "gpt-x", 3))
 
-            # Sort and filter changes inside the cache window reuse one set of queries.
             with patch.object(app.state.repo_runs, "usage_rows", side_effect=AssertionError("the cached window was not reused")):
                 again = client.get("/api/v1/workspaces/ws1/usage", params={"sort": "cost"}).json()
             self.assertEqual(again["run_count"], 2)

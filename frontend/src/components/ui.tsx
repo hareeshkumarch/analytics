@@ -12,7 +12,6 @@ export function Spinner({ className = "h-3.5 w-3.5" }: { className?: string }) {
   );
 }
 
-/** Loading placeholder: a soft highlight sweeps across instead of the whole block blinking. */
 export function Skeleton({ className }: { className: string }) {
   return (
     <div
@@ -24,11 +23,6 @@ export function Skeleton({ className }: { className: string }) {
 
 type IndicatorBox = { left: number; top: number; width: number; height: number };
 
-/**
- * A highlight that slides to the selected button of a group (`aria-pressed="true"`). It measures the button, so
- * options may differ in width and wrap onto several rows. The container must be `relative`; until the first
- * measurement the selected button keeps its own fill, and the slide only starts after it has been placed once.
- */
 export function useSlidingIndicator<T extends HTMLElement>(key: string) {
   const ref = useRef<T>(null);
   const [box, setBox] = useState<IndicatorBox | null>(null);
@@ -65,7 +59,6 @@ export function useSlidingIndicator<T extends HTMLElement>(key: string) {
   return { ref, ready: Boolean(box), indicator };
 }
 
-/** Placeholder for a list or table while it loads. */
 export function SkeletonRows({ rows = 4, rowClassName = "h-10" }: { rows?: number; rowClassName?: string }) {
   return (
     <div className="space-y-2" role="status">
@@ -105,7 +98,6 @@ export function Notice({
       role={tone === "err" ? "alert" : "status"}
       className={cx("flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-3.5 py-2.5 text-sm leading-relaxed", NOTICE_TONES[tone], className)}
     >
-      {/* At least 16rem of text before the actions share its line: on a phone they move under it instead of squeezing it. */}
       <div className="min-w-0 flex-1 basis-64">
         {title && <p className="font-medium">{title}</p>}
         {children && <div className={title ? "mt-0.5 opacity-90" : ""}>{children}</div>}
@@ -167,7 +159,6 @@ export function SearchInput({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          // A filter narrows a list as you type; Enter must never submit a form the field happens to sit in.
           if (e.key === "Enter") e.preventDefault();
           if (e.key === "Escape" && value) {
             e.preventDefault();
@@ -201,7 +192,6 @@ interface ChipOption<T extends string> {
   count?: number;
 }
 
-/** A row of mutually exclusive filter buttons. Wraps on small screens. */
 export function FilterChips<T extends string>({
   label,
   options,
@@ -215,7 +205,6 @@ export function FilterChips<T extends string>({
   value: T;
   onChange: (value: T) => void;
   className?: string;
-  /** Tighter padding and equal-width chips for narrow columns. Height and shape stay the same. */
   fill?: boolean;
 }) {
   const slide = useSlidingIndicator<HTMLDivElement>(`${value}|${options.map((o) => `${o.label}:${o.count ?? ""}`).join(",")}`);
@@ -273,10 +262,6 @@ export function EmptyState({
   );
 }
 
-/**
- * Collapsible block for information most users don't need. Every disclosure in the app looks like this one: the label,
- * then a chevron that points down and turns over when it opens.
- */
 export function Details({ summary, children, className = "" }: { summary: React.ReactNode; children: React.ReactNode; className?: string }) {
   const id = useId();
   return (
@@ -288,7 +273,6 @@ export function Details({ summary, children, className = "" }: { summary: React.
         {summary}
         <Icon name="chevron-down" className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
       </summary>
-      {/* Replays each time the section opens, since the content goes from hidden to shown. */}
       <div className="mt-2 animate-fade-in">{children}</div>
     </details>
   );
@@ -297,16 +281,10 @@ export function Details({ summary, children, className = "" }: { summary: React.
 interface SegmentOption<T extends string> {
   value: T;
   label: string;
-  /** Shown instead of the label, which then names the option for screen readers and in its tooltip. */
   icon?: IconName;
   title?: string;
 }
 
-/**
- * Two or three mutually exclusive options on a grey track (Quick/Deep, the theme, Upload/Paste): a radio group whose
- * chosen option sits on a raised tile that slides to the next choice. The arrow keys move the choice, as in any radio
- * group, and only the chosen option is a Tab stop. Options are 44px tall on touch screens, and icon options 44px wide.
- */
 export function Segmented<T extends string>({
   label,
   options,

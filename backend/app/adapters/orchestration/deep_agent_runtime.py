@@ -1,5 +1,3 @@
-"""Deep Agents task runtime backed by the application's provider and tool services."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -69,7 +67,6 @@ _NO_ANSWER = "The AI model returned an empty answer."
 
 @dataclass(frozen=True, slots=True)
 class DirectAnswer:
-    """What an analyst who answers the person directly gets in place of a planned step."""
 
     message: str
     user_reply: str | None
@@ -77,9 +74,6 @@ class DirectAnswer:
     on_reset: Callable[[], None]
     correction: str | None = None
 
-# Deep Agents adds `task` only when a step is given subagents, and steps never are: the general-purpose
-# subagent is disabled below and no step passes its own. Excluding it here as well keeps the tool off every
-# request even if that changes, as the manifest in tool_manifest.py requires.
 _TOOL_EXCLUSIONS = frozenset(
     {
         *FORBIDDEN_DEFAULT_TOOLS,
@@ -179,7 +173,6 @@ def _langchain_tool(
 
 
 class _AskUser:
-    """One question to the person per run: asking pauses the run, and the same call returns their reply when it goes on."""
 
     def __init__(self, user_reply: str | None, *, may_ask: bool = True) -> None:
         self.may_ask = may_ask and user_reply is None
@@ -245,7 +238,6 @@ def _review_verdict(result: Any) -> tuple[ReviewVerdict, str]:
 
 
 class DeepAgentTaskRunner:
-    """Run one specialist using Deep Agents while retaining gateway/tool policy."""
 
     def __init__(self, routing_service: RoutingService) -> None:
         self._routing = routing_service
@@ -486,8 +478,6 @@ class DeepAgentTaskRunner:
         )
         if context.trimmed or context.dropped:
             logger.info("Task %s context trimmed %s, dropped %s", task.task_id, context.trimmed, context.dropped)
-        # The objective is planner output shaped by data (column names, notes, earlier turns), so it travels in the
-        # user message ("Assigned Step Task") and never in the system prompt, which stays fixed text.
         prompt = f"{harness['system_prompt']}\n\nTask {task.task_id}\nDataset snapshot: {task.snapshot_id}"
         message = f"{dataset}\n\n{context.text}".strip()
         if direct is not None:
@@ -663,8 +653,6 @@ class DeepAgentTaskRunner:
             elif evidence:
                 stopped_early = "interrupted"
             if evidence and direct is None and stopped_early != "cancelled":
-                # The queries that already ran are real results. Keep them as an unfinished step
-                # instead of failing it, which would also fail every step that depends on it.
                 reason = "the time budget expired" if stopped_early == "deadline_exceeded" else f"a model call failed: {error.message}"
                 gathered = [
                     f"- {clip_statement(str(item.get('purpose') or item.get('operation') or 'Query'), CLAIM_STATEMENT_CHARS)} [{item['evidence_id']}]"

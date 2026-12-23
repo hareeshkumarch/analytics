@@ -127,7 +127,6 @@ def answer_from(
     semantics: dict[str, Any] | None = None,
     business_timezone: str = "UTC",
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """In `markdown`, {0} cites the first query and {0:revenue|2|,.2f} is its revenue column in row 2."""
     box = AnalyticsToolbox(
         engine=engine, snapshot=snapshot, semantics=semantics, budget=ToolBudget(40, 40), business_timezone=business_timezone
     )
@@ -154,7 +153,6 @@ def answer_from(
 def save_answered_run(
     app: Any, snapshot_id: str, question: str, calls: list[dict[str, Any]], markdown: str, *, workspace_id: str = "ws1", conversation_id: str = ""
 ) -> str:
-    """Store a finished run in the app's database the way an investigation does, without calling a model."""
     context = app.state.api_context
     snapshot, semantics = context.snapshot_record(snapshot_id), context.semantics_for(snapshot_id)
     now = datetime.now(timezone.utc)

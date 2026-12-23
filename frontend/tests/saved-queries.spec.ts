@@ -86,7 +86,6 @@ test("Re-run replaces a card's figures at once, without asking the AI", async ({
   await expect(card.getByText("Newer data available")).toHaveCount(0);
   await expect(page.getByText("Planning")).toHaveCount(0);
   expect(sent.map((s) => [s.path.split("/").slice(-3).join("/"), s.body])).toEqual([["pins/pin_1/refresh", { ask_again: false }]]);
-  // The older sentence stays, dated and folded away, so it can't be read as current.
   const written = card.getByText("Net sales were ₹2,400 in the pinned answer.");
   await expect(written).toBeHidden();
   await card.getByText("What the answer said on").click();

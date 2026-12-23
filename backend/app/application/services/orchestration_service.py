@@ -127,7 +127,6 @@ DEADLINE_MARGIN_SECONDS = 45
 FINAL_ROUND_MIN_TIMEOUT_SECONDS = 30
 COMPOSER_ATTEMPT_RESERVE = 1
 MIN_TOKENS_PER_STEP = 8_000
-# Earlier turns of a conversation are all read; the latest few keep their full answer.
 PRIOR_TURNS = 30
 FULL_ANSWER_TURNS = 3
 PRIOR_ANSWER_CHARS = 1500
@@ -155,9 +154,6 @@ _TASK_TITLES = {
 }
 
 
-
-
-
 _compact_older_results = compact_older_tool_results
 
 
@@ -170,7 +166,6 @@ def _is_task_id(task_id: str) -> bool:
 
 
 def context_turns_for(orchestration_state: dict[str, Any]) -> list[dict[str, str]]:
-    """Earlier turns saved with a run that has no conversation of its own to read them from (a pin's re-run)."""
     saved = orchestration_state.get("context_turns")
     if not isinstance(saved, list):
         return []
@@ -200,8 +195,6 @@ def _evidence_verdict(
         if claim.claim_id in flagged or claim.claim_id in remediation_claims or claim.evidence_ids:
             continue
         step = claim.claim_id.removeprefix("clm_")
-        # A step that honestly reports no figures (a greeting, "the data has no such column") has nothing to
-        # re-derive. Read its full text, since the claim statement is clipped.
         if not stated_figures((findings or {}).get(step) or claim.statement):
             continue
         flagged.add(claim.claim_id)
@@ -444,7 +437,6 @@ def _reply_without_analysis(planner_text: str) -> str:
     return _clean_text(reply) if isinstance(reply, str) and not draft.get("tasks") else ""
 
 
-
 def _analyst_message(
     *,
     dataset: str,
@@ -562,8 +554,6 @@ class InvestigationOrchestrator:
             tool_calls=remaining_tools,
         )
         messages: list[dict[str, Any]] = [
-            # The objective is planner output shaped by data (column names, notes, earlier turns), so it travels in the
-            # user message ("Assigned Step Task") and never in the system prompt, which stays fixed text.
             {"role": "system", "content": f"{harness['system_prompt']}\n\nTask {task.task_id}\nDataset snapshot: {task.snapshot_id}"},
             {"role": "user", "content": f"{dataset}\n\n{context.text}".strip()},
         ]
@@ -687,13 +677,10 @@ class InvestigationOrchestrator:
                 if stopped_early == "cancelled":
                     break
             known_ids = {e["evidence_id"] for e in evidence if e.get("evidence_id")}
-            # Any id already cited by an earlier step of this run is real (those texts were filtered too),
-            # so a reviewer step may cite them even when they are not among its direct inputs.
             for finding in prior_findings.values():
                 known_ids.update(evidence_ids_in(finding))
             text, _dropped_citations = _strip_unknown_citations(text, known_ids)
             if stopped_early:
-                # The raw reason stays in the step payload (technical details); the answer gets plain words.
                 reason = (
                     "the run was cancelled"
                     if stopped_early == "cancelled"
@@ -1141,7 +1128,6 @@ class InvestigationOrchestrator:
                 except Exception:  # noqa: BLE001
                     if _cancelled():
                         raise
-                    # A provider error on the first call should not sink the run: the standard plan still answers it.
                     logger.warning("Planner call failed for run %s; using the standard plan", run_id, exc_info=True)
                     planner_failed = True
                     planner_text, planner_provider, planner_model = "", "none", "standard_plan"
@@ -1499,8 +1485,6 @@ class InvestigationOrchestrator:
                     for task in (supervisor.state.plan.tasks if supervisor.state.plan else ())
                 )
                 if review_skipped:
-                    # The review was cancelled by a failed step it depended on. That is "not reviewed",
-                    # never "approved": say so, and let the bounded remediation path try again.
                     verdict = ReviewVerdict(
                         approved=False,
                         gaps=("The evidence review did not run because a step it depends on failed.", *evidence_verdict.gaps),

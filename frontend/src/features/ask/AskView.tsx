@@ -96,7 +96,6 @@ const HistoryItem = React.memo(function HistoryItem({
     >
       {followUp && <span className="sr-only">Follow-up: </span>}
       <span className={cx("line-clamp-2 text-sm leading-snug", active && "font-medium")}>{question}</span>
-      {/* A dot only where a row needs a look (partly verified, failed, still running); a verified answer goes quiet. */}
       <span className="mt-0.5 flex items-center gap-1.5 text-xs text-secondary">
         {dot && <span aria-hidden="true" className={cx("h-1.5 w-1.5 rounded-full", dot)} />}
         {label} · {mode === "deep" ? "Deep" : "Quick"} · {relativeTime(createdAt)}
@@ -105,7 +104,6 @@ const HistoryItem = React.memo(function HistoryItem({
   );
 });
 
-/** A link can't be trusted to keep a question short; the composer enforces the server's own limit when it is sent. */
 const MAX_QUESTION_CHARS_FROM_URL = 2000;
 
 function AskUrlSync({
@@ -126,7 +124,6 @@ function AskUrlSync({
   const aboutCard = searchParams.get("about_card");
   const aboutTitle = searchParams.get("about_title");
 
-  // "Ask about this card" on a dashboard arrives as ?about_card=: the next question is asked about that card.
   useEffect(() => {
     if (!aboutCard) return;
     onAboutCardParam(aboutCard, (aboutTitle || "A dashboard card").slice(0, MAX_QUESTION_CHARS_FROM_URL));
@@ -138,8 +135,6 @@ function AskUrlSync({
   const prevRun = useRef<string | null | undefined>(undefined);
   const prevDataset = useRef<string | null>(null);
 
-  // A question typed on the landing page arrives as ?q=. It fills the question box once (it is never sent on its
-  // own) and is then taken out of the address, so reloading the page doesn't put it back over later edits.
   useEffect(() => {
     if (!question) return;
     onQuestionParam(question.slice(0, MAX_QUESTION_CHARS_FROM_URL));
@@ -182,7 +177,6 @@ export function AskView() {
   const runsQuery = useQuery({
     queryKey: ["runs", workspaceId],
     queryFn: () => apiFetch<RunPage>(workspacePath(workspaceId, "/runs")),
-    // Poll only while a recent run is unfinished; an old "running" record is stale and must not poll forever.
     refetchInterval: (q) => {
       const now = Date.now();
       const ages = (q.state.data?.runs ?? [])
@@ -272,7 +266,6 @@ export function AskView() {
   const [olderError, setOlderError] = useState<string | null>(null);
   const [followUpDraft, setFollowUpDraft] = useState("");
   const [about, setAbout] = useState<{ request: AnswerResultOnScreen | DashboardCardOnScreen; title: string } | null>(null);
-  // Messages sent too late for the answer being written: asked as the next question once it has finished.
   const queuedFollowUps = useRef(new Map<string, string[]>());
   const [liveMessage, setLiveMessage] = useState("");
   const olderCursor = olderRuns.next === undefined ? runsQuery.data?.next_before ?? null : olderRuns.next;
@@ -293,7 +286,6 @@ export function AskView() {
     }
   }
 
-  // Merge saved runs: add unknown ones, and refresh status/answer of runs that aren't streaming here.
   useEffect(() => {
     const saved = runsQuery.data ? [...runsQuery.data.runs, ...olderRuns.runs, ...(linkedRun ? [linkedRun] : [])] : undefined;
     if (!saved) return;
@@ -362,7 +354,6 @@ export function AskView() {
     setPinnedRunIds(new Set((pinsQuery.data?.pins ?? []).filter((pin) => !pin.part).map((pin) => pin.run_id)));
   }, [pinsQuery.data]);
 
-  // Resolve ?run= once its session exists.
   useEffect(() => {
     if (!pendingRunParam) return;
     const match = sessions.find((s) => s.runId === pendingRunParam);
@@ -372,7 +363,6 @@ export function AskView() {
     }
   }, [pendingRunParam, sessions]);
 
-  // A linked run older than the loaded pages is fetched on its own; one that no longer exists gets a notice.
   const pendingRunKnown = pendingRunParam !== null && sessions.some((s) => s.runId === pendingRunParam);
   useEffect(() => {
     if (!pendingRunParam || pendingRunKnown || !runsQuery.isSuccess) return;
@@ -433,11 +423,9 @@ export function AskView() {
     [flush]
   );
 
-  /** Subscribe a session to its run's events after `afterSeq`. One code path for live, resumed and replayed runs. */
   const attach = useCallback(
     (sessionId: string, runId: string, afterSeq: number) => {
       closeStream(sessionId);
-      // Absolute URL: a path starting with "/" would resolve against the origin and drop the /api/v1 prefix.
       const url = `${API_BASE}${workspacePath(workspaceId, `/runs/${encodeURIComponent(runId)}/events`)}`;
       patch(sessionId, (s) => ({
         streaming: true,
@@ -498,8 +486,6 @@ export function AskView() {
   const latestTurn = activeThread.length ? activeThread[activeThread.length - 1] : active;
   const hasDock = Boolean(latestTurn);
 
-  // While the question box is docked at the bottom, the page keeps its height as scroll padding, so a control
-  // reached with Tab (or a turn scrolled to) stops above the box instead of underneath it.
   useEffect(() => {
     const dock = dockRef.current;
     if (!hasDock || !dock) return;
@@ -528,7 +514,6 @@ export function AskView() {
     watched.current = { id: activeKey, status: activeStatus };
     if (previous.id !== activeKey) {
       setLiveMessage("");
-      // Only a later turn is scrolled to; the first one is already at the top, under the History row.
       if (activeKey && activeThread.findIndex((t) => t.id === activeKey) > 0) {
         turnRefs.current.get(activeKey)?.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
       }
@@ -542,7 +527,6 @@ export function AskView() {
     }
   }, [activeKey, activeStatus, activeOutcome, activeThread]);
 
-  // Opening a conversation loads traces and single-run details (such as limitations) for its turns.
   useEffect(() => {
     for (const s of activeThread) {
       if (!s.runId) continue;
@@ -566,7 +550,6 @@ export function AskView() {
     }
   }, [activeThread, workspaceId, attach, patch]);
 
-  // Readiness: a provider key and an approved dataset are both required before asking.
   const anyProvider = providers.data ? providers.data.providers.some((p) => p.configured) : null;
   const hasApproved = snapshotsQuery.data ? approvedSnapshots.length > 0 : null;
   const blockers: { key: string; title: string; body: string; href: string; cta: string; sample?: boolean }[] = [];
@@ -592,7 +575,6 @@ export function AskView() {
     });
   }
   const canAsk = blockers.length === 0 && Boolean(snapshot);
-  // The start screen is laid out around the setup steps and sample questions, so it waits until both answers are in.
   const startKnown =
     (!providers.isPending || providers.failureCount > 0) && (!snapshotsQuery.isPending || snapshotsQuery.failureCount > 0);
   const showStart = !active && startKnown;
@@ -704,7 +686,6 @@ export function AskView() {
       setUrlParam("run", res.run_id);
       if (target.about) setAbout(null);
     } catch (err) {
-      // Put the question back and stay on the active run for failed follow-ups so nothing typed is lost.
       setSessions((prev) => prev.filter((s) => s.id !== id));
       setActiveId(target.followUpOf ? previousActiveId : null);
       restore(question);
@@ -742,7 +723,6 @@ export function AskView() {
     await startRun(question, { snapshotId: targetSnapshotId, followUpOf: anchor.runId, about }, setFollowUpDraft);
   }
 
-  /** Sends a message into the answer being written, or holds it as the next question once the answer has moved on. */
   async function addToAnswer(anchor: Session, text: string) {
     if (!anchor.runId) return;
     setSubmitError(null);
@@ -910,7 +890,6 @@ export function AskView() {
     [sessions]
   );
   const hq = historyQuery.trim().toLowerCase();
-  // The chip counts follow the search, so they always add up to what the list can show.
   const searched = hq ? sortedSessions.filter((s) => s.question.toLowerCase().includes(hq)) : sortedSessions;
   const historyCounts = {
     all: searched.length,
@@ -986,14 +965,12 @@ export function AskView() {
   );
 
   const showHistoryControls = sortedSessions.length > 0 || Boolean(hq) || historyFilter !== "all";
-  // Below 1280px the history is a drop-down panel: Escape or a click elsewhere closes it, like a menu.
   useEffect(() => {
     if (!historyOpen) return;
     const onPointer = (e: PointerEvent) => {
       if (!historyAsideRef.current?.contains(e.target as Node)) setHistoryOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      // The search box uses Escape to clear its text first; only an unhandled Escape closes the panel.
       if (e.key !== "Escape" || e.defaultPrevented) return;
       setHistoryOpen(false);
       historyButtonRef.current?.focus();
@@ -1020,7 +997,6 @@ export function AskView() {
             options={[
               { value: "all", label: "All", count: historyCounts.all },
               { value: "done", label: "Done", count: historyCounts.done },
-              // "Running 0" is noise: the chip shows only while something is running, or while it is the filter.
               ...(historyCounts.running > 0 || historyFilter === "running" ? [{ value: "running" as const, label: "Running", count: historyCounts.running }] : []),
               { value: "failed", label: "Failed", count: historyCounts.failed },
             ]}
@@ -1040,7 +1016,6 @@ export function AskView() {
       ) : visibleHistory.length === 0 ? (
         <p className="px-1 py-2 text-xs text-secondary">No questions match.</p>
       ) : (
-        // In the panel below 1280px the list stops at half the window; in the rail it fills the height left and scrolls.
         <ul className="max-h-[50vh] space-y-0.5 overflow-y-auto xl:max-h-none xl:min-h-0 xl:flex-1">
           {threads.map((thread) => (
             <li key={thread[0].id}>
@@ -1080,10 +1055,6 @@ export function AskView() {
   }
 
   return (
-    // History is a full-height second rail from 1280px (DOM order keeps the question first; the skip button below reaches
-    // history directly). Below that the conversation gets the full width and history folds behind a button, so
-    // the reading column doesn't shrink to ~450px on 1024-1280px laptops.
-    // Both stay even while history is empty or loading, so the page never jumps when the list arrives.
     <div className="relative grid grid-cols-1 items-start gap-6 xl:grid-cols-[248px_minmax(0,1fr)] xl:gap-10">
       <Suspense fallback={null}>
         <AskUrlSync onRunParam={handleUrlRun} onDatasetParam={handleUrlDataset} onQuestionParam={setDraftQuestion} onAboutCardParam={handleAboutCard} />
@@ -1093,8 +1064,6 @@ export function AskView() {
       </p>
       {active && <h1 className="sr-only">Ask Stitch</h1>}
       {(active || showHistoryControls) && (
-        // History is drawn first but comes after the whole conversation in the tab order; this lets keyboard users
-        // get there in one step. Out of flow (sr-only, then absolute while focused) so it never shifts the layout.
         <button
           type="button"
           onClick={jumpToHistory}
@@ -1109,10 +1078,6 @@ export function AskView() {
       <div
         className={cx(
           "mx-auto w-full min-w-0 max-w-[760px]",
-          // Before the first question the start screen fills the viewport left after the shell's chrome: centred
-          // from tablet up, and on phones the question box sits at the bottom within thumb reach.
-          // In a thread the column is at least as tall as the window too, so a short thread's question box sits at the
-          // bottom (mt-auto below) instead of floating under the answer.
           active
             ? "flex min-h-[calc(100dvh-9.5rem)] flex-col sm:min-h-[calc(100dvh-8rem)] md:min-h-[calc(100dvh-4rem)]"
             : "flex min-h-[calc(100dvh-14rem)] flex-col gap-4 sm:min-h-[calc(100dvh-13rem)] sm:justify-center sm:pb-[6vh] md:min-h-[calc(100dvh-8rem)] xl:min-h-[calc(100dvh-4rem)]"
@@ -1180,7 +1145,6 @@ export function AskView() {
             </ul>
           </section>
         )}
-        {/* In a conversation the same message appears just above the pinned question box, where the user is typing. */}
         {submitError && showStart && (
           <Notice tone="err" title={submitError.message}>
             {submitError.hint}
@@ -1190,7 +1154,6 @@ export function AskView() {
 
         {active && (
           <div className="flex flex-1 flex-col gap-6">
-            {/* One quiet line of context; "New question" lives at the top of the history column. */}
             <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-border pb-3 text-xs text-secondary">
               {activeDataset ? (
                 <DatasetSource snapshot={activeDataset} className="font-medium text-ink" />
@@ -1249,8 +1212,6 @@ export function AskView() {
             </div>
 
             {latestTurn && (
-              // Pinned to the bottom of the viewport (above the phone tab bar) so the next question is always in
-              // reach; the canvas-coloured fade lets the thread scroll underneath it.
               <div
                 ref={dockRef}
                 className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-2 mt-auto bg-gradient-to-t from-canvas from-80% to-canvas/0 px-2 pb-3 pt-5 sm:bottom-0 sm:pb-5">
@@ -1268,8 +1229,6 @@ export function AskView() {
                     maxLength={inputLimits?.max_clarification_chars}
                   />
                 ) : latestTurn.runId ? (
-                  // While the answer is still being written the box waits; after a failure it asks the question another
-                  // way. Either way it stays in this conversation instead of starting a new one.
                   <AskComposer
                     variant="followup"
                     textareaRef={followUpRef}
@@ -1308,8 +1267,6 @@ export function AskView() {
         )}
       </div>
 
-      {/* From 1280px history is a column beside the conversation. Below that it is a panel that drops from the
-          History button, sized like a menu, instead of spreading across the page and pushing everything down. */}
       <aside
         ref={historyAsideRef}
         className="relative order-first space-y-3 xl:sticky xl:top-0 xl:-my-[var(--shell-y)] xl:-ml-[var(--shell-x)] xl:flex xl:h-[100dvh] xl:flex-col xl:border-r xl:border-border xl:bg-sidebar/40 xl:px-5 xl:py-[var(--shell-y)] dark:xl:bg-transparent"

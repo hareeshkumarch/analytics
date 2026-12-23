@@ -145,11 +145,8 @@ class ClarificationRequired(Exception):
 class ProviderError(DomainError):
     code = "provider_error"
     http_status = 502
-    # Seconds the provider asked us to wait before trying again, when it said.
     retry_after: float | None = None
-    # (input, output) tokens the provider reported for a reply it then cut off. The call failed, but it was billed.
     billed_tokens: tuple[int, int] | None = None
-    # The key or the account was turned away, so the provider's other models would be too.
     whole_account: bool = False
 
 
@@ -160,7 +157,6 @@ class CircuitOpenError(ProviderError):
 
 
 class ProviderBusyError(ProviderError):
-    """Every eligible model's provider was already at its concurrency limit, so no call was made."""
 
     code = "provider_busy"
     retryable = True

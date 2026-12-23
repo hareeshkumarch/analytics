@@ -451,7 +451,6 @@ def _on_calendar(query: CardQuery, today: date) -> QueryIR:
 
 
 def fix_dates(spec: CardSpec, today: date) -> CardSpec:
-    """The same card with its dates held where they stand today."""
     queries: list[CardQuery] = []
     dated: set[str] = set()
     for query in spec["queries"]:
@@ -469,7 +468,6 @@ def fix_dates(spec: CardSpec, today: date) -> CardSpec:
 
 
 def card_markdown(result: dict[str, Any]) -> str:
-    """The card's figures as they stand, as an answer that cites the queries behind them."""
 
     def line(figure: dict[str, Any], span: str = "") -> str:
         name = ", ".join(part for part in (figure["label"], figure["detail"], span) if part)

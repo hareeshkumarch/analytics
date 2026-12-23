@@ -14,7 +14,9 @@ from unittest.mock import patch
 from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.orm import sessionmaker
 
-from app.adapters.persistence.pg_repositories import PgDashboardRepository, PgPinRepository, PgRunRepository
+from app.adapters.persistence.repositories.dashboards import PgDashboardRepository
+from app.adapters.persistence.repositories.pins import PgPinRepository
+from app.adapters.persistence.repositories.runs import PgRunRepository
 
 from app.api import support
 from app.api.dashboard_changes import DashboardChanges, PgChangeListener

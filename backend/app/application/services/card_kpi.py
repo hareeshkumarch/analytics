@@ -92,7 +92,6 @@ class Measure:
 
 @dataclass(frozen=True, slots=True)
 class Reach:
-    """The days a table's rows cover. `first` is None when they go back further than was read; `whole` when `last` is over."""
 
     first: date | None
     last: date
@@ -103,7 +102,6 @@ class Reach:
 
 
 def data_has_ended(active: Sequence[bool], silent_days: int) -> bool:
-    """Quiet days mean missing data only when that many in a row are unlikely at the table's usual rate."""
     quiet = 1 - sum(active) / (len(active) + 1)
     return silent_days > 0 and quiet**silent_days < UNLIKELY
 
@@ -145,7 +143,6 @@ def _group_filters(labels: Mapping[str, Any], kinds: Mapping[str, ColumnKind]) -
 def read_measure(
     ir: QueryIR, column: str, labels: Mapping[str, Any], kinds: Mapping[str, ColumnKind], periods: Mapping[str, RelativePeriod]
 ) -> Measure | None:
-    """What a figure of a query's result measures, or None when it isn't one metric over one period."""
     group = _group_filters(labels, kinds)
     ranges, understood = query_date_ranges(ir, kinds)
     if group is None or not understood:
@@ -194,13 +191,11 @@ def current_period(measure: Measure, reach: Reach) -> CurrentPeriod | None:
 
 
 def fair_span(current: CurrentPeriod, asked: Span) -> Span:
-    """The dates an answer compared with, cut short where they would set a whole period against an unfinished one."""
     alike = (current.period_before(), current.year_before())
     return next((span for span in alike if span[0] == asked[0] and span[1] < asked[1]), asked)
 
 
 def plan_trend(current: CurrentPeriod) -> TrendPlan:
-    """Twelve periods or more, so that the line reaches back over the period before."""
     unit = current.step[0]
     for grain in GRAINS[GRAINS.index("month" if unit == "year" else unit) :]:
         first, periods = unit_start(current.start, grain), [unit_start(current.end, grain)]
@@ -338,7 +333,6 @@ class HeadlineKpi:
         }
 
     def tells(self, figure: CardFigure) -> bool:
-        """Whether the comparison already shows this figure, or a fairer form of it."""
         ref: CellRef = {"source": figure["source"], "column": figure["column"], "row": figure["row"]}
         derived = self.run.derived.get(ref["source"])
         pair = derived["inputs"] if derived and derived["operation"] in CHANGES else self._cells_of_a_growth(ref)
@@ -440,7 +434,6 @@ class HeadlineKpi:
         return {"previous_period": current.period_before(), "previous_year": current.year_before()}.get(mode)
 
     def _try(self, key: str, ir: QueryIR, max_rows: int = 1) -> "Source | None":
-        """An extra query. The card stands without it, so a failure only leaves out what it was for."""
         try:
             return self.run.query(key, ir, ir, max_rows=max_rows)
         except Exception:  # noqa: BLE001
@@ -448,7 +441,6 @@ class HeadlineKpi:
             return None
 
     def _reach(self, measure: Measure) -> Reach | None:
-        """How far the data goes. Rows dated after today count when the card asked for those days."""
         limit = min(self.run.today, self.run.imported_on() or self.run.today)
         rows, table = AggregateMetricSpec("rows", AggregateFunction.COUNT, ROW_COUNT_FIELD), measure.table_id
         until = (FilterPredicate(measure.date_field, FilterOperator.LT, (limit + timedelta(days=1)).isoformat()),)

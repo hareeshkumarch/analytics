@@ -1,5 +1,3 @@
-"""Checks an answer against its results: a second model names the cell each number is about, and code compares the two."""
-
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -323,7 +321,6 @@ class AnswerCheck:
         return "\n\n".join(parts)
 
     def read(self, report: dict[str, Any], draft: Draft, *, final: bool = False) -> CheckedAnswer:
-        """Entries that look mistaken are sent back once; the `final` report stands as it is."""
         try:
             return self._read(report, draft, final)
         except (AttributeError, KeyError, TypeError) as exc:

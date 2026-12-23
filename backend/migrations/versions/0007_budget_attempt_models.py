@@ -1,9 +1,3 @@
-"""Record which provider, model and role each budget attempt used, and its latency.
-
-Usage can then be broken down by model and provider. Older rows keep NULLs and
-are reported as "unknown".
-"""
-
 from alembic import op
 import sqlalchemy as sa
 

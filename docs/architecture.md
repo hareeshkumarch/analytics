@@ -11,4 +11,4 @@
 - **Composition root (`backend/app/bootstrap/container.py`)**: Wires the YAML configs (`providers.yaml`, `models.yaml`, `routing.yaml`) and the concrete adapters.
 - **Frontend (`frontend/`)**: Next.js App Router. Thin route files render feature views from `src/features/`; shared UI primitives live in `src/components/ui.tsx`; the API client, SSE stream, connector catalog and workspace hooks live in `src/lib/`. See `docs/design.md`.
 
-Runs execute inside the API process (see `docs/orchestration.md` and `known-issues/06`). Current open work is tracked in `known-issues/11` and `known-issues/12`.
+Runs execute in the API process (`RUN_EXECUTION_MODE=inline`) or in a Celery worker fed through Postgres's outbox (`celery`, the Compose default); see `docs/orchestration.md`. Persistence adapters live one aggregate per module in `backend/app/adapters/persistence/repositories/`.

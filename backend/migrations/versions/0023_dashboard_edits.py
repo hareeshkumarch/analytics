@@ -1,5 +1,3 @@
-"""Every change to a dashboard as a JSON Patch and its inverse, so it can be undone and redone."""
-
 from alembic import op
 import sqlalchemy as sa
 

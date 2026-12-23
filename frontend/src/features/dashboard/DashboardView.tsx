@@ -38,7 +38,6 @@ import { breakpointFor, itemsOf, layoutOf, readingOrder, type Item } from "@/fea
 
 const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
-/** What a batch re-run did: cards with saved queries are done already, the others are being asked again. */
 function batchSummary(refreshed: PinRefreshOut[]): string {
   const asked = refreshed.filter((r) => r.refresh_run_id).length;
   const updated = refreshed.length - asked;
@@ -46,7 +45,6 @@ function batchSummary(refreshed: PinRefreshOut[]): string {
   return `Updated ${plural(updated, "pinned answer")} with the newest data.${asked > 0 ? ` Asking the AI again about ${asked} more.` : ""}`;
 }
 
-/** What the page looks like before anything is pinned: what a pinned answer does, and a faint preview of one. */
 function DashboardEmpty({ named }: { named: string | null }) {
   return (
     <div className={cx(cardCls, "grid gap-8 p-6 sm:p-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-center")}>
@@ -125,7 +123,6 @@ export function DashboardView({ dashboardId = DEFAULT_DASHBOARD }: { dashboardId
   const [stepping, setStepping] = useState(false);
   const pinsQuery = useDashboardPins(dashboardId, savedTabs.length > 1 && !draft ? savedTab.tab_id : null, {
     enabled: !dashboardQuery.isPending,
-    // Changes are pushed while the stream is open; without it, poll only while a card is being worked out.
     refetchInterval: (data) => (!live && (data?.pins ?? []).some((pin) => pin.card_building || isUpdating(pin)) ? 5000 : false),
   });
 
@@ -202,10 +199,8 @@ export function DashboardView({ dashboardId = DEFAULT_DASHBOARD }: { dashboardId
             ? a.created_at.localeCompare(b.created_at)
             : b.created_at.localeCompare(a.created_at)
     );
-  /** A pin is stale when its dataset has a newer approved version and no re-run is already in flight. */
   const isStale = (pin: PinOut): boolean => pin.newer_version != null && !isUpdating(pin);
   const stalePins = pins.filter(isStale);
-  // Answers that need attention lead, unless someone has decided where each card goes; the chosen sort still applies within each group.
   if (!asArranged) visible.sort((a, b) => Number(isStale(b)) - Number(isStale(a)));
 
   async function rerunStale() {
@@ -370,7 +365,6 @@ export function DashboardView({ dashboardId = DEFAULT_DASHBOARD }: { dashboardId
               />
             )}
             {pins.length > 0 && (
-              // Phones reach Ask from the tab bar, so the button would only push the pins further down.
               <Link href="/ask" className={cx(stalePins.length > 1 ? btn.secondary : btn.primary, "max-sm:hidden")}>
                 Ask a question
               </Link>
@@ -379,12 +373,10 @@ export function DashboardView({ dashboardId = DEFAULT_DASHBOARD }: { dashboardId
         ),
       )}
 
-      {/* A handful of pins fit on one screen, so search and filters appear only once there are more than that. */}
       {!draft && (pins.length > FILTER_FROM || filtersActive || sort !== defaultSort) && (
         <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
           <div className="flex gap-2 lg:contents">
             <SearchInput dense className="flex-1 lg:w-[240px] lg:flex-none" label="Search pinned answers" placeholder="Search pinned answers" value={query} onChange={setQuery} />
-            {/* Below desktop width the filters fold behind one button so the pins start near the top. */}
             <button
               type="button"
               className={cx(btn.secondary, "lg:hidden")}

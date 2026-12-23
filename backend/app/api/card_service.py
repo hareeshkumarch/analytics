@@ -30,14 +30,12 @@ class ShownAnswer:
 
 
 def shown_answer(pin: dict[str, Any], pinned: dict[str, Any] | None, latest: dict[str, Any] | None) -> ShownAnswer:
-    """The newest finished answer is what a card shows; until one finishes, the pinned answer stays."""
     if latest is None or latest["status"] != RunStatus.COMPLETED.value:
         return ShownAnswer(pinned, pin["part"])
     return ShownAnswer(latest, _part_in(latest, pinned, pin["part"]) if pin["part"] else "")
 
 
 def _part_in(newer: dict[str, Any], pinned: dict[str, Any] | None, part: str) -> str:
-    """The chart of a newer answer that takes the pinned one's place. Empty when all of that answer has to be shown."""
     before, now = (((run or {}).get("answer") or {}).get("charts") or [] for run in (pinned, newer))
     wanted = next((chart for chart in before if chart["evidence_id"] == part), None)
     if wanted is None or not now:
@@ -55,7 +53,6 @@ class CardService:
         self._state = ctx.app.state
 
     def cards_for(self, workspace_id: str, shown: Mapping[str, ShownAnswer]) -> dict[str, dict[str, Any]]:
-        """The card of each pin, rebuilt first where the pin shows a newer answer."""
         cards, unbuilt = self.cached(workspace_id, shown)
         for pin_id in unbuilt:
             built = self.build(workspace_id, pin_id, shown[pin_id])
@@ -118,7 +115,6 @@ class CardService:
     def _baseline(
         self, spec: CardSpec, run: dict[str, Any], evidence: list[dict[str, Any]], snapshot: dict[str, Any], part: str
     ) -> CardRun | None:
-        """The card's queries on the answer's own data, or None when they don't lead to what the answer showed."""
         zone = self._zone(run["workspace_id"])
         try:
             baseline = self._execute(spec, snapshot, zone, business_date(as_moment(run["created_at"]), zone))
@@ -129,7 +125,6 @@ class CardService:
         return baseline if repeats else None
 
     def rerun(self, card: dict[str, Any], trigger: str) -> dict[str, Any]:
-        """Run the card's saved queries on the newest data and keep the result. No model is involved."""
         spec = self._saved_queries(card)
         try:
             snapshot = self._newest_data(card)

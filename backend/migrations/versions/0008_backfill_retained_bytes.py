@@ -1,9 +1,3 @@
-"""Fill workspaces.retained_raw_bytes from the snapshots that exist.
-
-The storage total used to live in API memory and was lost on restart; it is now
-kept in this column, so start it from the stored snapshot sizes.
-"""
-
 from alembic import op
 import sqlalchemy as sa
 

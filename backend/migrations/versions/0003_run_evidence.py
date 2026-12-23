@@ -1,5 +1,3 @@
-"""Persist run evidence for recovery and cross-process access."""
-
 from alembic import op
 import sqlalchemy as sa
 

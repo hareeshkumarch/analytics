@@ -95,7 +95,6 @@ def _plain_digits(token: Token) -> str:
 
 
 def written_style(text: str, token: Token) -> tuple[str, str]:
-    """A number as written, with its currency, sign and percent sign, and the word after it that may scale it."""
     start = _prefix_start(text, token.start)
     if start == token.start:
         start = _code_start(text, start, token)
@@ -166,7 +165,6 @@ def figure_factor(figure: StatedFigure, value: Decimal) -> int | None:
 
 
 def stated_figures(markdown: str) -> list[str]:
-    """The figures a text states. Dates, four-digit years, list numbers and evidence ids don't count."""
     return list(dict.fromkeys(figure.text for figure in _figures(without_citations(markdown, " "))))
 
 
@@ -192,7 +190,6 @@ def _lead(answer: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def answer_headline(answer: dict[str, Any]) -> StatedFigure | None:
-    """The figure the answer leads with, as the check tied it to a cell, or else the first bold figure in its text."""
     lead = _lead(answer)
     if lead is not None:
         written = stated_figure(str(lead.get("text") or ""))
@@ -202,7 +199,6 @@ def answer_headline(answer: dict[str, Any]) -> StatedFigure | None:
 
 
 def headline_value(answer: dict[str, Any]) -> Decimal | None:
-    """The figure an answer leads with: the first bold figure the check tied to a cell, else an unscaled bold figure."""
     lead = _lead(answer)
     if lead is None:
         found = headline_figure(str(answer.get("summary_markdown") or ""))

@@ -1,5 +1,3 @@
-"""Notes a user confirms about a data source (definitions, corrections), remembered across its versions."""
-
 from alembic import op
 import sqlalchemy as sa
 

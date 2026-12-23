@@ -30,7 +30,6 @@ def unit_start(day: date, unit: str) -> date:
 
 
 def shift_range(start: date, end: date, unit: str, count: int, *, finished: bool) -> tuple[date, date]:
-    """The same range `count` units earlier. Whole months stay whole; an unfinished one keeps its number of days."""
     following = end + timedelta(days=1)
     if finished and unit in MONTHS_IN and following.day == 1:
         moved = shift_units(following, unit, -count) - timedelta(days=1)
@@ -46,7 +45,6 @@ def year_earlier(start: date, end: date, unit: str, *, finished: bool) -> tuple[
 
 
 def range_step(start: date, end: date) -> tuple[str, int]:
-    """How far apart such ranges follow each other: 3 months for 1 Jan – 31 Mar and for 1 Jan – 15 Mar, 10 days for 5–14 May."""
     days = (end - start).days + 1
     if start.day == 1 and days > 1:
         return "month", (end.year - start.year) * 12 + end.month - start.month + 1

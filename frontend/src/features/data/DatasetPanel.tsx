@@ -21,7 +21,6 @@ import { PreviewTab } from "@/features/data/PreviewTab";
 import { ProfileTab } from "@/features/data/ProfileTab";
 import { VersionsTab } from "@/features/data/VersionsTab";
 
-// In the words of someone who wants to see their data and what Ask can count, not how the import works.
 const TABS = [
   { id: "preview", label: "Your data" },
   { id: "definitions", label: "What Ask can count" },
@@ -32,13 +31,11 @@ const TABS = [
 
 export type DatasetTab = (typeof TABS)[number]["id"];
 
-/** Reads a tab from a link, including the older "versions" and "diagnostics" tabs that now live under Details. */
 export function datasetTabFromParam(value: string | null): DatasetTab | null {
   if (value === "versions" || value === "diagnostics") return "details";
   return TABS.some((t) => t.id === value) ? (value as DatasetTab) : null;
 }
 
-/** An approved dataset opens on its data; one still waiting for approval opens where it gets approved. */
 export function defaultDatasetTab(approved: boolean): DatasetTab {
   return approved ? "preview" : "definitions";
 }
@@ -56,11 +53,9 @@ export function DatasetPanel({
 }: {
   snapshot: SnapshotSummary;
   snapshots: SnapshotSummary[];
-  /** null: the dataset's default tab (see defaultDatasetTab). */
   tab: DatasetTab | null;
   onTabChange: (tab: DatasetTab) => void;
   onOpenVersion: (snapshotId: string) => void;
-  /** Bring the dataset into view, and with "focus" move focus to its heading too. */
   reveal: "focus" | "scroll" | null;
   onRevealed: () => void;
   onDeleted: () => void;
@@ -171,7 +166,6 @@ export function DatasetPanel({
 
   return (
     <div className="min-w-0 space-y-4 p-4 sm:p-6">
-      {/* From 640px a long name wraps beside the actions instead of pushing them onto a line of their own. */}
       <div className="flex items-start justify-between gap-3 max-sm:flex-wrap">
         <div className="flex min-w-0 grow basis-60 items-start gap-3">
           <ConnectorLogo id={logoIdForFamily(snapshot.source_family) ?? "uploaded_file"} size="md" />
@@ -183,15 +177,11 @@ export function DatasetPanel({
           </div>
         </div>
         <div ref={actionsWrapRef} className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-          {/* The point of an approved dataset is asking about it, so this is the panel's one solid button. Other states
-              are named once, in the list and in the notice below, not again here. */}
           {approved && !snapshot.unavailable_tables?.length && (
             <Link href={`/ask?dataset=${encodeURIComponent(snapshot.snapshot_id)}`} className={btn.primary}>
               Ask about this data
             </Link>
           )}
-          {/* A dataset waiting for approval shows its next step here, so the delete icon never stands alone; on the
-              definitions tab the list's own Approve button is that step. */}
           {!approved && !snapshot.unavailable_tables?.length && tab !== "definitions" && (
             <button
               type="button"
@@ -213,7 +203,6 @@ export function DatasetPanel({
               Import new version
             </button>
           )}
-          {/* Deleting is the only other action, so it gets its own labelled icon instead of a one-item menu. */}
           <button
             type="button"
             data-delete-dataset=""
@@ -277,7 +266,6 @@ export function DatasetPanel({
         </Notice>
       )}
 
-      {/* On the definitions tab the list and its Approve button say this already. */}
       {!approved && tab !== "definitions" && (
         <Notice tone="info" title="Check what Ask can count, then approve it">
           Ask answers only from data you&apos;ve approved.

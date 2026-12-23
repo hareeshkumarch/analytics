@@ -2881,7 +2881,6 @@
       },
       "NewMetricDefinition": {
         "additionalProperties": false,
-        "description": "A metric the user defines: an aggregate of one column (or '*' to count rows) with optional AND filters.",
         "properties": {
           "currency": {
             "anyOf": [

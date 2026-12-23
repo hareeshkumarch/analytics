@@ -1,11 +1,3 @@
-"""Why a figure changed between two periods: a Kitagawa decomposition of the change across the values of a column.
-
-A ratio R = sum(n) / sum(d) is a share-weighted average of segment rates, so its change splits exactly into a mix
-effect (segments gaining or losing share of the denominator) and a rate effect (segment rates moving). A total T = sum(n)
-splits per segment into a volume effect (more or fewer rows) and a rate effect (value per row). Both use the symmetric
-form, averaging the two periods, so the effects add up to the change with nothing left over.
-"""
-
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
@@ -15,10 +7,7 @@ HALF = Decimal("0.5")
 SMALL_SEGMENTS = "(small segments)"
 BLANK_SEGMENT = "(blank)"
 ALL_SEGMENTS = "(all)"
-# A column explains the change when a segment moved at least this share of the change beyond what its size gives it,
-# or when shifting shares between segments (mix) carry at least this share.
 EXPLAINS_SHARE = Decimal("0.25")
-# A segment is listed as a driver when it moved at least this share of the change beyond its size.
 DRIVER_SHARE = Decimal("0.1")
 MAX_DRIVERS = 10
 

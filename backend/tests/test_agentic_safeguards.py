@@ -1,5 +1,3 @@
-"""Safeguards of the default agent runtime: wind-down, retries, cancellation, data policy and partial work."""
-
 import dataclasses
 import json
 import tempfile
@@ -49,8 +47,6 @@ class TestWindDown(unittest.TestCase):
                 snapshot_id="snap1", snapshot=_publish_orders(c),
             )
             specialist = [r for r in gateway.requests if r.role == AgentRole.DATA_SPECIALIST]
-            # A model that never stops calling tools would otherwise spend every call the run has
-            # and fail on the next; it is told to answer while one call is still left.
             self.assertEqual(specialist[-1].tool_choice, "none")
             self.assertLess(len(specialist), MAX_TOOL_ROUNDS + 1)
             used = int(c.budget_ledger.get_run_totals("run_attempts")["used_attempts"])
@@ -74,7 +70,6 @@ class TestWindDown(unittest.TestCase):
 
 
 class _FlakyGateway:
-    """Rate-limited a fixed number of times, then answers."""
 
     provider_id = ProviderId.OPENAI
 
@@ -183,7 +178,6 @@ class TestRateLimitRetry(unittest.TestCase):
 
 
 class _BlockingGateway:
-    """The first model call waits until released, so a cancel can arrive while the run is in flight."""
 
     provider_id = ProviderId.OPENAI
 
@@ -208,7 +202,6 @@ class TestCancelReachesARunningInlineRun(unittest.TestCase):
             with TestClient(app) as client:
                 run_id = client.post(f"{B}/runs", json={"question": "anything", "mode": "deep", "background_async": True}).json()["run_id"]
                 self.assertTrue(gateway.entered.wait(10), "the run never reached its first model call")
-                # A read replaces the in-memory run record, which is what used to hide the cancel from the loop.
                 self.assertEqual(client.get(f"{B}/runs/{run_id}").json()["status"], "running")
                 self.assertEqual(client.post(f"{B}/runs/{run_id}/cancel").json()["status"], "cancelled")
                 gateway.release.set()
@@ -248,7 +241,7 @@ def _publish_customers(container) -> dict:
 class TestRowLevelDataPolicy(unittest.TestCase):
     def _run(self, box: AnalyticsToolbox, **query) -> dict:
         base = {"operation": "aggregate", "purpose": "p", "table_id": "customers", "metrics": [{"alias": "total", "func": "sum", "field_id": "amount"}]}
-        args = {key: value for key, value in {**base, **query}.items() if value is not None}  # None drops a base key
+        args = {key: value for key, value in {**base, **query}.items() if value is not None}
         return json.loads(box.execute(ToolCallResult("c", "run_query_ir", args)).content)
 
     def _box(self, td: str) -> AnalyticsToolbox:
@@ -266,7 +259,6 @@ class TestRowLevelDataPolicy(unittest.TestCase):
             self.assertEqual(by_email["row_count"], 12)
             self.assertNotIn("person0@example.com", json.dumps(by_email))
             self.assertIn("email", by_email["note"])
-            # A filter does not make an identifier any less of one.
             filtered = self._run(box, group_by=["email"], filters=[{"field_id": "region", "op": "eq", "value": "north"}], limit=3)
             self.assertEqual(filtered["rows"], [])
 
@@ -318,7 +310,6 @@ class TestRowLevelDataPolicy(unittest.TestCase):
 
 
 class _FailsAfterQueryingGateway(ToolCallingGateway):
-    """Queries the data, then the provider fails before the specialist can write its answer."""
 
     def invoke(self, request: ModelRequest, provider_profile: ProviderProfile, model_profile: ModelProfile, api_key: str) -> ModelResponse:
         has_results = any(m.get("role") == "tool" for m in request.messages)

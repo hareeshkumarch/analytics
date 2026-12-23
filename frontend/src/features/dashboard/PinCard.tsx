@@ -43,7 +43,6 @@ const LOOKS: { look: ChartLook; label: string }[] = [
   { look: "area", label: "Area" },
 ];
 
-/** "in 5 h" for a time that has not come yet; "soon" once it is due. */
 function timeUntil(iso: string): string {
   const minutes = Math.round((Date.parse(iso) - Date.now()) / 60000);
   if (!Number.isFinite(minutes) || minutes < 1) return "soon";
@@ -130,7 +129,6 @@ export function PinCard({
     }
   }
 
-  /** Runs a card's saved queries again. A card without them, or `askAgain`, puts the question to the AI instead. */
   async function rerun(askAgain = false) {
     setBusy(true);
     onError(null);
@@ -149,7 +147,6 @@ export function PinCard({
         toast(`"${pin.title}" now shows the latest imported data.`);
       }
     } catch (err) {
-      // The reason saved queries can't run any more stays on the card itself, beside "Ask again".
       if (!(err instanceof ApiError && err.code === "card_refused")) onError(errorMessage(err, "Couldn't re-run this question."));
     } finally {
       await reload();
@@ -255,7 +252,6 @@ export function PinCard({
     ...(canRefresh && card?.repeatable
       ? [{ label: "Ask again", hint: "Writes a new answer with the AI, which counts towards your daily limits", onSelect: () => void rerun(true) }]
       : []),
-    // Kept while the dataset is gone only so an existing setting can still be switched off.
     ...(canRefresh || pin.auto_refresh
       ? [
           {
@@ -325,7 +321,6 @@ export function PinCard({
               maxLength={maxPinTitleChars}
               className={cx(inputCls, "min-w-[160px] flex-1")}
             />
-            {/* Same 32px height as the field they sit beside. */}
             <button type="submit" disabled={!title.trim() || saving} className={btn.primary}>
               {saving && <Spinner />}
               Save
@@ -335,7 +330,6 @@ export function PinCard({
             </button>
           </form>
         ) : (
-          // The title opens the answer, so the card needs no separate Open button.
           <Heading className="min-w-0 flex-1 text-md font-semibold leading-snug text-ink">
             <Link
               href={`/ask?run=${encodeURIComponent(run?.run_id ?? pin.run_id)}`}
@@ -380,8 +374,6 @@ export function PinCard({
       {pin.question_text.trim() !== pin.title.trim() && (
         <p className={cx("text-sm leading-relaxed text-secondary", compact && "line-clamp-2")}>{pin.question_text}</p>
       )}
-      {/* The figure is never shown on its own: the answer's first sentence sits under it as its label, unless it
-          only restates the figure, when the card's title does that job. */}
       {rerunFigures ? (
         <RerunFigures result={rerunFigures} alert={alertLine} comparison={comparison} onOpen={openFrom(figureSource)} />
       ) : (

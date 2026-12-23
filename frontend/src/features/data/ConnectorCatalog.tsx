@@ -12,11 +12,9 @@ type CategoryFilter = ConnectorCategory | "all";
 
 const CATEGORIES = Object.keys(CATEGORY_LABELS) as ConnectorCategory[];
 
-/** The ways most people bring data in; everything else waits under "More sources". */
 const MAIN_IDS: ConnectorId[] = ["file", "sheets_public"];
 const MAIN = MAIN_IDS.map((id) => CONNECTOR_BY_ID.get(id)).filter((c): c is ConnectorDef => Boolean(c));
 const CATEGORY_ORDER = Object.keys(CATEGORY_LABELS) as ConnectorCategory[];
-/** Grouped by kind, in the order of the category chips, so a database never sits between two storage services. */
 const MORE_LISTED = CONNECTORS.filter((c) => !MAIN_IDS.includes(c.id) && !c.hidden).sort(
   (a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category),
 );
@@ -41,7 +39,6 @@ export function ConnectorCatalog({
   onSampleImported,
 }: {
   onSelect: (id: ConnectorId) => void;
-  /** When set, the sample data is offered as one of the main choices. */
   onSampleImported?: (snapshot: SnapshotSummary) => void;
 }) {
   const moreId = useId();
@@ -50,7 +47,6 @@ export function ConnectorCatalog({
   const [category, setCategory] = useState<CategoryFilter>("all");
 
   const q = query.trim().toLowerCase();
-  // A search looks through every source, the main ones and the hidden private Google Sheets set-up included.
   const matches = q ? CONNECTORS.filter((c) => SEARCH_TEXT.get(c.id)?.includes(q)) : MORE_LISTED;
   const visible = category === "all" ? matches : matches.filter((c) => c.category === category);
   const options = [

@@ -10,7 +10,6 @@ import { PRESET_OPTIONS, type RoutingPreset } from "@/lib/routing";
 import type { RunMode } from "@/lib/types";
 import { datasetLabel, datasetTables } from "@/lib/workspace";
 
-/** The question box's raised card, with a blue inset ring while it has focus. */
 const composerCardCls =
   "bg-popover shadow-composer focus-within:shadow-composer-focus";
 const sendBtnCls = `inline-flex h-8 w-8 ${coarseSquareCls} shrink-0 items-center justify-center rounded-md bg-brand text-on-accent transition-[background-color,color,transform] duration-100 ease-out hover:bg-brand-hover enabled:active:scale-95 disabled:cursor-not-allowed disabled:bg-ink/[0.12] disabled:text-ink/45`;
@@ -31,24 +30,19 @@ interface AskComposerProps {
   canAsk: boolean;
   submitting: boolean;
   isWorking?: boolean;
-  /** The thread's latest question failed: the box invites asking it another way. */
   afterFailure?: boolean;
   datasetRemoved?: boolean;
-  /** How Stitch picks the AI model (a workspace setting), offered in the new-question box only. */
   preset?: RoutingPreset | null;
   onPresetChange?: (preset: RoutingPreset) => void;
   maxLength?: number;
   budget?: string;
   healthError?: boolean;
   serverDown?: boolean;
-  /** Setup isn't finished (no AI provider or no approved data): show only the box, not controls that can't be used yet. */
   setupPending?: boolean;
-  /** The chart or card the question is about, sent with it so the analyst sees what the person sees. */
   aboutTitle?: string | null;
   onClearAbout?: () => void;
 }
 
-/** Grows a question box with its text, up to 200px, after which it scrolls. */
 function useAutoGrow(ref: React.RefObject<HTMLTextAreaElement | null>, value: string) {
   useEffect(() => {
     const el = ref.current;
@@ -158,7 +152,6 @@ export function AskComposer({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
-            // One rule for every question box: Enter sends, Shift+Enter starts a new line. Ctrl/⌘+Enter still sends.
             if (e.nativeEvent.isComposing || e.key !== "Enter" || e.shiftKey || e.altKey) return;
             e.preventDefault();
             e.currentTarget.form?.requestSubmit();
@@ -188,7 +181,6 @@ export function AskComposer({
               <div className="min-w-[140px] flex-1 basis-[140px] sm:flex-none sm:basis-auto">
                 <RichSelect
                   dense
-                  // 32px like the mode switch and the send button on the same row.
                   triggerClassName="!h-8 w-full sm:w-auto sm:min-w-[168px] sm:max-w-[320px]"
                   ariaLabel="Dataset"
                   value={selectedSnapshot?.snapshot_id ?? ""}
@@ -212,7 +204,6 @@ export function AskComposer({
               <Badge tone="neutral">Removed dataset</Badge>
             ) : null}
 
-            {/* A thread keeps its dataset and the workspace's model preference, so the follow-up box offers neither. */}
             {!isFollowUp && onPresetChange && preset && (
               <span className="inline-flex items-center gap-1.5">
                 <span className="text-sm text-secondary" aria-hidden="true">
@@ -247,7 +238,6 @@ export function AskComposer({
           </div>
         </div>
       </form>
-      {/* Quick and Deep explained where they're chosen, with the time limit of the one picked. */}
       {budget && !setupPending && (
         <p className="px-0.5 text-xs text-secondary">
           {runMode === "quick" ? "Quick: one analyst" : "Deep: several steps, reviewed by a second analyst"} · {budget}
@@ -260,10 +250,6 @@ export function AskComposer({
   );
 }
 
-/**
- * The box docked under a thread whose latest answer is waiting for a detail. It replaces the question box there, so
- * whatever is typed at the bottom answers the question shown above instead of starting a new conversation.
- */
 export function ClarificationReply({
   value,
   onChange,
@@ -279,7 +265,6 @@ export function ClarificationReply({
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useAutoGrow(ref, value);
-  // Ready to type as soon as the question arrives, but not on touch screens, where focus would open the keyboard.
   useEffect(() => {
     if (window.matchMedia("(pointer: fine)").matches) ref.current?.focus({ preventScroll: true });
   }, []);

@@ -16,7 +16,6 @@ const OUTCOMES: Record<string, { label: string; tone: "ok" | "warn" | "err" | "n
   answered: { label: "No data used", tone: "neutral" },
 };
 
-/** The outcome as history names it, with a dot colour only when the answer needs a second look. */
 export function outcomeLook(outcome: string | null): { label: string; dot: string | null } {
   const shown = outcome ? OUTCOMES[outcome] : undefined;
   if (!shown) return { label: "Done", dot: null };
@@ -32,7 +31,6 @@ const STATUS_LABELS: Record<string, string> = {
   not_applicable: "Not applicable",
 };
 
-/** How far to trust a finished answer, shown beside its heading line so it is read before the answer itself. */
 export function OutcomeBadge({ outcome }: { outcome: string | null }) {
   const shown = outcome ? OUTCOMES[outcome] : undefined;
   if (!shown) return null;
@@ -43,7 +41,6 @@ export function OutcomeBadge({ outcome }: { outcome: string | null }) {
   );
 }
 
-/** The checks behind the answer's `OutcomeBadge`, folded under the answer; open by itself when any check didn't pass. */
 export function AnswerVerification({
   outcome,
   criteria,
@@ -51,12 +48,10 @@ export function AnswerVerification({
 }: {
   outcome: string | null;
   criteria: Criterion[];
-  /** Names the region; give each answer in a thread its own ("Checks on answer 2"), so landmarks stay distinct. */
   label?: string;
 }) {
   if (!outcome || !OUTCOMES[outcome] || criteria.length === 0) return null;
   const passed = criteria.filter((c) => c.status === "verified").length;
-  // Criteria nobody reviewed are reported apart from the checks that ran.
   const unreviewed = criteria.filter((c) => c.status === "unreviewed").length;
   const checked = criteria.length - unreviewed;
   return (
@@ -76,7 +71,6 @@ export function AnswerVerification({
         </summary>
         <ul className="mt-1.5 animate-fade-in space-y-1">
           {criteria.map((c) => (
-            // A fixed status column keeps every criterion starting at the same place.
             <li key={c.criterion} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2">
               <span className={`whitespace-nowrap ${c.status === "verified" ? "text-ok" : c.status === "failed" ? "text-err" : c.status === "unmet" ? "text-warn" : "text-secondary"}`}>
                 {STATUS_LABELS[c.status] ?? c.status}

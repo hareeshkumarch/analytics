@@ -61,7 +61,6 @@ class UploadedFileConnector:
         return digest.hexdigest()
 
     def _parse_all(self, config: dict[str, Any], limits: DataLimits, *, keep: bool) -> tuple[list[ParsedTable], str]:
-        # Discovery keeps its parse for the same bytes; extraction takes it, so discover-then-extract parses once.
         inputs = self._read_inputs(config)
         key = self._parse_key(inputs, config.get("options"), limits)
         with self._recent_lock:

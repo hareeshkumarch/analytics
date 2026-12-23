@@ -9,7 +9,6 @@ export function workspacePath(workspaceId: string, path: string): string {
   return `/workspaces/${encodeURIComponent(workspaceId)}${path}`;
 }
 
-/** Stitch keeps everything in one workspace; the API still scopes every path by it. */
 const WORKSPACE_ID = "default";
 
 export function useWorkspace() {
@@ -36,16 +35,10 @@ export function useHealth() {
     queryKey: ["health"],
     queryFn: () => apiFetch<HealthResponse>("/health"),
     staleTime: 5 * 60 * 1000,
-    // While the API is unreachable, keep checking so the app recovers on its own.
     refetchInterval: (query) => (isApiUnreachable(query.state.error) ? 10_000 : false),
   });
 }
 
-/**
- * The API did not answer at all, or the proxy in front of it failed. Only for /health and /ready, which
- * always exist on the API: a 404 there without a JSON body is a page from whatever is serving the app
- * instead (for example `next dev` without API_PROXY_ORIGIN). JSON 4xx responses are answers, so they don't count.
- */
 export function isApiUnreachable(error: unknown): boolean {
   return (
     error instanceof ApiError &&
@@ -53,7 +46,6 @@ export function isApiUnreachable(error: unknown): boolean {
   );
 }
 
-/** Readiness also checks the database (and the queue), which the static health endpoint does not. */
 export function useReady() {
   return useQuery({
     queryKey: ["ready"],
@@ -64,7 +56,6 @@ export function useReady() {
   });
 }
 
-/** True when the API or its database can't be reached. Pages hide their own load errors and let the shell explain. */
 export function useServerDown(): boolean {
   const healthError = useHealth().error;
   const readyError = useReady().error;
@@ -84,10 +75,6 @@ function createdTime(s: SnapshotSummary): number {
   return Number.isNaN(t) ? -Infinity : t;
 }
 
-/**
- * Newest first. The API returns newest first today, but older in-memory fallbacks did not, so the
- * order is made explicit here. Items without created_at keep their relative API order (stable sort).
- */
 export function sortSnapshotsNewestFirst<T extends SnapshotSummary>(list: T[]): T[] {
   return list
     .map((item, index) => ({ item, index }))
@@ -101,7 +88,6 @@ export function sortSnapshotsNewestFirst<T extends SnapshotSummary>(list: T[]): 
     .map(({ item }) => item);
 }
 
-/** Human name for a dataset: its first table, plus how many more. */
 export function datasetTables(s: Pick<SnapshotSummary, "tables" | "source_id">): string {
   if (!s.tables.length) return s.source_id;
   return s.tables.length === 1 ? s.tables[0] : `${s.tables[0]} +${s.tables.length - 1} more`;

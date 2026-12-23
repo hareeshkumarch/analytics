@@ -79,7 +79,6 @@ export function RunProgress({
     <ol className="space-y-1.5" aria-label="Progress">
       {steps.map(({ taskId: t, status: st, queries, objective }) => (
         <li key={t} className="flex animate-fade-in items-center gap-2.5 text-sm">
-          {/* A finished step's dot turns into a check mark; both markers take the same 14px. */}
           {st === "completed" ? (
             <span aria-hidden="true" className="flex h-3.5 w-3.5 shrink-0 animate-check-in items-center justify-center rounded-full bg-ok-dot text-white">
               <Icon name="check" className="h-2.5 w-2.5" strokeWidth={3} />
@@ -116,7 +115,6 @@ export function RunProgress({
   );
 }
 
-/** Why a question failed, in the server's own words, and what can be done about it. */
 function FailureNotice({
   session: s,
   canRetry,
@@ -171,7 +169,6 @@ function FailureNotice({
   );
 }
 
-/** The quiet toggles at the right of an answer's footer row (Sources, Technical details). */
 const toggleCls = `inline-flex min-h-[32px] ${coarseTallCls} items-center gap-1.5 px-1 text-sm text-secondary transition-colors hover:text-ink`;
 
 interface AskThreadTurnProps {
@@ -192,21 +189,16 @@ interface AskThreadTurnProps {
   registerRef?: (el: HTMLElement | null) => void;
   onPin: (session: Session) => void;
   onPinTo: (session: Session, part: string | null) => void;
-  /** Stops the run. The button shows "Stopping…" until the returned promise settles. */
   onCancel: (session: Session) => void | Promise<void>;
   onRequestDelete: (session: Session) => void;
   onConfirmDelete: (session: Session) => void;
   onCancelDelete: () => void;
-  /** Asks the same question again, in the given mode if one is named. */
   onRetry: (session: Session, mode?: RunMode) => void;
-  /** Moves focus to the box under the thread, to ask the question another way. */
   onAskDifferently: () => void;
   onReconnect: (session: Session) => void;
   onOpenEvidence: (runId: string, evidenceId: string) => void;
   onAskSuggestion: (suggestion: string, session: Session) => void;
-  /** Asks the next question about one result of this answer, which the analyst then sees. */
   onAskAbout: (session: Session, evidenceId: string, title: string) => void;
-  /** Answers the question again with one assumption read another way. */
   onFlipAssumption: (session: Session, assumption: AssumptionOut, choice: number) => void;
 }
 
@@ -262,7 +254,6 @@ export function AskThreadTurn({
   const isWorking = isBusy && !isAwaitingInput;
   const canCopy = s.status === "completed" && Boolean(s.runId && s.answer);
   const canDelete = Boolean(s.runId) && !isBusy && isTerminal(s.status);
-  // A dashboard card needs a figure: "not enough data" and conversational replies have none.
   const canPin = s.status === "completed" && Boolean(s.runId) && s.outcome !== "insufficient_data" && s.outcome !== "answered";
   const hasTechDetails = Boolean(s.runId) || s.events.length > 0;
   const dashboards = useDashboards();
@@ -281,7 +272,6 @@ export function AskThreadTurn({
       isSourceTool(e.payload.tool) &&
       (typeof e.payload.evidence_id !== "string" || all.findIndex((o) => o.payload.evidence_id === e.payload.evidence_id) === i),
   );
-  // Cited sources first, in the order of their [n] numbers; sources nothing in the text cites come after them.
   const citedNumber = (e: SseEnvelope) => (typeof e.payload.evidence_id === "string" ? sourceNumbers.get(e.payload.evidence_id) : undefined) ?? Infinity;
   const sources = [...sourceEvents].sort((a, b) => citedNumber(a) - citedNumber(b));
   const kept = keptNotes(s.events);
@@ -320,7 +310,6 @@ export function AskThreadTurn({
     <article
       ref={registerRef}
       aria-label={isFocusedTurn ? "Current question" : `Follow-up ${turnIndex}: ${s.question}`}
-      // Scroll margins keep a scrolled-to turn clear of the sticky header and the pinned follow-up box.
       className="scroll-mb-40 scroll-mt-[calc(55px+1.5rem)] animate-fade-up space-y-4 md:scroll-mt-6"
     >
       <div className="flex flex-col items-end gap-1.5">
@@ -457,11 +446,9 @@ export function AskThreadTurn({
         {s.answer && !failure ? (
           <ErrorBoundary title="This answer couldn't be formatted">
             <EvidenceContext.Provider value={s.runId ? (evId) => onOpenEvidence(s.runId!, evId) : null}>
-              {/* While the answer streams in, a caret blinks after its last line (see .streaming-caret in globals.css). */}
               <div className={cx(isWorking && "streaming-caret")}>
                 <SafeMarkdown content={s.answer} lead />
               </div>
-              {/* What the answer leaves out, read with the answer rather than after the chart and checks. */}
               {s.status === "completed" && s.limitations.length > 0 && (
                 <section aria-label="Limitations" className="mt-3 max-w-[34em] border-l-2 border-border-strong pl-3 text-base leading-relaxed text-body">
                   <p className="font-medium text-ink">Keep in mind</p>
@@ -525,7 +512,6 @@ export function AskThreadTurn({
 
         {edits.length > 0 && <DashboardEdits edits={edits} />}
 
-        {/* One row ends every answer: its actions on the left, the technical-details toggle on the right. */}
         {(canPin || canCopy || canDelete || hasTechDetails) && (
           <div className="flex flex-wrap items-center gap-2">
             <div ref={actionsRef} className="flex flex-wrap items-center gap-2">
@@ -582,7 +568,6 @@ export function AskThreadTurn({
                 )
               )}
             </div>
-            {/* The sources and the technical details fold away on the right; the [n] chips in the text already open each source. */}
             <div className="ml-auto flex flex-wrap items-center gap-x-3">
               {sources.length > 0 && (
                 <button

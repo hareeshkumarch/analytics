@@ -12,10 +12,6 @@ function rowCls(row: SourceRow, active: string | null) {
   return row.line === active ? "bg-data-1/[0.09] text-ink shadow-[inset_2px_0_0_rgb(var(--data-1))]" : "text-ink opacity-40";
 }
 
-/**
- * The hero's product picture: an answer as Ask shows it, built from the sample data's real rows. Picking a line of the
- * working lights the rows it adds up, so "every figure has a source" is something to try rather than a claim.
- */
 export function AnswerPreview() {
   const [exampleId, setExampleId] = useState(EXAMPLES[0].id);
   const [active, setActive] = useState<string | null>(null);

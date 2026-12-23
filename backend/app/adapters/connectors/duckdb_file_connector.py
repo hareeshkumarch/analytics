@@ -1,12 +1,3 @@
-"""Import base tables from an uploaded DuckDB database file.
-
-The file is copied to a read-only quarantine directory and opened read-only with external
-access, extension install/autoload and configuration changes disabled, so views or macros in
-an untrusted file cannot read local files or the network. Only base tables are imported;
-views are ignored. Column types the query engine cannot use directly (lists, structs, maps,
-enums, UUID, INTERVAL, BLOB...) are cast to text.
-"""
-
 import hashlib
 import os
 import shutil
@@ -129,7 +120,7 @@ class UploadedDuckDbConnector:
                 "WHERE NOT internal AND NOT temporary AND database_name = current_database()"
             ).fetchone()
             return int(row[0]) if row else 0
-        except Exception:  # noqa: BLE001 - informational only
+        except Exception:  # noqa: BLE001
             return 0
 
     @staticmethod

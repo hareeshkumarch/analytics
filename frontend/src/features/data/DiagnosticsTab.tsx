@@ -28,7 +28,6 @@ function duration(start: string | undefined, end: string | undefined): string {
 
 const SEPARATORS: Record<string, string> = { ",": "Comma", ";": "Semicolon", "\t": "Tab", "|": "Pipe", " ": "Space" };
 
-/** One fact the source reported about itself, as words: "point_in_time" → "Point in time", "," → "Comma". */
 function sentence(id: string): string {
   return capitalized(id.replaceAll("_", " "));
 }

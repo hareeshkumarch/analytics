@@ -2,7 +2,7 @@ import logging
 from collections.abc import Callable
 from typing import Any, Protocol
 
-from app.adapters.persistence.pg_repositories import RUN_JOB
+from app.adapters.persistence.repositories.runs import RUN_JOB
 
 logger = logging.getLogger(__name__)
 

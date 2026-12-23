@@ -507,7 +507,6 @@ export function DashboardEditor({
             const { section_id: id, places } = section;
             const shown = preview.get(id) ?? places;
             const placeById = new Map([...places, ...shown].map((place) => [place.id, place]));
-            // Cards keep their order in the page while one is dragged, and a section never shrinks under the pointer.
             const rows = Math.max(endOf(shown), drag ? endOf(places) : 0, EMPTY_SECTION_ROWS);
             const landing = drag?.mode === "move" && drag.over === id ? shown.find((place) => place.id === drag.id) : undefined;
             return (

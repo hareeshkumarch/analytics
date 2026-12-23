@@ -96,7 +96,7 @@ On the page, **Rename title…** and **Chart type…** in a card's More menu are
 |---|---|
 | Applying and inverting patches | `app/domain/json_patch.py` |
 | The tools for the model | `app/application/services/dashboard_desk.py` |
-| The document, checks and the edit history | `PgDashboardRepository` in `app/adapters/persistence/pg_repositories.py`, `DashboardDocumentIn` in `app/api/schemas.py` |
+| The document, checks and the edit history | `PgDashboardRepository` in `app/adapters/persistence/repositories/dashboards.py`, `DashboardDocumentIn` in `app/api/schemas.py` |
 
 ## Cards re-run their own queries
 

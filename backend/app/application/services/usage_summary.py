@@ -39,7 +39,6 @@ USAGE_SORT_KEYS = ("when", "calls", "tokens", "cost")
 
 
 def _created(row: dict[str, Any]) -> datetime:
-    """Run creation time as an aware UTC datetime (SQLite hands back naive values)."""
     try:
         value = datetime.fromisoformat(str(row.get("created_at") or ""))
     except ValueError:
@@ -57,7 +56,6 @@ def select_usage_rows(
     sort: str = "when",
     descending: bool = True,
 ) -> list[dict[str, Any]]:
-    """Filter and order every run in the window, so a page of the result is a page of the whole window."""
     needle = (q or "").strip().lower()
     picked = [
         r
@@ -89,11 +87,6 @@ def bucket_usage(
     hourly: bool = False,
     tz_offset_minutes: int = 0,
 ) -> list[dict[str, Any]]:
-    """Per-hour or per-day totals for the usage chart, in the viewer's local time.
-
-    `tz_offset_minutes` is what to add to UTC to get the viewer's clock. `start` in each bucket is the
-    UTC instant at which that local hour or day begins.
-    """
     offset = timedelta(minutes=tz_offset_minutes)
     buckets: dict[datetime, dict[str, Any]] = {}
     for r in rows:

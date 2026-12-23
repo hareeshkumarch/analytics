@@ -71,7 +71,6 @@ test("dark Ask active view has no contrast violations and phone Data has no hori
 
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/data");
-  // An approved dataset opens on its data; the list of what Ask can count is one tab over.
   await expect(page.getByRole("tab", { name: "Your data" })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("tab", { name: "What Ask can count" }).click();
   await expect(page.getByRole("table", { name: "What Ask can count" })).toBeVisible();

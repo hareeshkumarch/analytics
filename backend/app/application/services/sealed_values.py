@@ -1,5 +1,3 @@
-"""Values the data policy keeps from the model reach the person: the model writes a placeholder, the app fills it in."""
-
 from collections.abc import Iterable
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
@@ -50,7 +48,6 @@ def fill_sealed(text: str, evidence: Iterable[dict[str, Any]]) -> str:
 
 
 def open_placeholder_at(text: str) -> int:
-    """Where a placeholder starts that the text does not close yet, or the text's length."""
     start = text.rfind(PLACEHOLDER_OPEN)
     if start < 0 or "}}" in text[start:] or len(text) - start > MAX_OPEN_PLACEHOLDER_CHARS:
         return len(text) - 1 if text.endswith("{") else len(text)

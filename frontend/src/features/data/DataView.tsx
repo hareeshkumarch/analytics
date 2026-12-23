@@ -19,10 +19,7 @@ export function DataView() {
   const serverDown = useServerDown();
   const snapshots = useMemo(() => snapshotsQuery.data?.snapshots ?? [], [snapshotsQuery.data]);
   const [chosenId, setChosenId] = useState<string | null>(null);
-  // null: each dataset opens on its own default tab (its data once approved, else the list to approve).
   const [tab, setTab] = useState<DatasetTab | null>(null);
-  // A dataset opened from this page is scrolled to and focused; one opened from a link is only scrolled to, so the first
-  // Tab still reaches the skip link and the sidebar.
   const [reveal, setReveal] = useState<{ id: string; focus: boolean } | null>(null);
   const clearReveal = useCallback(() => setReveal(null), []);
   const [reimport, setReimport] = useState<ReimportTarget | null>(null);
@@ -84,8 +81,6 @@ export function DataView() {
         description="Bring in your data, check what Ask can count in it, and approve it. Then ask questions about it."
         action={
           hasData && !serverDown ? (
-            // The name stays "Add data" whether the sources are open or not, so the button never jumps; the chevron and
-            // aria-expanded say which.
             <button
               type="button"
               aria-expanded={showSources}
@@ -130,7 +125,6 @@ export function DataView() {
               onRetry={() => void snapshotsQuery.refetch()}
               selectedId={selected?.snapshot_id ?? null}
               onSelect={(id) => {
-                // Another dataset opens on its own default tab.
                 setTab(null);
                 setUrlParam("tab", null);
                 select(id);

@@ -5,7 +5,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app.adapters.persistence.database import create_session_factory
-from app.adapters.persistence.pg_repositories import PgArtifactRepository, PgRestoreReconciliation
+from app.adapters.persistence.repositories.artifacts import PgArtifactRepository
+from app.adapters.persistence.repositories.restore import PgRestoreReconciliation
 from app.adapters.storage.local_fs import LocalArtifactStore
 from app.application.runtime_settings import uses_celery
 from app.application.services.restore_reconciliation import reconcile_after_restore

@@ -1,6 +1,3 @@
-"""The five fixes from the backend audit: cross-site writes, bounded run caches, the worker container, pinned
-follow-ups and busy providers."""
-
 import base64
 import tempfile
 import unittest
@@ -62,14 +59,12 @@ class TestCrossSiteWritesAreRefused(unittest.TestCase):
         self.assertEqual(response.json()["code"], "forbidden_origin")
         sample = self.client.post("/api/v1/workspaces/default/samples/anything/import", headers={"Origin": EVIL})
         self.assertEqual(sample.status_code, 403)
-        # Sandboxed frames and file:// pages send the literal origin "null".
         self.assertEqual(self._upload("null"), 403)
 
     def test_the_app_itself_scripts_and_reads_still_work(self) -> None:
         self.assertEqual(self._upload("http://127.0.0.1:3000"), 201)
         self.assertEqual(self._upload("http://localhost:8080/"), 201)
         self.assertEqual(self._upload(None), 201)
-        # Reading is CORS's job; a foreign page cannot see the response anyway.
         self.assertEqual(self.client.get("/api/v1/health", headers={"Origin": EVIL}).status_code, 200)
 
     def test_origin_matching(self) -> None:
@@ -99,7 +94,6 @@ class TestRunCachesStayBounded(unittest.TestCase):
         store.setdefault("d", {"status": "completed"}).update(seen=True)
         self.assertEqual(list(store), ["a", "d"])
         self.assertTrue(store["d"]["seen"])
-        # Writing an entry again makes it the newest.
         store["a"] = {"status": "completed"}
         store["e"] = {"status": "completed"}
         self.assertEqual(list(store), ["a", "e"])
@@ -111,7 +105,6 @@ class TestRunCachesStayBounded(unittest.TestCase):
                 run_id = client.post(f"{B}/runs", json={"question": "Total sales?", "execute_inline": True}).json()["run_id"]
                 self.assertNotIn(run_id, app.state.events)
                 self.assertTrue(app.state.repo_events.list_after(run_id, 0), "events are still in the database")
-                # The record may have been evicted from the cache; publishing must read it back, not fail.
                 app.state.runs.pop(run_id, None)
                 app.state.api_context.publish_api_event(run_id, "run.status", {"status": "completed"})
                 self.assertEqual(app.state.repo_events.list_after(run_id, 0)[-1].type.value, "run.status")
@@ -126,7 +119,6 @@ class TestWorkerKeepsOneContainer(unittest.TestCase):
             second = runner.get_worker_container(session_factory)
             self.assertIs(first, second)
             self.assertEqual(built.call_count, 1)
-            # Another database means other ledgers, so a new container.
             self.assertIsNot(runner.get_worker_container(MagicMock()), first)
 
     def test_disposing_the_session_factory_drops_the_container(self) -> None:
@@ -172,7 +164,6 @@ class TestPinnedFollowUpsKeepTheirContext(unittest.TestCase):
             run_id="run_follow", workspace_id="ws1", conversation_id="conv_1", mode="quick", status="completed",
             question="and by region?", snapshot_id=snapshot_id,
         )
-        # The client sends its own copy of the question; the pin keeps what the run actually answered.
         pin = self.client.post(f"{B}/pins", json={"title": "By region", "question_text": "something else", "run_id": "run_follow"}).json()
         self.assertEqual(pin["question_text"], "and by region?")
 
@@ -186,7 +177,6 @@ class TestPinnedFollowUpsKeepTheirContext(unittest.TestCase):
         self.assertEqual(context_turns_for({}), [])
         self.assertEqual(context_turns_for({"context_turns": "not a list"}), [])
         turns = [{"question": f"q{i}", "answer": "a"} for i in range(PRIOR_TURNS + 2)] + [{"question": "  "}, "junk"]
-        # Blank and malformed entries are dropped first; then the newest PRIOR_TURNS are kept.
         self.assertEqual([t["question"] for t in context_turns_for({"context_turns": turns})], [f"q{i}" for i in range(2, PRIOR_TURNS + 2)])
 
 

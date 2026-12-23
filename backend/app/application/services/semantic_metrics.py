@@ -1,11 +1,3 @@
-"""Approved metric definitions as the source of queries (see docs/semantic-layer.md).
-
-A definition stores its aggregate as `func` + `field_id` (older ones only as an `expression` such as
-`SUM(amount)`, `COUNT(DISTINCT id)` or `COUNT(*)`) plus optional built-in `filters`. A query can name a definition by
-`metric_id`; `resolve_metric_refs` swaps in the stored aggregate and filters before the query is compiled, so the
-compiler and its SQL checks stay the only way a query reaches the data.
-"""
-
 import uuid
 from dataclasses import replace
 from typing import Any, Sequence
@@ -62,11 +54,10 @@ _OP_TEXT = {
 
 
 class MetricDefinitionError(ValueError):
-    """A stored definition this version can't compute."""
+    ...
 
 
 def _balanced(text: str) -> bool:
-    """Column names may hold parentheses ("Amount (INR)"), but only matched ones."""
     depth = 0
     for ch in text:
         depth += 1 if ch == "(" else -1 if ch == ")" else 0
@@ -76,7 +67,6 @@ def _balanced(text: str) -> bool:
 
 
 def metric_parts(definition: dict[str, Any]) -> tuple[AggregateFunction, str]:
-    """The aggregate a definition computes: (func, column), with column "*" for a row count."""
     func, field = definition.get("func"), definition.get("field_id")
     if isinstance(func, str) and func and isinstance(field, str) and field:
         try:
@@ -94,7 +84,6 @@ def metric_parts(definition: dict[str, Any]) -> tuple[AggregateFunction, str]:
     if not column:
         raise MetricDefinitionError(f"expression {expression!r} is not SUM/AVG/MIN/MAX/COUNT of one column")
     if not _balanced(column):
-        # "SUM(a) / SUM(b)" would otherwise read as SUM of a column called "a) / SUM(b".
         raise MetricDefinitionError(f"expression {expression!r} is not SUM/AVG/MIN/MAX/COUNT of one column")
     if column == ROW_COUNT_FIELD:
         if name != "COUNT" or distinct:
@@ -136,7 +125,6 @@ def _quote(value: Any) -> str:
 
 
 def readable_expression(func: AggregateFunction, field_id: str, filters: Sequence[FilterPredicate] = ()) -> str:
-    """'SUM(amount) WHERE status = 'paid'': how a definition is shown on the Data page."""
     if field_id == ROW_COUNT_FIELD:
         text = "COUNT(*)"
     elif func == AggregateFunction.COUNT_DISTINCT:
@@ -168,7 +156,6 @@ def metric_specs(ir: QueryIR) -> list[AggregateMetricSpec]:
 
 
 def resolve_metric_refs(ir: QueryIR, semantics: dict[str, Any] | None) -> tuple[QueryIR, list[str]]:
-    """Expand metric_id references into the approved aggregate and filters. Returns the query and the ids used."""
     specs = metric_specs(ir)
     if not any(s.metric_id for s in specs):
         return ir, []
@@ -224,7 +211,7 @@ def resolve_metric_refs(ir: QueryIR, semantics: dict[str, Any] | None) -> tuple[
         return replace(ir, metrics=tuple(resolved), filters=filters), ids
     if isinstance(ir, (ComparePeriodsQueryIR, ContributionBreakdownQueryIR, *SERIES_IRS)):
         return replace(ir, metric=resolved[0], filters=filters), ids
-    return ir, ids  # no other operation carries a metric, so there was nothing to resolve
+    return ir, ids
 
 
 def carry_over_definitions(
@@ -233,9 +220,6 @@ def carry_over_definitions(
     previous_tables: list[dict[str, Any]] | None,
     new_tables: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Definitions for a re-imported source: the previous version's metrics that still fit the new tables (keeping
-    renames, user metrics and filters), plus proposals for columns that are new. A proposal for a column that
-    already existed but has no metric was removed by the user, so it stays removed."""
     if previous_metrics is None:
         return proposed
     columns = {str(t.get("name")): {str(c.get("name")) for c in t.get("columns") or []} for t in new_tables}

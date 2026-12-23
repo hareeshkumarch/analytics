@@ -27,7 +27,7 @@ class TestApiAndInfra(unittest.TestCase):
         cases = [
             ({}, ("127.0.0.1", 8000)),
             ({"API_HOST": "localhost", "API_PORT": "9000"}, ("localhost", 9000)),
-            ({"API_HOST": "0.0.0.0", "API_PUBLISHED_ON_LOOPBACK": "1"}, ("0.0.0.0", 8000)),  # the Compose container
+            ({"API_HOST": "0.0.0.0", "API_PUBLISHED_ON_LOOPBACK": "1"}, ("0.0.0.0", 8000)),
         ]
         for env, expected in cases:
             with self.subTest(env=env), patch.dict(os.environ, env, clear=False):

@@ -1,9 +1,3 @@
-"""Record when an outbox job was claimed for publishing.
-
-Celery runs are now enqueued through the outbox in the same transaction as
-the run row; a claim older than a minute is retried by the dispatcher.
-"""
-
 from alembic import op
 import sqlalchemy as sa
 

@@ -60,7 +60,6 @@ class TestPromptBuilders(unittest.TestCase):
     def test_composer_shares_the_cut_between_long_findings(self) -> None:
         compiled = composer_findings(["old " + "a" * 12_000, "new " + "b" * 12_000, "short"])
         old, new, short = (s.text for s in compiled.sections)
-        # Neither long finding is reduced to a stub so the other can stay whole.
         self.assertLess(abs(len(old) - len(new)), 50)
         self.assertGreater(len(old), 4_000)
         self.assertEqual(short, "short")

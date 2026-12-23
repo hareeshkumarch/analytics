@@ -59,37 +59,24 @@ class DataLimits:
 REPLAN_TASKS = 2
 
 MAX_TOOL_ROUNDS = 6
-# A specialist is told to write its answer while this much time is still left, instead of being cut off mid-step.
 WIND_DOWN_SECONDS = 45
-# Model calls a specialist must leave unspent so the final answer can still be composed.
 FINAL_ANSWER_ATTEMPT_RESERVE = 1
-# A finished answer is checked against its results, corrected once where that is needed, and checked again.
 CHECK_ATTEMPT_RESERVE = 3
 CORRECTION_MIN_SECONDS = 40
 RECHECK_SECONDS = 15
-# Rate limits and provider outages: wait and try the same model again when no other model can take over.
 RETRY_BACKOFF_BASE_SECONDS = 1.0
 RETRY_BACKOFF_MAX_SECONDS = 15.0
-# A grouping, or a combination of columns, is treated as row-level data when it has at least this many values and
-# most values stand for a single row.
 ROW_LEVEL_MIN_GROUPS = 10
-# A sheet built with one row per combination is told apart from records that happen to be alone: by chance a
-# table this size would have given about this many repeated combinations.
 ROW_LEVEL_SHEET_REPEATS = 5
-# Notes a person keeps about a data source: definitions and rules every question on it applies.
 MAX_DATASET_NOTES = 20
 DATASET_NOTE_CHARS = 300
-# A dashboard the analyst lays out from a chat answer, for the person to preview and create.
 MAX_PROPOSED_CARDS = 12
 CARD_TITLE_CHARS = 120
-# Messages a person can add while an answer is being written; the analyst takes them in before it finishes.
 MAX_ADDED_MESSAGES = 5
-# Assumptions an answer names for the person to flip, each with a few other readings.
 MAX_ASSUMPTIONS = 4
 MAX_ASSUMPTION_CHOICES = 3
 ASSUMPTION_CHARS = 160
 ASSUMPTION_TOPICS = ("period", "rows", "definition", "grain")
-# Why a figure changed: the columns one call may test, and the share of rows below which a value is pooled.
 MAX_EXPLAIN_DIMENSIONS = 6
 DEFAULT_MIN_SHARE = 0.02
 MAX_MIN_SHARE = 0.2
@@ -99,7 +86,6 @@ STEP_MAX_OUTPUT_TOKENS = 12_000
 STRUCTURED_MAX_OUTPUT_TOKENS = 4_096
 CHECK_MAX_OUTPUT_TOKENS = 12_000
 MODEL_CALL_TIMEOUT_SECONDS = 120
-# A call may use half of the time a run has left, and at least this much, so that another try fits in when it hangs.
 HUNG_CALL_SECONDS = 45
 MIN_CALL_TIMEOUT_SECONDS = 10
 
@@ -162,7 +148,6 @@ QUICK_BUDGET_LIMITS = RunBudgetLimits(
     finalization_reserve_tokens=24_000,
 )
 
-# Quick can put a question to the person after it has started work, so their reply comes with a second full allowance.
 QUICK_CLARIFIED_BUDGET_LIMITS = replace(
     QUICK_BUDGET_LIMITS,
     total_model_attempts=2 * QUICK_BUDGET_LIMITS.total_model_attempts,
@@ -205,8 +190,6 @@ class GlobalLimits:
     max_question_chars: int = 4_000
     max_clarification_chars: int = 2_000
     max_pin_title_chars: int = 255
-    # On by default: scheduled pins re-run unattended, and clearing a workspace's per-run cost ceiling is allowed,
-    # so without these nothing bounds a day's spend. WORKSPACE_DAILY_*=off turns one off.
     workspace_daily_runs: int | None = 200
     workspace_daily_cost_usd: Decimal | None = Decimal("25")
 

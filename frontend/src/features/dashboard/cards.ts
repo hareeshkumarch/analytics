@@ -3,7 +3,6 @@ import { periodUnit } from "@/lib/chart";
 import { isDigit, isLetter, words } from "@/lib/scan";
 import { excerptMarkdown } from "@/lib/text";
 
-/** The figures a card works out itself, or null while it shows the answer as it was written. One chart of an answer never shows its text. */
 export function rerunResult(pin: PinOut): CardResultOut | null {
   const result = pin.card?.result;
   return result && (pin.shown_part || result.trigger !== "pin") ? result : null;
@@ -20,7 +19,6 @@ export function answerText(pin: PinOut): string {
   return pin.shown_part ? "" : excerptMarkdown(pin.shown_run?.answer?.summary_markdown ?? undefined);
 }
 
-/** The charts on the card, without the pair of bars that its comparison with an earlier period already tells. */
 export function shownCharts(pin: PinOut): ChartOut[] {
   const answered = (pin.shown_run?.answer?.charts ?? []).filter((chart) => !pin.shown_part || chart.evidence_id === pin.shown_part);
   const charts = rerunResult(pin)?.charts ?? answered;
@@ -48,12 +46,10 @@ export function shownSnapshotId(pin: PinOut): string | null {
   return pin.card?.result?.snapshot_id ?? pin.shown_run?.snapshot_id ?? null;
 }
 
-/** Where the queries and rows behind a card's figures are kept. */
 export function evidenceSource(result: CardResultOut): string | null {
   return result.result_id ? `/cards/${encodeURIComponent(result.card_id)}/results/${encodeURIComponent(result.result_id)}` : null;
 }
 
-/** The dates a card's figures cover: "Nov 2026", or "the 12 months up to today" when they have no end. */
 export function currentPeriod(result: CardResultOut): string {
   const period = result.periods.find((p) => p.role === "current");
   return period?.text || period?.label || "";
@@ -76,7 +72,6 @@ export function trendSummary(kpi: CardKpiOut, trend: CardKpiTrendOut): string {
 
 export const formatNumber = (value: number): string => new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 }).format(value);
 
-/** The sign in front of a figure ("₹", "$", "INR "), and "%" when it ends with one, so a threshold reads like its figure. */
 export function figureAffixes(figure: string | null): { prefix: string; suffix: string } {
   if (!figure) return { prefix: "", suffix: "" };
   const start = "−-".includes(figure[0] ?? "x") ? 1 : 0;
@@ -85,13 +80,11 @@ export function figureAffixes(figure: string | null): { prefix: string; suffix: 
   return { prefix: figure.slice(start, end), suffix: figure.trim().endsWith("%") ? "%" : "" };
 }
 
-/** A threshold in its figure's currency: "₹2,000", not "2,000" beside "₹2,600". */
 export function formatLike(figure: string | null, value: number): string {
   const { prefix, suffix } = figureAffixes(figure);
   return `${value < 0 ? "−" : ""}${prefix}${formatNumber(Math.abs(value))}${suffix}`;
 }
 
-/** True when a sentence says little besides its figure ("Confirmed payouts total ₹2,600."): the card's title labels it then. */
 export function onlyRestates(sentence: string, figure: string): boolean {
   if (!sentence.includes(figure)) return false;
   const kept = [...sentence.replace(figure, " ")].map((ch) => (isLetter(ch) || isDigit(ch) ? ch : " ")).join("");
@@ -100,7 +93,6 @@ export function onlyRestates(sentence: string, figure: string): boolean {
 
 const joined = (parts: string[], separator: string): string => parts.filter(Boolean).join(separator);
 
-/** What a figure measures: "Net sales, north · Nov 2026". */
 export function headlineLabel(headline: CardFigureOut, result: CardResultOut): string {
   return joined([figureLabel(headline), currentPeriod(result)], " · ");
 }

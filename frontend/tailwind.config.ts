@@ -6,9 +6,6 @@ const config: Config = {
   content: ["./src/**/*.{ts,tsx}"],
   darkMode: ["class", '[data-theme="dark"]'],
   theme: {
-    // Sharp corners. Controls (buttons, fields, chips) use `md`; the options inside a control's track (segments,
-    // menu rows, tags) use `sm`; menus use `lg`; cards and dialogs use `xl`; only status badges, dots and avatars use
-    // `full`. Change the look of the whole app here, not at the call site.
     borderRadius: {
       none: "0px",
       sm: "2px",
@@ -44,10 +41,6 @@ const config: Config = {
         err: { DEFAULT: token("err"), soft: token("err-soft"), dot: token("err-dot") },
         "data-1": token("data-1"),
       },
-      // The app's whole type scale: text from 12 to 15px (11px only for the keyboard-shortcut hint), headings at 17,
-      // 19 and 22px, the large figure on Dashboard and Usage at 26px, and page titles at 28px (32px from `sm`). The
-      // heading steps carry their own line height, so a heading inside answer prose doesn't inherit the prose's 1.7.
-      // The landing page keeps its own display sizes. Text fields use 16px on phones so iOS doesn't zoom in on focus.
       fontSize: {
         "2xs": "11px",
         xs: "12px",
@@ -61,7 +54,6 @@ const config: Config = {
         title: ["28px", { lineHeight: "1.2" }],
         "title-lg": ["32px", { lineHeight: "1.2" }],
       },
-      // Claude's interface weights sit between the usual steps (435 for controls, 520 for labels).
       fontWeight: {
         medium: "450",
         semibold: "540",
@@ -73,16 +65,10 @@ const config: Config = {
       },
       boxShadow: {
         composer: "0 4px 20px rgb(0 0 0 / 0.075), inset 0 0 0 1px rgb(var(--ink) / 0.1)",
-        // The question box while it has focus: the same lift, with a 2px focus-blue edge drawn inside.
         "composer-focus": "0 4px 20px rgb(0 0 0 / 0.075), inset 0 0 0 2px rgb(var(--focus))",
         pop: "0 8px 24px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.08)",
         segment: "0 1px 2px rgb(0 0 0 / 0.1), 0 1px 1px rgb(0 0 0 / 0.04)",
       },
-      /*
-       * Motion: short and quiet. Entrances ease out over 140-240ms, exits are faster. Keyframes use the
-       * individual `scale` and `translate` properties so they compose with an element's own transform (centred
-       * dialogs are positioned with translate classes). globals.css turns all of it off for reduced motion.
-       */
       transitionTimingFunction: {
         out: "cubic-bezier(0.2, 0, 0, 1)",
       },
@@ -99,7 +85,6 @@ const config: Config = {
         "toast-out": { from: { opacity: "1", scale: "1" }, to: { opacity: "0", scale: "0.98", translate: "0 -4px" } },
         "check-in": { from: { opacity: "0", scale: "0.5" }, to: { opacity: "1", scale: "1" } },
         shimmer: { from: { backgroundPosition: "150% 0" }, to: { backgroundPosition: "-50% 0" } },
-        // Landing page only: a longer, softer entrance than the app's.
         rise: { from: { opacity: "0", translate: "0 14px" }, to: { opacity: "1", translate: "0 0" } },
       },
       animation: {

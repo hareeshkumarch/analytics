@@ -1,13 +1,7 @@
-/**
- * The landing page's example answers. Each figure is the checked answer, and each row a real row, from the example
- * data the app's "Use sample data" button loads (fixtures/inr_acceptance), so someone who loads it and asks the same
- * question gets the same figure. Never put a figure or a row here that the data doesn't give.
- */
 export interface SourceRow {
   id: string;
   detail: string;
   amount: string;
-  /** The working line this row adds to; a row with none is left out, and `note` says why. */
   line?: string;
   note?: string;
 }

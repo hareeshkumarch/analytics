@@ -20,7 +20,6 @@ from app.domain.limits import PREVIEW_CHARS
 
 logger = logging.getLogger(__name__)
 
-# How long one workspace's usage window is reused. Short enough that a finished question shows up on the next poll.
 USAGE_CACHE_SECONDS = 3.0
 
 
@@ -33,11 +32,6 @@ def register(ctx: ApiContext) -> APIRouter:
     window_cache_lock = threading.Lock()
 
     def _window(workspace_id: str, since: datetime | None) -> Any:
-        """Everything the usage page needs for one workspace and time window.
-
-        The page polls every few seconds and re-asks on every sort or filter change, all of which work on
-        the same window. Keep the last answer for a moment so those requests share one set of queries.
-        """
         key = (workspace_id, since.isoformat() if since else "")
         now = time.monotonic()
         with window_cache_lock:
@@ -49,7 +43,6 @@ def register(ctx: ApiContext) -> APIRouter:
         ledger: Any = c.budget_ledger
         executions: Any = c.tool_executions
         if hasattr(ledger, "usage_totals") and hasattr(executions, "usage_by_tool"):
-            # The database totals each table for the window in one grouped query.
             loaded = (rows, ledger.usage_totals(workspace_id, since), ledger.usage_by_model(workspace_id, since), executions.usage_by_tool(workspace_id, since))
         else:
             ids = [r["run_id"] for r in rows]
@@ -79,7 +72,6 @@ def register(ctx: ApiContext) -> APIRouter:
         except SQLAlchemyError as exc:
             logger.exception("Failed to query runs for usage from DB")
             raise _db_unavailable("load usage") from exc
-        # Filter and sort over the whole window, then page: "most expensive" means of everything, not of the newest page.
         matched = select_usage_rows(rows, all_totals, status=status, mode=mode, q=q, sort=sort, descending=order == "desc")
         page = matched[offset : offset + min(limit or RUN_PAGE_MAX, RUN_PAGE_MAX)]
         empty = {"used_attempts": 0, "total_tokens": 0, "total_cost_usd": "0", "incomplete": False}

@@ -1,5 +1,3 @@
-"""Dashboard cards keep the exact queries behind a pinned answer, and the result of every re-run."""
-
 from alembic import op
 import sqlalchemy as sa
 

@@ -19,8 +19,6 @@ ISO_CURRENCIES = frozenset(
 )
 MEASURE_HINTS = ("amount", "total", "price", "cost", "revenue", "sales", "fee", "value", "balance", "spend")
 NUMERIC_TYPE_HINTS = ("int", "decimal", "float", "double", "numeric", "real")
-# A column whose name ends in one of these labels or identifies rows ("fee_id", "fee_type", "price_code"), so
-# summing it is meaningless even when it is stored as a number.
 NON_MEASURE_SUFFIXES = frozenset({"id", "key", "code", "type", "name", "status", "category"})
 def _tokens(name: str) -> list[str]:
     words: list[str] = []
@@ -49,8 +47,6 @@ def _is_numeric(arrow_type: str) -> bool:
 
 
 def _is_measure(col: ColumnSchema) -> bool:
-    # Only numbers can be summed. Parsers already turn numeric text ("₹1,000.50") into decimals, so a column that
-    # is still text holds labels or identifiers ("FEE-001", "gateway") and SUM over it fails or means nothing.
     if not _is_numeric(col.arrow_type):
         return False
     tokens = _tokens(col.name)
@@ -62,13 +58,11 @@ def _is_measure(col: ColumnSchema) -> bool:
 
 
 def _table_label(table_name: str) -> str:
-    """'order_items' -> 'Order items'."""
     words = " ".join(_tokens(table_name)) or table_name
     return f"{words[:1].upper()}{words[1:]}"
 
 
 def _sum_display_name(table_name: str, column_name: str, currency: str | None) -> str:
-    """'fees' + 'amount_inr' -> 'Fees total amount (INR)': no underscores, currency moved to the end."""
     words = [t for t in _tokens(column_name) if not (currency and t == currency.lower())]
     label = f"{_table_label(table_name)} total {' '.join(words) or 'amount'}"
     return f"{label} ({currency})" if currency else label
@@ -150,7 +144,6 @@ def _counted(number: int, noun: str) -> str:
 
 
 def _listed_values(column: pa.ChunkedArray) -> str:
-    """The values themselves when they are categories: few and short. One that stands in a single row is only counted."""
     if pc.count_distinct(column.slice(0, FIRST_LOOK_ROWS), mode="only_valid").as_py() > LISTED_VALUES:
         return ""
     counted = pc.value_counts(column.drop_null())
@@ -193,7 +186,6 @@ def copied_rows(table: pa.Table) -> int:
 
 
 def column_facts(table: pa.Table) -> dict[str, str]:
-    """What each column holds, in words."""
     stop_counting = time.monotonic() + FACTS_SECONDS
     found: dict[str, str] = {}
     for name in table.column_names:

@@ -206,7 +206,6 @@ function SourceSetup({
             <p className="mt-0.5 text-xs text-secondary">{def.sublabel}</p>
           </div>
         </div>
-        {/* From a dataset the way out is Cancel, back to that dataset; from the catalogue it is another source. */}
         <button type="button" className={btn.secondary} onClick={onBack} disabled={flow.phase === "importing"}>
           {reimport ? "Cancel" : "Change source"}
         </button>
@@ -246,7 +245,6 @@ function SourceSetup({
       )}
 
       {inDetails && (
-        // Fields stop at 36rem: a host name or a file name doesn't need the width of the page.
         <form ref={formRef} noValidate onSubmit={submitDetails} className="max-w-xl space-y-4">
           {isFile ? (
             <FileSource source={file} showErrors={showErrors} disabled={flow.busy} maxBytes={maxBytes} />

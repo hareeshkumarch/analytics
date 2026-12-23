@@ -2068,10 +2068,7 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /**
-         * NewMetricDefinition
-         * @description A metric the user defines: an aggregate of one column (or '*' to count rows) with optional AND filters.
-         */
+        /** NewMetricDefinition */
         NewMetricDefinition: {
             /** Currency */
             currency?: string | null;

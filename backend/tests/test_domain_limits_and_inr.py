@@ -84,8 +84,6 @@ class TestDomainLimitsAndInr(unittest.TestCase):
             )
 
 
-
-
     def test_domain_dependency_direction_invariant(self) -> None:
         import ast
         domain_dir = Path(__file__).resolve().parents[1] / "app" / "domain"

@@ -18,7 +18,6 @@ export interface MetricFilter {
 interface MetricDefinition {
   metric_id: string;
   display_name: string;
-  /** Readable calculation, including any built-in conditions (e.g. SUM(amount) WHERE status = 'paid'). */
   expression: string;
   grain: string;
   unit: string;
@@ -30,7 +29,6 @@ interface MetricDefinition {
   user_defined?: boolean;
 }
 
-/** A metric the user defines on the Data page (field_id "*" with count = number of rows). */
 export interface NewMetric {
   display_name: string;
   table: string;
@@ -39,7 +37,6 @@ export interface NewMetric {
   filters: MetricFilter[];
   unit?: string | null;
   currency?: string | null;
-  /** Left out, it is read from the name: more sales are good, more refunds are not. */
   polarity?: Polarity;
 }
 

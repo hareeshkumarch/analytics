@@ -1,5 +1,3 @@
-"""One row per agent tool call: tool version, argument fingerprint, status, error code and timing."""
-
 from alembic import op
 import sqlalchemy as sa
 

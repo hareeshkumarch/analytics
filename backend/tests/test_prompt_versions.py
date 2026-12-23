@@ -32,7 +32,6 @@ class TestTemplates(unittest.TestCase):
     def test_shared_instructions_reach_the_specialist(self) -> None:
         for phrase in ("the dataset's time zone", "denied (do not retry", "safe_message"):
             self.assertIn(phrase, prompts.SPECIALIST.text)
-        # The reviewer gets the same tool rules, but has its own role and output format.
         for phrase in ("the dataset's time zone", "denied (do not retry", "safe_message"):
             self.assertIn(phrase, prompts.EVIDENCE_REVIEWER.text)
         self.assertFalse(prompts.EVIDENCE_REVIEWER.text.startswith(prompts.SPECIALIST.text))
@@ -80,7 +79,6 @@ class TestEveryModelCallRecordsItsTemplate(unittest.TestCase):
                     self.assertTrue(all(s.startswith(prompts.ANALYST.text) for s in specialist_systems), specialist_systems)
                     continue
                 self.assertTrue(all(s.startswith(prompts.SPECIALIST.text) for s in specialist_systems))
-                # The planner's objective is shaped by data, so it stays out of the system prompt.
                 self.assertTrue(specialist_systems)
                 for system in specialist_systems:
                     task_line, snapshot_line = system.splitlines()[-2:]

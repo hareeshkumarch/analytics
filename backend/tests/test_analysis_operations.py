@@ -1,5 +1,3 @@
-"""The trend, percentiles and outliers query operations, run against real data in DuckDB."""
-
 import json
 import tempfile
 import unittest
@@ -19,7 +17,6 @@ from app.application.services.charts import build_answer_charts
 from app.bootstrap.container import build_container
 from app.domain.query_ir import QueryIRParseError, parse_query_ir
 
-# Monthly totals: Jan 100, Feb 200, Mar 300, Apr 1000.
 ROWS = [
     (date(2026, 1, 5), "north", 40.0), (date(2026, 1, 20), "south", 60.0),
     (date(2026, 2, 3), "north", 120.0), (date(2026, 2, 25), "south", 80.0),
@@ -324,7 +321,7 @@ class TestPercentiles(unittest.TestCase):
             out, overall = _run(box, {"operation": "percentiles", "field_id": "amount", "percentiles": [0.5, 0.9]})
             self.assertFalse(out.is_error, overall)
             self.assertEqual(overall["columns"], ["p50", "p90", "value_count"])
-            self.assertEqual(overall["rows"][0][0], 90.0)  # median of 40, 50, 60, 80, 100, 120, 200, 950
+            self.assertEqual(overall["rows"][0][0], 90.0)
             self.assertEqual(overall["rows"][0][2], 8)
             _, grouped = _run(box, {"operation": "percentiles", "field_id": "amount", "percentiles": [0.5], "group_by": ["region"]})
             self.assertEqual(grouped["rows"], [["north", 100.0, 5], ["south", 80.0, 3]])

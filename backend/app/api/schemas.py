@@ -54,7 +54,6 @@ SourceId = Annotated[str, _plain_id("src_", "_-")]
 RunReference = Annotated[str, _plain_id("run_", "")]
 
 
-
 class StrictApiModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -292,7 +291,6 @@ class MetricFilterIn(StrictApiModel):
 
 
 class NewMetricDefinition(StrictApiModel):
-    """A metric the user defines: an aggregate of one column (or '*' to count rows) with optional AND filters."""
 
     display_name: str = Field(..., min_length=1, max_length=DISPLAY_NAME_CHARS)
     table: str = Field(..., min_length=1, max_length=METRIC_COLUMN_CHARS)
@@ -350,9 +348,7 @@ class CreateRunRequest(StrictApiModel):
     execute_inline: bool = False
     background_async: bool = True
     follow_up_of: RunReference | None = Field(default=None, max_length=64)
-    # The chart, table or dashboard card the person is asking about, so the analyst sees exactly what they see.
     about: OnScreen | None = None
-    # Answer the question the run being followed up asked again, with one of its assumptions read another way.
     flip: AssumptionFlip | None = None
 
     @model_validator(mode="after")
@@ -378,7 +374,6 @@ class CreatePinRequest(StrictApiModel):
     question_text: str = Field(..., min_length=1, max_length=DEFAULT_GLOBAL_LIMITS.max_question_chars)
     run_id: str = Field(..., min_length=1, max_length=64)
     dashboard_id: str | None = Field(default=None, min_length=1, max_length=IDENTIFIER_CHARS)
-    # The evidence behind one chart of the answer, to pin that chart alone.
     part: str | None = Field(default=None, min_length=1, max_length=IDENTIFIER_CHARS)
 
 
@@ -393,13 +388,11 @@ class SetOpsSwitchRequest(StrictApiModel):
 
 
 class PinAlertRequest(StrictApiModel):
-    # Flag the pin when its headline figure is above or below this value.
     direction: Literal["above", "below"]
     value: float
 
 
 class UpdatePinRequest(StrictApiModel):
-    # Every field is optional: send only what should change.
     title: str | None = Field(default=None, min_length=1, max_length=DEFAULT_GLOBAL_LIMITS.max_pin_title_chars)
     dashboard_id: str | None = Field(default=None, min_length=1, max_length=IDENTIFIER_CHARS)
     auto_refresh: bool | None = None
@@ -448,7 +441,6 @@ class UpdateCardRequest(StrictApiModel):
 
 
 class RefreshPinsRequest(StrictApiModel):
-    # Omit to re-run every pin whose dataset has a newer approved version.
     pin_ids: list[str] | None = Field(default=None, max_length=200)
 
 
@@ -528,7 +520,6 @@ class LayoutIn(StrictApiModel):
 
 
 class SaveLayoutRequest(StrictApiModel):
-    # The version this layout was edited from. A newer one on the server means someone else saved in between.
     layout_version: int = Field(..., ge=1)
     layout: LayoutIn
     removed_pin_ids: list[str] = Field(default_factory=list, max_length=500)
@@ -609,7 +600,6 @@ class PatchOperationIn(StrictApiModel):
 
 
 class EditDashboardRequest(StrictApiModel):
-    # The document version the changes were written against; a newer one means someone else changed it in between.
     version: int = Field(..., ge=1)
     operations: list[PatchOperationIn] = Field(..., min_length=1, max_length=100)
     summary: str = Field(default="", max_length=200)
@@ -620,7 +610,6 @@ class StepDashboardRequest(StrictApiModel):
 
 
 class AnswerCardRequest(StrictApiModel):
-    # One result of the answer: its evidence id, or evidence id, "/" and the column of a single figure.
     part: str = Field(..., min_length=1, max_length=IDENTIFIER_CHARS)
     title: str = Field(..., min_length=1, max_length=CARD_TITLE_CHARS)
 
@@ -634,7 +623,6 @@ class CreateDashboardRequest(StrictApiModel):
     name: DashboardName
     description: str = Field(default="", max_length=500)
     copy_of: str | None = Field(default=None, min_length=1, max_length=IDENTIFIER_CHARS)
-    # The cards an answer proposed, as the person kept them in the preview.
     from_answer: DashboardFromAnswerRequest | None = None
 
     @model_validator(mode="after")

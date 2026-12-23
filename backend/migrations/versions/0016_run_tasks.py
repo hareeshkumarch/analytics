@@ -1,5 +1,3 @@
-"""Durable task records: one row per planned task with versioned status, fingerprint, budget slice and result."""
-
 from alembic import op
 import sqlalchemy as sa
 

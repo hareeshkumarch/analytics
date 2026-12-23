@@ -1,11 +1,3 @@
-"""Start the API with the loopback-only policy applied (docs/security.md).
-
-The API has no sign-in, so it must only be reachable from this machine. `python -m app.api.serve` listens on
-API_HOST (default 127.0.0.1) and API_PORT (default 8000) and refuses any non-loopback address. The one exception is
-a container whose port is published only on 127.0.0.1 (docker-compose.yml): it has to listen on 0.0.0.0 inside the
-container, and says so with API_PUBLISHED_ON_LOOPBACK=1.
-"""
-
 import os
 
 import uvicorn

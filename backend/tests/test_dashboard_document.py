@@ -2,7 +2,7 @@ import unittest
 from typing import Any
 from unittest.mock import patch
 
-from app.adapters.persistence import pg_repositories
+from app.adapters.persistence.repositories import dashboards as dashboard_repository
 from app.adapters.persistence.orm_models import DashboardEditRow, DashboardVersionRow
 from tests.test_card_api import B
 from tests.test_dashboards_api import DashboardApiCase, card, one_tab
@@ -161,7 +161,7 @@ class TestUndoAndRedo(DocumentCase):
         self.assertEqual(self.listed_pin(self.chart)["title"], "Areas")
 
     def test_the_history_keeps_the_newest_edits(self) -> None:
-        with patch.object(pg_repositories, "MAX_DASHBOARD_EDITS", 3):
+        with patch.object(dashboard_repository, "MAX_DASHBOARD_EDITS", 3):
             for n in range(5):
                 self.edit({"op": "replace", "path": "/description", "value": f"v{n}"}, summary=f"Edit {n}")
         self.assertEqual(self.count(DashboardEditRow), 3)
