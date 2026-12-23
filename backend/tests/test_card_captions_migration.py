@@ -8,7 +8,8 @@ from pathlib import Path
 from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.orm import sessionmaker
 
-from app.adapters.persistence.pg_repositories import PgEvidenceRepository, PgPinRepository, PgRunRepository
+from app.adapters.persistence.repositories.pins import PgPinRepository
+from app.adapters.persistence.repositories.runs import PgEvidenceRepository, PgRunRepository
 
 PG_URL = os.environ.get("TEST_POSTGRES_URL", "")
 QUESTION = "Build me a dashboard for the shop: paid sales and refunds."
