@@ -5,6 +5,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 from pydantic import ValidationError as PydanticValidationError
 
 from app.domain.cards import CompareMode
+from app.domain.roles import Role
 from app.domain.errors import ValidationError as DomainValidationError
 from app.domain.dashboards import GRID_COLUMNS, ChartStyle, DashboardDocument, Layout
 from app.domain.limits import (
@@ -380,6 +381,16 @@ class CreatePinRequest(StrictApiModel):
 class SignInRequest(StrictApiModel):
     email: str = Field(..., min_length=3, max_length=254)
     password: str = Field(..., min_length=1, max_length=256)
+
+
+class AddMemberRequest(StrictApiModel):
+    email: str = Field(..., min_length=3, max_length=254)
+    role: Role
+    password: str | None = Field(default=None, min_length=1, max_length=256)
+
+
+class ChangeRoleRequest(StrictApiModel):
+    role: Role
 
 
 class SetOpsSwitchRequest(StrictApiModel):

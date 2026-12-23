@@ -247,6 +247,7 @@ def _execute_persisted_run(run_id: str, lease: _LeaseKeeper) -> dict[str, str]:
             query_engine=SnapshotQueryEngine(container.artifacts, SqlGlotQueryCompiler()),
         )
         orchestration_state = runs.get_orchestration_state(run_id)
+        read_only = bool(orchestration_state.get("read_only"))
         answer = orchestrator.execute_local(
             run_id=run_id,
             workspace_id=workspace_id,
@@ -271,8 +272,10 @@ def _execute_persisted_run(run_id: str, lease: _LeaseKeeper) -> dict[str, str]:
             initial_plan=orchestration_state.get("plan"),
             on_plan=save_plan,
             business_timezone=PgWorkspaceSettings(session_factory).get_business_timezone(workspace_id),
-            keep_note=note_keeper(snapshots, workspace_id, str(snapshot.get("source_id") or "")) if snapshot is not None else None,
-            dashboards=DashboardDesk(
+            keep_note=note_keeper(snapshots, workspace_id, str(snapshot.get("source_id") or "")) if snapshot is not None and not read_only else None,
+            dashboards=None
+            if read_only
+            else DashboardDesk(
                 workspace_id, PgDashboardRepository(session_factory), PgPinRepository(session_factory), checked_document, lambda _workspace_id: None
             ),
             conversation=conversation_for(runs, run_id, orchestration_state),

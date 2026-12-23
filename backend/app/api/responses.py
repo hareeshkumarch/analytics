@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict
 from app.domain.cards import CompareMode
 from app.domain.models import RunMode
 from app.domain.polarity import Polarity
+from app.domain.roles import Role
 from app.domain.providers import ProviderId, RoutingPreset
 from app.domain.run_errors import RunErrorCode
 
@@ -645,6 +646,20 @@ class SignedInUserOut(ApiResponse):
     user_id: str
     email: str
     workspaces: list[str]
+    roles: dict[str, str]
+
+
+class MemberOut(ApiResponse):
+    user_id: str
+    email: str
+    role: Role
+    added_at: str
+
+
+class MembersOut(ApiResponse):
+    members: list[MemberOut]
+    you: str | None = None
+    sign_in_required: bool
 
 
 class SignInStatusOut(ApiResponse):

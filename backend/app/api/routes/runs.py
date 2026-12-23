@@ -8,7 +8,7 @@ import time
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -30,6 +30,7 @@ from app.domain.limits import (
     MAX_ADDED_MESSAGES,
 )
 from app.domain.models import RunStatus
+from app.domain.roles import Role
 
 from app.api import support
 from app.api.support import all_workspaces_daily_quota, start_of_business_day, workspace_daily_quota
@@ -76,9 +77,10 @@ def register(ctx: ApiContext) -> APIRouter:
     async def create_run(
         workspace_id: str,
         payload: CreateRunRequest,
+        request: Request,
         idempotency_key: str | None = Header(default=None),
     ) -> JSONResponse:
-        return await start_run(workspace_id, payload, idempotency_key)
+        return await start_run(workspace_id, payload, idempotency_key, read_only=getattr(request.state, "member_role", None) == Role.VIEWER)
 
     async def start_run(
         workspace_id: str,
@@ -86,6 +88,7 @@ def register(ctx: ApiContext) -> APIRouter:
         idempotency_key: str | None = None,
         *,
         context_turns: list[dict[str, str]] | None = None,
+        read_only: bool = False,
     ) -> JSONResponse:
         canonical_dict = payload.model_dump(mode="json")
         payload_hash = hashlib.sha256(json.dumps(canonical_dict, sort_keys=True).encode("utf-8")).hexdigest()
@@ -167,7 +170,7 @@ def register(ctx: ApiContext) -> APIRouter:
             payload.snapshot_id or (parent["snapshot_id"] if parent else None),
             payload.semantic_version_id,
         )
-        context: dict[str, Any] = {}
+        context: dict[str, Any] = {"read_only": True} if read_only else {}
         if payload.about is not None:
             context["on_screen"] = await asyncio.to_thread(on_screen, app.state, workspace_id, payload.about)
         if payload.flip is not None and parent is not None:

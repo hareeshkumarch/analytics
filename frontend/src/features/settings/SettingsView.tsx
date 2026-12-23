@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { Badge, Notice, SkeletonRows, Spinner, btn, btnSm, cardCls, coarseTallCls, cx, dangerConfirmBtnCls, iconBtnCls, iconBtnSmCls, iconBtnSmDangerCls, inputCls, menuItemCls, monoLabelCls, popoverCls, readingWidthCls, sectionTitleCls } from "@/components/ui";
 import { ProviderLogo } from "@/components/ConnectorLogo";
 import { BusinessTimezone } from "@/features/settings/BusinessTimezone";
+import { People } from "@/features/settings/People";
 import { IncidentControls, providerSwitchId, useOpsSwitches } from "@/features/settings/IncidentControls";
 import { PRESET_OPTIONS, RoutingPreset, useRoutingPolicy } from "@/lib/routing";
 import { KNOWN_PROVIDER_COUNT, humanize, providerLabel, useProviders, useServerDown, useWorkspace } from "@/lib/workspace";
@@ -148,6 +149,7 @@ const SECTIONS = [
   { id: "providers", label: "AI providers" },
   { id: "answers", label: "Answers" },
   { id: "time-zone", label: "Time zone" },
+  { id: "people", label: "People" },
   { id: "advanced", label: "Advanced" },
 ];
 const PAGE_DESCRIPTION = "Connect an AI provider and choose how answers are made.";
@@ -878,6 +880,10 @@ export function SettingsView() {
 
         <div id="time-zone" className="scroll-mt-28">
           <BusinessTimezone workspaceId={ws.id} />
+        </div>
+
+        <div id="people" className="scroll-mt-28">
+          <People workspaceId={ws.id} />
         </div>
 
         <div id="advanced" className="scroll-mt-28">
