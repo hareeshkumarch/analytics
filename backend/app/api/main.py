@@ -1,5 +1,4 @@
 import asyncio
-import ipaddress
 import logging
 import os
 import threading
@@ -19,6 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.adapters.persistence.crypto import CredentialCipher
 from app.adapters.persistence.database import create_session_factory
+from app.adapters.persistence.accounts import PgAccountRepository
 from app.adapters.persistence.pg_repositories import (
     PgCredentialRepository,
     PgArtifactRepository,
@@ -54,6 +54,8 @@ from app.domain.providers import ProviderId
 from app.api.bounded_store import BoundedRunStore
 from app.api.card_service import CardService, CardWarmer
 from app.api.dashboard_changes import PgChangeListener
+from app.api.network import is_public_client
+from app.application.runtime_settings import sign_in_required
 from app.api.context import ApiContext, persistence_error
 from app.api import run_service
 from app.api.support import (
@@ -64,7 +66,8 @@ from app.api.support import (
     MAX_RUN_LOCKS,
     all_workspaces_daily_quota,
 )
-from app.api.routes import cards, connectors, dashboards, exports, pins, runs, settings, snapshots, system, usage
+from app.api.routes import auth, cards, connectors, dashboards, exports, pins, runs, settings, snapshots, system, usage
+from app.api.routes.auth import session_hash
 
 ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "testserver", "api", "edge"})
 DEFAULT_CORS_ORIGINS = "http://127.0.0.1:3000,http://localhost:3000,http://127.0.0.1:8080,http://localhost:8080"
@@ -72,6 +75,8 @@ DEFAULT_CORS_ORIGINS = "http://127.0.0.1:3000,http://localhost:3000,http://127.0
 # (a form post, or fetch with mode "no-cors"), so they are checked against the request's Origin.
 STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 WORKSPACE_PATH = "/api/v1/workspaces/"
+AUTH_PATH = "/api/v1/auth/"
+OPEN_PATHS = frozenset({"/api/v1/health", "/api/v1/ready", "/api/v1/metrics"})
 MAX_WORKSPACE_ID_CHARS = 64
 logger = logging.getLogger(__name__)
 access_logger = logging.getLogger("stitch.access")
@@ -82,17 +87,6 @@ def validate_loopback_bind(host: str) -> None:
         raise SecurityPolicyError(
             f"Refusing to bind auth-free POC to non-loopback host {host!r}; only 127.0.0.1 is permitted."
         )
-
-
-def is_public_client(host: str | None) -> bool:
-    """True for an internet address. Loopback, private networks (Docker's, a LAN) and non-IP test clients are not."""
-    try:
-        address = ipaddress.ip_address((host or "").split("%")[0])
-    except ValueError:
-        return False
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        address = address.ipv4_mapped
-    return address.is_global
 
 
 def is_foreign_origin(origin: str | None, allowed: frozenset[str]) -> bool:
@@ -166,6 +160,7 @@ def create_app(
     app.state.repo_quota = PgWorkspaceQuota(sf)
     app.state.repo_workspace_settings = PgWorkspaceSettings(sf)
     app.state.repo_artifacts = PgArtifactRepository(sf)
+    app.state.repo_accounts = PgAccountRepository(sf)
     app.state.ops_metrics = PgOpsMetrics(sf)
     app.state.ops_switches = OpsSwitches(PgOpsSwitches(sf))
     app.state.container.routing_service.set_paused_providers(app.state.ops_switches.paused_providers)
@@ -271,6 +266,22 @@ def create_app(
             )
         return await call_next(request)
 
+    require_sign_in = sign_in_required()
+
+    @app.middleware("http")
+    async def sign_in_guard(request: Request, call_next: Any) -> Any:
+        path = request.scope.get("path", "")
+        if not require_sign_in or not path.startswith("/api/") or path in OPEN_PATHS or path.startswith(AUTH_PATH):
+            return await call_next(request)
+        token = session_hash(request)
+        user = await asyncio.to_thread(app.state.repo_accounts.session_user, token) if token else None
+        if user is None:
+            return JSONResponse(status_code=401, content={"code": "sign_in_required", "message": "Sign in to use Stitch"})
+        workspace_id = workspace_in_path(path)
+        if workspace_id is not None and not await asyncio.to_thread(app.state.repo_accounts.is_member, user["user_id"], workspace_id):
+            return JSONResponse(status_code=403, content={"code": "forbidden_workspace", "message": "Your account can't open this workspace"})
+        return await call_next(request)
+
     @app.middleware("http")
     async def workspace_id_guard(request: Request, call_next: Any) -> Any:
         workspace_id = workspace_in_path(request.scope.get("path", ""))
@@ -351,6 +362,6 @@ def create_app(
         app.state.startup_hooks.append(listener.start)
         app.state.shutdown_hooks.append(listener.stop)
     run_service.register(ctx)
-    for area in (system, connectors, snapshots, settings, runs, dashboards, pins, cards, exports, usage):
+    for area in (auth, system, connectors, snapshots, settings, runs, dashboards, pins, cards, exports, usage):
         app.include_router(area.register(ctx))
     return app

@@ -382,6 +382,11 @@ class CreatePinRequest(StrictApiModel):
     part: str | None = Field(default=None, min_length=1, max_length=IDENTIFIER_CHARS)
 
 
+class SignInRequest(StrictApiModel):
+    email: str = Field(..., min_length=3, max_length=254)
+    password: str = Field(..., min_length=1, max_length=256)
+
+
 class SetOpsSwitchRequest(StrictApiModel):
     paused: bool
     reason: str = Field(..., min_length=1, max_length=500)

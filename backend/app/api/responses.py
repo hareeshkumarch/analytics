@@ -648,3 +648,15 @@ class PromptTemplateListOut(ApiResponse):
 class ToolExecutionListOut(ApiResponse):
     run_id: str
     executions: list[ToolExecutionOut]
+
+
+class SignedInUserOut(ApiResponse):
+    user_id: str
+    email: str
+    workspaces: list[str]
+
+
+class SignInStatusOut(ApiResponse):
+    sign_in_required: bool
+    needs_first_account: bool
+    user: SignedInUserOut | None = None
