@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from unittest.mock import patch
 
 from app.adapters.persistence.database import create_db_engine, create_session_factory
-from app.adapters.persistence.pg_repositories import PgEventLog, PgRunRepository
+from app.adapters.persistence.repositories.runs import PgEventLog, PgRunRepository
 from app.application.ports.providers import ModelRequest, ModelResponse
 from app.bootstrap.container import build_container
 from app.domain.events import EventType, RunEvent
@@ -109,7 +109,6 @@ class TestStaleWorkerStops(unittest.TestCase):
         self.assertNotEqual(stale["status"], "completed")
         self.assertIsNone(runs.get_run("run_w")["answer"].get("summary_markdown"))
 
-        # The redelivery lands on another worker process, which builds its own container.
         runner.reset_worker_container()
         with patch.object(runner, "get_worker_session_factory", return_value=sf), patch.object(runner, "build_container", container_with(_Gateway())):
             fresh = runner.execute_persisted_run("run_w")

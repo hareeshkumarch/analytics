@@ -10,7 +10,6 @@ import { currentPeriod, figureLabel, headlineLabel } from "@/features/dashboard/
 
 export type OpenFigure = (evidenceId: string, quote: string) => void;
 
-/** A figure that opens the query and rows behind it. */
 export function FigureButton({
   figure,
   label,
@@ -40,7 +39,6 @@ export function FigureButton({
   );
 }
 
-/** What a card shows after its saved queries ran again: its figures now, what they measure and the dates they cover. */
 export function RerunFigures({
   result,
   alert,
@@ -83,7 +81,6 @@ export function RerunFigures({
   );
 }
 
-/** What to know about a re-run card's figures, and the older text folded away with its date so it isn't read as current. */
 export function RerunNotes({ notes, writtenAt, writtenText }: { notes: string[]; writtenAt: string | null; writtenText: string }) {
   if (notes.length === 0 && !writtenText) return null;
   const writtenOn = writtenAt ? new Date(writtenAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : null;
@@ -103,7 +100,6 @@ export function RerunNotes({ notes, writtenAt, writtenText }: { notes: string[];
   );
 }
 
-/** The rows a card is about when they aren't a chart: the first few of each table, with the query behind them. */
 export function CardTables({ tables, contextTitle, fill }: { tables: CardTableOut[]; contextTitle: string; fill: boolean }) {
   const openEvidence = useContext(EvidenceContext);
   if (tables.length === 0) return null;

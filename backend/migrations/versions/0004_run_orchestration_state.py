@@ -1,5 +1,3 @@
-"""Persist orchestration plans and clarification state."""
-
 from alembic import op
 import sqlalchemy as sa
 

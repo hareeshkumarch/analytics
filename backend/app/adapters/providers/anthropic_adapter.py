@@ -69,7 +69,6 @@ class AnthropicMessagesAdapter:
                 "x-api-key": api_key,
                 "anthropic-version": "2023-06-01",
                 "Content-Type": "application/json",
-                # The payload carries `fallbacks` for these models, which needs the same beta header as invoke().
                 **({"anthropic-beta": "server-side-fallback-2026-07-01"} if model_profile.capabilities.refusal_fallback else {}),
             },
             request.timeout_seconds,

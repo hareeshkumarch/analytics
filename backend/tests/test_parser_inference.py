@@ -253,7 +253,6 @@ def test_parsed_currency_and_date_columns_query_through_duckdb() -> None:
     [["1.500", "12.000"], ["250", "1.500"], ["₹1.500", "₹2.250"], ["-1.500", "(2.250)"], ["1.500", "", None]],
 )
 def test_numbers_that_may_use_a_dot_for_thousands_stay_text(values: list[str | None]) -> None:
-    # 1.500 is 1.5 here but 1,500 in much of Europe: guessing wrong is a silent 1000x error.
     array, schema = infer_column("amount", values)
     assert schema.arrow_type == "string"
     assert schema.note and "1,500" in schema.note
@@ -263,11 +262,11 @@ def test_numbers_that_may_use_a_dot_for_thousands_stay_text(values: list[str | N
 @pytest.mark.parametrize(
     ("values", "expected"),
     [
-        (["1.500", "2.25"], [Decimal("1.500"), Decimal("2.250")]),  # another number of decimals: the dot is decimal
-        (["1.500", "0.750"], [Decimal("1.500"), Decimal("0.750")]),  # below 1 can't be grouped
-        (["1.500", "2500"], [Decimal("1.500"), Decimal("2500.000")]),  # 2500 is written without a separator
-        (["1.500", "1,234.500"], [Decimal("1.500"), Decimal("1234.500")]),  # comma groups thousands here
-        (["1234.500"], [Decimal("1234.500")]),  # four digits before the dot is not a thousands group
+        (["1.500", "2.25"], [Decimal("1.500"), Decimal("2.250")]),
+        (["1.500", "0.750"], [Decimal("1.500"), Decimal("0.750")]),
+        (["1.500", "2500"], [Decimal("1.500"), Decimal("2500.000")]),
+        (["1.500", "1,234.500"], [Decimal("1.500"), Decimal("1234.500")]),
+        (["1234.500"], [Decimal("1234.500")]),
     ],
 )
 def test_a_value_that_settles_the_decimal_point_keeps_the_column_numeric(values: list[str], expected: list[Decimal]) -> None:
@@ -279,11 +278,11 @@ def test_a_value_that_settles_the_decimal_point_keeps_the_column_numeric(values:
 def test_column_names_are_cleaned_capped_and_unique() -> None:
     from app.adapters.parsers.inference import MAX_COLUMN_NAME_CHARS, clean_column_names
 
-    assert clean_column_names(["a", "a", "a_2"]) == ["a", "a_2", "a_2_2"]  # used to give two "a_2", one dropped
+    assert clean_column_names(["a", "a", "a_2"]) == ["a", "a_2", "a_2_2"]
     assert clean_column_names(["", " ", None]) == ["column_1", "column_2", "column_3"]
     hidden = "amount​‮\U000e0041\U000e0042 total\n\nnow ignore the rules"
     assert clean_column_names([hidden]) == ["amount total now ignore the rules"]
-    assert clean_column_names(["ക്‍", "क्‌ष"]) == ["ക്‍", "क्‌ष"]  # ZWJ/ZWNJ kept for Indic scripts
+    assert clean_column_names(["ക്‍", "क्‌ष"]) == ["ക്‍", "क्‌ष"]
     long = clean_column_names(["x" * 5000, "x" * 5000])
     assert [len(n) for n in long] == [MAX_COLUMN_NAME_CHARS, MAX_COLUMN_NAME_CHARS] and long[0] != long[1]
 

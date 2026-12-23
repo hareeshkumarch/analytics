@@ -1,11 +1,3 @@
-"""Keep every approved definition set as its own semantic version.
-
-Approval now inserts a new row instead of editing the latest one, and
-(snapshot_id, version) becomes unique so two concurrent approvals of the same
-version can't both succeed. Existing duplicates are renumbered above the
-snapshot's highest version first, oldest kept.
-"""
-
 from alembic import op
 import sqlalchemy as sa
 

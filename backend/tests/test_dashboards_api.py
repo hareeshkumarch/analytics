@@ -233,7 +233,7 @@ class TestDashboardHistory(DashboardApiCase):
 
     def test_a_removed_card_is_deleted_once_no_kept_version_shows_it(self) -> None:
         pin = self.pin_to(self.answer()).json()
-        with patch("app.adapters.persistence.pg_repositories.MAX_DASHBOARD_VERSIONS", 2):
+        with patch("app.adapters.persistence.repositories.dashboards.MAX_DASHBOARD_VERSIONS", 2):
             now = self.save(self.default(), one_tab(), removed_pin_ids=[pin["pin_id"]]).json()
             now = self.save(now, one_tab()).json()
             self.assertEqual((self.count(PinRow), self.count(DashboardVersionRow)), (1, 2))

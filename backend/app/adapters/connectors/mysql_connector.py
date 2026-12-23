@@ -37,14 +37,12 @@ MYSQL_TLS_MODES = ("disable", "require", "verify-full")
 
 
 def _tls_context(mode: str, ca_pem: str | None = None) -> ssl.SSLContext | None:
-    """TLS for managed MySQL/MariaDB (Azure, Cloud SQL, RDS); disable is only accepted for local hosts."""
     if mode in ("", "disable"):
         return None
     if mode not in MYSQL_TLS_MODES:
         raise ValidationError(f"Unsupported tls_mode {mode!r}", remediation=f"Use one of: {', '.join(MYSQL_TLS_MODES)}.")
     ctx = ssl.create_default_context(cadata=ca_pem) if ca_pem and mode == "verify-full" else ssl.create_default_context()
     if mode == "require":
-        # Encrypt without verifying the certificate (RDS uses its own CA, not in the system store).
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
     return ctx

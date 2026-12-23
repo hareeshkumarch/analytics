@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.adapters.persistence.database import create_db_engine, create_session_factory
 from app.adapters.persistence.orm_models import SnapshotManifestRow
-from app.adapters.persistence.pg_repositories import PgSnapshotRepository
+from app.adapters.persistence.repositories.snapshots import PgSnapshotRepository
 from app.api.main import create_app
 from app.bootstrap.container import build_container
 

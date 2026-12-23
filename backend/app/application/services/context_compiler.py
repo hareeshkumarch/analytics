@@ -95,7 +95,6 @@ def specialist_context(
 
 
 def _level(lengths: list[int], room: int) -> int:
-    """The common cap that makes `lengths` fit in `room`: short items stay whole, long ones share the cut."""
     left, remaining = room, len(lengths)
     for length in sorted(lengths):
         if length * remaining <= left:
@@ -111,12 +110,6 @@ def composer_findings(
     budget_tokens: int = COMPOSER_FINDINGS_TOKENS,
     review_indexes: frozenset[int] = frozenset(),
 ) -> CompiledContext:
-    """Fit the findings into the composer's budget, cutting what the answer needs least first.
-
-    Reviewer notes go first: they judge the analysis but carry no figures of their own. If that is not
-    enough, the analytical findings are levelled to a common length, so the long ones share the cut and
-    no step is reduced to a stub while another is passed whole.
-    """
     keep = [len(text) for text in findings]
     over = sum(keep) - budget_tokens * CHARS_PER_TOKEN
     order: list[int] = []
@@ -152,11 +145,6 @@ OLDER_RESULT_ROWS = 10
 
 
 def compact_older_tool_results(messages: list[dict[str, Any]], keep_from: int) -> None:
-    """Shrink large tool results before `keep_from` to their first rows.
-
-    A result is needed in full only for the round that reads it; after that the model has drawn its
-    conclusion, and resending up to 64 KB per result every round only fills the context window.
-    """
     for idx in range(keep_from):
         m = messages[idx]
         if m.get("role") != "tool" or m.get("compacted") or len(str(m.get("content", ""))) <= OLDER_RESULT_MAX_CHARS:

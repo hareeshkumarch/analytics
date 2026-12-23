@@ -40,7 +40,6 @@ export function evidenceIdsIn(text: string): string[] {
   return found;
 }
 
-/** A citation group such as "[ev_…, ev_…]" starting at `start`: its ids and where it ends. */
 export function citationAt(text: string, start: number): { ids: string[]; end: number } | null {
   if (text[start] !== "[") return null;
   const ids: string[] = [];
@@ -59,7 +58,6 @@ export function citationAt(text: string, start: number): { ids: string[]; end: n
   }
 }
 
-/** The text with every citation group, and the spaces just before it, taken out. */
 export function withoutCitations(text: string): string {
   let out = "";
   let at = 0;

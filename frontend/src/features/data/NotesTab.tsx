@@ -16,15 +16,12 @@ interface DatasetNote {
 
 const MAX_NOTE_CHARS = 300;
 
-/** Things the user has confirmed about this data source. The agents read them with the schema on every question. */
 export function NotesTab({ snapshot }: { snapshot: SnapshotSummary }) {
   const ws = useWorkspace();
   const qc = useQueryClient();
   const [draft, setDraft] = useState("");
-  /** The note whose Delete was clicked and is waiting for a second, confirming click. */
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const base = ws.path(`/snapshots/${encodeURIComponent(snapshot.snapshot_id)}/notes`);
-  // Notes belong to the source, so every version of it shares one list.
   const key = ["dataset-notes", ws.id, snapshot.source_id];
   const notes = useQuery({ queryKey: key, queryFn: () => apiFetch<{ notes: DatasetNote[]; limit: number }>(base) });
 
@@ -110,7 +107,6 @@ export function NotesTab({ snapshot }: { snapshot: SnapshotSummary }) {
                 <span className="block break-words text-base text-ink">{note.text}</span>
                 <span className="block text-xs text-secondary">Added {relativeTime(note.created_at)}</span>
               </span>
-              {/* Two steps: a note is read on every question and can't be brought back once deleted. */}
               {confirmId === note.note_id ? (
                 <span className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                   <button

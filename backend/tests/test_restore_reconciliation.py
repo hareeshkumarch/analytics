@@ -5,7 +5,8 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
-from app.adapters.persistence.pg_repositories import PgArtifactRepository, PgRestoreReconciliation
+from app.adapters.persistence.repositories.artifacts import PgArtifactRepository
+from app.adapters.persistence.repositories.restore import PgRestoreReconciliation
 from app.api.main import create_app
 from app.application.services.restore_reconciliation import reconcile_after_restore
 from app.bootstrap.container import build_container

@@ -8,10 +8,6 @@ import { btnLg, coarseTallCls, cx } from "@/components/ui";
 import { Handles } from "@/features/landing/Frame";
 import { useProviders } from "@/lib/workspace";
 
-/**
- * The hero's question box: the app's own composer. Enter (or the button) opens Ask with the question filled in, never
- * sent on its own (`/ask?q=…`). Under it, what a first answer needs, so a question never meets a missing key unwarned.
- */
 export function LandingAsk() {
   const router = useRouter();
   const [question, setQuestion] = useState("");

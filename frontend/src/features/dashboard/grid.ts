@@ -25,7 +25,6 @@ export const byPosition = (a: Place, b: Place) => a.y - b.y || a.x - b.x;
 export const endOf = (places: Place[]) => Math.max(0, ...places.map(bottom));
 export const rowsFor = (px: number) => clamp(Math.ceil((px + GAP_PX) / (ROW_PX + GAP_PX)), 1, MAX_ROWS);
 
-/** Cards rise, in the order given, until they meet one above them: a dashboard never keeps empty rows. */
 function stack(cards: Placed[]): Placed[] {
   const placed: Placed[] = [];
   for (const card of cards) placed.push({ ...card, y: endOf(placed.filter((above) => sharesColumns(above, card))) });
@@ -39,7 +38,6 @@ export function sameArrangement(a: Placed[], b: Placed[]): boolean {
   return a.length === b.length && a.every((card) => (["x", "y", "w", "h"] as const).every((key) => before.get(card.id)?.[key] === card[key]));
 }
 
-/** Within its row a card trades places with the neighbours it has passed, so a full row stays a full row. */
 function slide(others: Placed[], card: Placed, x: number, columns: number): Placed[] {
   const beside = new Set(others.filter((other) => sharesRows(other, card)));
   const onRight = (other: Placed) => other.x >= right(card);
@@ -53,13 +51,11 @@ function slide(others: Placed[], card: Placed, x: number, columns: number): Plac
   return [...next, { ...card, x: clamp(Math.round(x), low, high - card.w) }];
 }
 
-/** `cards` are the places before the move, so the result depends only on where the card is held, not on how it got there. */
 export function move(cards: Placed[], card: Placed, target: Pick<Place, "x" | "y">, columns: number): Placed[] {
   const origin = cards.find((other) => other.id === card.id);
   const others = cards.filter((other) => other !== origin).sort(byPosition);
   if (origin && Math.abs(target.y - origin.y) <= 1) return settle(slide(others, origin, target.x, columns));
   const held = { ...card, x: clamp(Math.round(target.x), 0, columns - card.w) };
-  // The edge that leads the way has to pass a card's middle: the bottom edge going down, the top edge going up.
   const passed = (other: Placed) => target.y + (origin && other.y >= bottom(origin) ? card.h : 0) > middleRow(other);
   const ahead = others.findIndex((other) => sharesColumns(other, held) && !passed(other));
   const at = ahead === -1 ? others.length : ahead;

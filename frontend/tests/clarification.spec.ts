@@ -27,7 +27,6 @@ test("a paused run shows the question and sends the answer with its revision", a
   await page.goto("/ask?run=run_wait");
   const answer = page.getByRole("region", { name: "Answer" });
   await expect(answer.getByText("Should totals be in INR or converted to USD?")).toBeVisible();
-  // The reply box is the one docked under the thread, in place of the question box, so there is only one place to type.
   await expect(page.getByLabel("Your question")).toHaveCount(0);
   const box = page.getByLabel("Clarification answer");
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();

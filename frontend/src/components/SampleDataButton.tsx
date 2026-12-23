@@ -14,7 +14,6 @@ export function SampleDataButton({
 }: {
   onImported: (snapshot: SnapshotSummary) => void;
   className?: string;
-  /** Custom button content, for example a whole card; gets whether the import is running. */
   children?: (busy: boolean) => React.ReactNode;
 }) {
   const ws = useWorkspace();

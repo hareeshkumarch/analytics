@@ -1,16 +1,3 @@
-"""Integrity fixes and indexes for the access patterns the API uses.
-
-- routing_policies: primary key becomes (workspace_id, policy_version). The old global
-  policy_version key made a second workspace's first save collide with the first
-  workspace's version 2.
-- pins: one pin per (workspace_id, run_id); duplicate rows from the old
-  check-then-insert race are removed first, keeping the oldest.
-- Indexes for workspace lists ordered by created_at, snapshot versions per source
-  and semantic versions per snapshot.
-- sources.config_json: remove uploaded file bytes (raw_base64) that were stored
-  with the source config.
-"""
-
 from alembic import op
 import sqlalchemy as sa
 

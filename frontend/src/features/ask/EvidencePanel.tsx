@@ -32,7 +32,6 @@ export interface EvidenceRecord {
   rows: unknown[][];
   currencies?: Record<string, string>;
   additive_columns?: string[];
-  /** The cells a calculated figure was worked out from. */
   inputs?: { evidence_id: string; row: number; column: string; value: string }[];
   constants?: { position: number; value: string; label: string }[];
 }
@@ -48,18 +47,15 @@ function formatInput(value: string): string {
   return asNumber(value)?.toLocaleString(undefined, { maximumFractionDigits: 4 }) ?? value;
 }
 
-/** Results whose rows add up to the figure: a breakdown, a trend or a list of rows. Comparisons and distributions don't. */
 const SUMMED_OPERATIONS = new Set(["aggregate", "contribution_breakdown", "trend", "detail"]);
 
 interface Column {
   title: string;
   numeric: boolean;
   format: (value: unknown) => string;
-  /** Adding the column up gives a meaningful total: an amount, not an average or a rate. */
   summable: boolean;
 }
 
-/** How each result column reads: a heading, figures in their currency, dates as dates, and whether it can be totalled. */
 export function describeColumns(ev: Pick<EvidenceRecord, "columns" | "rows" | "currencies" | "additive_columns">): Column[] {
   const additive = new Set(ev.additive_columns ?? []);
   return ev.columns.map((name, c) => {
@@ -83,11 +79,6 @@ export function describeColumns(ev: Pick<EvidenceRecord, "columns" | "rows" | "c
   });
 }
 
-/**
- * Side sheet showing the rows behind a cited figure: it quotes the sentence that was clicked, reads like the answer's
- * own tables (headings, currency, a total), and keeps the SQL folded for whoever wants it. Radix traps focus and
- * handles Escape; on close, focus goes back to the source chip that opened it.
- */
 export function EvidencePanel({
   workspaceId,
   source,
@@ -97,12 +88,9 @@ export function EvidencePanel({
   onClose,
 }: {
   workspaceId: string;
-  /** What the evidence belongs to: a run ("/runs/run_1") or a dashboard card's result ("/cards/card_1/results/cres_1"). */
   source: string;
   evidenceId: string;
-  /** The sentence or figure this evidence backs, shown above it. */
   quote?: string | null;
-  /** Shows other evidence of the same source, such as the query behind an input of a calculated figure. */
   onOpen: (evidenceId: string) => void;
   onClose: () => void;
 }) {
@@ -118,7 +106,6 @@ export function EvidencePanel({
   const ev = query.data;
   const shown = ev?.rows?.length ?? 0;
   const columns = ev ? describeColumns(ev) : [];
-  // A total only when every row is here, there is more than one, and a first text column can carry the label.
   const totals =
     ev && SUMMED_OPERATIONS.has(ev.operation) && shown > 1 && shown === ev.row_count && !columns[0]?.numeric && columns.some((c) => c.summable)
       ? columns.map((c, i) => (c.summable ? c.format(ev.rows.reduce((sum, row) => sum + (Number(row[i]) || 0), 0)) : null))

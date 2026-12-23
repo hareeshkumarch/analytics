@@ -38,7 +38,6 @@ CARDS_AT_ONCE = 4
 
 
 def newer_approved_version(snapshots: list[dict[str, Any]], snapshot: dict[str, Any] | None) -> int | None:
-    """Highest approved version of the same source that is newer than `snapshot`, if there is one."""
     if not snapshot:
         return None
     versions = [
@@ -58,7 +57,6 @@ def register(ctx: ApiContext) -> APIRouter:
     warmer = ctx.card_warmer
 
     def _alert_state(pin: dict[str, Any], shown: ShownAnswer, result: dict[str, Any] | None) -> dict[str, Any]:
-        """The headline figure on display, and whether it crosses the pin's threshold."""
         if result:
             value = (result["headline"] or {}).get("value")
             figure = None if value is None else Decimal(str(value))
@@ -74,7 +72,6 @@ def register(ctx: ApiContext) -> APIRouter:
         return {"alert": alert, "headline_value": float(figure) if figure is not None else None, "alert_triggered": triggered}
 
     def _latest_status(latest: dict[str, Any] | None, result: dict[str, Any] | None) -> str | None:
-        """How the newest answer is going. A failed one stops counting once the saved queries have run since."""
         if latest is None:
             return None
         failed = latest["status"] == RunStatus.FAILED.value
@@ -92,7 +89,6 @@ def register(ctx: ApiContext) -> APIRouter:
         return {pin_id: card for pin_id, card in cards.items() if pin_id not in unbuilt}
 
     def _describe_pins(workspace_id: str, pins: list[dict[str, Any]], later: BackgroundTasks | None = None) -> list[dict[str, Any]]:
-        """Add what a dashboard card shows: the answer and figures on display, their dataset, and whether newer data exists."""
         run_ids = {p["run_id"] for p in pins} | {p["latest_run_id"] for p in pins if p.get("latest_run_id")}
         runs = app.state.repo_runs.get_runs_by_ids(sorted(run_ids)) if run_ids else {}
         snapshots = app.state.repo_snapshots.list_snapshots(workspace_id) if pins else []
@@ -192,7 +188,6 @@ def register(ctx: ApiContext) -> APIRouter:
                 pin_id=pin_id,
                 workspace_id=workspace_id,
                 title=payload.title,
-                # The question the pinned run actually answered; the client's copy is only a fallback.
                 question_text=str(run_rec.get("question") or "").strip() or payload.question_text,
                 run_id=payload.run_id,
                 dashboard_id=dashboard["dashboard_id"],
@@ -236,7 +231,6 @@ def register(ctx: ApiContext) -> APIRouter:
             changes["auto_refresh"] = payload.auto_refresh
         if payload.schedule is not None:
             changes["schedule"] = payload.schedule
-            # The first scheduled run is one full interval away; "off" clears the slot.
             changes["next_run_at"] = (
                 (datetime.now(timezone.utc) + SCHEDULE_INTERVALS[payload.schedule]).isoformat() if payload.schedule in SCHEDULE_INTERVALS else None
             )
@@ -258,7 +252,6 @@ def register(ctx: ApiContext) -> APIRouter:
             raise _db_unavailable("update the pin") from exc
 
     async def _start_refresh(workspace_id: str, pin: dict[str, Any], trigger: str, *, ask_again: bool = False) -> dict[str, Any]:
-        """Re-run a pin's saved queries, or ask its question again when they weren't saved or a new answer is wanted."""
         pin_id = pin["pin_id"]
         latest_id = pin.get("latest_run_id")
         latest = await asyncio.to_thread(app.state.repo_runs.get_run, latest_id) if latest_id else None
@@ -270,15 +263,11 @@ def register(ctx: ApiContext) -> APIRouter:
                 await asyncio.to_thread(ctx.cards.rerun, card, trigger)
                 return {"pin_id": pin_id, "refresh_run_id": None, "status": RunStatus.COMPLETED.value, "already_running": False}
         if latest and latest.get("status") in ACTIVE_STATUSES:
-            # A new answer is already on its way: hand that one back instead of paying for a second.
             return {"pin_id": pin_id, "refresh_run_id": latest_id, "status": latest["status"], "already_running": True}
         try:
             mode = RunMode(str((original_run or {}).get("mode", RunMode.QUICK.value)))
         except ValueError:
             mode = RunMode.QUICK
-        # A pinned follow-up ("and by region?") means nothing on its own: re-run it with the turns that came before it
-        # in its conversation, the same context it was first answered in. Ask the run's own question, not the pin's
-        # stored copy.
         context_turns = (
             await asyncio.to_thread(
                 app.state.repo_runs.conversation_turns,
@@ -315,7 +304,6 @@ def register(ctx: ApiContext) -> APIRouter:
         return {"pin_id": pin_id, "refresh_run_id": run_data["run_id"], "status": run_data["status"], "already_running": False}
 
     async def _refresh_each(workspace_id: str, pins: list[dict[str, Any]], trigger: str) -> dict[str, list[dict[str, Any]]]:
-        """Re-run several described pins. One that can't be re-run is reported and never stops the rest."""
         refreshed: list[dict[str, Any]] = []
         failed: list[dict[str, Any]] = []
         slots = asyncio.Semaphore(CARDS_AT_ONCE)
@@ -333,7 +321,6 @@ def register(ctx: ApiContext) -> APIRouter:
 
         repeatable = {p["pin_id"] for p in pins if (p["card"] or {}).get("repeatable")}
         await asyncio.gather(*(refresh(p) for p in pins if p["pin_id"] in repeatable))
-        # Questions for the AI are asked one by one, so each sees what is left of the daily limits.
         for pin in pins:
             if pin["pin_id"] not in repeatable:
                 await refresh(pin)
@@ -372,7 +359,6 @@ def register(ctx: ApiContext) -> APIRouter:
         for pin in await asyncio.to_thread(_describe_pins, workspace_id, pins):
             bound_id = pin["snapshot"]["snapshot_id"] if pin["snapshot"] else None
             if not (pin["card"] or {}).get("repeatable"):
-                # A failed re-run on the newest data is not tried again each time that data is approved.
                 current = await asyncio.to_thread(app.state.repo_runs.get_run, pin.get("latest_run_id") or pin["run_id"])
                 bound_id = (current or {}).get("snapshot_id")
             bound = await asyncio.to_thread(_snapshot_record, bound_id)
@@ -384,12 +370,10 @@ def register(ctx: ApiContext) -> APIRouter:
         return [item["pin_id"] for item in outcome["refreshed"]]
 
     async def _run_due_pins() -> list[str]:
-        """Re-run every scheduled pin whose time has come. Safe to call from several processes at once."""
         now = datetime.now(timezone.utc)
         started: list[str] = []
         for due in await asyncio.to_thread(app.state.repo_pins.due_pins, now):
             following = (now + SCHEDULE_INTERVALS[due["schedule"]]).isoformat()
-            # Claim the slot first: only the process that moves next_run_at forward starts the run.
             if not await asyncio.to_thread(app.state.repo_pins.claim_due_pin, due["pin_id"], due["next_run_at"], following):
                 continue
             try:

@@ -1,5 +1,3 @@
-"""Business time zone per workspace; date-only bounds in queries are read in it."""
-
 from alembic import op
 import sqlalchemy as sa
 

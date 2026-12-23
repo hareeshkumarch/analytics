@@ -1,5 +1,3 @@
-"""Operator switches that pause new runs or a provider, with a change history, and an index for metrics."""
-
 from alembic import op
 import sqlalchemy as sa
 

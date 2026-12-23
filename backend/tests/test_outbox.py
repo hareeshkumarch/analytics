@@ -5,7 +5,7 @@ from sqlalchemy import select, update
 
 from app.adapters.persistence.database import create_db_engine, create_session_factory
 from app.adapters.persistence.orm_models import OutboxJobRow
-from app.adapters.persistence.pg_repositories import PgRunRepository
+from app.adapters.persistence.repositories.runs import PgRunRepository
 from app.domain.models import RunStatus
 from app.jobs.outbox import dispatch_pending
 

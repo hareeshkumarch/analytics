@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 import tempfile
 import uuid
@@ -111,3 +112,7 @@ def ensure_default_dashboard(db: Session, workspace_id: str) -> str:
         found = db.scalar(default)
     assert found is not None
     return found
+
+
+def aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)

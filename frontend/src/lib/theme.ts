@@ -23,8 +23,6 @@ function applyPreference(pref: ThemePreference): void {
   const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
   const next = pref === "system" ? (systemDark ? "dark" : "light") : pref;
   if (document.documentElement.getAttribute("data-theme") === next) return;
-  // Switch every colour at once: without this, controls with colour transitions fade for 150ms while the rest of
-  // the page has already changed. Transitions come back two frames later, once the new colours are painted.
   const freeze = document.createElement("style");
   freeze.textContent = "*,*::before,*::after{transition:none!important}";
   document.head.appendChild(freeze);
@@ -43,7 +41,6 @@ export function useTheme() {
     setSystemDark(mq.matches);
     const onChange = (e: MediaQueryListEvent) => {
       setSystemDark(e.matches);
-      // Following the system: re-resolve the explicit attribute the stylesheet keys on.
       if (readPreference() === "system") applyPreference("system");
     };
     mq.addEventListener("change", onChange);
@@ -85,10 +82,6 @@ export function useThemeColor(token: string, fallback: string): string {
   return color;
 }
 
-/**
- * The colours and tooltip every chart shares, read from the theme tokens so they follow light and dark. The tooltip
- * reads like the app's menus: the label in secondary text, then "Series: value" in ink, never in the series colour.
- */
 export function useChartTheme() {
   const grid = useThemeColor("border", "#E6E4DF");
   const axis = useThemeColor("muted", "#676662");

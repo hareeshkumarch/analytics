@@ -2,7 +2,6 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 from app.domain.column_types import ColumnKind
 
-# A card of one result is pinned as its evidence id, or as evidence id, this separator and the column of its figure.
 PART_SEPARATOR = "/"
 DatesMode = Literal["rolling", "fixed", "none"]
 CompareMode = Literal["answer", "previous_period", "previous_year", "baseline", "none"]

@@ -12,7 +12,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.adapters.persistence.database import create_db_engine, create_session_factory
 from app.adapters.persistence.orm_models import Base
-from app.adapters.persistence.pg_repositories import PgEventLog, PgRunRepository
+from app.adapters.persistence.repositories.runs import PgEventLog, PgRunRepository
 from app.api.main import create_app
 from app.application.ports.providers import ToolCallResult
 from app.application.services.analytics_tools import TOOL_SPECS, AnalyticsToolbox, ToolBudget

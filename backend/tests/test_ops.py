@@ -6,7 +6,8 @@ from fastapi.testclient import TestClient
 
 from app.adapters.persistence.database import create_db_engine, create_session_factory
 from app.adapters.persistence.orm_models import BudgetReservationRow
-from app.adapters.persistence.pg_repositories import PgOpsMetrics, PgOpsSwitches, PgRunRepository
+from app.adapters.persistence.repositories.ops import PgOpsMetrics, PgOpsSwitches
+from app.adapters.persistence.repositories.runs import PgRunRepository
 from app.api.main import create_app
 from app.application.services.ops_controls import OpsSwitches
 from app.application.services.ops_metrics import render_prometheus

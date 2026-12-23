@@ -37,27 +37,23 @@ test("the data preview is one Tab stop, and the arrow keys move between its cell
   await page.goto("/data?dataset=snap_1");
   const table = page.getByRole("table", { name: "Preview of orders" });
   await expect(table.getByRole("button", { name: "ORD-1" })).toBeVisible();
-  // Nine cells, one place in the Tab order.
   await expect(table.locator('button[tabindex="0"]')).toHaveCount(1);
 
   await table.getByRole("button", { name: "ORD-1" }).focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowDown");
   await expect(table.getByRole("button", { name: "refunded" })).toBeFocused();
-  // An empty cell is reachable too, so the arrows never skip over it, but it opens nothing.
   await page.keyboard.press("ArrowRight");
   await expect(table.getByRole("button", { name: "Empty" })).toBeFocused();
   await page.keyboard.press("Control+End");
   await expect(table.getByRole("button", { name: "300" })).toBeFocused();
   await expect(table.locator('button[tabindex="0"]')).toHaveText("300");
 
-  // Enter opens the value; closing it returns to the same cell.
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(table.getByRole("button", { name: "300" })).toBeFocused();
 
-  // One Tab leaves the table.
   await page.keyboard.press("Tab");
   await expect(table.locator("button:focus")).toHaveCount(0);
 });

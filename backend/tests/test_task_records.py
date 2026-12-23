@@ -6,7 +6,8 @@ from collections import Counter
 from app.adapters.orchestration.deep_agent_runtime import _langchain_tool
 from app.adapters.orchestration.supervisor import ReviewVerdict
 from app.adapters.persistence.database import create_db_engine, create_session_factory
-from app.adapters.persistence.pg_repositories import PgRunRepository, PgTaskRepository
+from app.adapters.persistence.repositories.runs import PgRunRepository
+from app.adapters.persistence.repositories.tasks import PgTaskRepository
 from app.application.ports.providers import ModelRequest, ModelResponse, ToolCallResult
 from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
 from app.application.services.orchestration_service import InvestigationOrchestrator, _default_plan

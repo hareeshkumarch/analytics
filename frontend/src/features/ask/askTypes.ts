@@ -17,15 +17,12 @@ export interface Session {
   outcome: string | null;
   criteria: Criterion[];
   limitations: string[];
-  /** Suggested next questions, sent with the finished answer. */
   followUps: string[];
   conversationId: string | null;
-  /** The answer text came from the saved run; replayed answer.delta events must not be appended again. */
   answerFromServer: boolean;
   events: SseEnvelope[];
   error: string | null;
   errorCode: string | null;
-  /** Why the last stop, delete or clarification didn't go through. */
   actionError: string | null;
   createdAt: string | null;
   snapshotId: string | null;
@@ -36,9 +33,7 @@ export interface Session {
   clarificationPrompt: string | null;
   clarificationRevision: number;
   clarificationDraft: string;
-  /** Readings the answer chose where the question left room; each can be flipped into a new answer. */
   assumptions: AssumptionOut[];
-  /** What was on screen, a flipped assumption, and messages added while the answer was written. */
   context: RunContextOut | null;
 }
 
@@ -48,7 +43,6 @@ export interface AddedMessage {
   applied: boolean;
 }
 
-/** Messages added to a question while its answer was being written, and whether the analyst has taken each one in. */
 export function addedMessages(s: Session): AddedMessage[] {
   const texts = new Map<string, string>((s.context?.added_messages ?? []).map((m) => [m.message_id, m.text]));
   const applied = new Set<string>();
@@ -71,7 +65,6 @@ export const FINISHED_MESSAGES: Record<string, string> = {
   cancelled: "The run was cancelled.",
 };
 export const isTerminal = (status: string) => TERMINAL.has(status);
-// Browsers allow about six HTTP/1.1 connections per host; the rest stay free for API calls.
 export const MAX_LIVE_STREAMS = 3;
 
 export const OPERATION_LABELS: Record<string, string> = {
@@ -192,11 +185,9 @@ interface FailureHelp {
   title: string;
   hint: string;
   next: FailureStep;
-  /** The part of Settings that can help. */
   settings?: "providers" | "answers" | "advanced";
 }
 
-/** Every reason a run can fail, in plain words, with the one next step that can help. */
 export const FAILURES: Record<RunErrorCode, FailureHelp> = {
   no_provider: {
     title: "No AI provider is ready",
@@ -281,7 +272,6 @@ export const FAILURES: Record<RunErrorCode, FailureHelp> = {
   },
 };
 
-/** Setup problems and limits in amber, a question the model turned down in grey, and only faults worth retrying in red. */
 const FAILURE_LOOKS: Record<FailureStep, { label: string; tone: "err" | "warn" | "neutral" }> = {
   retry: { label: "Failed", tone: "err" },
   settings: { label: "Needs setup", tone: "warn" },
@@ -289,7 +279,6 @@ const FAILURE_LOOKS: Record<FailureStep, { label: string; tone: "err" | "warn" |
   rephrase: { label: "Not answered", tone: "neutral" },
 };
 
-/** Runs that failed before codes existed, and codes this page doesn't know yet, read as an unexpected failure. */
 export function failureOf(code: string | null) {
   const help = FAILURES[code as RunErrorCode] ?? FAILURES.unexpected;
   return { ...help, ...FAILURE_LOOKS[help.next] };
@@ -341,7 +330,6 @@ const STEP_WORDS: Record<string, string> = {
   added_messages: "Adding what you sent while it worked",
 };
 
-/** A step as a person would say it: the planner's own objective when it is known, otherwise plain words for its kind. */
 export function stepLabel(taskId: string, objective: string | null): string {
   const text = objective ? dropSuffix(objective.trim(), ".") : "";
   if (text) return text.charAt(0).toUpperCase() + text.slice(1);
@@ -352,7 +340,6 @@ export function stepLabel(taskId: string, objective: string | null): string {
 
 export type KeptNote = { noteId: string; text: string };
 
-/** Rules the person gave in this turn that were kept as notes on the data source, in the order they were kept. */
 export function keptNotes(events: SseEnvelope[]): KeptNote[] {
   const kept = new Map<string, string>();
   for (const e of events) {
@@ -387,7 +374,6 @@ export type ProposedCard = {
 };
 export type ProposedDashboard = { name: string; cards: ProposedCard[] };
 
-/** The dashboard the answer laid out last, for the person to preview and create, or null when it proposed none. */
 export function proposedDashboard(events: SseEnvelope[]): ProposedDashboard | null {
   const proposed = [...events].reverse().find((e) => e.type === "tool.result" && e.payload.tool === "propose_dashboard" && e.payload.dashboard);
   const dashboard = proposed?.payload.dashboard as Partial<ProposedDashboard> | undefined;

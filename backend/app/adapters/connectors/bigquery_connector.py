@@ -87,7 +87,6 @@ def _single_field_value(field: Any, value: Any) -> Any:
 
 
 class BigQueryConnector:
-    """Read-only BigQuery table importer authenticated with a service account."""
 
     family = ConnectorFamily.BIGQUERY
 

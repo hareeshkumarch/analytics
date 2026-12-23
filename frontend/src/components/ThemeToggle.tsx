@@ -17,11 +17,6 @@ function ThemeIcon({ name }: { name: ThemePreference }) {
   return <Icon name={ICONS[name]} className="h-4 w-4" />;
 }
 
-/**
- * The compact theme control: a button showing the theme in force (sun or moon) that opens the three choices as a
- * small menu, so it never cycles through states the reader can't see. It opens below the button, or to its right in
- * the collapsed sidebar.
- */
 function ThemeMenu({ side, tip }: { side: "below" | "right"; tip?: (label: string) => React.ReactNode }) {
   const { preference, resolved, choose } = useTheme();
   const [open, setOpen] = useState(false);
@@ -130,7 +125,6 @@ export function ThemeToggle({
   if (compact) return <ThemeMenu side={side} tip={tip} />;
 
   return (
-    // Icons only, with the word "Theme" beside them: three labelled buttons were squeezed into the sidebar's width.
     <div className="flex items-center justify-between gap-3 pl-2">
       <span className="text-sm text-secondary">Theme</span>
       <Segmented

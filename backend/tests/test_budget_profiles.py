@@ -153,7 +153,7 @@ class TestWorkspaceDailyQuota(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     workspace_daily_quota()
                 with tempfile.TemporaryDirectory() as td, self.assertRaises(ValueError):
-                    hold_runs_in_queue(create_app(build_container(artifact_root=td)))  # checked at startup, not on the first question
+                    hold_runs_in_queue(create_app(build_container(artifact_root=td)))
 
 
 if __name__ == "__main__":

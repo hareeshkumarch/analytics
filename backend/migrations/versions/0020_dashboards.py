@@ -1,5 +1,3 @@
-"""Named dashboards. Each pin belongs to one dashboard and can show a single part of its answer."""
-
 from alembic import op
 import sqlalchemy as sa
 

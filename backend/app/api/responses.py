@@ -152,7 +152,6 @@ class ChangedAssumptionOut(ApiResponse):
 
 
 class RunContextOut(ApiResponse):
-    # Sent while the answer was being written; the analyst took each one in before it finished.
     added_messages: list[AddedMessageOut] = []
     on_screen: OnScreenOut | None = None
     changed_assumption: ChangedAssumptionOut | None = None
@@ -387,27 +386,22 @@ class PinOut(ApiResponse):
     title: str
     question_text: str
     run_id: str
-    # The evidence behind the one chart or figure that was pinned, when it wasn't the whole answer.
     part: str | None = None
-    # The same for `shown_run`, whose evidence has other ids once the question was asked again.
     shown_part: str | None = None
     version: int
     created_at: str
     auto_refresh: bool = False
     latest_run_id: str | None = None
-    # Present on the pin list, so a dashboard card needs no further requests.
     shown_run: RunOut | None = None
     latest_run_status: str | None = None
     snapshot: SnapshotOut | None = None
     newer_version: int | None = None
-    # Scheduled re-runs, and a threshold on the answer's headline figure.
     schedule: Literal["off", "daily", "weekly"] = "off"
     next_run_at: str | None = None
     alert: PinAlertOut | None = None
     headline_value: float | None = None
     alert_triggered: bool | None = None
     card: CardOut | None = None
-    # The card is being worked out after the list was sent: built from its answer, or re-run because the calendar moved on.
     card_building: bool = False
     chart: Literal["auto", "bar", "line", "area"] = "auto"
 
@@ -486,7 +480,6 @@ class DashboardListOut(ApiResponse):
 
 
 class DashboardOut(DashboardSummaryOut):
-    # Null until someone arranges the dashboard: its cards are then laid out automatically.
     layout: LayoutOut | None
     layout_version: int
 
@@ -513,7 +506,6 @@ class DashboardDocumentStateOut(ApiResponse):
     dashboard_id: str
     version: int
     document: DashboardDocumentOut
-    # What Undo and Redo would change, or null when there is nothing to undo or redo.
     undo: DashboardEditOut | None
     redo: DashboardEditOut | None
 
@@ -594,7 +586,6 @@ class UsageOut(ApiResponse):
     run_count: int
     runs: list[RunUsageOut]
     runs_truncated: bool = False
-    # Runs matching the status, mode and search filters, before limit and offset.
     matched_count: int | None = None
     buckets: list[UsageBucketOut] = []
     summary: UsageSummaryOut | None = None

@@ -1,5 +1,3 @@
-"""Metadata for exported answers: workspace, run, format, size, digest and expiry."""
-
 from alembic import op
 import sqlalchemy as sa
 

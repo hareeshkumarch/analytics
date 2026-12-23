@@ -1,6 +1,5 @@
 import { isoDayParts, isoMonthParts, nameWords } from "@/lib/scan";
 
-/** Round axis steps (1, 2 or 5 × 10ⁿ) covering zero and every value, about `count` steps from bottom to top. */
 export function niceTicks(values: number[], count = 4): number[] {
   const finite = values.filter((v) => Number.isFinite(v));
   const lo = Math.min(0, ...finite);
@@ -14,13 +13,11 @@ export function niceTicks(values: number[], count = 4): number[] {
   return Array.from({ length: last - first + 1 }, (_, i) => Number(((first + i) * step).toPrecision(12)));
 }
 
-/** The y-axis range for `niceTicks`: the ticks' own span, with a little room above the tallest mark. */
 export function tickDomain(ticks: number[], values: number[]): [number, number] {
   const hi = Math.max(0, ...values.filter((v) => Number.isFinite(v)));
   return [ticks[0], Math.max(ticks[ticks.length - 1], hi * 1.06)];
 }
 
-/** The range a trend line without an axis is drawn in: a move of a few percent stays a small move, never a cliff. */
 export function sparklineDomain(values: number[]): [number, number] {
   const lo = Math.min(...values);
   const hi = Math.max(...values);
@@ -31,7 +28,6 @@ export function sparklineDomain(values: number[]): [number, number] {
 
 export type DateUnit = "day" | "month";
 
-/** "day" when every label is an ISO date such as 2026-10-01, "month" for 2026-10, otherwise null. */
 export function dateUnit(labels: string[]): DateUnit | null {
   if (labels.length === 0) return null;
   if (labels.every((l) => isoDayParts(l))) return "day";
@@ -39,7 +35,6 @@ export function dateUnit(labels: string[]): DateUnit | null {
   return null;
 }
 
-/** An ISO day or month as a local date, so "2026-10-01" never shifts to 30 September west of UTC. */
 export function parseIsoDate(label: string): Date {
   const day = isoDayParts(label);
   if (day) return new Date(day[0], day[1] - 1, day[2]);
@@ -49,10 +44,6 @@ export function parseIsoDate(label: string): Date {
 
 const sameYear = (labels: string[]) => new Set(labels.map((l) => l.slice(0, 4))).size === 1;
 
-/**
- * Labels for ISO dates: short axis ticks ("1 Oct", "Oct" or "Oct 2026"), table cells ("1 Oct 2026") and tooltips
- * ("Wed, 1 Oct 2026").
- */
 export function dateFormats(unit: DateUnit, labels: string[]) {
   const tick = new Intl.DateTimeFormat(undefined, unit === "day" ? { day: "numeric", month: "short" } : sameYear(labels) ? { month: "short" } : { month: "short", year: "numeric" });
   const medium = new Intl.DateTimeFormat(undefined, unit === "day" ? { day: "numeric", month: "short", year: "numeric" } : { month: "short", year: "numeric" });
@@ -78,11 +69,6 @@ export function periodUnit(labels: string[]): DateUnit | null {
   return dayGaps(labels).every((gap) => gap >= 28) ? "month" : unit;
 }
 
-/**
- * Daily points with every missing day in between added as an empty point, so a gap shows as a gap instead of the
- * neighbours closing up. Left as they are when the span is long, the labels aren't days, or no two points are a day
- * apart (weekly, monthly or quarterly periods, which arrive labelled by their first day).
- */
 export function fillMissingDays<T extends { label: string }>(points: T[], empty: (label: string) => T): T[] {
   if (points.length < 2 || dateUnit(points.map((p) => p.label)) !== "day") return points;
   if (!dayGaps(points.map((p) => p.label)).includes(1)) return points;
@@ -102,16 +88,11 @@ export function fillMissingDays<T extends { label: string }>(points: T[], empty:
 
 const CURRENCIES = new Set(["inr", "usd", "eur", "gbp", "jpy", "cny", "aud", "cad", "sgd", "aed", "chf", "hkd", "nzd", "sek", "zar", "brl", "mxn"]);
 
-/** The currency a column is named in, such as INR for "amount_inr", or null. */
 export function columnCurrency(field: string): string | null {
   const last = nameWords(field).pop()?.toLowerCase() ?? "";
   return CURRENCIES.has(last) ? last.toUpperCase() : null;
 }
 
-/**
- * A column name as a heading: "fee_date" → "Fee date", "customer_id" → "Customer ID". A trailing currency code is
- * dropped ("amount_inr" → "Amount"), since the values carry their currency sign.
- */
 export function columnTitle(field: string, currency: string | null = columnCurrency(field)): string {
   const words = nameWords(field);
   if (words.length > 1 && currency && words[words.length - 1].toLowerCase() === currency.toLowerCase()) words.pop();

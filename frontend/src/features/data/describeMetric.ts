@@ -1,25 +1,16 @@
 import { dateFormats } from "@/lib/chart";
 import { isAsciiLetter, isDigit, isNumberText, isSpace, isWordChar, isoDayParts } from "@/lib/scan";
 
-/**
- * What a metric counts, in a sentence for someone who doesn't read formulas, including which rows it counts. Covers
- * the shapes Stitch proposes and the Add metric form builds (SUM, AVG, MIN, MAX, COUNT, COUNT(DISTINCT), with an
- * optional WHERE of conditions joined by AND). Values read as values ("status is “paid”", "on or after Oct 1, 2026") and
- * column names as words ("amount (INR)"). When a condition can't be put into words the sentence says so, and
- * `needsFormula` tells the table to show the formula beside it instead of hiding it behind "Show formulas".
- */
 export function describeMetric(expression: string, table: string): string {
   return describe(expression, table).text;
 }
 
-/** True when the sentence can't say exactly which rows are counted, so the formula should be shown with it. */
 export function needsFormula(expression: string): boolean {
   return !describe(expression, "").complete;
 }
 
 const CURRENCIES = new Set(["inr", "usd", "eur", "gbp", "jpy", "cny", "aud", "cad", "sgd", "aed", "chf"]);
 
-/** A column name as words: "amount_inr" → "amount (INR)", "customer_id" → "customer ID", "orders.amount" → "amount". */
 export function columnWords(column: string): string {
   const words = column.split(".").pop()!.split("_").filter(Boolean);
   const currency = words.length > 1 && CURRENCIES.has(words[words.length - 1].toLowerCase()) ? words.pop()!.toUpperCase() : null;
@@ -172,10 +163,6 @@ function describeCondition(condition: Token[]): string | null {
   return `${field} ${(value.date ? DATE_COMPARISONS : COMPARISONS)[op.text]} ${value.text}`;
 }
 
-/**
- * A single value as written in a condition, as it reads in a sentence: quoted text in curly quotes, a date in words,
- * a number or true/false as it is. Anything else isn't described.
- */
 function literal(token: Token): { text: string; date?: boolean; empty?: boolean } | null {
   if (token.kind === "text") {
     if (token.text === "") return { text: "", empty: true };

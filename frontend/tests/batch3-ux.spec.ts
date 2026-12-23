@@ -75,7 +75,6 @@ test("ask shows full multi-turn thread inline with limitations, removed dataset 
   await expect(page.getByText("Excludes pending refunds from the last 24 hours.")).toBeVisible();
   await expect(page.getByText("Regional tags missing for 2% of legacy rows.")).toBeVisible();
   await expect(page.getByText("Removed dataset").first()).toBeVisible();
-  // Unified composer: top new-question textarea is hidden while viewing a conversation thread.
   await expect(page.getByLabel("Your question")).toHaveCount(0);
   await expect(page.getByLabel("Ask a follow-up")).toBeVisible();
   await expect(page.getByRole("region", { name: "Answer", exact: true })).toHaveCount(1);
@@ -287,10 +286,8 @@ test("dashboard supports rename, in-place rerun, and export; usage decouples mod
   await expect(modelGroup.getByText("Bars show cost.")).toBeVisible();
 
   await page.goto("/settings");
-  // The key editor opens inside the provider's row.
   await page.getByRole("button", { name: "Manage key" }).click();
   await page.getByRole("button", { name: "Remove key" }).click();
   await page.getByRole("button", { name: "Confirm remove" }).click();
   await expect(page.getByRole("button", { name: "Remove key" })).toHaveCount(0);
 });
-

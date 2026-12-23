@@ -27,7 +27,6 @@ const TYPE_WORDS: Record<string, string> = {
   varchar: "Text",
 };
 
-/** A column's kind in words ("Number · INR", "Text · leading zeros kept"), and whether it has a meaningful range. */
 function typeOf(c: ColumnDetail | undefined): { text: string; ranged: boolean } {
   if (!c) return { text: "—", ranged: false };
   const base = c.type.toLowerCase().split("(")[0];
@@ -85,7 +84,6 @@ export function ProfileTab({ snapshot, table }: { snapshot: SnapshotSummary; tab
       >
         {columns.map((c) => {
           const kind = typeOf(types.get(c.column_name));
-          // A range says something for numbers and dates; for text it would only be the first and last word A to Z.
           const ends = kind.ranged && c.min_value !== null && c.max_value !== null ? [c.min_value, c.max_value] : null;
           const unit = ends ? dateUnit(ends) : null;
           const shown = ends && unit ? ends.map(dateFormats(unit, ends).medium) : ends;

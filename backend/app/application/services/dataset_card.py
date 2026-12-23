@@ -1,5 +1,3 @@
-"""The description of the dataset that opens every analyst's conversation, so no step has to look the columns up."""
-
 import json
 from dataclasses import dataclass
 from datetime import datetime, timezone

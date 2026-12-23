@@ -13,7 +13,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.adapters.persistence.orm_models import Base
-from app.adapters.persistence.pg_repositories import PgEventLog, PgRunRepository
+from app.adapters.persistence.repositories.runs import PgEventLog, PgRunRepository
 from app.api.main import create_app
 from app.application.ports.providers import ModelRequest, ModelResponse
 from app.bootstrap.container import build_container
@@ -87,7 +87,6 @@ class TestWorkerDiesAfterAStepSucceeded(unittest.TestCase):
             with patch.object(runner, "build_container", build_with(first)), self.assertRaises(WorkerKilled):
                 runner.execute_persisted_run(run_id)
             self.assertEqual(runs.get_run(run_id)["status"], "running")
-            # The worker died; the redelivery runs in a new process with a container of its own.
             runner.reset_worker_container()
             with patch.object(runner, "build_container", build_with(second)):
                 result = runner.execute_persisted_run(run_id)

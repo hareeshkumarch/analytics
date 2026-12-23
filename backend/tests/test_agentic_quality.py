@@ -1,5 +1,3 @@
-"""Second round of agent-layer safeguards: query validation, context, accounting, streaming, prompts and routing."""
-
 import dataclasses
 import json
 import tempfile
@@ -67,7 +65,6 @@ class TestQueryValidation(unittest.TestCase):
         with self.assertRaises(QueryIRParseError) as ctx:
             parse_query_ir({"operation": "detail", "purpose": "p", "table_id": "orders", "select_fields": ["region"], "group_by": ["region"]})
         self.assertEqual(ctx.exception.failed_fields, ("group_by",))
-        # Empty placeholders for unused parameters are what models send; they are not a mistake.
         self.assertEqual(parse_query_ir({**compare, "order_by": [], "select_fields": None}).operation, "compare_periods")
         self.assertEqual(parse_query_ir(QUERY).operation, "aggregate")
 
@@ -87,7 +84,6 @@ class TestQueryValidation(unittest.TestCase):
             self.assertEqual(payload["failed_fields"], ["metrics"])
             good = box.execute(ToolCallResult("c2", "run_query_ir", QUERY))
             self.assertFalse(good.is_error)
-            # One analytical query was charged: the valid one.
             self.assertEqual(budget.snapshot()["analytical_used"] if hasattr(budget, "snapshot") else 1, 1)
 
     def test_the_tool_description_lists_each_operations_parameters_with_examples(self) -> None:
@@ -391,7 +387,6 @@ QUESTION = "What is the total amount by region and how do the regions compare?"
 
 
 class _SuggestingGateway(ToolCallingGateway):
-    """Adds suggestions for the next question to its check of the answer."""
 
     def invoke(self, request, provider_profile, model_profile, api_key):
         suggestions = ["How does that split by month?", "How does that split by month?", "  ", QUESTION.upper(), "Which region grew fastest?", "A", "B"]
@@ -412,7 +407,6 @@ class TestFollowUpSuggestions(unittest.TestCase):
     def test_a_deep_answer_carries_up_to_three_distinct_suggestions(self) -> None:
         gateway = _SuggestingGateway()
         answer = self._run(gateway, RunMode.DEEP, QUESTION)
-        # Duplicates, blanks and the question already asked are dropped; three at most are kept.
         self.assertEqual(answer.follow_ups, ("How does that split by month?", "Which region grew fastest?", "A"))
         (check,) = [str(r.messages[-1]["content"]) for r in gateway.requests if r.structured_schema == ANSWER_CHECK_SCHEMA]
         self.assertIn('Table "orders"', check)

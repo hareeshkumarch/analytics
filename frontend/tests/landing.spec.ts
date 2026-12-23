@@ -3,22 +3,17 @@ import { expect, test } from "@playwright/test";
 import { wordsOf } from "./text";
 
 test("the landing page explains the product without the app shell and leads into the app", async ({ page }) => {
-  // Reduced motion shows the page settled straight away, so the test doesn't wait on an animation.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   const heading = page.getByRole("heading", { level: 1, name: "Ask your data." });
   await expect(heading).toBeVisible();
   await expect(heading).toContainText("Check every number.");
-  // It stands on its own: the app's sidebar is not drawn around it.
   await expect(page.getByRole("complementary", { name: "Sidebar" })).toHaveCount(0);
 
-  // The page explains figures in plain words and never shows a query.
   expect(wordsOf(await page.locator("body").innerText())).not.toContain("SELECT");
 
-  // What a first answer needs is said under the box, before anyone asks.
   await expect(page.getByRole("link", { name: "Add your key" })).toHaveAttribute("href", "/settings#providers");
 
-  // The hero's box is the way in: Enter opens Ask with the question filled in, not sent, and the address cleaned.
   const box = page.getByRole("textbox", { name: "Ask a question about your data" });
   await box.fill("Which customers refunded the most?");
   await box.press("Enter");
@@ -30,7 +25,6 @@ test("the answer preview traces a line of the working to its source rows", async
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   const preview = page.getByRole("figure", { name: "An answer from the sample data" });
-  // The figure is the example data's checked answer (fixtures/inr_acceptance/expected_answers.json).
   await expect(preview.getByText("₹3,000").first()).toBeVisible();
   await expect(preview.getByText("Verified")).toBeVisible();
 
@@ -39,7 +33,6 @@ test("the answer preview traces a line of the working to its source rows", async
   await expect(refunds).toHaveAttribute("aria-pressed", "true");
   await expect(preview.getByRole("status")).toHaveText("2 rows make up Refunds.");
 
-  // Each example question shows its own answer and rows.
   const payouts = preview.getByRole("group", { name: "Example questions" }).getByRole("button", { name: "Payouts" });
   await payouts.click();
   await expect(payouts).toHaveAttribute("aria-pressed", "true");
@@ -54,7 +47,6 @@ test("the landing top bar lists the page's sections and leads to the first steps
   const bar = page.getByRole("banner");
   await expect(bar.getByRole("link", { name: "Stitch home" })).toBeVisible();
 
-  // A section link scrolls to its section and is then marked as the place being read.
   const faq = bar.getByRole("link", { name: "FAQ" });
   await faq.click();
   await expect(page).toHaveURL((url) => url.hash === "#faq");
@@ -83,7 +75,6 @@ test("on a phone the landing top bar folds its links into a menu", async ({ page
   await expect(page).toHaveURL((url) => url.hash === "#how");
   await expect(page.getByRole("heading", { name: "From raw tables to an answer you can check" })).toBeInViewport();
 
-  // Nothing on the page is wider than the phone.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 

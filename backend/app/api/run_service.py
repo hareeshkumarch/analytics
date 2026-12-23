@@ -26,7 +26,6 @@ logger = logging.getLogger(__name__)
 
 OUTBOX_POLL_SECONDS = 5.0
 STRANDED_RUN_SWEEP_SECONDS = 30.0
-# How often scheduled pins are checked. Schedules are daily or weekly, so a minute is precise enough.
 PIN_SCHEDULE_POLL_SECONDS = 60.0
 
 
@@ -49,8 +48,6 @@ def register(ctx: ApiContext) -> None:
         semantic_version_id = str(run_rec.get("semantic_version_id") or "")
 
         def _is_cancelled() -> bool:
-            # The cancel route (and every read of the run) replaces the entry in app.state.runs with a fresh
-            # record, so the copy this executor captured never changes. Look at the current entry as well.
             current = app.state.runs.get(run_id) or run_rec
             cancelled = RunStatus.CANCELLED.value
             return run_rec.get("status") == cancelled or current.get("status") == cancelled
@@ -68,7 +65,6 @@ def register(ctx: ApiContext) -> None:
                     if snapshot is not None:
                         app.state.snapshots[snapshot_id] = snapshot
                 if snapshot is not None:
-                    # Read fresh on every run (the snapshot record itself is cached): a note added a minute ago must count.
                     notes = app.state.repo_snapshots.list_dataset_notes(workspace_id, str(snapshot.get("source_id") or ""))
                     snapshot = {**snapshot, "dataset_notes": [n["text"] for n in notes]}
                 semantics = app.state.semantics.get(snapshot_id)
@@ -170,8 +166,6 @@ def register(ctx: ApiContext) -> None:
             run_id_var.reset(run_token)
             if app.state.bg_tasks.get(run_id) is current_task:
                 app.state.bg_tasks.pop(run_id, None)
-            # Every streamed piece of the answer was also written to the database, which is what reconnecting streams
-            # read. Holding them here as well would make the process grow with each question.
             with app.state.event_lock:
                 app.state.events.pop(run_id, None)
 

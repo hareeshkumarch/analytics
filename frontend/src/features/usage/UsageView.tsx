@@ -23,7 +23,6 @@ type WindowKey = "24h" | "7d" | "30d" | "90d" | "all";
 type Metric = "tokens" | "cost" | "runs";
 type RunSortKey = "when" | "calls" | "tokens" | "cost";
 
-
 const UsageBarChart = dynamic(() => import("@/features/usage/UsageBarChart").then((m) => m.UsageBarChart), {
   ssr: false,
   loading: () => <Skeleton className="h-full w-full" />,
@@ -41,7 +40,6 @@ const WINDOW_OPTIONS: { value: WindowKey; label: string }[] = [
 const HOUR_MS = 3600 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const RUN_TABLE_ROWS = 100;
-// The API returns at most this many questions per request.
 const RUN_TABLE_MAX = 500;
 const WINDOW_HOURS: Record<WindowKey, number | null> = { "24h": 24, "7d": 168, "30d": 720, "90d": 2160, all: null };
 
@@ -78,24 +76,20 @@ const STATUS_DOT: Record<string, string> = {
   cancelled: "bg-secondary",
 };
 
-// Three significant digits so axis ticks such as 2,250 read "2.25K" rather than a rounded "2.3K".
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumSignificantDigits: 3 });
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const usdCompact = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumSignificantDigits: 3 });
 
-/** Dollars with grouping and two decimals, so a column of costs lines up; a cost under a cent reads "< $0.01". */
 function formatCost(value: number): string {
   return value > 0 && value < 0.01 ? "< $0.01" : usd.format(value);
 }
 
-/** The Cost tile's figure: $1,000 and over shortened to "$12.9K", like the Tokens tile, so it fits a fifth of the row. */
 function formatTileCost(value: number): string {
   return value >= 1000 ? usdCompact.format(value) : formatCost(value);
 }
 
-/** A cost some model calls had no price for is at least the amount shown: a "+" hangs after it, so figures still line up. */
 function AtLeast({ children }: { children: React.ReactNode }) {
   return (
     <span className="relative" title="Some model calls had no listed price, so the cost is at least this">
@@ -108,7 +102,6 @@ function AtLeast({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** A lower bound under a cent says nothing, so it reads "Unknown", the word used for a cost with no price at all. */
 function partialCost(value: number, format = formatCost): React.ReactNode {
   return value < 0.01 ? <span className="text-secondary">Unknown</span> : <AtLeast>{format(value)}</AtLeast>;
 }
@@ -190,7 +183,6 @@ function ModelUsage({
               { value: "runs", label: "Calls" },
             ]}
           />
-          {/* A dropdown, so the provider filter doesn't run into the metric chips as one long row of toggles. */}
           {providers.length > 1 && (
             <div className="w-[170px]">
               <RichSelect
@@ -265,10 +257,6 @@ const TOOL_LABELS: Record<string, string> = {
 
 const QUESTION_CHARS = 160;
 
-/**
- * A long question shortened at a word, by length rather than by a line clamp: extra text spacing (WCAG 1.4.12) then
- * never hides more of it. The full question is in the link's title and opens with the link.
- */
 function shortQuestion(question: string | null | undefined): string {
   const text = question?.trim() || "Untitled question";
   if (text.length <= QUESTION_CHARS) return text;
@@ -315,17 +303,12 @@ function ToolUsage({ tools, loading }: { tools: ToolUsageOut[]; loading: boolean
   );
 }
 
-/**
- * Buckets follow the business time zone from Settings, on its offset today, as the server does with the same offset:
- * a day starts at that zone's midnight. Times are shown on that clock, not the browser's.
- */
 function floorBucket(date: Date, hourly: boolean, offset: number): Date {
   const shift = offset * 60_000;
   const unit = hourly ? HOUR_MS : DAY_MS;
   return new Date(Math.floor((date.getTime() + shift) / unit) * unit - shift);
 }
 
-/** The start of the window's first whole bucket: 24 hours or N days, the current one included. */
 export function windowStart(windowKey: WindowKey, now: Date, offset: number): Date | null {
   const hours = WINDOW_HOURS[windowKey];
   if (hours === null) return null;
@@ -334,14 +317,12 @@ export function windowStart(windowKey: WindowKey, now: Date, offset: number): Da
   return new Date(floorBucket(now, hourly, offset).getTime() - ((hours * HOUR_MS) / unit - 1) * unit);
 }
 
-/** An hour's axis tick is its hour ("2 PM"), except midnight, which names the new day; a day's is "Dec 3". */
 function formatBucketLabel(start: Date, hourly: boolean, offset: number): string {
   const wall = new Date(start.getTime() + offset * 60_000);
   if (hourly && wall.getUTCHours() !== 0) return wall.toLocaleTimeString(undefined, { hour: "numeric", timeZone: "UTC" });
   return wall.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
-/** The bucket's full time for the tooltip: "Wed, Dec 3, 2 PM" or "Wed, Dec 3". */
 function formatBucketTitle(start: Date, hourly: boolean, offset: number): string {
   const wall = new Date(start.getTime() + offset * 60_000);
   return wall.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC", ...(hourly ? { hour: "numeric" } : {}) });
@@ -353,7 +334,6 @@ function bucketPoint(start: Date, hourly: boolean, offset: number, key = start.t
   return { startMs: start.getTime(), key, label: formatBucketLabel(start, hourly, offset), title: formatBucketTitle(start, hourly, offset), tokens: 0, cost: 0, runs: 0 };
 }
 
-/** Fill empty hours/days inside bounded windows so sparse activity renders on a continuous timeline. */
 function fillBucketGaps(points: BucketPoint[], windowKey: WindowKey, offset: number): BucketPoint[] {
   if (!points.length) return [];
   const hourly = windowKey === "24h";
@@ -382,7 +362,6 @@ function fillBucketGaps(points: BucketPoint[], windowKey: WindowKey, offset: num
   return out;
 }
 
-/** Bucket runs by hour (24 h view) or by day (longer views) so the chart stays readable at any volume. */
 function bucketRuns(runs: RunUsageItem[], windowKey: WindowKey, offset: number) {
   const hourly = windowKey === "24h";
   const points: BucketPoint[] = [];
@@ -408,10 +387,8 @@ export function UsageView() {
   const [metric, setMetric] = useUrlState<Metric>("metric", "tokens", isMetric);
   const [providerFilter, setProviderFilter] = useUrlState("provider", "all", anyText);
 
-
   const [sort, setSort] = useState<{ key: RunSortKey; dir: SortDir }>({ key: "when", dir: "desc" });
   const [rowLimit, setRowLimit] = useState(RUN_TABLE_ROWS);
-  // Wait for a pause in typing before asking the server to search.
   const [searchTerm, setSearchTerm] = useState(search);
   useEffect(() => {
     const id = window.setTimeout(() => setSearchTerm(search.trim()), 300);
@@ -419,7 +396,6 @@ export function UsageView() {
   }, [search]);
 
   const since = windowStart(windowFilter, new Date(), offset)?.toISOString() ?? null;
-  // The server filters, sorts and pages over every question in the window, and totals the chart.
   const params = new URLSearchParams({
     sort: sort.key,
     order: sort.dir,
@@ -436,9 +412,7 @@ export function UsageView() {
     queryKey: ["usage", ws.id, queryString],
     queryFn: () => apiFetch<UsageResponse>(ws.path(`/usage?${queryString}`)),
     refetchInterval: REFRESH_MS,
-    // Wait for the business time zone so the chart isn't fetched twice, once on the browser's clock.
     enabled: !settings.isLoading,
-    // Keep the current rows on screen while a new sort or filter loads.
     placeholderData: keepPreviousData,
   });
 
@@ -449,7 +423,6 @@ export function UsageView() {
     align: key === "when" ? undefined : ("right" as const),
     sort: {
       dir: sort.key === key ? sort.dir : null,
-      // A new column starts with its largest values; clicking again flips it.
       onToggle: () => setSort((s) => ({ key, dir: s.key === key && s.dir === "desc" ? "asc" : "desc" })),
     },
   });
@@ -468,7 +441,6 @@ export function UsageView() {
         byMode: summary.by_mode.map((m) => ({ mode: m.mode, runs: m.runs })),
       };
     }
-    // Older API responses carry no summary: fall back to the rows we were given.
     const finished = runs.filter((r) => ["completed", "failed", "cancelled"].includes(r.status ?? ""));
     const completed = runs.filter((r) => r.status === "completed").length;
     return {
@@ -595,8 +567,6 @@ export function UsageView() {
       )}
 
       {failed ? null : !isLoading && !error && data && !hasAnyRuns ? (
-        // One message for an empty window, in place of the chart, model and question cards: a wider window if there is
-        // one, or a first question if even "All time" is empty.
         <div className={cx(cardCls, "overflow-hidden")}>
           {widerWindow ? (
             <EmptyState
@@ -728,7 +698,6 @@ export function UsageView() {
                           </td>
                           <td data-stack-lead="" className="max-w-[320px] px-3.5 py-3">
                             <div className="flex items-start justify-between gap-4">
-                              {/* The touch area is an invisible edge, so the row keeps the text's own height. */}
                               {status === "deleted" ? (
                                 <span className="min-w-0 text-secondary">Deleted question</span>
                               ) : (

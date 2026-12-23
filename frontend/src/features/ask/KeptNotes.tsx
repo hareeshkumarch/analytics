@@ -9,7 +9,6 @@ import { apiFetch, errorMessage } from "@/lib/api/client";
 import { toast } from "@/lib/toast";
 import { workspacePath } from "@/lib/workspace";
 
-/** Rules this answer kept as notes on the data source, each with a way to take it back. */
 export function KeptNotes({
   notes,
   workspaceId,

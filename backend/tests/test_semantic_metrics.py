@@ -1,5 +1,3 @@
-"""Approved metric definitions drive queries: resolution, user metrics, carry-over on re-import (docs/semantic-layer.md)."""
-
 import base64
 import json
 import tempfile
@@ -37,7 +35,6 @@ from app.domain.query_ir import (
     query_ir_to_dict,
 )
 
-# Paid north 100 + paid south 250 = 350 paid; refunded 40; 4 orders.
 ROWS = [
     (date(2026, 1, 5), "north", "paid", 100.0),
     (date(2026, 1, 20), "south", "paid", 250.0),
@@ -128,7 +125,7 @@ class TestMetricParts:
                 metric_parts({"expression": text})
             except MetricDefinitionError:
                 pass
-        assert time.perf_counter() - started < 0.5  # the old pattern took ~10s at 2,000 spaces
+        assert time.perf_counter() - started < 0.5
 
     def test_readable_expression(self) -> None:
         filters = (FilterPredicate("status", FilterOperator.EQ, "paid"), FilterPredicate("region", FilterOperator.IN, ["n", "s"]))
@@ -198,7 +195,7 @@ class TestResolve:
         plain = parse_query_ir({"operation": "aggregate", "table_id": "orders", "metrics": [{"alias": "x", "func": "sum", "field_id": "amount"}]})
         assert matched_metric_ids(plain, SEMANTICS) == ["orders__amount__sum"]
         paid = parse_query_ir({**{"operation": "aggregate", "table_id": "orders"}, "metrics": [{"alias": "x", "func": "sum", "field_id": "amount"}], "filters": [{"field_id": "status", "op": "eq", "value": "paid"}]})
-        assert matched_metric_ids(paid, SEMANTICS) == ["net_sales"]  # the most specific match, not also the gross total
+        assert matched_metric_ids(paid, SEMANTICS) == ["net_sales"]
         by_id = parse_query_ir({"operation": "aggregate", "table_id": "orders", "metrics": [{"alias": "x", "metric_id": "net_sales"}]})
         resolved, _ = resolve_metric_refs(by_id, SEMANTICS)
         assert matched_metric_ids(resolved, SEMANTICS) == ["net_sales"]
@@ -226,7 +223,7 @@ class TestToolRunsApprovedMetrics(unittest.TestCase):
             box = _toolbox(td)
             out, payload = _run(box, {"operation": "aggregate", "metrics": [{"alias": "net", "metric_id": "net_sales"}]})
             self.assertFalse(out.is_error, payload)
-            self.assertEqual(payload["rows"], [[350.0]])  # paid only: the built-in filter was applied
+            self.assertEqual(payload["rows"], [[350.0]])
             self.assertIn("net_sales", out.evidence["metric_ids"])
             out, payload = _run(box, {"operation": "aggregate", "metrics": [{"alias": "orders", "metric_id": "orders__row_count"}]})
             self.assertEqual(payload["rows"], [[4]])
@@ -344,12 +341,12 @@ class TestCarryOver:
 
     def test_keeps_what_still_fits_adds_new_columns_and_respects_removals(self) -> None:
         previous = [
-            {**self.PROPOSED[0], "display_name": "Gross sales"},  # renamed by the user
-            NET_SALES,  # user metric with a filter
-            {"metric_id": "custom_gone", "func": "sum", "field_id": "discount", "grain": "orders"},  # column dropped
+            {**self.PROPOSED[0], "display_name": "Gross sales"},
+            NET_SALES,
+            {"metric_id": "custom_gone", "func": "sum", "field_id": "discount", "grain": "orders"},
         ]
-        old = _tables(orders=["amount", "status", "tax", "discount"])  # tax existed but its proposal was removed
-        new = _tables(orders=["amount", "status", "tax", "fee"])  # fee is new
+        old = _tables(orders=["amount", "status", "tax", "discount"])
+        new = _tables(orders=["amount", "status", "tax", "fee"])
         result = carry_over_definitions(self.PROPOSED, previous, old, new)
         ids = [m["metric_id"] for m in result]
         assert ids == ["orders__amount__sum", "net_sales", "orders__fee__sum"]
@@ -390,7 +387,7 @@ class TestDefinitionsApi(unittest.TestCase):
         self.assertEqual(rows.status_code, 200, rows.text)
         inherited = self._add({"display_name": "Refunded value", "table": "refunds", "func": "sum", "field_id": "amount_inr"}).json()
         refunded = next(m for m in inherited["metrics"] if m["display_name"] == "Refunded value")
-        self.assertEqual((refunded["currency"], refunded["unit"]), ("INR", "INR"))  # from the column detected at import
+        self.assertEqual((refunded["currency"], refunded["unit"]), ("INR", "INR"))
 
     def test_invalid_metrics_are_refused_with_the_reason(self) -> None:
         for metric, reason in [
@@ -463,7 +460,6 @@ class TestUploadReimport(unittest.TestCase):
             self.assertEqual(metrics["carried_over_from"], first["snapshot_id"])
 
     def test_column_names_that_look_like_sql_still_import_and_resolve(self) -> None:
-        # Proposals carry func/field_id, so these names are never parsed back out of "SUM(...)".
         headers = ["Distinct sales", "Amount (INR", "Sales)", 'amount"']
         csv = "id," + ",".join('"' + h.replace('"', '""') + '"' for h in headers) + "\n1,10,20,30,40\n2,11,21,31,41\n"
         with tempfile.TemporaryDirectory() as td:

@@ -6,14 +6,12 @@ const SIGN_IN_REQUIRED = "sign_in_required";
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/api/v1";
 
-/** Error thrown by apiFetch. `status` is 0 when the API could not be reached at all. */
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string | null;
   readonly remediation: string | null;
   readonly fieldErrors: Record<string, string>;
   readonly requestId: string | null;
-  /** False when the error response had no JSON body, so it came from something other than the API. */
   readonly jsonBody: boolean;
 
   constructor(
@@ -98,18 +96,15 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
-/** A short, user-facing message for any thrown value. */
 export function errorMessage(err: unknown, fallback = "Something went wrong."): string {
   if (err instanceof Error && err.message) return err.message;
   return fallback;
 }
 
-/** The remediation hint the API attached to an error, if any. */
 export function errorHint(err: unknown): string | null {
   return err instanceof ApiError ? err.remediation : null;
 }
 
-/** React Query retry policy: retry network and server errors only, never 4xx answers. */
 export function shouldRetry(failureCount: number, error: unknown): boolean {
   if (error instanceof ApiError) return (error.isNetwork || error.status >= 500) && failureCount < 2;
   return failureCount < 2;
@@ -158,7 +153,6 @@ export function deleteRun(workspaceId: string, runId: string): Promise<{ deleted
   return apiFetch(`/workspaces/${encodeURIComponent(workspaceId)}/runs/${encodeURIComponent(runId)}`, { method: "DELETE" });
 }
 
-/** crypto.randomUUID needs a secure context; fall back for plain-HTTP LAN access. */
 export function newId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
   return `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;

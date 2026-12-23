@@ -1,5 +1,3 @@
-"""Execute a persisted investigation from a Celery worker."""
-
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -13,22 +11,17 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.adapters.persistence.crypto import CredentialCipher
 from app.adapters.persistence.database import create_session_factory, run_error
 from app.bootstrap.logging_setup import run_context
-from app.adapters.persistence.pg_repositories import (
-    RUN_LEASE_SECONDS,
-    PgBudgetLedger,
-    PgToolExecutionLedger,
-    PgDashboardRepository,
-    PgPinRepository,
-    PgWorkspaceSettings,
-    PgCredentialRepository,
-    PgEventLog,
-    PgEvidenceRepository,
-    PgOpsSwitches,
-    PgRoutingRepository,
-    PgRunRepository,
-    PgSnapshotRepository,
-    PgTaskRepository,
-)
+from app.adapters.persistence.repositories.budgets import PgBudgetLedger
+from app.adapters.persistence.repositories.credentials import PgCredentialRepository
+from app.adapters.persistence.repositories.dashboards import PgDashboardRepository
+from app.adapters.persistence.repositories.ops import PgOpsSwitches
+from app.adapters.persistence.repositories.pins import PgPinRepository
+from app.adapters.persistence.repositories.routing import PgRoutingRepository
+from app.adapters.persistence.repositories.runs import RUN_LEASE_SECONDS, PgEventLog, PgEvidenceRepository, PgRunRepository
+from app.adapters.persistence.repositories.snapshots import PgSnapshotRepository
+from app.adapters.persistence.repositories.tasks import PgTaskRepository
+from app.adapters.persistence.repositories.tool_executions import PgToolExecutionLedger
+from app.adapters.persistence.repositories.workspace_settings import PgWorkspaceSettings
 from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.application.services.ops_controls import OpsSwitches
@@ -48,8 +41,6 @@ from app.domain.run_errors import RunError
 logger = logging.getLogger(__name__)
 _worker_session_factory: sessionmaker[Session] | None = None
 _worker_session_factory_lock = threading.Lock()
-# One container per worker process, kept across runs. Circuit breakers and the latency figures the "speed" routing
-# preset sorts by live in it, so rebuilding it for every run would reset both before they could ever take effect.
 _worker_container: AppContainer | None = None
 _worker_container_factory: sessionmaker[Session] | None = None
 _worker_container_lock = threading.Lock()
@@ -66,7 +57,6 @@ def get_worker_session_factory() -> sessionmaker[Session]:
 def get_worker_container(session_factory: sessionmaker[Session]) -> AppContainer:
     global _worker_container, _worker_container_factory
     with _worker_container_lock:
-        # Its ledgers are bound to one session factory; a different one means a different database.
         if _worker_container is None or _worker_container_factory is not session_factory:
             container = build_container()
             container.budget_ledger = PgBudgetLedger(session_factory)
@@ -79,7 +69,6 @@ def get_worker_container(session_factory: sessionmaker[Session]) -> AppContainer
 
 
 def reset_worker_container() -> None:
-    """Forget the process's container, as a fresh worker process would start without one."""
     global _worker_container, _worker_container_factory
     with _worker_container_lock:
         _worker_container = _worker_container_factory = None
@@ -87,7 +76,6 @@ def reset_worker_container() -> None:
 
 def dispose_worker_session_factory() -> None:
     global _worker_session_factory
-    # The container's ledgers are bound to the session factory being disposed.
     reset_worker_container()
     with _worker_session_factory_lock:
         if _worker_session_factory is not None:
@@ -117,12 +105,10 @@ def _load_saved_credentials(container: Any, repo: PgCredentialRepository, worksp
             keys[ProviderId(provider)] = cipher.decrypt(credential["encrypted_payload"])
         except Exception:
             logger.exception("Could not decrypt a saved provider credential in worker")
-    # The container outlives this run, so a key removed in Settings since the last run must go, not linger.
     container.routing_service.replace_workspace_keys(workspace_id, keys)
 
 
 class _LeaseKeeper:
-    """Renews the claimed run's lease while this worker answers it, so a sweep can tell a run whose worker died."""
 
     def __init__(self) -> None:
         self._stop = threading.Event()

@@ -16,7 +16,6 @@ function whatItShows(card: ProposedCard): string {
   return `${card.shows === "chart" ? "Chart" : "Table"} of ${card.rows ?? 0} rows`;
 }
 
-/** A dashboard an answer laid out: the person names it, leaves out cards they don't want, and creates it. */
 export function DashboardProposal({ proposal, runId }: { proposal: ProposedDashboard; runId: string }) {
   const ws = useWorkspace();
   const reload = useReloadDashboards();

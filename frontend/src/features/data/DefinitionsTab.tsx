@@ -15,7 +15,6 @@ interface DraftMetric {
   display_name: string;
   unit: string;
   currency: string;
-  /** Only when the user chose one: a metric keeps being read from its name until then. */
   polarity?: Polarity;
 }
 
@@ -29,9 +28,7 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
   const [editing, setEditing] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, DraftMetric>>({});
   const [removedIds, setRemovedIds] = useState<Set<string>>(() => new Set());
-  // Metrics the user defined in this edit session; saved with the draft (the server checks them then).
   const [pendingAdds, setPendingAdds] = useState<NewMetric[]>([]);
-  // The formulas are for people who want to check the maths; everyone else reads the sentence.
   const [showFormulas, setShowFormulas] = useState(false);
 
   const metrics = data?.metrics;
@@ -84,8 +81,6 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
 
   async function saveEdits(e: React.FormEvent) {
     e.preventDefault();
-    // Only an explicit "Save changes" in edit mode saves. Without this, Enter in any field of the tab (the metric
-    // filter included) submitted the form and wrote a new, unapproved draft version.
     if (!editing || !data || updateSemantics.isPending) return;
     const editedMetrics = data.metrics
       .filter((m) => !removedIds.has(m.metric_id))
@@ -134,7 +129,6 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
                 onClick={() => {
                   setEditing(false);
                   setPendingAdds([]);
-                  // Drop the unsaved renames and removals too, so nothing stale can be saved later.
                   setDrafts({});
                   setRemovedIds(new Set());
                 }}
@@ -272,7 +266,6 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
                 </td>
                 <td data-label="What it counts" data-stack-wide="" className={cx(cellCls, removed ? "text-secondary" : "text-body")}>
                   {describeMetric(m.expression, m.grain)}
-                  {/* When the sentence can't say which rows are counted, the formula is shown right here. */}
                   {!showFormulas && needsFormula(m.expression) && <span className="mt-0.5 block font-mono text-xs text-secondary">{m.expression}</span>}
                 </td>
                 {showFormulas && <td data-label="Formula" data-stack-wide="" className={cx(cellCls, "font-mono text-xs", removed ? "text-secondary" : "text-body")}>{m.expression}</td>}

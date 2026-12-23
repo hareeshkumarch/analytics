@@ -87,8 +87,6 @@ def register(ctx: ApiContext) -> APIRouter:
         *,
         context_turns: list[dict[str, str]] | None = None,
     ) -> JSONResponse:
-        """Start a run. `context_turns` is for callers inside the API only (a pin's re-run carries the turns that came
-        before the pinned answer); it is not part of the request body, so a client cannot inject prior turns."""
         canonical_dict = payload.model_dump(mode="json")
         payload_hash = hashlib.sha256(json.dumps(canonical_dict, sort_keys=True).encode("utf-8")).hexdigest()
         idem_key = hashlib.sha256(f"{workspace_id}\0{idempotency_key}".encode()).hexdigest() if idempotency_key else None
@@ -427,7 +425,6 @@ def register(ctx: ApiContext) -> APIRouter:
         return StreamingResponse(
             event_gen(),
             media_type="text/event-stream",
-            # Without no-transform the web server compresses the stream and holds every event back until the run has ended.
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         )
 

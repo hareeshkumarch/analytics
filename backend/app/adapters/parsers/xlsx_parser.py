@@ -17,7 +17,7 @@ def _printer_settings(name: str) -> bool:
     number = name.removeprefix(PRINTER_SETTINGS_PREFIX).removesuffix(PRINTER_SETTINGS_SUFFIX)
     return name.startswith(PRINTER_SETTINGS_PREFIX) and name.endswith(PRINTER_SETTINGS_SUFFIX) and number.isdecimal()
 _EMBEDDED_OBJECT_DIRS = ("xl/activex/", "xl/embeddings/")
-SHEET_NAME_CHARS = 64  # Excel allows 31; a crafted file can carry more, and the name becomes part of a table name
+SHEET_NAME_CHARS = 64
 
 
 def _reject_unsafe_part(lower_name: str) -> None:

@@ -124,7 +124,6 @@ function widthAt(breakpoint: Breakpoint, kind: CardKind, share: number): number 
   return half ? 3 : 6;
 }
 
-/** Where a section's cards go at a screen size: as arranged there, else in the reading order of another size, else by what they show. */
 export function arrange(items: Item[], breakpoint: Breakpoint, kindOf: (item: Item) => CardKind, containerWidth = 0): Arrangement {
   const kinds = new Map(items.map((item) => [item.item_id, kindOf(item)]));
   const roomy = containerWidth >= ROOMY_PX;
@@ -166,7 +165,6 @@ function changeSection(layout: Layout, sectionId: string, change: (section: Sect
   };
 }
 
-/** Keeps where a section's cards were put. A height is kept only when it was chosen; otherwise a card goes on fitting what it holds. */
 export function putPlaces(
   layout: Layout,
   sectionId: string,

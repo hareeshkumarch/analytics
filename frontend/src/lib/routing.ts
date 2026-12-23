@@ -9,7 +9,6 @@ import type { RoutingPolicyOut, UpdateRoutingRequest } from "@/lib/api/types";
 export type { RoutingPreset } from "@/lib/api/types";
 export type RoutingPolicy = RoutingPolicyOut;
 
-// In plain words: the people choosing here shouldn't need to know what a token, a route or a context window is.
 export const PRESET_OPTIONS: RichOption[] = [
   { value: "balanced", label: "Balanced", sublabel: "A good mix of cost and speed", badge: "Recommended" },
   { value: "cost", label: "Lower cost", sublabel: "Uses the cheapest models that can do the job" },

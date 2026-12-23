@@ -29,13 +29,11 @@ from app.domain.models import (
 )
 
 
-# Airtable asks clients to wait 30 seconds after a 429 before any request will succeed.
 RATE_LIMIT_WAIT_SECONDS = 30.0
 MAX_RATE_LIMIT_WAIT_SECONDS = 60.0
 
 
 class AirtableConnector:
-    """Read-only Airtable importer using a base-scoped personal access token."""
 
     family = ConnectorFamily.AIRTABLE
     _API_ROOT = "https://api.airtable.com/v0"

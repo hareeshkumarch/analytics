@@ -12,7 +12,6 @@ export function UsageBarChart({
   formatAxis,
   formatValue,
 }: {
-  /** Each point's `label` is its axis tick and `title` its full time in the tooltip. */
   data: (Record<string, string | number> & { label: string; title: string })[];
   dataKey: string;
   seriesLabel: string;

@@ -425,7 +425,6 @@ class SqlGlotQueryCompiler:
 
     @staticmethod
     def _require_numeric(schema: TableSchema, func: AggregateFunction, field_id: str, key: str) -> None:
-        """Catch a sum or average of text before it runs, so the model gets a named, free-to-fix error."""
         if func in (AggregateFunction.SUM, AggregateFunction.AVG) and not _is_numeric(schema, field_id):
             raise QueryValidationError(
                 f"{func.value} needs a numeric column, but {field_id!r} is {_arrow_type(schema, field_id) or 'not numeric'}. "
@@ -434,8 +433,6 @@ class SqlGlotQueryCompiler:
             )
 
     def _metric_sql(self, table_id: str, spec: AggregateMetricSpec, schemas: dict[str, TableSchema], key: str) -> str:
-        """The SQL a metric aggregates. field_id "*" with count is a row count (approved row-count metrics are
-        COUNT(*)); it compiles to the constant 1 so it also works inside compare_periods' CASE expressions."""
         if spec.metric_id and not spec.field_id:
             raise QueryValidationError(
                 f"Metric {spec.metric_id!r} was not resolved to an approved definition", failed_fields=(key,)
@@ -704,7 +701,6 @@ class SqlGlotQueryCompiler:
                 f"v - {previous} AS change, (v - {previous}) / NULLIF(ABS({previous}), 0) AS growth, "
                 f"ROW_NUMBER() OVER (ORDER BY period DESC) AS recency FROM __series)",
             ]
-            # The extra row that marks truncation is the oldest one, so it sorts last and is the one dropped.
             sql = _checked_select(
                 ctes,
                 ["c.period", f"c.v AS {_quote_ident(ir.metric.alias)}", "c.moving_average", "c.change", "c.growth"],

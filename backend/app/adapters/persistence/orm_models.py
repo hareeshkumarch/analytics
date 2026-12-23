@@ -114,7 +114,6 @@ class RunRow(Base):
     answer_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     orchestration_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
-    # Copy of answer_json["question"], so listings and usage search read a column instead of each run's JSON.
     question: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
@@ -258,7 +257,6 @@ class OutboxJobRow(Base):
 
 
 class DatasetNoteRow(Base):
-    """Something the user confirmed about a data source. Keyed by source, so it survives new versions."""
 
     __tablename__ = "dataset_notes"
     __table_args__ = (Index("ix_dataset_notes_ws_source", "workspace_id", "source_id", "created_at"),)
@@ -318,7 +316,6 @@ class PinRow(Base):
     )
     pin_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.workspace_id"), nullable=False)
-    # Empty once the card was taken off its dashboard, while the dashboard's history can still bring it back.
     dashboard_id: Mapped[str | None] = mapped_column(ForeignKey("dashboards.dashboard_id"), nullable=True)
     part: Mapped[str] = mapped_column(String(200), default="", server_default="", nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -366,7 +363,6 @@ class CardResultRow(Base):
 
 class RoutingPolicyRow(Base):
     __tablename__ = "routing_policies"
-    # Versions are counted per workspace (see migration 0002).
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.workspace_id"), primary_key=True)
     policy_version: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     policy_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)

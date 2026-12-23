@@ -80,7 +80,6 @@ def rename_pins(layout: Layout, new_ids: Mapping[str, str]) -> Layout:
 
 
 def pins_on_tab(layout: Layout | None, tab_id: str, pin_ids: Sequence[str]) -> list[str] | None:
-    """The cards a tab shows, or None for an unknown tab. Cards not placed anywhere yet are on the first one."""
     tabs = layout["tabs"] if layout else []
     placed = {pin_id: tab["tab_id"] for tab in tabs for pin_id in pins_of(tab)}
     if tab_id not in [tab["tab_id"] for tab in tabs]:

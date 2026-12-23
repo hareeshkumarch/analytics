@@ -11,7 +11,6 @@ import type { SnapshotSummary } from "@/lib/workspace";
 import { DataTable, cellCls, rowCls } from "@/features/data/DataTable";
 import { columnTitle } from "@/lib/chart";
 
-/** Rows that Page Up and Page Down move by in the preview grid. */
 const PAGE_ROWS = 10;
 
 interface InspectedCell {
@@ -35,11 +34,6 @@ function formatCellValue(value: unknown): { text: string; formatted: string } {
   return { text: str, formatted: str };
 }
 
-/**
- * One cell of the preview. Only one cell in the table is in the Tab order at a time (`tabbable`); the arrow keys move
- * between cells (see `PreviewTab`), so a 100-row preview is one Tab stop instead of a thousand. The button fills the
- * whole cell, so a tap anywhere in it opens the value.
- */
 function Cell({
   value,
   column,
@@ -55,7 +49,6 @@ function Cell({
   column: string;
   row: number;
   col: number;
-  /** A column of numbers: right-aligned, so the digits line up. */
   numeric: boolean;
   tabbable: boolean;
   onFocusCell: (row: number, col: number) => void;
@@ -118,7 +111,6 @@ export function PreviewTab({ snapshot, table }: { snapshot: SnapshotSummary; tab
   const { columns, rows, row_count } = preview.data;
   const numericColumns = new Set(columns.filter((c) => rows.some((r) => typeof r[c] === "number") && rows.every((r) => r[c] === null || r[c] === undefined || typeof r[c] === "number")));
   if (!rows.length) return <EmptyState title="This table has no rows" body="The import succeeded, but the source table was empty." />;
-  // The cell in the Tab order: the last one focused, back to the first when another table is shown or rows shrink.
   const at = current.table === table ? current : { table, row: 0, col: 0 };
   const activeRow = Math.min(at.row, rows.length - 1);
   const activeCol = Math.min(at.col, columns.length - 1);
@@ -144,7 +136,6 @@ export function PreviewTab({ snapshot, table }: { snapshot: SnapshotSummary; tab
     const cell = e.currentTarget.closest("table")?.querySelector<HTMLElement>(`[data-cell="${r}:${c}"]`);
     if (!cell) return;
     cell.focus({ preventScroll: true });
-    // Scrolled by the whole cell, and with the scroll region's top padding, so the sticky header row never covers it.
     cell.closest("td")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
@@ -153,7 +144,6 @@ export function PreviewTab({ snapshot, table }: { snapshot: SnapshotSummary; tab
       <p className="max-w-prose text-sm text-body">
         {total != null && total > row_count ? `First ${row_count.toLocaleString()} of ${total.toLocaleString()} rows` : `All ${row_count.toLocaleString()} rows`} ·
         select any cell to see its full value
-        {/* Arrow keys are for keyboards; a touch screen just taps. */}
         <span className="[@media(pointer:coarse)]:hidden">; the arrow keys move between cells</span>
       </p>
       <DataTable label={`Preview of ${table}`} head={columns} rawHead scrollY minWidth="min-w-max">
@@ -195,7 +185,6 @@ export function PreviewTab({ snapshot, table }: { snapshot: SnapshotSummary; tab
               {inspected?.formatted}
             </pre>
             <div className="mt-4 flex items-center justify-end gap-2">
-              {/* Dismiss on the left, the one real action solid on the right, as in every other dialog. */}
               <Dialog.Close asChild>
                 <button type="button" className={btn.secondary}>
                   Close
@@ -207,7 +196,6 @@ export function PreviewTab({ snapshot, table }: { snapshot: SnapshotSummary; tab
                 onClick={() => {
                   if (!inspected) return;
                   const text = inspected.formatted;
-                  // Only say "copied" once the browser has actually written it.
                   if (!navigator.clipboard) return toast("Copying isn't available in this browser. Select the text instead.");
                   navigator.clipboard.writeText(text).then(
                     () => toast("Cell value copied."),

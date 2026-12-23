@@ -318,7 +318,7 @@ class TestCardStorage(CardApiCase):
         pin = self.total_pin()
         url = f"{B}/cards/{pin['card']['card_id']}"
         limits = {"MAX_RESULTS_PER_CARD": 3, "MAX_RESULTS_WITH_EVIDENCE": 2}
-        with patch.multiple("app.adapters.persistence.pg_repositories", **limits):
+        with patch.multiple("app.adapters.persistence.repositories.cards", **limits):
             for _ in range(4):
                 self.assertEqual(self.client.post(f"{url}/execute").status_code, 200)
         kept = self.results(pin)

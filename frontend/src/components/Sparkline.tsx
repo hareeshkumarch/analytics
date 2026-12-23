@@ -8,7 +8,6 @@ import { useChartTheme, useThemeColor } from "@/lib/theme";
 
 type TrendPoint = CardKpiTrendOut["points"][number];
 
-/** A trend at a glance: earlier periods in grey, the card's own period in blue, a period that isn't over yet dashed. */
 export function Sparkline({ points, name }: { points: TrendPoint[]; name: string }) {
   const { grid, tooltip } = useChartTheme();
   const earlier = useThemeColor("border-strong", "#8E8D88");

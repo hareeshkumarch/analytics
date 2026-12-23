@@ -56,7 +56,6 @@ class TestUsageTotals(unittest.TestCase):
         self.assertEqual([r["run_id"] for r in cheapest["runs"]], ["run_s1"])
         self.assertEqual(([r["run_id"] for r in failed["runs"]], failed["matched_count"], failed["run_count"]), (["run_s4"], 1, 5))
         self.assertEqual([r["run_id"] for r in searched["runs"]], ["run_s0"])
-        # The summary and chart ignore the table's filters.
         self.assertEqual(failed["summary"]["runs"], 5)
         self.assertEqual(sum(b["runs"] for b in failed["buckets"]), 5)
         self.assertEqual(sum(b["tokens"] for b in top["buckets"]), 150)
@@ -70,7 +69,6 @@ class TestUsageTotals(unittest.TestCase):
         totals = {"a": {"total_tokens": 1, "total_cost_usd": "0.1"}, "b": {"total_tokens": 2, "total_cost_usd": "0.2"}}
         utc = bucket_usage(rows, totals)
         self.assertEqual([(b["start"], b["runs"]) for b in utc], [("2026-03-01T00:00:00+00:00", 1), ("2026-03-02T00:00:00+00:00", 1)])
-        # One hour east of UTC both runs fall on the 2nd, whose local midnight is 23:00 UTC on the 1st.
         east = bucket_usage(rows, totals, tz_offset_minutes=60)
         self.assertEqual([(b["start"], b["runs"], b["tokens"], b["cost_usd"]) for b in east], [("2026-03-01T23:00:00+00:00", 2, 3, "0.3")])
         self.assertEqual(len(bucket_usage(rows, totals, hourly=True)), 2)

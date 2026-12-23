@@ -14,7 +14,6 @@ test("pins show their latest re-run and can opt into automatic re-runs", async (
     { run_id: "run_fees", snapshot_id: "snap_1", status: "completed", answer: { summary_markdown: "Fees were 100." } },
     { run_id: "run_busy", status: "running", answer: null },
   ];
-  // The pin list carries what each card shows: the newest finished answer, its dataset and the re-run's status.
   const describe = (pin: (typeof pins)[number]) => {
     const latest = runs.find((r) => r.run_id === pin.latest_run_id);
     const shown = latest?.status === "completed" ? latest : runs.find((r) => r.run_id === pin.run_id);
@@ -38,7 +37,6 @@ test("pins show their latest re-run and can opt into automatic re-runs", async (
   const fees = page.getByRole("listitem").filter({ hasText: "Fees" });
   await expect(fees.getByText("Updating")).toBeVisible();
   await expect(fees.getByText("Fees were 100.")).toBeVisible();
-  // The setting lives in each card's More menu; an enabled one is also named on the card.
   await expect(fees.getByText("Re-runs on new data")).toBeVisible();
   await expect(revenue.getByText("Re-runs on new data")).toHaveCount(0);
   await fees.getByRole("button", { name: "More actions" }).click();

@@ -48,7 +48,6 @@ class TestAgenticHarness(unittest.TestCase):
             c.routing_service._api_keys[ProviderId.OPENAI] = "test-key"
             bridge = GatewayChatModelBridge(c.routing_service, c.default_routing_policy, "run_h", AgentRole.DATA_SPECIALIST)
 
-            # The config the runtime actually uses (orchestration_service builds the same one).
             harness = build_restricted_deep_agent_config(
                 role=AgentRole.DATA_SPECIALIST,
                 allowed_tools=(ToolDefinition("run_query_ir", "Run IR", {"type": "object"}),),

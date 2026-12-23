@@ -1,9 +1,5 @@
 import React from "react";
 
-/**
- * The one icon set for the app: 24px grid, 1.75 stroke, round caps and joins.
- * Add a new glyph here rather than drawing an inline <svg> at the call site.
- */
 const PATHS = {
   chat: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
   database: (

@@ -39,7 +39,6 @@ class RunMode(str, Enum):
 class ExecutionRoute(str, Enum):
     DIRECT_QUERY = "direct_query"
     DEEP = "deep"
-    # Older runs only: a planned Quick run, and a greeting answered with a fixed reply.
     STANDARD = "standard"
     SMALL_TALK = "small_talk"
 
@@ -147,8 +146,6 @@ class MetricDefinition:
     required_filters: tuple[str, ...] = ()
     timezone: str = "UTC"
     approved: bool = False
-    # The structured calculation queries resolve. Set for proposals so a column name never has to be parsed
-    # back out of `expression` (a column called "Distinct sales" or "Amount (INR" would not survive that).
     func: str = ""
     field_id: str = ""
 
@@ -266,7 +263,6 @@ class ChartSpec:
 
 @dataclass(frozen=True, slots=True)
 class AnswerAssumption:
-    """A reading the analyst chose where the question left room, with the others the person can flip it to."""
 
     assumption_id: str
     about: str
@@ -277,7 +273,6 @@ class AnswerAssumption:
 
 @dataclass(frozen=True, slots=True)
 class AnswerFigure:
-    """A figure in the answer, tied by the answer check to the one result cell it states."""
 
     text: str
     evidence_id: str
@@ -310,11 +305,8 @@ class Answer:
     outcome: str = RunOutcome.UNCHECKED.value
     criteria: tuple[CriterionResult, ...] = ()
     route: str = "standard"
-    # Questions the user could ask next, suggested after the answer is written.
     follow_ups: tuple[str, ...] = ()
-    # The answer as the model wrote it, with placeholders for values the data policy kept from it; set when they differ.
     sealed_markdown: str = ""
     figures: tuple[AnswerFigure, ...] = ()
     assumptions: tuple[AnswerAssumption, ...] = ()
-    # Messages the person added while the answer was being written, all of which it takes into account.
     added_messages: tuple[str, ...] = ()

@@ -57,7 +57,7 @@ export function DatasetList({
 
   const q = query.trim().toLowerCase();
   const matches = q
-    ? // Includes the name shown on the row (display_name), so typing what you see always finds it.
+    ?
       snapshots.filter((s) => `${datasetLabel(s)} ${s.tables.join(" ")} ${s.source_id} ${familyLabel(s.source_family)}`.toLowerCase().includes(q))
     : snapshots;
   const approvedCount = matches.filter((s) => s.approved).length;
@@ -68,7 +68,6 @@ export function DatasetList({
       {snapshots.length > 5 && (
         <div className="flex flex-col gap-2">
           <SearchInput label="Search datasets" placeholder="Search datasets" value={query} onChange={setQuery} />
-          {/* Short labels and equal chips, so the three fit the list column on one line. */}
           <FilterChips
             fill
             label="Dataset status"
@@ -85,7 +84,6 @@ export function DatasetList({
       {visible.length === 0 ? (
         <p className="text-sm text-secondary">No datasets match.</p>
       ) : (
-        // Beside the dataset (from 1024px) the list scrolls on its own; stacked above it, the page does the scrolling.
         <ul role="list" aria-label="Datasets" className="space-y-0.5 lg:max-h-[calc(100vh-15rem)] lg:overflow-y-auto">
           {visible.map((s) => {
             const active = s.snapshot_id === selectedId;
@@ -101,7 +99,6 @@ export function DatasetList({
                   <ConnectorLogo id={logoIdForFamily(s.source_family) ?? "uploaded_file"} />
                   <span className="min-w-0 flex-1">
                     <span className={cx("line-clamp-2 break-words text-base text-ink", active ? "font-semibold" : "font-medium")}>{datasetLabel(s)}</span>
-                    {/* Only a state that needs attention is named; approved is the normal state. */}
                     {(s.unavailable_tables?.length || !s.approved) && (
                       <span className={cx("mt-0.5 flex items-center gap-1.5 text-xs font-medium", s.unavailable_tables?.length ? "text-err" : "text-warn")}>
                         <span aria-hidden="true" className={cx("h-1.5 w-1.5 rounded-full", s.unavailable_tables?.length ? "bg-err-dot" : "bg-warn-dot")} />

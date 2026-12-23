@@ -14,10 +14,6 @@ def _as_written(text: str) -> str:
 
 
 class AnswerStream:
-    """Shows an answer while a model writes it, and leaves the page with exactly the final text.
-
-    `fill` turns the model's text into what the person sees; a placeholder is held back until it is complete.
-    """
 
     def __init__(self, emit: Callable[[EventType, dict[str, Any]], None], fill: Callable[[str], str] = _as_written) -> None:
         self._emit = emit

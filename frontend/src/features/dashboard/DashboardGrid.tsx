@@ -96,7 +96,6 @@ export function CardGrid({
             style={{
               gridColumn: `${place.x + 1} / span ${place.w}`,
               gridRow: `${place.y + 1} / span ${place.h}`,
-              // Cards arrive a beat apart, capped so a long list never keeps the last ones waiting.
               animationDelay: `${Math.min(index, 5) * 45}ms`,
             }}
           >

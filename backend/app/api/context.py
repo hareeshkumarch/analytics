@@ -74,7 +74,6 @@ class ApiContext:
             return persistence_error(action, sys.exc_info()[1])
 
         def _store_evidence(run_id: str, item: dict[str, Any]) -> None:
-            # Called from parallel specialist threads; the lock keeps the first record of a run from being lost.
             with app.state.event_lock:
                 store = app.state.evidence
                 if run_id not in store:
@@ -143,7 +142,6 @@ class ApiContext:
                 return lock
 
         def _publish_event(run_id: str, evt_dict: dict[str, Any], *, skip_if_cancelled: bool = False) -> bool:
-            # The per-run lock orders one run's events; the global lock only guards the shared maps, never database I/O.
             with _run_lock(run_id):
                 with app.state.event_lock:
                     rec = app.state.runs.get(run_id)
@@ -207,7 +205,6 @@ class ApiContext:
             return True
 
         def _publish_api_event(run_id: str, event_type: str, payload: dict[str, Any]) -> None:
-            # The run cache is capped, so a finished run's record may have been dropped; the database still has it.
             rec = app.state.runs.get(run_id) or app.state.repo_runs.get_run(run_id)
             if rec is None:
                 logger.warning("Not publishing %s for unknown run %s", event_type, run_id)
@@ -252,7 +249,6 @@ class ApiContext:
             if sem is None and hasattr(app.state, "repo_snapshots"):
                 sem = app.state.repo_snapshots.get_semantics(snapshot_id)
                 if sem:
-                    # Cache so the orchestrator (which reads app.state) sees the definitions after a restart.
                     app.state.semantics[snapshot_id] = sem
             return sem or {}
 
@@ -278,7 +274,6 @@ class ApiContext:
                         status_code=409,
                         detail="This dataset's definitions are not approved yet. Review and approve them on the Data page first.",
                     )
-                # Always bind the snapshot's own semantic version; a client-sent id could belong to another snapshot.
                 return snapshot_id, str(sem.get("semantic_version_id") or semantic_version_id or "")
 
             all_snaps = list(app.state.snapshots.values())
@@ -293,9 +288,7 @@ class ApiContext:
                 s for s in owned if s.get("approved") or _semantics_for(s["snapshot_id"]).get("approved")
             ]
             if not approved:
-                # Never fall back to an unapproved snapshot.
                 return "", ""
-            # Newest approved snapshot; list order differs between the database (newest first) and memory.
             chosen = max(approved, key=lambda s: str(s.get("created_at") or ""))
             app.state.snapshots.setdefault(chosen["snapshot_id"], chosen)
             sem_id = chosen.get("semantic_version_id") or str(_semantics_for(chosen["snapshot_id"]).get("semantic_version_id") or "")

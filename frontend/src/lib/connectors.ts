@@ -4,7 +4,6 @@ import { allDigits, capitalized, isAsciiLetter, isDigit, isSpace, isWordChar, tr
 
 export type Family = ConnectorFamily;
 
-/** Catalog entries. Several entries are presets of one backend family (e.g. Supabase → postgresql). */
 export type ConnectorId =
   | "file"
   | "remote_url"
@@ -57,10 +56,8 @@ export interface FieldDef {
   options?: RichOption[];
   half?: boolean;
   readOnly?: boolean;
-  /** Used only to build the config (see ConnectorDef.buildConfig); never sent as its own key. */
   virtual?: boolean;
   showWhen?: (values: Values) => boolean;
-  /** Returns a message when a non-empty value is invalid. */
   validate?: (value: string, values: Values) => string | null;
 }
 
@@ -70,18 +67,14 @@ export interface ConnectorDef {
   label: string;
   sublabel: string;
   category: ConnectorCategory;
-  /** What the source asks for to connect ("Database password"); left out when it asks for nothing. */
   authSummary?: string;
   note?: string;
-  /** Shown when this entry is a preset of a more general connector. */
   basedOn?: string;
   fields: FieldDef[];
   fixedConfig?: Record<string, unknown>;
   buildConfig?: (values: Values) => Record<string, unknown>;
   keywords?: string[];
-  /** Left out of the catalog grid (still found by search); reached from its alternative's setup. */
   hidden?: boolean;
-  /** Another way to connect the same thing, offered as a link in this entry's setup. */
   alternative?: { id: ConnectorId; prompt: string };
 }
 
@@ -287,13 +280,11 @@ function sheetsGid(u: URL): string | null {
   return u.searchParams.get("gid") ?? hashGid(u.hash);
 }
 
-/** True when a Google Sheets link doesn't say which tab to import, so the first tab is used. */
 export function sheetsLinkLacksTab(link: string): boolean {
   const u = sheetsUrl(link);
   return u !== null && sheetsGid(u) === null;
 }
 
-/** Turn any Google Sheets link into its CSV export link, or null if it isn't one. */
 export function toSheetsCsvUrl(link: string): string | null {
   const u = sheetsUrl(link);
   if (!u) return null;
@@ -928,7 +919,6 @@ export function missingRequired(def: ConnectorDef, values: Values): string[] {
     .map((f) => f.label);
 }
 
-/** Client-side validation errors for visible, non-empty fields, keyed by field key. */
 export function fieldErrors(def: ConnectorDef, values: Values): Record<string, string> {
   const errors: Record<string, string> = {};
   for (const f of def.fields) {
@@ -941,7 +931,6 @@ export function fieldErrors(def: ConnectorDef, values: Values): Record<string, s
   return errors;
 }
 
-/** Connectors that are only reachable through a credentials form (probe first, then discover). */
 export function needsProbe(def: ConnectorDef): boolean {
   return def.family !== "uploaded_file" && def.family !== "remote_file";
 }
@@ -986,7 +975,6 @@ export function detectFileFormat(name: string): DetectedFormat | null {
   }
 }
 
-/** Formats that always produce exactly one table named after the dataset name. */
 export const SINGLE_TABLE_FORMATS = new Set(["csv", "tsv", "parquet", "arrow"]);
 
 export const FILE_ACCEPT =

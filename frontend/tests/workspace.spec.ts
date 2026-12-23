@@ -16,7 +16,6 @@ test("navigates the main views in journey order", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
 });
 
-/** A server that is up, with nothing in it yet: these tests check the pages, not the API. */
 async function emptyServer(page: Page) {
   await page.route("**/api/v1/**", (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -30,11 +29,9 @@ async function emptyServer(page: Page) {
 test("connector catalog search, category filter and selection", async ({ page }) => {
   await emptyServer(page);
   await page.goto("/data");
-  // The main ways in come first; every other source waits under "More sources".
   const main = page.getByRole("list", { name: "Main ways to add data" });
   await expect(main.getByRole("button", { name: "Upload a file" })).toBeVisible();
   await expect(main.getByRole("button", { name: "Google Sheets" })).toBeVisible();
-  // With no data yet, the sample is the third main way in.
   await expect(main.getByRole("button", { name: "Try sample data" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Connectors" })).toHaveCount(0);
   const more = page.getByRole("button", { name: "More sources" });
@@ -52,7 +49,6 @@ test("connector catalog search, category filter and selection", async ({ page })
   await expect(catalog.getByRole("button", { name: "PostgreSQL" }).first()).toBeVisible();
   await expect(catalog.getByRole("button", { name: "Upload a file" })).toHaveCount(0);
 
-  // One Google Sheets choice; a private sheet is a link away from it.
   await main.getByRole("button", { name: "Google Sheets" }).click();
   await page.getByRole("button", { name: "Sheet is private" }).click();
   await expect(page.getByRole("heading", { name: "Google Sheets (private)" })).toBeVisible();
@@ -82,7 +78,6 @@ test("theme radiogroup moves selection with arrow keys", async ({ page }) => {
   const group = page.getByRole("radiogroup", { name: "Theme" });
   const checked = group.getByRole("radio", { checked: true });
   await checked.focus();
-  // The options are icons, so each one's name is its label, not visible text.
   const before = await checked.getAttribute("aria-label");
   expect(before).toBeTruthy();
   await page.keyboard.press("ArrowRight");

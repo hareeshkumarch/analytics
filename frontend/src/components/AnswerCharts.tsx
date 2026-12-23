@@ -27,7 +27,6 @@ export interface NumberFormats {
 
 export type DateLabels = ReturnType<typeof dateFormats>;
 
-/** Amounts in the answer's currency; when every value is whole, without decimals ("₹40", not "₹40.00"). */
 function numberFormats(currency: string | null | undefined, whole: boolean): NumberFormats {
   if (!currency) return { axis: compact, value: full };
   try {
@@ -77,7 +76,6 @@ function ChartCard({
   const tableId = `${chart.chart_id}-data`;
 
   return (
-    // On the Dashboard the card is the frame, so the chart doesn't draw a second one, and grows with the card.
     <figure className={small ? "flex min-w-0 flex-1 flex-col" : "rounded-xl border border-border bg-surface p-3.5"}>
       {(showTitle || keys.length > 1) && (
         <figcaption className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -99,7 +97,6 @@ function ChartCard({
           <ChartPlot chart={chart} data={data} keys={keys} names={names} colors={palette} formats={formats} dates={dates} points={points.length} look={look} />
         </div>
       </div>
-      {/* One footer row: the data behind the chart, and the query it came from. */}
       {(!small || openEvidence || chart.truncated) && (
         <p className="mt-2 flex flex-wrap items-center gap-x-3 text-xs text-secondary">
           {!small && (

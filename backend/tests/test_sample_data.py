@@ -36,7 +36,6 @@ class TestSampleData(unittest.TestCase):
         snap = self.client.post("/api/v1/workspaces/ws1/samples/inr_acceptance/import").json()["snapshot"]
         metrics = self.client.get(f"/api/v1/workspaces/ws1/semantics/{snap['snapshot_id']}").json()["metrics"]
         expressions = {m["expression"] for m in metrics}
-        # fee_id ("FEE-001") and fee_type ("gateway") are text: summing them was approved nonsense.
         self.assertNotIn("SUM(fee_id)", expressions)
         self.assertNotIn("SUM(fee_type)", expressions)
         self.assertIn("SUM(amount_inr)", expressions)

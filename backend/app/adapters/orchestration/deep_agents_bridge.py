@@ -119,7 +119,6 @@ def estimate_input_tokens(
 
 
 class GatewayChatModelBridge:
-    """Sends one specialist step's messages and tools through RoutingService for a run and role."""
 
     def __init__(
         self,

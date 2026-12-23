@@ -7,7 +7,6 @@ CURRENCY_CODE_LETTERS = 3
 
 
 def amount_currency(key: str) -> str | None:
-    """"" for an amount column, its currency for one named like amount_inr, None for any other column."""
     lowered = key.lower()
     if lowered == AMOUNT_FIELD:
         return ""

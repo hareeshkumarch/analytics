@@ -14,7 +14,6 @@ export interface SseEnvelope {
 export interface RunStreamHandlers {
   onEvent: (evt: SseEnvelope) => void;
   onResetDraft: (replacementAttemptId: string, replacementDraftId: string) => void;
-  /** The stream gave up after repeated failures. The run itself may still be working on the server. */
   onDisconnected: () => void;
 }
 
@@ -38,10 +37,6 @@ export const RUN_EVENT_TYPES = [
 
 const MAX_FAILED_RECONNECTS = 5;
 
-/**
- * Subscribe to a run's events after `afterSequence`. The browser reconnects on its own and the
- * server resumes from Last-Event-ID; duplicates are dropped by sequence and event id.
- */
 export function subscribeRunEvents(
   eventsUrl: string,
   afterSequence: number,

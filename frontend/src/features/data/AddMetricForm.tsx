@@ -10,7 +10,6 @@ import type { SnapshotSummary } from "@/lib/workspace";
 
 export type TableDetail = NonNullable<SnapshotSummary["table_details"]>[number];
 
-/** "count_rows" is shown as its own choice; it is stored as count over "*". */
 type Calculation = MetricFunc | "count_rows";
 
 const CALCULATIONS: { value: Calculation; label: string; numericOnly?: boolean }[] = [
@@ -56,7 +55,6 @@ function quote(value: string | number): string {
   return typeof value === "number" ? String(value) : `'${value.replaceAll("'", "''")}'`;
 }
 
-/** The same readable form the server stores (semantic_metrics.readable_expression), for rows not yet saved. */
 export function previewExpression(metric: NewMetric): string {
   const base =
     metric.field_id === "*"
@@ -74,10 +72,6 @@ export function previewExpression(metric: NewMetric): string {
   return conditions.length ? `${base} WHERE ${conditions.join(" AND ")}` : base;
 }
 
-/**
- * Define a metric from one column (or a row count) with optional conditions, e.g. Net sales = total of amount where
- * status is paid. It joins the draft and is checked by the server against the dataset when the draft is saved.
- */
 export function AddMetricForm({ tables, onAdd }: { tables: TableDetail[]; onAdd: (metric: NewMetric) => void }) {
   const id = useId();
   const [name, setName] = useState("");

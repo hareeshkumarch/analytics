@@ -41,7 +41,6 @@ class RoleCountingGateway:
 
 
 class ScriptedAnalyst:
-    """Plays the analyst: `turn` gets the tool results so far and whether tools may still be used."""
 
     provider_id = ProviderId.OPENAI
 

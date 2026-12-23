@@ -23,7 +23,6 @@ MIN_FENCE_CHARS = 3
 
 
 def strip_unknown_citations(text: str, known_ids: set[str]) -> tuple[str, list[str]]:
-    """Drop cited evidence ids that no tool call produced, so the UI never links to a missing record."""
     dropped: list[str] = []
 
     def _replace(token: Token) -> str:
@@ -35,7 +34,6 @@ def strip_unknown_citations(text: str, known_ids: set[str]) -> tuple[str, list[s
 
 
 def clean_text(raw: Any, limit: int | None = None, *, strip: bool = True) -> str:
-    """Strip disallowed ASCII control characters while preserving tabs/newlines."""
     cleaned = str(raw or "").translate(_CONTROL_CHAR_TABLE)
     if strip:
         cleaned = cleaned.strip()
@@ -43,7 +41,6 @@ def clean_text(raw: Any, limit: int | None = None, *, strip: bool = True) -> str
 
 
 def clean_single_line(raw: Any, limit: int = 300) -> str:
-    """Strip control characters and collapse newlines/tabs into single spaces."""
     cleaned = str(raw or "").translate(_CONTROL_CHAR_TABLE).strip()
     return collapse_line_breaks(cleaned).strip()[:limit]
 
@@ -117,7 +114,6 @@ def _decode_first_object(text: str) -> dict[str, Any] | None:
 
 
 def extract_json_object(text: str, *, error_message: str = "Expected a JSON object") -> dict[str, Any]:
-    """Extract the first JSON object from fenced markdown blocks or raw text."""
     cleaned = text.strip()
     if "```" in cleaned or "~~~" in cleaned:
         for block in _extract_fenced_blocks(cleaned):

@@ -50,7 +50,6 @@ def _split_outside_quotes(text: str, delimiter: str) -> list[str]:
 
 
 def _next_link_from_header(value: str) -> str | None:
-    """Return the rel="next" target of an RFC 8288 Link header (GitHub, Shopify, many others)."""
     if not value:
         return None
     i = 0

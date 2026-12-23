@@ -20,7 +20,6 @@ export async function downloadAnswerExport({
 }: {
   workspaceId: string;
   runId: string;
-  /** Exports the figures a dashboard card shows now instead of the answer as it was written. */
   cardId?: string;
   format: ExportFormat;
   title: string;

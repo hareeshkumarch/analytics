@@ -13,7 +13,6 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image", title, description },
 };
 
-/** The landing page. The app itself starts at /ask. */
 export default function HomePage() {
   return <LandingView />;
 }

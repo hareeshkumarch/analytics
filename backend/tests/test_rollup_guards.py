@@ -38,7 +38,6 @@ class TestRollupGuards(unittest.TestCase):
             self.assertFalse(again.is_error, again.content)
 
 
-
 class TestFixedNumbers(unittest.TestCase):
     def _calc(self, box, operation: str, values: list):
         return box.execute(ToolCallResult("c", "calculate", {"operation": operation, "purpose": "Per day", "values": values}))

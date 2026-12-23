@@ -2,7 +2,7 @@ import logging
 
 from app.adapters.persistence.crypto import CredentialCipher
 from app.adapters.persistence.database import create_session_factory
-from app.adapters.persistence.pg_repositories import PgCredentialRepository
+from app.adapters.persistence.repositories.credentials import PgCredentialRepository
 from app.domain.errors import SecurityPolicyError
 
 logger = logging.getLogger(__name__)

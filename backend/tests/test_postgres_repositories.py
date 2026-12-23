@@ -11,15 +11,13 @@ from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.orm import sessionmaker
 
 from app.adapters.persistence.orm_models import Base
-from app.adapters.persistence.pg_repositories import (
-    PgBudgetLedger,
-    PgCardRepository,
-    PgDashboardRepository,
-    PgPinRepository,
-    PgRunRepository,
-    PgToolExecutionLedger,
-    PgWorkspaceSettings,
-)
+from app.adapters.persistence.repositories.budgets import PgBudgetLedger
+from app.adapters.persistence.repositories.cards import PgCardRepository
+from app.adapters.persistence.repositories.dashboards import PgDashboardRepository
+from app.adapters.persistence.repositories.pins import PgPinRepository
+from app.adapters.persistence.repositories.runs import PgRunRepository
+from app.adapters.persistence.repositories.tool_executions import PgToolExecutionLedger
+from app.adapters.persistence.repositories.workspace_settings import PgWorkspaceSettings
 from app.application.ports.tools import ToolExecution
 from app.domain.errors import ValidationError, VersionConflictError
 
@@ -220,7 +218,6 @@ class TestRepositoriesOnPostgres(unittest.TestCase):
         self.assertEqual((len(created), len(taken)), (1, 3))
         self.assertEqual([r["run_id"] for r in repo.list_runs(workspace, limit=10)], created)
         self.assertEqual(repo.get_idempotent_response(key, 24), ("h", 202, {"run_id": created[0]}))
-
 
 
 @unittest.skipUnless(PG_URL, "set TEST_POSTGRES_URL to run against a real PostgreSQL")

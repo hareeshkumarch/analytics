@@ -81,8 +81,6 @@ def routing_policy_from_saved(saved: dict[str, Any] | None, default: RoutingPoli
 LATENCY_EWMA_WEIGHT = 0.3
 CIRCUIT_WINDOW_SECONDS = 60.0
 CIRCUIT_OPEN_SECONDS = 30.0
-# How long to wait for a free request slot on a provider that is at its concurrency limit: briefly when another model
-# can take over, longer when this is the only model left (bounded by the call's own timeout).
 BUSY_WAIT_SECONDS = 2.0
 BUSY_WAIT_MAX_SECONDS = 30.0
 
@@ -219,9 +217,7 @@ class CircuitBreakerManager:
             return new_st
 
 
-
 def _backoff_seconds(retry: int, retry_after: float | None, timeout_seconds: int) -> float:
-    """How long to wait before trying the same model again: what the provider asked for, else exponential with jitter."""
     ceiling = min(RETRY_BACKOFF_MAX_SECONDS, max(1.0, timeout_seconds / 2))
     if retry_after is not None:
         return min(max(retry_after, 0.0), ceiling)
@@ -230,7 +226,6 @@ def _backoff_seconds(retry: int, retry_after: float | None, timeout_seconds: int
 
 class RoutingService:
     def _sleep(self, seconds: float) -> None:
-        """Wait before retrying a rate-limited model. A method so tests can replace it."""
         time.sleep(seconds)
 
     def __init__(
@@ -268,7 +263,6 @@ class RoutingService:
             self._workspace_keys.pop((workspace_id, provider), None)
 
     def replace_workspace_keys(self, workspace_id: str, keys: dict[ProviderId, str]) -> None:
-        """Make `keys` the workspace's full set of saved keys in one step: providers missing from it lose theirs."""
         with self._keys_lock:
             kept = {slot: key for slot, key in self._workspace_keys.items() if slot[0] != workspace_id}
             kept.update({(workspace_id, provider): key for provider, key in keys.items() if key})
@@ -441,11 +435,9 @@ class RoutingService:
                 break
             if model.provider_id in turned_away:
                 continue
-            # The first attempt runs even when the time is up; retries and fallbacks only use time the step has left.
             left = seconds_left() if attempts_used else None
             if left is not None and left <= 0:
                 break
-            # Another model of a failing provider is tried at once, but the last attempt gives the provider time to recover.
             pause = recovering.get(model.provider_id, 0.0) if attempts_used == max_attempts - 1 else 0.0
             if left is not None and pause >= left:
                 break
@@ -458,7 +450,6 @@ class RoutingService:
 
             prov_profile = self._provider_profiles[model.provider_id]
             sem_key = f"cred:{model.provider_id.value}"
-            # With another model to fall back to, failing over is faster than waiting. Without one, waiting is all we have.
             last_resort = not policy.fallback_enabled or all(other.provider_id in turned_away for other in candidates[idx + 1 :])
             slot_wait = min(float(request.timeout_seconds), BUSY_WAIT_MAX_SECONDS) if last_resort else BUSY_WAIT_SECONDS
             if left is not None:
@@ -558,7 +549,6 @@ class RoutingService:
                 except ProviderError as exc:
                     last_error = exc
                     if exc.billed_tokens:
-                        # The provider billed this reply before cutting it off, so it counts against the run.
                         billed_in, billed_out = exc.billed_tokens
                         self._ledger.settle(
                             reservation.reservation_id, billed_in + billed_out, model.call_cost_usd(billed_in, billed_out)

@@ -9,7 +9,6 @@ import { btn, coarseTallCls, cx, navActiveCls } from "@/components/ui";
 import { APP_LINKS, SECTIONS, container, type SectionId } from "@/features/landing/content";
 import { scrollBehavior } from "@/lib/motion";
 
-/** Scrolls to a section of this page (smoothly unless reduced motion is on) and moves focus there. */
 function jumpTo(event: React.MouseEvent<HTMLAnchorElement>, id: string) {
   const target = document.getElementById(id);
   if (!target) return;
@@ -19,7 +18,6 @@ function jumpTo(event: React.MouseEvent<HTMLAnchorElement>, id: string) {
   window.history.replaceState(null, "", `#${id}`);
 }
 
-/** The section crossing the middle of the window, so the bar can mark where the reader is. */
 function useCurrentSection(): SectionId | null {
   const [current, setCurrent] = useState<SectionId | null>(null);
 
@@ -46,7 +44,6 @@ function useCurrentSection(): SectionId | null {
   return current;
 }
 
-/** Closes the menu on Escape (returning focus to its button), on a press outside the bar, or when focus leaves it. */
 function useDismiss(open: boolean, close: () => void, root: React.RefObject<HTMLElement | null>, button: React.RefObject<HTMLElement | null>) {
   useEffect(() => {
     if (!open) return;
@@ -73,10 +70,6 @@ const linkCls = "inline-flex min-h-[32px] items-center rounded-md px-3 text-base
 const idleCls = "text-body hover:bg-ink/[0.06] hover:text-ink dark:hover:bg-ink/[0.1]";
 const menuRowCls = "flex min-h-[44px] items-center gap-3 rounded-md px-3 text-md text-ink transition-colors hover:bg-ink/[0.06] dark:hover:bg-ink/[0.1]";
 
-/**
- * A flush bar: the logo, this page's sections, and the ways into the app. It gains a hairline and a backing once the
- * page moves under it. Below 1024px the links fold into a menu that opens under the bar.
- */
 export function LandingNav() {
   const current = useCurrentSection();
   const [scrolled, setScrolled] = useState(false);

@@ -105,7 +105,6 @@ export function plainCell(cell: string): string {
 
 export const isEmptyCell = (cell: string): boolean => EMPTY_CELLS.has(cell);
 
-/** Figures such as "2,900.00", "₹1,220", "-4.5%", "INR 12K" or "(300)". */
 export function isNumericCell(cell: string): boolean {
   let at = 0;
   if (SIGNS.includes(cell[at] ?? "x")) at += 1;
@@ -143,7 +142,6 @@ const trailing = (word: string, mark: string): string => (word.endsWith(mark) ? 
 const isYear = (word: string): boolean => word.length === 4 && allDigits(word);
 const isDayNumber = (word: string): boolean => word.length >= 1 && word.length <= 2 && allDigits(word);
 
-/** Dates such as "2026-10-01", "2026-10", "2026-10-01 14:00", "1 Oct 2026", "Oct 1, 2026" or "October 2026". */
 export function isDateCell(cell: string): boolean {
   if (isIsoMoment(cell)) return true;
   const parts = cell.split(" ");

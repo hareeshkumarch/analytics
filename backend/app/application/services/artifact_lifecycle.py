@@ -30,7 +30,6 @@ class SweepResult:
 
 
 def pairing_problem(artifacts: ArtifactStore, index: ArtifactIndex) -> str:
-    """Why this database and this data folder may not belong together, or "" when they do; pairs a fresh install."""
     stored, recorded = artifacts.installation_id(), index.installation_id()
     if stored and recorded:
         return "" if stored == recorded else "the data folder belongs to another database"
