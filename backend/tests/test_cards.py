@@ -255,7 +255,7 @@ class TestWhichRowACardFollows(CardCase):
     def test_a_change_from_nothing_has_no_percentage(self) -> None:
         counted = {**NOVEMBER_V_OCTOBER, "metric": {"alias": "orders", "func": "count", "field_id": "*"}}
         only_december = self.publish(orders(date(2026, 12, 31)).filter(pa.compute.field("order_date") >= date(2026, 12, 1)))
-        for query, shown in ((counted, "n/a"), (NOVEMBER_V_OCTOBER, "No data")):
+        for query, shown in ((counted, "n/a"), (NOVEMBER_V_OCTOBER, "n/a")):
             spec = self.spec("Orders last month?", [query, CHANGE], "Down **{1:result|0|.1f}%** {1}")
             headline = self.execute(spec, only_december, date(2027, 1, 4)).result["headline"]
             self.assertEqual((headline["label"], headline["text"], headline["value"]), ("Change", shown, None))

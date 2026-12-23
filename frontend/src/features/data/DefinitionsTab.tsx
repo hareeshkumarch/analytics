@@ -105,7 +105,6 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
       setPendingAdds([]);
       toast(pendingAdds.length ? `Definitions updated: ${pendingAdds.length} metric${pendingAdds.length === 1 ? "" : "s"} added.` : "Definitions updated.");
     } catch {
-      // Handled via updateSemantics.error Notice below.
     }
   }
 

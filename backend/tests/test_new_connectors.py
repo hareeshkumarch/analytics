@@ -111,6 +111,16 @@ class TestRemoteFile(unittest.TestCase):
         with self.assertRaises(ValidationError):
             conn.discover({"url": "http://localhost:8080/export?format=csv"}, {})
 
+    def test_a_csv_that_mentions_html_in_a_cell_is_still_a_file(self) -> None:
+        body = b"id,snippet\n1,<html> tag in a cell\n2,plain\n"
+        transport = httpx.MockTransport(lambda req: httpx.Response(200, content=body, headers={"content-type": "text/csv"}))
+        conn = RemoteFileConnector(_parsers(), SystemClock(), policy=LOCAL_POLICY, transport=transport)
+        tables = conn.discover({"url": "http://localhost:8080/share/snippets.csv", "format": "auto"}, {})
+        self.assertEqual(tables[0].estimated_rows, 2)
+        page = httpx.MockTransport(lambda req: httpx.Response(200, content=b"<!-- x --><html>Sign in</html>", headers={"content-type": "text/plain"}))
+        with self.assertRaises(ValidationError):
+            RemoteFileConnector(_parsers(), SystemClock(), policy=LOCAL_POLICY, transport=page).discover({"url": "http://localhost:8080/a.csv"}, {})
+
     def test_download_cap(self) -> None:
         transport = httpx.MockTransport(lambda req: httpx.Response(200, content=b"id\n" + b"1\n" * 100))
         conn = RemoteFileConnector(_parsers(), SystemClock(), policy=LOCAL_POLICY, transport=transport)

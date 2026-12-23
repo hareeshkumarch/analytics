@@ -81,7 +81,7 @@ class TestBusinessTimezone(unittest.TestCase):
         utc, _ = self._run("UTC", OCTOBER)
         ist, evidence = self._run("Asia/Kolkata", OCTOBER)
         self.assertEqual(utc["rows"][0], [105.0, 10.0])
-        self.assertEqual(ist["rows"][0], [110.0, None])
+        self.assertEqual(ist["rows"][0], [110.0, 0.0])
         self.assertEqual(evidence["business_timezone"], "Asia/Kolkata")
 
     def test_date_filters_use_the_business_timezone(self) -> None:

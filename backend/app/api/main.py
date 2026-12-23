@@ -4,6 +4,7 @@ import os
 import threading
 import time
 import uuid
+from urllib.parse import urlsplit
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -63,7 +64,17 @@ from app.api.support import (
 from app.api.routes import auth, cards, connectors, dashboards, exports, pins, runs, settings, snapshots, system, usage
 from app.api.routes.auth import session_hash
 
-ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "testserver", "api", "edge"})
+ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testserver", "api", "edge"})
+
+
+def _host_name(header: str) -> str:
+    text = header.strip()
+    if not text:
+        return ""
+    try:
+        return urlsplit(f"//{text}").hostname or text
+    except ValueError:
+        return text
 DEFAULT_CORS_ORIGINS = "http://127.0.0.1:3000,http://localhost:3000,http://127.0.0.1:8080,http://localhost:8080"
 STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 WORKSPACE_PATH = "/api/v1/workspaces/"
@@ -226,7 +237,7 @@ def create_app(
     @app.middleware("http")
     async def host_header_guard(request: Request, call_next: Any) -> Any:
         forwarded = [part for value in request.headers.getlist("x-forwarded-host") for part in value.split(",")]
-        names = [host.strip().split(":")[0].lower() for host in (request.headers.get("host") or "", *forwarded)]
+        names = [_host_name(host) for host in (request.headers.get("host") or "", *forwarded)]
         if any(name and name not in ALLOWED_LOCAL_HOSTS for name in names):
             return JSONResponse(
                 status_code=403,

@@ -150,7 +150,6 @@ class MetricDefinition:
     field_id: str = ""
 
 
-
 @dataclass(frozen=True, slots=True)
 class TaskNode:
     task_id: str

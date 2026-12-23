@@ -38,6 +38,11 @@ def _arguments_json(arguments: Any) -> str:
     return arguments if isinstance(arguments, str) else json.dumps(arguments, default=str)
 
 
+def _tool_text(message: Message) -> str:
+    text = str(message.get("content", ""))
+    return f"ERROR: {text}" if message.get("is_error") else text
+
+
 def to_chat_completions(messages: tuple[Message, ...] | list[Message], provider: str) -> list[Message]:
     if not has_tool_turns(messages):
         return list(messages)
@@ -62,7 +67,7 @@ def to_chat_completions(messages: tuple[Message, ...] | list[Message], provider:
                 entry["reasoning_content"] = continuation["reasoning_content"]
             out.append(entry)
         elif role == "tool":
-            out.append({"role": "tool", "tool_call_id": m["tool_call_id"], "content": m.get("content", "")})
+            out.append({"role": "tool", "tool_call_id": m["tool_call_id"], "content": _tool_text(m)})
         else:
             out.append(_plain(m))
     return out
@@ -102,7 +107,7 @@ def to_responses_input(messages: tuple[Message, ...] | list[Message], provider: 
                     }
                 )
         elif role == "tool":
-            out.append({"type": "function_call_output", "call_id": m["tool_call_id"], "output": m.get("content", "")})
+            out.append({"type": "function_call_output", "call_id": m["tool_call_id"], "output": _tool_text(m)})
         else:
             out.append(_plain(m))
     return out
@@ -175,9 +180,7 @@ def to_gemini_input(messages: tuple[Message, ...] | list[Message]) -> tuple[str 
             for c in m.get("tool_calls") or []:
                 out.append({"type": "function_call", "id": c["id"], "name": c["name"], "arguments": c.get("arguments", {})})
         elif role == "tool":
-            result_text = str(m.get("content", ""))
-            if m.get("is_error"):
-                result_text = f"ERROR: {result_text}"
+            result_text = _tool_text(m)
             out.append(
                 {
                     "type": "function_result",

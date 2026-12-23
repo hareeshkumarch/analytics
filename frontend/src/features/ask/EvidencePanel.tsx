@@ -12,6 +12,7 @@ import { capitalized, isNumberText, isWholeNumberText } from "@/lib/scan";
 import { useReturnFocus } from "@/lib/focus";
 import { workspacePath } from "@/lib/workspace";
 import { zoneName } from "@/lib/workspaceSettings";
+import { moneyLocale } from "@/lib/money";
 
 export interface EvidenceRecord {
   evidence_id: string;
@@ -65,7 +66,7 @@ export function describeColumns(ev: Pick<EvidenceRecord, "columns" | "rows" | "c
     const currency = numeric ? ev.currencies?.[name] ?? columnCurrency(name) : null;
     const whole = numbers.every((n) => n === null || Number.isInteger(n));
     const money = currency
-      ? new Intl.NumberFormat(undefined, { style: "currency", currency, ...(whole ? { maximumFractionDigits: 0 } : {}) })
+      ? new Intl.NumberFormat(moneyLocale(currency), { style: "currency", currency, ...(whole ? { maximumFractionDigits: 0 } : {}) })
       : null;
     const unit = numeric ? null : dateUnit(values.map(String));
     const dates = unit ? dateFormats(unit, values.map(String)) : null;

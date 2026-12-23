@@ -15,7 +15,7 @@ from app.domain.errors import NotFoundError, QueryValidationError
 from app.domain.models import ColumnSchema, TableSchema
 from app.domain.limits import DEFAULT_GLOBAL_LIMITS
 from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE
-from app.domain.query_ir import Lookup, QueryIR
+from app.domain.query_ir import Lookup, QueryIR, ReconciliationLookupQueryIR
 
 from app.adapters.query.duckdb_executor import EXECUTOR_VERSION, DuckDbQueryExecutor
 from app.adapters.query.result_cache import SingleFlightCache
@@ -59,6 +59,12 @@ def table_schemas(snapshot: dict[str, Any]) -> dict[str, TableSchema]:
             normalized_bytes=0,
         )
     return schemas
+
+
+def read_tables(ir: QueryIR) -> tuple[str, ...]:
+    if isinstance(ir, ReconciliationLookupQueryIR):
+        return tuple(dict.fromkeys((ir.left_table_id, ir.right_table_id)))
+    return tuple(dict.fromkeys((ir.table_id, *(lookup.table_id for lookup in getattr(ir, "lookups", ())))))
 
 
 class SnapshotQueryEngine:
@@ -215,7 +221,7 @@ class SnapshotQueryEngine:
             return shaped(
                 self._executor.execute_tables(
                     compiled,
-                    self._load_tables(snapshot),
+                    self._load_tables(snapshot, read_tables(ir)),
                     snapshot_id=snapshot_id,
                     semantic_version_id=semantic_version_id,
                     timeout_seconds=timeout_seconds,

@@ -6,7 +6,8 @@ import { Icon } from "@/components/Icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, errorMessage } from "@/lib/api/client";
 import { Badge, Notice, Skeleton, Spinner, btnSm, cardCls, cx, inputCls, sectionTitleCls, textBtnCls } from "@/components/ui";
-import { providerLabel } from "@/lib/workspace";
+import { providerLabel, useWorkspace } from "@/lib/workspace";
+import { useWorkspaceSettings } from "@/lib/workspaceSettings";
 import type { OpsSwitchListOut, OpsSwitchOut, SetOpsSwitchRequest } from "@/lib/api/types";
 
 const KEY = ["ops-switches"];
@@ -121,6 +122,8 @@ function PauseControl({ switchId, data }: { switchId: string; data: OpsSwitchLis
 
 export function IncidentControls() {
   const id = useId();
+  const ws = useWorkspace();
+  const businessZone = useWorkspaceSettings(ws.id).data?.business_timezone;
   const query = useOpsSwitches();
   const runsPaused = query.data?.switches.find((s) => s.switch_id === RUNS_SWITCH && s.paused);
   const providerSwitches = (query.data?.available ?? []).filter((s) => s.startsWith("provider:"));
@@ -198,7 +201,7 @@ export function IncidentControls() {
               <ul className="mt-2 space-y-1">
                 {query.data.history.slice(0, 10).map((h, i) => (
                   <li key={`${h.switch_id}-${h.changed_at}-${i}`}>
-                    {new Date(h.changed_at).toLocaleString()} · {switchLabel(h.switch_id)} {h.paused ? `paused: ${h.reason}` : h.reason === RESUME_REASON ? "resumed" : `resumed: ${h.reason}`}
+                    {new Date(h.changed_at).toLocaleString(undefined, { timeZone: businessZone, dateStyle: "medium", timeStyle: "short" })} · {switchLabel(h.switch_id)} {h.paused ? `paused: ${h.reason}` : h.reason === RESUME_REASON ? "resumed" : `resumed: ${h.reason}`}
                   </li>
                 ))}
               </ul>

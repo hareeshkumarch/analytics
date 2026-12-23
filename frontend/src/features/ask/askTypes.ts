@@ -78,6 +78,9 @@ export const OPERATION_LABELS: Record<string, string> = {
   percentiles: "Percentiles",
   outliers: "Outliers",
   explain_change: "Why it changed",
+  forecast: "Forecast",
+  anomalies: "Unusual periods",
+  cohort_retention: "Cohort retention",
 };
 
 export const BUDGET_RESOURCES: Record<string, string> = {

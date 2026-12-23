@@ -151,11 +151,13 @@ class TestMessageFormat(unittest.TestCase):
         types = [i.get("type") for i in items]
         self.assertEqual(types.count("function_call"), 2)
         self.assertEqual(types.count("function_call_output"), 2)
+        self.assertEqual([i["output"].startswith("ERROR: ") for i in items if i.get("type") == "function_call_output"], [False, True])
 
     def test_chat_completions(self) -> None:
         msgs = to_chat_completions(self.history, "groq")
         self.assertEqual(msgs[2]["tool_calls"][1]["function"]["arguments"], '{"a": 1}')
         self.assertEqual(msgs[3]["role"], "tool")
+        self.assertEqual([m["content"].startswith("ERROR: ") for m in msgs if m["role"] == "tool"], [False, True])
 
     def test_gemini_uses_typed_steps_and_system_instruction(self) -> None:
         system, steps = to_gemini_input(self.history)

@@ -10,7 +10,6 @@ class StoredArtifact:
     content_type: str
 
 
-
 class ArtifactStore(Protocol):
     def stage_bytes(self, job_id: str, name: str, data: bytes, content_type: str) -> str: ...
     def publish_staged(self, job_id: str, staged_ref: str, artifact_id: str) -> StoredArtifact: ...

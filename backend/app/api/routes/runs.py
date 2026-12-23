@@ -502,30 +502,35 @@ def register(ctx: ApiContext) -> APIRouter:
             run_rec = app.state.runs.get(run_id)
         if not run_rec or run_rec["workspace_id"] != workspace_id:
             raise HTTPException(status_code=404, detail="Run not found")
+        status, stop_task = await asyncio.to_thread(_cancel_locked, run_id, run_rec)
+        bg = app.state.bg_tasks.get(run_id)
+        if stop_task and bg and not bg.done():
+            bg.cancel()
+        return {"run_id": run_id, "status": status}
+
+    def _cancel_locked(run_id: str, run_rec: dict[str, Any]) -> tuple[str, bool]:
         with _run_lock(run_id):
             events = app.state.events.get(run_id, [])
             if events and events[-1]["type"] == "run.finished":
-                return {"run_id": run_id, "status": str(events[-1]["payload"].get("status", run_rec["status"]))}
+                return str(events[-1]["payload"].get("status", run_rec["status"])), False
             latest = app.state.repo_runs.get_run(run_id)
             if latest:
                 run_rec = latest
                 app.state.runs[run_id] = latest
                 if run_rec["status"] in TERMINAL_RUN_STATUSES:
-                    return {"run_id": run_id, "status": run_rec["status"]}
-            if run_rec["status"] not in TERMINAL_RUN_STATUSES:
-                cancelled = app.state.repo_runs.update_status(run_id, RunStatus.CANCELLED, outcome="cancelled", unless_finished=True)
-                if latest and not cancelled:
-                    finished = app.state.repo_runs.get_run(run_id) or latest
-                    app.state.runs[run_id] = finished
-                    return {"run_id": run_id, "status": finished["status"]}
-                was_running = run_rec["status"] == RunStatus.RUNNING.value
-                run_rec["status"] = RunStatus.CANCELLED.value
-                run_rec["outcome"] = "cancelled"
-                bg = app.state.bg_tasks.get(run_id)
-                if bg and not bg.done() and not was_running:
-                    bg.cancel()
-                _publish_api_event(run_id, "run.finished", {"status": RunStatus.CANCELLED.value})
-        return {"run_id": run_id, "status": run_rec["status"]}
+                    return run_rec["status"], False
+            if run_rec["status"] in TERMINAL_RUN_STATUSES:
+                return run_rec["status"], False
+            cancelled = app.state.repo_runs.update_status(run_id, RunStatus.CANCELLED, outcome="cancelled", unless_finished=True)
+            if latest and not cancelled:
+                finished = app.state.repo_runs.get_run(run_id) or latest
+                app.state.runs[run_id] = finished
+                return finished["status"], False
+            was_running = run_rec["status"] == RunStatus.RUNNING.value
+            run_rec["status"] = RunStatus.CANCELLED.value
+            run_rec["outcome"] = "cancelled"
+            _publish_api_event(run_id, "run.finished", {"status": RunStatus.CANCELLED.value})
+            return run_rec["status"], not was_running
 
     @router.delete("/api/v1/workspaces/{workspace_id}/runs/{run_id}")
     def delete_run(workspace_id: str, run_id: str) -> dict[str, Any]:

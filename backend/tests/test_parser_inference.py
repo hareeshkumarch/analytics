@@ -81,6 +81,28 @@ def test_currency_and_grouped_numbers_become_decimals(text: str, expected: Decim
     assert (schema.arrow_type, schema.currency_code, schema.decimal_scale) == ("decimal128(38,2)", currency, 2)
 
 
+def test_missing_markers_are_empty_cells_in_a_number_column() -> None:
+    array, schema = infer_column("amount", ["₹1,000", "n/a", "-", "NULL", "#N/A"])
+    assert (schema.arrow_type, schema.currency_code) == ("decimal128(38,2)", "INR")
+    assert array.to_pylist() == [Decimal("1000.00"), None, None, None, None]
+    words, kept = infer_column("note", ["paid", "N/A"])
+    assert (kept.arrow_type, words.to_pylist()) == ("string", ["paid", "N/A"])
+
+
+@pytest.mark.parametrize(("values", "currency"), [(["$5.00", "US$7.50"], "USD"), (["€3", "EUR 4.50"], "EUR"), (["£2"], "GBP")])
+def test_other_currencies_are_recognised(values: list[str], currency: str) -> None:
+    _, schema = infer_column("amount", values)
+    assert schema.currency_code == currency
+
+
+def test_percentages_are_read_as_fractions_and_true_false_as_booleans() -> None:
+    shares, schema = infer_column("share", ["12.5%", "80%", ""])
+    assert (schema.arrow_type, schema.currency_code) == ("decimal128(38,3)", None)
+    assert shares.to_pylist() == [Decimal("0.125"), Decimal("0.800"), None]
+    flags, flag_schema = infer_column("active", ["TRUE", "false", "", "N/A"])
+    assert (flag_schema.arrow_type, flags.to_pylist()) == ("bool", [True, False, None, None])
+
+
 def test_grouped_integers_without_currency_stay_int64() -> None:
     array, schema = infer_column("qty", ["1,23,456", "12,34,567", "(5)", "1,234"])
     assert schema.arrow_type == "int64"
@@ -89,7 +111,7 @@ def test_grouped_integers_without_currency_stay_int64() -> None:
 
 @pytest.mark.parametrize(
     "values",
-    [["1,2,3", "100"], ["1,23,4567"], ["12,34"], ["1,234,56"], ["(-5)"], ["-₹-5"], ["₹1,000", "n/a"]],
+    [["1,2,3", "100"], ["1,23,4567"], ["12,34"], ["1,234,56"], ["(-5)"], ["-₹-5"], ["$1", "₹2"], ["5%", "$5"], ["1", "5%"]],
 )
 def test_malformed_numbers_keep_column_as_string(values: list[str]) -> None:
     array, schema = infer_column("amount", values)

@@ -2,17 +2,30 @@ from typing import NamedTuple
 
 from app.domain.formats import digits_end
 
-RUPEE_MARKS = ("₹", "rs.", "rs", "inr")
+CURRENCY_MARKS = (
+    ("₹", "INR"),
+    ("rs.", "INR"),
+    ("rs", "INR"),
+    ("inr", "INR"),
+    ("us$", "USD"),
+    ("usd", "USD"),
+    ("$", "USD"),
+    ("€", "EUR"),
+    ("eur", "EUR"),
+    ("£", "GBP"),
+    ("gbp", "GBP"),
+)
 DATE_SEPARATORS = ("/", ".", "-")
 MAX_MICROS_DIGITS = 6
 
 
 class AmountParts(NamedTuple):
     signs: int
-    currency: bool
+    currency: str
     integer: str
     fraction: str
     accounting: bool
+    percent: bool = False
 
 
 class DateParts(NamedTuple):
@@ -50,19 +63,23 @@ def amount_parts(text: str) -> AmountParts | None:
     signs = 0
     if body.startswith("-"):
         signs, body = 1, body[1:]
+    percent = body.endswith("%")
+    if percent:
+        body = body[:-1].rstrip()
     lowered = body.lower()
-    mark = next((m for m in RUPEE_MARKS if lowered.startswith(m)), "")
-    currency = bool(mark)
-    if currency:
+    mark, currency = next(((m, code) for m, code in CURRENCY_MARKS if lowered.startswith(m)), ("", ""))
+    if mark:
         body = body[len(mark) :].lstrip()
         if mark == "rs" and body.startswith("."):
             return None
+    if percent and mark:
+        return None
     if body.startswith("-"):
         signs, body = signs + 1, body[1:]
     integer, dot, fraction = body.partition(".")
     if not integer or not is_grouped_integer(integer) or (dot and not fraction.isdecimal()):
         return None
-    return AmountParts(signs, currency, integer, fraction, accounting)
+    return AmountParts(signs, currency, integer, fraction, accounting, percent)
 
 
 def _time_parts(text: str, at: int) -> tuple[str, str, str, str] | None:

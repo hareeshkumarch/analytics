@@ -39,7 +39,6 @@ def evidence_id_at(text: str, at: int) -> str:
     return candidate if len(candidate) == EVIDENCE_ID_CHARS and all(c in _HEX for c in candidate[len(EVIDENCE_PREFIX) :]) else ""
 
 
-
 def evidence_ids_in(text: str) -> list[str]:
     found: list[str] = []
     at = text.find(EVIDENCE_PREFIX)
@@ -198,7 +197,6 @@ def bold_spans(text: str) -> list[tuple[int, int]]:
         spans.append((at + 2, close))
         at = text.find("**", close + 2)
     return spans
-
 
 
 def collapse_line_breaks(text: str) -> str:

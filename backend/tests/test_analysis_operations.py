@@ -91,6 +91,19 @@ class TestEvidenceNumbers(unittest.TestCase):
             self.assertEqual(out.evidence["rows"], [["north", 1234567.75], ["south", 10.25]])
             self.assertEqual(out.evidence["currencies"], {"revenue": "INR"})
 
+    def test_spread_results_keep_the_columns_currency(self) -> None:
+        amounts = pa.array([Decimal("100.00"), Decimal("250.00"), Decimal("900.00")], pa.decimal128(38, 2))
+        with tempfile.TemporaryDirectory() as td:
+            box = _box(td, {"sales": pa.table({"region": ["north", "south", "north"], "amount": amounts})})
+            box.snapshot["table_details"][0]["columns"][1]["currency"] = "INR"
+            for query, column in (
+                ({"operation": "percentiles", "field_id": "amount", "percentiles": [0.5]}, "p50"),
+                ({"operation": "outliers", "field_id": "amount"}, "upper_bound"),
+                ({"operation": "distribution", "field_id": "amount", "buckets": 2}, "bucket_max"),
+            ):
+                out, _ = _run(box, query)
+                self.assertEqual(out.evidence["currencies"].get(column), "INR", query["operation"])
+
     def test_ids_beyond_javascripts_safe_integers_reach_evidence_as_text(self) -> None:
         ids = pa.array([9007199254740993, 9007199254740993, 12, 12], pa.int64())
         with tempfile.TemporaryDirectory() as td:
@@ -249,6 +262,18 @@ class TestTrend(unittest.TestCase):
                 self.assertIn("None of the 2 values of date_field could be read as a date", payload["safe_message"])
 
 
+class TestContributionBreakdown(unittest.TestCase):
+    def test_each_region_carries_its_share_of_the_whole_even_past_the_limit(self) -> None:
+        query = {"operation": "contribution_breakdown", "metric": {"alias": "revenue", "func": "sum", "field_id": "amount"}, "dimension_field": "region", "limit": 1}
+        with tempfile.TemporaryDirectory() as td:
+            _, payload = _run(_toolbox(td), query)
+            self.assertEqual(payload["columns"], ["region", "revenue", "share"])
+            self.assertEqual(payload["rows"][0][:2], ["north", 1260.0])
+            self.assertAlmostEqual(payload["rows"][0][2], 1260 / 1600)
+            _, average = _run(_toolbox(td), {**query, "metric": {"alias": "revenue", "func": "avg", "field_id": "amount"}})
+            self.assertNotIn("share", average["columns"])
+
+
 class TestComparePeriods(unittest.TestCase):
     def test_the_prompt_example_covers_march_without_the_first_of_april(self) -> None:
         _, found, rest = RUN_QUERY_TOOL.description.partition("Example, this March against last March: ")
@@ -263,7 +288,7 @@ class TestComparePeriods(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             out, payload = _run(_toolbox(td), query)
             self.assertFalse(out.is_error, payload)
-            self.assertEqual(payload["rows"], [[300.0, None]])
+            self.assertEqual(payload["rows"], [[300.0, 0.0]])
 
     def test_grouped_periods_list_the_groups_active_in_them_largest_first(self) -> None:
         idle = [f"C{i:04d}" for i in range(1500)]
@@ -280,7 +305,7 @@ class TestComparePeriods(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             out, payload = _run(_box(td, {"sales": sales}, raw_record_egress=True), query)
             self.assertFalse(out.is_error, payload)
-            self.assertEqual(payload["rows"], [["A2", 50.0, None], ["A3", 20.0, None], ["A1", 5.0, None]])
+            self.assertEqual(payload["rows"], [["A2", 50.0, 0.0], ["A3", 20.0, 0.0], ["A1", 5.0, 0.0]])
             _, every = _run(_box(td, {"sales": sales}, raw_record_egress=True), {**query, "limit": 50})
             self.assertEqual([r[0] for r in every["rows"]], ["A2", "A3", "A1", "A4", "A5"])
             self.assertEqual(every["rows"][-1], ["A5", 0.0, 7.0])

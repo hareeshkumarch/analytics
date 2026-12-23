@@ -235,6 +235,16 @@ class TestToolRunsApprovedMetrics(unittest.TestCase):
             self.assertFalse(out.is_error, payload)
             self.assertEqual(payload["rows"], [[2, 2]])
 
+    def test_a_filter_the_metric_already_rules_out_is_named_not_answered_with_zero(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            box = _toolbox(td)
+            query = {"operation": "aggregate", "metrics": [{"alias": "net", "metric_id": "net_sales"}]}
+            out, payload = _run(box, {**query, "filters": [{"field_id": "status", "op": "eq", "value": "refunded"}]})
+            self.assertTrue(out.is_error)
+            self.assertIn("already keeps only status = 'paid'", payload["safe_message"])
+            out, payload = _run(box, {**query, "filters": [{"field_id": "status", "op": "in", "value": ["paid", "refunded"]}]})
+            self.assertFalse(out.is_error, payload)
+
     def test_bad_reference_is_a_free_to_fix_error(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             box = _toolbox(td)

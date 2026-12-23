@@ -24,7 +24,6 @@ services:
     networks:
       - internal
 
-  # Celery broker for persisted investigation runs.
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--save", "60", "1"]
@@ -38,7 +37,6 @@ services:
     networks:
       - internal
 
-  # One-shot schema migration; api and worker wait for it so the schema always matches the code.
   migrate:
     build:
       context: .
@@ -60,12 +58,10 @@ services:
       dockerfile: infra/compose/Dockerfile.backend
     command: ["python", "-m", "app.api.serve"]
     ports:
-      # Loopback only: the API has no sign-in. Changing this to "8000:8000" exposes every workspace.
       - "127.0.0.1:8000:8000"
     environment:
       <<: *provider_keys
       PYTHONPATH: /app
-      # Listens on all interfaces inside the container; the publish above keeps it on this machine.
       API_HOST: 0.0.0.0
       API_PORT: "8000"
       API_PUBLISHED_ON_LOOPBACK: "1"
@@ -77,7 +73,6 @@ services:
       SIGN_IN: ${SIGN_IN:-off}
       MAX_ACTIVE_RUNS: ${MAX_ACTIVE_RUNS:-}
       MAX_QUEUED_RUNS: ${MAX_QUEUED_RUNS:-}
-      # Checked when a run starts (scheduled pin re-runs included). Empty keeps the defaults, 200 runs and $25 a day.
       WORKSPACE_DAILY_RUN_LIMIT: ${WORKSPACE_DAILY_RUN_LIMIT:-}
       WORKSPACE_DAILY_COST_LIMIT_USD: ${WORKSPACE_DAILY_COST_LIMIT_USD:-}
       GLOBAL_DAILY_RUN_LIMIT: ${GLOBAL_DAILY_RUN_LIMIT:-}
@@ -116,8 +111,13 @@ services:
     build:
       context: .
       dockerfile: infra/compose/Dockerfile.backend
-    # Concurrency follows MAX_ACTIVE_RUNS (default 1) through the Celery app's worker_concurrency.
     command: ["celery", "-A", "app.jobs.celery_app", "worker", "--loglevel=info"]
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.jobs.celery_app inspect ping -d celery@$$HOSTNAME --timeout 5"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
     environment:
       <<: *provider_keys
       PYTHONPATH: /app
@@ -151,7 +151,6 @@ services:
       context: .
       dockerfile: infra/compose/Dockerfile.frontend
       args:
-        # Inlined into the browser bundle / Next.js routes manifest at build time.
         NEXT_PUBLIC_API_BASE: /api/v1
         API_PROXY_ORIGIN: http://api:8000
     command: ["npx", "next", "start", "-p", "3000", "-H", "0.0.0.0"]
@@ -195,6 +194,8 @@ services:
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
     volumes:
       - ./infra/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./infra/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro

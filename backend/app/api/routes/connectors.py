@@ -164,7 +164,8 @@ def register(ctx: ApiContext) -> APIRouter:
         ).hexdigest()[:24]
         source_id = requested_source_id if requested_source_id.startswith(source_prefix) else scoped_source_id(source_prefix, requested_source_id)
         try:
-            version = app.state.repo_snapshots.reserve_snapshot_version(
+            version = await asyncio.to_thread(
+                app.state.repo_snapshots.reserve_snapshot_version,
                 workspace_id,
                 source_id,
                 payload.family.value,
@@ -278,7 +279,8 @@ def register(ctx: ApiContext) -> APIRouter:
                 **({"carried_over_from": previous[2]} if previous else {}),
             }
             try:
-                app.state.repo_snapshots.save_snapshot(
+                await asyncio.to_thread(
+                    app.state.repo_snapshots.save_snapshot,
                     workspace_id=workspace_id,
                     source_id=source_id,
                     snapshot_id=manifest.snapshot_id,

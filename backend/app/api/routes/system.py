@@ -2,8 +2,11 @@ import asyncio
 import logging
 import os
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from fastapi import APIRouter, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy.exc import SQLAlchemyError
@@ -41,6 +44,17 @@ def _ping_redis() -> None:
         client.close()
 
 
+MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / "migrations"
+
+
+def _migration_head() -> str | None:
+    if not MIGRATIONS_DIR.is_dir():
+        return None
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS_DIR))
+    return ScriptDirectory.from_config(config).get_current_head()
+
+
 def register(ctx: ApiContext) -> APIRouter:
     router = APIRouter()
     app = ctx.app
@@ -70,12 +84,17 @@ def register(ctx: ApiContext) -> APIRouter:
             },
         }
 
+    head = _migration_head()
+
     @router.get("/api/v1/ready")
     async def ready() -> JSONResponse:
         checks: dict[str, str] = {}
         try:
             await asyncio.to_thread(app.state.ops_metrics.ping)
             checks["database"] = "ok"
+            revision = await asyncio.to_thread(app.state.ops_metrics.schema_revision)
+            if revision is not None:
+                checks["migrations"] = "ok" if revision == head else "behind"
         except SQLAlchemyError:
             logger.exception("Readiness: database check failed")
             checks["database"] = "unavailable"

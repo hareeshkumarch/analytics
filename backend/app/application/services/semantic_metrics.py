@@ -143,6 +143,33 @@ def readable_expression(func: AggregateFunction, field_id: str, filters: Sequenc
     return f"{text} WHERE {' AND '.join(conditions)}" if conditions else text
 
 
+def _allowed(predicate: FilterPredicate) -> frozenset[Any] | None:
+    if predicate.op == FilterOperator.EQ:
+        return frozenset({predicate.value})
+    if predicate.op == FilterOperator.IN and isinstance(predicate.value, (tuple, list)):
+        return frozenset(predicate.value)
+    return None
+
+
+def _allowed_text(predicate: FilterPredicate) -> str:
+    values = sorted(str(v) for v in _allowed(predicate) or ())
+    return f"= {values[0]!r}" if len(values) == 1 else f"in {values!r}"
+
+
+def _clashing_filter(
+    asked: tuple[FilterPredicate, ...], built_in: tuple[FilterPredicate, ...]
+) -> tuple[FilterPredicate, FilterPredicate] | None:
+    for own in built_in:
+        own_values = _allowed(own)
+        if own_values is None:
+            continue
+        for other in asked:
+            other_values = _allowed(other)
+            if other.field_id == own.field_id and other_values is not None and not own_values & other_values:
+                return other, own
+    return None
+
+
 def new_metric_id() -> str:
     return f"custom_{uuid.uuid4().hex[:10]}"
 
@@ -205,6 +232,15 @@ def resolve_metric_refs(ir: QueryIR, semantics: dict[str, Any] | None) -> tuple[
             failed_fields=("metrics",),
         )
     extra = next(iter(filter_sets))
+    clash = _clashing_filter(tuple(ir.filters), extra)
+    if clash is not None:
+        asked, built_in = clash
+        raise QueryIRParseError(
+            f"The approved metric already keeps only {built_in.field_id} {_allowed_text(built_in)}, so the filter "
+            f"{asked.field_id} {_allowed_text(asked)} leaves no rows. Drop that filter, or use func and field_id for a "
+            "different definition.",
+            failed_fields=("filters", "metric_id"),
+        )
     filters = tuple(ir.filters) + tuple(f for f in extra if f not in ir.filters)
     ids = list(dict.fromkeys(used))
     if isinstance(ir, AggregateQueryIR):

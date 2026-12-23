@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-export function setUrlParam(key: string, value: string | null) {
+export function setUrlParam(key: string, value: string | null, history: "replace" | "push" = "replace") {
   const url = new URL(window.location.href);
   if (value) url.searchParams.set(key, value);
   else url.searchParams.delete(key);
-  window.history.replaceState(null, "", url.toString());
+  if (url.toString() === window.location.href) return;
+  if (history === "push") window.history.pushState(null, "", url.toString());
+  else window.history.replaceState(null, "", url.toString());
 }
 
 export function useUrlState<T extends string>(key: string, fallback: T, isValid: (value: string) => value is T) {
