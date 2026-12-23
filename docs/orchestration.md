@@ -153,6 +153,27 @@ Budgets). It appears as the steps `check` and `correct` in `task.status` events.
 model's: the comparison catches a wrong number whatever the model thinks of it, but a wrong statement without
 a number is only found if the checking model sees it.
 
+### Joins and guards
+
+A query can bring in columns of other tables through `lookups`: each names a table, a column of the queried table
+(`on`) and the matching column of the other (`key`), and the looked-up columns read as `table.column` wherever a
+column goes. The compiler turns them into a left join, so every row of the queried table is counted exactly once and
+unmatched rows group under null; totals sliced by a looked-up column therefore add up to the unsliced total. Before any
+row is read, the joined query checks that each `key` is unique; if it repeats, the query stops with `JOIN_FANOUT` and
+names the column instead of counting rows twice. Keys of different kinds (a number against text) are refused before
+the query runs. The single-record rule counts records over the joined columns, so a looked-up column with one value
+per row is withheld like any other.
+
+`calculate` refuses to add up values that don't add (averages, distinct counts, smallest or largest values, ratios)
+with `NON_ADDITIVE_ROLLUP`; each result lists its `additive_columns` (sums and counts, and sums or differences worked
+out from them), and only those can be summed. A value in `calculate` can also be a fixed number: `days` counts the
+calendar days between two dates in code (average per day in February divides by 28), and `number` with a `label` is
+any other constant. Both are shown in the formula and the evidence panel; a dashboard card keeps such a figure as the
+answer wrote it rather than re-running it.
+
+A filter that gives a date for a text column holding timestamps compares instants, not text: the column is read as a
+timestamp with its own offset, and a day means the business time zone's day.
+
 ### Streaming
 
 The analyst and the composer stream: OpenAI, xAI, Anthropic, Groq, Kimi and NVIDIA NIM adapters implement

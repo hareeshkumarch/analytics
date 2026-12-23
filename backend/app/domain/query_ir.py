@@ -11,6 +11,7 @@ DEFAULT_LIST_ROWS = 100
 DEFAULT_BUCKETS = 10
 MAX_BUCKETS = 100
 MAX_PERIOD_COUNT = 1100
+MAX_LOOKUPS = 3
 
 
 class FilterOperator(str, Enum):
@@ -64,6 +65,13 @@ class AggregateMetricSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class Lookup:
+    table_id: str
+    on: str
+    key: str
+
+
+@dataclass(frozen=True, slots=True)
 class AggregateQueryIR:
     operation: Literal["aggregate"] = "aggregate"
     table_id: str = ""
@@ -74,6 +82,7 @@ class AggregateQueryIR:
     limit: int = MAX_QUERY_ROWS
     purpose: str = ""
     period: TimeFrame | None = None
+    lookups: tuple[Lookup, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +95,7 @@ class DetailQueryIR:
     limit: int = MAX_QUERY_ROWS
     purpose: str = ""
     period: TimeFrame | None = None
+    lookups: tuple[Lookup, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +115,7 @@ class ComparePeriodsQueryIR:
     limit: int = MAX_QUERY_ROWS
     purpose: str = ""
     period: TimeFrame | None = None
+    lookups: tuple[Lookup, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +130,7 @@ class ContributionBreakdownQueryIR:
     limit: int = DEFAULT_LIST_ROWS
     purpose: str = ""
     period: TimeFrame | None = None
+    lookups: tuple[Lookup, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +143,7 @@ class DistributionQueryIR:
     limit: int = DEFAULT_LIST_ROWS
     purpose: str = ""
     period: TimeFrame | None = None
+    lookups: tuple[Lookup, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,6 +183,7 @@ class TrendQueryIR:
     limit: int = MAX_QUERY_ROWS
     purpose: str = ""
     period: TimeFrame | None = None
+    lookups: tuple[Lookup, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +199,7 @@ class PercentilesQueryIR:
     limit: int = DEFAULT_LIST_ROWS
     purpose: str = ""
     period: TimeFrame | None = None
+    lookups: tuple[Lookup, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,6 +214,7 @@ class OutliersQueryIR:
     limit: int = DEFAULT_LIST_ROWS
     purpose: str = ""
     period: TimeFrame | None = None
+    lookups: tuple[Lookup, ...] = ()
 
 
 QueryIR = Union[
@@ -359,21 +375,35 @@ def _period(payload: dict[str, Any]) -> TimeFrame | None:
     return TimeFrame(raw["kind"], unit, count, column)
 
 
+def _lookups(payload: dict[str, Any]) -> tuple[Lookup, ...]:
+    raw = payload.get("lookups") or []
+    if not isinstance(raw, list) or len(raw) > MAX_LOOKUPS:
+        raise QueryIRParseError(f"'lookups' must be a list of at most {MAX_LOOKUPS} tables", failed_fields=("lookups",))
+    found = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise QueryIRParseError("Each lookup is an object with table_id, on and key", failed_fields=("lookups",))
+        found.append(Lookup(_ident(item, "table_id", failed_key="lookups"), _ident(item, "on", failed_key="lookups"), _ident(item, "key", failed_key="lookups")))
+    if len({lookup.table_id for lookup in found}) < len(found):
+        raise QueryIRParseError("Each table can be looked up once per query", failed_fields=("lookups",))
+    return tuple(found)
+
+
 _COMMON_KEYS = frozenset({"operation", "purpose", "filters", "limit", "period"})
 SUPPORTED_KEYS: dict[str, frozenset[str]] = {
-    "aggregate": frozenset({"table_id", "metrics", "group_by", "order_by"}),
-    "detail": frozenset({"table_id", "select_fields", "order_by"}),
+    "aggregate": frozenset({"table_id", "metrics", "group_by", "order_by", "lookups"}),
+    "detail": frozenset({"table_id", "select_fields", "order_by", "lookups"}),
     "compare_periods": frozenset(
-        {"table_id", "date_field", "metric", "current_start", "current_end", "previous_start", "previous_end", "group_by"}
+        {"table_id", "date_field", "metric", "current_start", "current_end", "previous_start", "previous_end", "group_by", "lookups"}
     ),
-    "contribution_breakdown": frozenset({"table_id", "metric", "dimension_field"}),
-    "distribution": frozenset({"table_id", "field_id", "buckets"}),
+    "contribution_breakdown": frozenset({"table_id", "metric", "dimension_field", "lookups"}),
+    "distribution": frozenset({"table_id", "field_id", "buckets", "lookups"}),
     "reconciliation_lookup": frozenset(
         {"left_table_id", "right_table_id", "left_key", "right_key", "left_amount_field", "right_amount_field"}
     ),
-    "trend": frozenset({"table_id", "date_field", "metric", "grain", "window"}),
-    "percentiles": frozenset({"table_id", "field_id", "percentiles", "group_by"}),
-    "outliers": frozenset({"table_id", "field_id", "group_by"}),
+    "trend": frozenset({"table_id", "date_field", "metric", "grain", "window", "lookups"}),
+    "percentiles": frozenset({"table_id", "field_id", "percentiles", "group_by", "lookups"}),
+    "outliers": frozenset({"table_id", "field_id", "group_by", "lookups"}),
 }
 
 
@@ -411,6 +441,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             limit=_limit(payload, MAX_QUERY_ROWS),
             purpose=_purpose(payload),
             period=_period(payload),
+            lookups=_lookups(payload),
         )
     if operation == "detail":
         return DetailQueryIR(
@@ -421,6 +452,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             limit=_limit(payload, DEFAULT_LIST_ROWS),
             purpose=_purpose(payload),
             period=_period(payload),
+            lookups=_lookups(payload),
         )
     if operation == "compare_periods":
         return ComparePeriodsQueryIR(
@@ -436,6 +468,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             limit=_limit(payload, MAX_QUERY_ROWS),
             purpose=_purpose(payload),
             period=_period(payload),
+            lookups=_lookups(payload),
         )
     if operation == "contribution_breakdown":
         return ContributionBreakdownQueryIR(
@@ -446,6 +479,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             limit=_limit(payload, DEFAULT_LIST_ROWS),
             purpose=_purpose(payload),
             period=_period(payload),
+            lookups=_lookups(payload),
         )
     if operation == "distribution":
         buckets = payload.get("buckets", DEFAULT_BUCKETS)
@@ -459,6 +493,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             limit=_limit(payload, DEFAULT_LIST_ROWS),
             purpose=_purpose(payload),
             period=_period(payload),
+            lookups=_lookups(payload),
         )
     if operation == "reconciliation_lookup":
         return ReconciliationLookupQueryIR(
@@ -490,6 +525,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             limit=_limit(payload, MAX_QUERY_ROWS),
             purpose=_purpose(payload),
             period=_period(payload),
+            lookups=_lookups(payload),
         )
     if operation == "percentiles":
         raw = payload.get("percentiles") or list(DEFAULT_PERCENTILES)
@@ -510,6 +546,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             limit=_limit(payload, DEFAULT_LIST_ROWS),
             purpose=_purpose(payload),
             period=_period(payload),
+            lookups=_lookups(payload),
         )
     if operation == "outliers":
         return OutliersQueryIR(
@@ -520,6 +557,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             limit=_limit(payload, DEFAULT_LIST_ROWS),
             purpose=_purpose(payload),
             period=_period(payload),
+            lookups=_lookups(payload),
         )
     raise QueryIRParseError(
         "'operation' must be one of: aggregate, detail, compare_periods, contribution_breakdown, "
@@ -536,6 +574,8 @@ def _json_value(value: Any) -> Any:
         return {"field_id": value.field_id, "op": value.op.value, "value": _json_value(value.value)}
     if isinstance(value, SortSpec):
         return {"field_id": value.field_id, "direction": value.direction}
+    if isinstance(value, Lookup):
+        return {"table_id": value.table_id, "on": value.on, "key": value.key}
     if isinstance(value, TimeFrame):
         return {"kind": value.kind, "unit": value.unit, "count": value.count, **({"column": value.column} if value.column else {})}
     if isinstance(value, tuple):

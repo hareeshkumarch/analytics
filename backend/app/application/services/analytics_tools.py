@@ -6,7 +6,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal, DivisionByZero, InvalidOperation
 from enum import Enum
 from typing import Any
@@ -30,6 +30,7 @@ from app.domain.cards import PART_SEPARATOR
 from app.domain.errors import (
     BudgetExhaustedError,
     DomainError,
+    JoinFanoutError,
     LimitExceededError,
     NotFoundError,
     QueryTimeoutError,
@@ -59,8 +60,10 @@ from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE, business_date
 from app.domain.periods import TIME_FRAME_KINDS, TIME_FRAME_UNITS
 from app.domain.polarity import POLARITIES
 from app.domain.query_ir import (
+    MAX_LOOKUPS,
     AggregateQueryIR,
     ComparePeriodsQueryIR,
+    Lookup,
     MAX_BUCKETS,
     MAX_PERIOD_COUNT,
     MAX_QUERY_ROWS,
@@ -85,11 +88,20 @@ _RANGES = frozenset({FilterOperator.GT, FilterOperator.GTE, FilterOperator.LT, F
 _PICKS = frozenset({FilterOperator.EQ, FilterOperator.IN})
 _COUNTING = frozenset({AggregateFunction.COUNT, AggregateFunction.COUNT_DISTINCT})
 _ADDING = frozenset({AggregateFunction.SUM, AggregateFunction.COUNT})
+_ADDING_OPERATIONS = frozenset({"sum", "difference"})
+
+
+def _column_details(snapshot: dict[str, Any], table_id: str) -> dict[str, dict[str, Any]]:
+    details: dict[str, dict[str, Any]] = {}
+    for table in snapshot.get("table_details") or []:
+        own = table.get("name") == table_id
+        for column in table.get("columns") or []:
+            details[str(column.get("name")) if own else f"{table.get('name')}.{column.get('name')}"] = column
+    return details
 
 
 def _metric_currencies(ir: QueryIR, snapshot: dict[str, Any]) -> dict[str, str]:
-    table = next((t for t in snapshot.get("table_details") or [] if t.get("name") == getattr(ir, "table_id", "")), None)
-    currency_of = {c.get("name"): c.get("currency") for c in (table or {}).get("columns") or []}
+    currency_of = {name: column.get("currency") for name, column in _column_details(snapshot, getattr(ir, "table_id", "")).items()}
     metric = getattr(ir, "metric", None)
     specs = [*getattr(ir, "metrics", ()), *([metric] if isinstance(metric, AggregateMetricSpec) else [])]
     found = {m.alias: detect_currency(m.field_id, currency_of[m.field_id]) for m in specs if m.func not in _COUNTING and m.field_id in currency_of}
@@ -121,6 +133,8 @@ class ToolErrorCode(str, Enum):
     DUPLICATE_FAILED_CALL = "DUPLICATE_FAILED_CALL"
     CANCELLED = "CANCELLED"
     INTERNAL = "INTERNAL"
+    JOIN_FANOUT = "JOIN_FANOUT"
+    NON_ADDITIVE_ROLLUP = "NON_ADDITIVE_ROLLUP"
 
 
 _DENIED_CODES = frozenset(
@@ -135,6 +149,8 @@ _DENIED_CODES = frozenset(
 
 
 def _code_for(exc: DomainError) -> ToolErrorCode:
+    if isinstance(exc, JoinFanoutError):
+        return ToolErrorCode.JOIN_FANOUT
     if isinstance(exc, QueryValidationError):
         return ToolErrorCode.INVALID_ARGUMENT
     if isinstance(exc, QueryTimeoutError):
@@ -237,6 +253,21 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
             "required": ["kind"],
         },
         "table_id": {"type": "string", "description": "Table name, as the dataset lists it."},
+        "lookups": {
+            "type": "array",
+            "maxItems": MAX_LOOKUPS,
+            "description": (
+                "Bring in columns of other tables, matched row by row: on is a column of table_id, key the matching column "
+                "of the other table, whose values must be unique. Name a looked-up column as table.column anywhere a column "
+                "goes (group_by, filters, metrics). Every row of table_id is kept once, so totals stay the same; rows with no "
+                "match group under null. Not for reconciliation_lookup."
+            ),
+            "items": {
+                "type": "object",
+                "properties": {"table_id": {"type": "string"}, "on": {"type": "string"}, "key": {"type": "string"}},
+                "required": ["table_id", "on", "key"],
+            },
+        },
         "metrics": {"type": "array", "items": _METRIC, "description": "aggregate only."},
         "metric": {**_METRIC, "description": "compare_periods, contribution_breakdown and trend."},
         "group_by": {**_STRING_LIST, "description": "aggregate, compare_periods, percentiles and outliers (one column for outliers)."},
@@ -351,7 +382,11 @@ RUN_QUERY_TOOL = ToolDefinition(
         "compare_periods start and end dates are both inclusive: a date-only end covers that whole day.\n"
         "Example, monthly revenue with a 3-month moving average and month-on-month growth: "
         '{"operation": "trend", "purpose": "Monthly revenue trend", "table_id": "orders", "date_field": "order_date", '
-        '"metric": {"alias": "revenue", "func": "sum", "field_id": "amount"}, "grain": "month", "window": 3}'
+        '"metric": {"alias": "revenue", "func": "sum", "field_id": "amount"}, "grain": "month", "window": 3}\n'
+        "Example, revenue by customer segment when segment lives in another table: "
+        '{"operation": "aggregate", "purpose": "Revenue by customer segment", "table_id": "orders", '
+        '"lookups": [{"table_id": "customers", "on": "customer_id", "key": "customer_id"}], '
+        '"metrics": [{"alias": "revenue", "func": "sum", "field_id": "amount"}], "group_by": ["customers.segment"]}'
     ),
     parameters_schema=RUN_QUERY_SCHEMA,
     strict=False,
@@ -363,8 +398,10 @@ CALCULATE_TOOL = ToolDefinition(
     description=(
         "Compute a figure from values already returned by run_query_ir, so derived numbers are traceable. "
         "operation is sum, difference (a - b), ratio (a / b) or percent_change ((a - b) / |b| * 100, a = current, "
-        "b = baseline, so a loss shrinking from -100 to -50 is +50). Each value names an evidence_id, a 0-based row in that result and a column. Returns a new "
-        "evidence_id to cite. Never do arithmetic in text instead."
+        "b = baseline, so a loss shrinking from -100 to -50 is +50). Each value names an evidence_id, a 0-based row in that result and a column, "
+        "or is a fixed number: {\"days\": {\"start\", \"end\"}} counts the calendar days from start to end inclusive (February 2026 is 28), "
+        "and {\"number\", \"label\"} is any other fixed number with what it is, such as 7 days in a week. Average per day in February: "
+        "ratio of February's total and its days. Returns a new evidence_id to cite. Never do arithmetic in text instead."
     ),
     parameters_schema={
         "type": "object",
@@ -381,8 +418,15 @@ CALCULATE_TOOL = ToolDefinition(
                         "evidence_id": {"type": "string"},
                         "row": {"type": "integer", "minimum": 0},
                         "column": {"type": "string"},
+                        "days": {
+                            "type": "object",
+                            "properties": {"start": {"type": "string"}, "end": {"type": "string"}},
+                            "required": ["start", "end"],
+                        },
+                        "number": {"type": "number"},
+                        "label": {"type": "string"},
                     },
-                    "required": ["evidence_id", "row", "column"],
+                    "description": "A result cell (evidence_id, row, column), or a fixed number (days, or number with label).",
                 },
             },
         },
@@ -541,6 +585,8 @@ QUERY_TOOLS = (RUN_QUERY_TOOL, CALCULATE_TOOL, EXPLAIN_CHANGE_TOOL)
 _PAIRWISE_OPERATIONS = ("difference", "ratio", "percent_change")
 CALCULATED_PREFIX = "calculate_"
 MAX_CALCULATE_REFS = 50
+MAX_CONSTANT_DAYS = 3660
+MAX_CONSTANT_LABEL = 80
 PAIRWISE_REFS = 2
 
 
@@ -712,15 +758,17 @@ def query_evidence(
 
 
 def calculated_evidence(
-    operation: str, inputs: list[dict[str, Any]], *, purpose: str, snapshot_id: Any, sealed: bool = False
+    operation: str, operands: list[dict[str, Any]], *, purpose: str, snapshot_id: Any, sealed: bool = False
 ) -> dict[str, Any]:
-    result_text = _plain(arithmetic(operation, [Decimal(item["value"]) for item in inputs]))
-    formula = f"{operation}(" + ", ".join(f"{i['evidence_id']}[{i['row']}].{i['column']}" for i in inputs) + ")"
+    result_text = _plain(arithmetic(operation, [Decimal(item["value"]) for item in operands]))
+    formula = f"{operation}(" + ", ".join(_operand_text(item) for item in operands) + ")"
+    inputs = [item for item in operands if "evidence_id" in item]
+    constants = [{"position": at, "value": item["value"], "label": item["label"]} for at, item in enumerate(operands) if "evidence_id" not in item]
     return {
         "evidence_id": "ev_" + hashlib.sha256(f"{formula}:{result_text}".encode("utf-8")).hexdigest()[:12],
         "operation": f"{CALCULATED_PREFIX}{operation}",
         "purpose": purpose,
-        "query_ir_hash": hashlib.sha256(json.dumps(inputs, sort_keys=True).encode("utf-8")).hexdigest(),
+        "query_ir_hash": hashlib.sha256(json.dumps(operands, sort_keys=True).encode("utf-8")).hexdigest(),
         "result_hash": hashlib.sha256(result_text.encode("utf-8")).hexdigest(),
         "sql": formula,
         "row_count": 1,
@@ -731,7 +779,35 @@ def calculated_evidence(
         "rows": [[result_text]],
         "rows_withheld": sealed,
         "inputs": inputs,
+        **({"constants": constants} if constants else {}),
+        "additive_columns": ["result"] if operation in _ADDING_OPERATIONS else [],
     }
+
+
+def _operand_text(item: dict[str, Any]) -> str:
+    return f"{item['evidence_id']}[{item['row']}].{item['column']}" if "evidence_id" in item else f"{item['value']} ({item['label']})"
+
+
+def constant_operand(ref: dict[str, Any]) -> dict[str, str]:
+    if "days" in ref:
+        span = ref["days"] if isinstance(ref["days"], dict) else {}
+        try:
+            start, end = date.fromisoformat(str(span.get("start"))), date.fromisoformat(str(span.get("end")))
+        except ValueError as exc:
+            raise ValueError("days needs start and end as dates such as 2026-02-01.") from exc
+        if not start <= end or (end - start).days >= MAX_CONSTANT_DAYS:
+            raise ValueError(f"days needs a start on or before its end, at most {MAX_CONSTANT_DAYS} days apart.")
+        return {"value": str((end - start).days + 1), "label": f"days from {start.isoformat()} to {end.isoformat()}"}
+    number, label = ref.get("number"), ref.get("label")
+    if isinstance(number, bool) or not isinstance(number, (int, float, str)) or not isinstance(label, str) or not label.strip():
+        raise ValueError("A fixed number needs number and a label that says what it is.")
+    try:
+        value = Decimal(str(number))
+    except InvalidOperation as exc:
+        raise ValueError(f"{number!r} is not a number.") from exc
+    if not value.is_finite():
+        raise ValueError(f"{number!r} is not a finite number.")
+    return {"value": _plain(value), "label": label.strip()[:MAX_CONSTANT_LABEL]}
 
 
 class ToolBudget:
@@ -1265,6 +1341,12 @@ class AnalyticsToolbox:
         inputs: list[dict[str, Any]] = []
         sealed = False
         for ref in refs:
+            if isinstance(ref, dict) and "evidence_id" not in ref and ("days" in ref or "number" in ref):
+                try:
+                    inputs.append(constant_operand(ref))
+                except ValueError as exc:
+                    return self._invalid(CALCULATE_TOOL.name, str(exc), failed_fields=("values",))
+                continue
             source = self._results.get(str(ref.get("evidence_id"))) if isinstance(ref, dict) else None
             if source is None:
                 return self._error(
@@ -1283,6 +1365,15 @@ class AnalyticsToolbox:
                 return self._invalid(
                     CALCULATE_TOOL.name,
                     f"{ref['evidence_id']} row {row} column {column!r} is not a number.",
+                    failed_fields=("values",),
+                )
+            if operation == "sum" and len(refs) > 1 and column not in source.get("additive_columns", ()):
+                return self._error(
+                    CALCULATE_TOOL.name,
+                    f"{column!r} in {ref['evidence_id']} is an average, a distinct count, a smallest or largest value or a ratio, "
+                    "so adding its values gives a wrong total. Run the query again without the grouping, or sum the underlying "
+                    "column, to get the overall figure.",
+                    ToolErrorCode.NON_ADDITIVE_ROLLUP,
                     failed_fields=("values",),
                 )
             inputs.append({"evidence_id": ref["evidence_id"], "row": row, "column": column, "value": str(number)})
@@ -1317,7 +1408,7 @@ class AnalyticsToolbox:
                 _success(
                     f"{operation} worked out" if sealed else f"{operation} = {result_text}",
                     self.snapshot.get("snapshot_id"),
-                    [evidence_id, *dict.fromkeys(i["evidence_id"] for i in inputs)],
+                    [evidence_id, *dict.fromkeys(i["evidence_id"] for i in inputs if "evidence_id" in i)],
                     shown,
                 )
             ),
@@ -1435,10 +1526,7 @@ class AnalyticsToolbox:
         )
 
     def _column_type(self, table_id: str, column: str) -> str:
-        for table in (self.snapshot or {}).get("table_details", []):
-            if table.get("name") == table_id:
-                return next((str(c.get("type") or "") for c in table.get("columns", []) if c.get("name") == column), "")
-        return ""
+        return _column_details(self.snapshot or {}, table_id).get(column, {}).get("type") or ""
 
     def _row_level_reason(self, ir: Any, semantic_version_id: str, timeout_seconds: int) -> str:
         """Why this query's rows count as individual records under the data policy, or "" when they are real aggregates.
@@ -1465,11 +1553,11 @@ class AnalyticsToolbox:
             logger.warning("The data policy check for a %s query could not run", ir.operation, exc_info=True)
             return "the query could not be checked against the data policy."
 
-    def _counts(self, table_id: str, columns: tuple[str, ...]) -> RecordCounts:
-        return self.engine.record_counts(self.snapshot or {}, table_id, columns)
+    def _counts(self, table_id: str, columns: tuple[str, ...], lookups: tuple[Lookup, ...] = ()) -> RecordCounts:
+        return self.engine.record_counts(self.snapshot or {}, table_id, columns, lookups)
 
-    def _names_one(self, table_id: str, column: str) -> bool:
-        counts = self._counts(table_id, (column,))
+    def _names_one(self, table_id: str, column: str, lookups: tuple[Lookup, ...] = ()) -> bool:
+        counts = self._counts(table_id, (column,), lookups)
         return counts.distinct[column] >= ROW_LEVEL_MIN_GROUPS and counts.distinct[column] * 2 > counts.filled[column]
 
     def _records(self, ir: AggregateQueryIR, semantic_version_id: str, timeout_seconds: int) -> list[int]:
@@ -1481,27 +1569,29 @@ class AnalyticsToolbox:
     def _record_reason(
         self, ir: Any, table_id: str, metrics: tuple[AggregateMetricSpec, ...], semantic_version_id: str, timeout_seconds: int
     ) -> str:
+        lookups: tuple[Lookup, ...] = ir.lookups
         groups = [*(getattr(ir, "group_by", ()) or ()), *([ir.dimension_field] if getattr(ir, "dimension_field", "") else [])]
         for column in groups:
-            if self._names_one(table_id, column):
+            if self._names_one(table_id, column, lookups):
                 return f"grouping by {column!r} gives about one row per value, so each group is an individual record."
         measured = {m.field_id for m in metrics} | ({ir.field_id} if isinstance(ir, (DistributionQueryIR, PercentilesQueryIR, OutliersQueryIR)) else set())
-        named = [f.field_id for f in ir.filters if f.op in _PICKS and self._names_one(table_id, f.field_id)]
+        named = [f.field_id for f in ir.filters if f.op in _PICKS and self._names_one(table_id, f.field_id, lookups)]
         ranged = dict.fromkeys(f.field_id for f in ir.filters if f.op in _RANGES and f.field_id not in measured)
         for column in ranged:
-            if self._names_one(table_id, column):
+            if self._names_one(table_id, column, lookups):
                 probe = AggregateQueryIR(
                     table_id=table_id,
                     metrics=(AggregateMetricSpec("records", AggregateFunction.COUNT, "*"),),
                     filters=tuple(f for f in ir.filters if f.field_id == column and f.op in _RANGES),
                     purpose="data policy check",
+                    lookups=lookups,
                 )
                 if sum(self._records(probe, semantic_version_id, timeout_seconds)) <= 1:
                     named.append(column)
         key = tuple(dict.fromkeys([*groups, *(f.field_id for f in ir.filters if f.op in _PICKS), *named]))
         if named:
             reason = f"the filter on {named[0]!r} picks out individual records."
-        elif len(key) > 1 and self._names_together(self._counts(table_id, key), key):
+        elif len(key) > 1 and self._names_together(self._counts(table_id, key, lookups), key):
             reason = f"together, {', '.join(map(repr, key))} pick out individual records."
         else:
             return ""
@@ -1517,6 +1607,7 @@ class AnalyticsToolbox:
             group_by=key,
             filters=filters,
             purpose="data policy check",
+            lookups=lookups,
         )
         records = self._records(probe, semantic_version_id, timeout_seconds)
         if not records:
@@ -1585,9 +1676,10 @@ class AnalyticsToolbox:
                 span.set_attribute("query.truncated", result.truncated)
         except QueryValidationError as exc:
             self.budget.refund(analytical=True)
-            return self._invalid(
+            return self._error(
                 RUN_QUERY_TOOL.name,
                 f"Invalid query (not counted against the budget): {exc}",
+                _code_for(exc),
                 failed_fields=exc.failed_fields,
             )
         except DomainError as exc:

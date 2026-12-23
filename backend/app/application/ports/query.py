@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from app.domain.models import TableSchema
-from app.domain.query_ir import QueryIR
+from app.domain.query_ir import Lookup, QueryIR
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,4 +65,6 @@ class SnapshotQueryPort(Protocol):
 
     def column_facts(self, snapshot: dict[str, Any], table_name: str) -> dict[str, str]: ...
 
-    def record_counts(self, snapshot: dict[str, Any], table_name: str, columns: tuple[str, ...]) -> RecordCounts: ...
+    def record_counts(
+        self, snapshot: dict[str, Any], table_name: str, columns: tuple[str, ...], lookups: tuple[Lookup, ...] = ()
+    ) -> RecordCounts: ...
