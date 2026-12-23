@@ -262,6 +262,23 @@ export interface paths {
         patch: operations["update_dashboard_api_v1_workspaces__workspace_id__dashboards__dashboard_id__patch"];
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Follow Dashboard */
+        get: operations["follow_dashboard_api_v1_workspaces__workspace_id__dashboards__dashboard_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/layout": {
         parameters: {
             query?: never;
@@ -3041,6 +3058,38 @@ export interface operations {
             };
         };
     };
+    follow_dashboard_api_v1_workspaces__workspace_id__dashboards__dashboard_id__events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     save_layout_api_v1_workspaces__workspace_id__dashboards__dashboard_id__layout_put: {
         parameters: {
             query?: never;
@@ -3222,6 +3271,8 @@ export interface operations {
                 dashboard_id?: string | null;
                 /** @description Only the cards on this tab. The others aren't loaded or run. */
                 tab_id?: string | null;
+                /** @description Only these cards of the dashboard, such as those its event stream said changed. */
+                pin_ids?: string[] | null;
             };
             header?: never;
             path: {

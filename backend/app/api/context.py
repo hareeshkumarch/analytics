@@ -23,10 +23,11 @@ from app.domain.errors import (
 from app.domain.models import RunStatus
 from app.domain.providers import RoutingPolicy
 
+from app.api.dashboard_changes import DashboardChanges
 from app.api.support import MAX_RUNS_WITH_EVIDENCE
 
 if TYPE_CHECKING:
-    from app.api.card_service import CardService
+    from app.api.card_service import CardService, CardWarmer
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +55,7 @@ def persistence_error(action: str, exc: BaseException | None) -> DomainError:
 
 class ApiContext:
     cards: "CardService"
+    card_warmer: "CardWarmer"
 
     def __init__(self, app: FastAPI) -> None:
         self.app = app
@@ -62,6 +64,7 @@ class ApiContext:
         self.auto_refresh_pins: Callable[[str, str], Awaitable[list[str]]] = _unregistered
         self.run_due_pins: Callable[[], Awaitable[list[str]]] = _unregistered
         self.execute_run_record: Callable[[dict[str, Any]], Coroutine[Any, Any, None]] = _unregistered
+        self.dashboard_changes = DashboardChanges()
         self._bind_helpers()
 
     def _bind_helpers(self) -> None:
@@ -199,6 +202,8 @@ class ApiContext:
                         loop.call_soon_threadsafe(q.put_nowait, evt_dict)
                     except RuntimeError:
                         pass
+                if evt_dict["type"] in (EventType.RUN_STATUS.value, EventType.RUN_FINISHED.value):
+                    self.dashboard_changes.notify(str(evt_dict["workspace_id"]))
             return True
 
         def _publish_api_event(run_id: str, event_type: str, payload: dict[str, Any]) -> None:

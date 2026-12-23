@@ -30,7 +30,8 @@ class _Cards:
 class TestCardWarmer(unittest.TestCase):
     def test_a_pin_is_worked_on_once_and_set_free_whatever_happens(self) -> None:
         cards = _Cards()
-        warmer = CardWarmer(cards, 2)  # type: ignore[arg-type]
+        changed: list[str] = []
+        warmer = CardWarmer(cards, 2, changed.append)  # type: ignore[arg-type]
         self.assertEqual(warmer.claim(["pin_a", "pin_b"]), {"pin_a", "pin_b"})
         self.assertEqual(warmer.claim(["pin_b", "pin_c"]), {"pin_c"})
         self.assertEqual(warmer.working(), {"pin_a", "pin_b", "pin_c"})
@@ -38,6 +39,7 @@ class TestCardWarmer(unittest.TestCase):
         asyncio.run(warmer.warm("ws1", {"pin_a": answer, "pin_c": answer}, {"pin_b": {"card_id": "card_b"}}))
         self.assertEqual(sorted(cards.built), ["pin_a", "pin_c"])
         self.assertEqual(warmer.working(), frozenset())
+        self.assertEqual(changed, ["ws1", "ws1", "ws1"])
 
 
 class TestOpeningADashboard(DashboardApiCase):

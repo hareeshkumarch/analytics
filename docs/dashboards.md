@@ -40,6 +40,29 @@ The same answer or chart is on a dashboard once at most, and a card belongs to o
 | Limits on a saved layout | `backend/app/api/schemas.py` |
 | Tables: `dashboards`, `dashboard_versions`, and `dashboard_id` and `part` on `pins` | migration `0020` |
 
+## Opening a dashboard and keeping it current
+
+A dashboard opens from what is stored: `GET /pins` runs no query. A card that has no figures yet (a dashboard just made from chat), or whose answer was asked again since, is worked out after the reply, four at a time, and is marked `card_building` meanwhile; the card shows a placeholder until then. A card whose dates follow the calendar and whose figures are from an earlier day is re-run the same way (trigger `open`), so "last 7 days" is right the first time it is opened each day. Each card is worked on once, however many people open the dashboard.
+
+With 12 cards made from chat and 0.3 s per query, the page used to appear after 3.8 s; it now appears after about 30 ms and the cards fill in about a second later.
+
+An open dashboard follows `GET /dashboards/{dashboard_id}/events`, a server-sent event stream:
+
+| Event | Data | The page then |
+|---|---|---|
+| `pins` | `changed` and `removed` pin ids | fetches only those cards with `GET /pins?dashboard_id=…&pin_ids=…` and drops the removed ones |
+| `dashboard` | `layout_version` | reloads the dashboard: its name, arrangement or default changed |
+| `gone` | | the dashboard was deleted; the stream ends |
+
+The stream looks at the dashboard again whenever the workspace is told that something changed: a card was built or re-run, a run finished, a pin or dashboard was saved. On PostgreSQL, triggers on `pins`, `dashboard_cards`, `dashboards` and a run's `status` send `NOTIFY stitch_workspace_changes` (migration `0022`), and each API process listens, so a change made by the worker or another API process reaches every open page. A change that is told but makes no difference to the dashboard sends nothing. Every 15 s without news the stream sends a heartbeat and looks anyway. Without the stream (a proxy that drops it), the page falls back to checking every 5 s, and only while a card is being worked out or re-run.
+
+| Piece | Where |
+|---|---|
+| Building cards after the reply | `CardWarmer` in `app/api/card_service.py` |
+| Telling open dashboards, listening to PostgreSQL | `app/api/dashboard_changes.py` |
+| What the stream compares | `PgDashboardRepository.marks` |
+| The page side | `useDashboardChanges` in `frontend/src/lib/api/dashboards.ts` |
+
 ## Cards re-run their own queries
 
 Pinning an answer keeps the typed queries behind it, so a card can be brought up to date without asking the AI again. **Re-run**, **Re-run on new data** and daily or weekly schedules all run those saved queries: no model call, no run, nothing counted against the daily limits.
@@ -84,7 +107,8 @@ If an extra query fails, the card keeps its figures and leaves out what that que
 | `GET`, `PATCH`, `DELETE /dashboards/{dashboard_id}` | One dashboard with its layout. `default` works as an id. `{"is_default": true}` makes it open first; the default can't be deleted. |
 | `PUT /dashboards/{dashboard_id}/layout` | Save an arrangement: `layout_version` as it was read, `layout`, and `removed_pin_ids` for cards taken off |
 | `GET /dashboards/{dashboard_id}/versions`, `POST …/versions/{version}/restore` | Earlier arrangements |
-| `GET /pins` | Every card, or with `dashboard_id` and `tab_id` only those of a dashboard or one of its tabs |
+| `GET /pins` | Every card, or with `dashboard_id` and `tab_id` only those of a dashboard or one of its tabs, and with `pin_ids` only those cards |
+| `GET /dashboards/{dashboard_id}/events` | What changes on the dashboard, as server-sent events |
 | `POST /pins` | Pin an answer. `dashboard_id` chooses the dashboard, and `part` one chart by its evidence id. |
 | `POST /pins/refresh` | Re-run the cards in `pin_ids`, or without it every card with newer data |
 | `POST /pins/{pin_id}/refresh` | Re-run. `{"ask_again": true}` asks the AI instead. `refresh_run_id` is null when the saved queries did the work. |

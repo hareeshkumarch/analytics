@@ -86,3 +86,33 @@ export function subscribeRunEvents(
 
   return () => es.close();
 }
+
+export interface DashboardNewsHandlers {
+  onPins: (news: { changed: string[]; removed: string[] }) => void;
+  onDashboard: () => void;
+  onGone: () => void;
+  onLive: (live: boolean) => void;
+}
+
+export function subscribeDashboardChanges(eventsUrl: string, handlers: DashboardNewsHandlers): () => void {
+  const url = new URL(eventsUrl, new URL(API_BASE, typeof window !== "undefined" ? window.location.href : undefined));
+  const es = new EventSource(url.toString());
+  es.onopen = () => handlers.onLive(true);
+  es.onerror = () => handlers.onLive(false);
+  es.addEventListener("pins", ((raw: MessageEvent<string>) => {
+    try {
+      const news = JSON.parse(raw.data) as { changed?: unknown; removed?: unknown };
+      const ids = (value: unknown) => (Array.isArray(value) ? value.map(String) : []);
+      handlers.onPins({ changed: ids(news.changed), removed: ids(news.removed) });
+    } catch {
+      handlers.onDashboard();
+    }
+  }) as EventListener);
+  es.addEventListener("dashboard", () => handlers.onDashboard());
+  es.addEventListener("gone", () => {
+    es.close();
+    handlers.onLive(false);
+    handlers.onGone();
+  });
+  return () => es.close();
+}

@@ -218,9 +218,10 @@ class CardService:
 
 
 class CardWarmer:
-    def __init__(self, cards: CardService, at_once: int) -> None:
+    def __init__(self, cards: CardService, at_once: int, changed: Callable[[str], None]) -> None:
         self._cards = cards
         self._at_once = at_once
+        self._changed = changed
         self._lock = threading.Lock()
         self._working: set[str] = set()
 
@@ -248,6 +249,7 @@ class CardWarmer:
                 finally:
                     with self._lock:
                         self._working.discard(pin_id)
+                    self._changed(workspace_id)
 
         await asyncio.gather(
             *(one(pin_id, partial(self._cards.build, workspace_id, pin_id, answer)) for pin_id, answer in builds.items()),

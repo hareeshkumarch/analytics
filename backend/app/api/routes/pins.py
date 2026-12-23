@@ -20,7 +20,7 @@ from app.domain.dashboards import DEFAULT_DASHBOARD, pins_on_tab
 from app.domain.errors import DomainError, public_message
 from app.domain.models import RunMode, RunStatus
 
-from app.api.card_service import CardWarmer, ShownAnswer, shown_answer
+from app.api.card_service import ShownAnswer, shown_answer
 from app.api.context import ApiContext
 from app.api.responses import PinListOut, PinOut, PinRefreshBatchOut, PinRefreshOut
 from app.api.routes.cards import public_card
@@ -55,7 +55,7 @@ def register(ctx: ApiContext) -> APIRouter:
     _db_unavailable = ctx.db_unavailable
     _snapshot_record = ctx.snapshot_record
     _newest_approved_in_source = ctx.newest_approved_in_source
-    warmer = CardWarmer(ctx.cards, CARDS_AT_ONCE)
+    warmer = ctx.card_warmer
 
     def _alert_state(pin: dict[str, Any], shown: ShownAnswer, result: dict[str, Any] | None) -> dict[str, Any]:
         """The headline figure on display, and whether it crosses the pin's threshold."""
@@ -145,6 +145,7 @@ def register(ctx: ApiContext) -> APIRouter:
         later: BackgroundTasks,
         dashboard_id: str | None = Query(None, description="Only this dashboard's cards; `default` is the workspace's default one."),
         tab_id: str | None = Query(None, description="Only the cards on this tab. The others aren't loaded or run."),
+        pin_ids: list[str] | None = Query(None, description="Only these cards of the dashboard, such as those its event stream said changed."),
     ) -> dict[str, Any]:
         try:
             if dashboard_id is None:
@@ -156,6 +157,8 @@ def register(ctx: ApiContext) -> APIRouter:
                 if on_tab is None:
                     raise HTTPException(status_code=404, detail="This tab is no longer on the dashboard")
                 pins = [pin for pin in pins if pin["pin_id"] in on_tab]
+            if pin_ids is not None:
+                pins = [pin for pin in pins if pin["pin_id"] in pin_ids]
             return {"pins": _describe_pins(workspace_id, pins, later)}
         except SQLAlchemyError as exc:
             logger.exception("Failed to query pins from DB")

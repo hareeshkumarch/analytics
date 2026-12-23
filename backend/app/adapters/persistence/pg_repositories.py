@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+import json
 import uuid
 from typing import Any, cast
 
@@ -1765,6 +1766,34 @@ class PgDashboardRepository:
                         pin.dashboard_id = row.dashboard_id
                 db.flush()
                 return self._set_layout(db, row, cast(Layout | None, earlier.layout_json))
+
+    def marks(self, workspace_id: str, dashboard_id: str) -> dict[str, Any] | None:
+        with self._sf() as db:
+            with db.begin():
+                row = self._find(db, workspace_id, dashboard_id)
+                if row is None:
+                    return None
+                latest_run = RunRow.run_id == PinRow.artifact_json["latest_run_id"].as_string()
+                shown = db.execute(
+                    select(
+                        PinRow.pin_id,
+                        PinRow.title,
+                        PinRow.artifact_json,
+                        DashboardCardRow.run_id,
+                        DashboardCardRow.spec_version,
+                        DashboardCardRow.result_id,
+                        DashboardCardRow.error_text,
+                        RunRow.status,
+                    )
+                    .outerjoin(DashboardCardRow, DashboardCardRow.pin_id == PinRow.pin_id)
+                    .outerjoin(RunRow, latest_run)
+                    .where(PinRow.dashboard_id == row.dashboard_id)
+                ).all()
+                return {
+                    "layout_version": row.layout_version,
+                    "dashboard": json.dumps([row.name, row.description, row.is_default, _aware(row.updated_at).isoformat()]),
+                    "pins": {pin_id: json.dumps(marks, sort_keys=True, default=str) for pin_id, *marks in shown},
+                }
 
     def duplicate_dashboard(self, workspace_id: str, dashboard_id: str, name: str) -> dict[str, Any] | None:
         """A copy with its own cards, showing the same figures. Re-runs that would ask the AI aren't scheduled twice."""

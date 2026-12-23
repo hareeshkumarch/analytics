@@ -1,12 +1,17 @@
+import asyncio
+import json
 import logging
+import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.api import support
 from app.api.context import ApiContext
 from app.api.responses import DashboardListOut, DashboardOut, DashboardVersionListOut
 from app.api.schemas import CreateDashboardRequest, DashboardFromAnswerRequest, RestoreVersionRequest, SaveLayoutRequest, UpdateDashboardRequest
@@ -17,6 +22,8 @@ from app.domain.models import RunStatus
 logger = logging.getLogger(__name__)
 
 B = "/api/v1/workspaces/{workspace_id}/dashboards"
+STREAM_RETRY_MS = 3000
+SETTLE_SECONDS = 0.15
 
 
 def register(ctx: ApiContext) -> APIRouter:
@@ -125,4 +132,54 @@ def register(ctx: ApiContext) -> APIRouter:
             restored = app.state.repo_dashboards.restore_version(workspace_id, dashboard_id, version, payload.layout_version)
             return _found(restored, "Dashboard version")
 
+    def _marks(workspace_id: str, dashboard_id: str) -> dict[str, Any] | None:
+        marks: dict[str, Any] | None = app.state.repo_dashboards.marks(workspace_id, dashboard_id)
+        if marks is not None:
+            working = ctx.card_warmer.working()
+            marks["pins"] = {pin_id: (mark, pin_id in working) for pin_id, mark in marks["pins"].items()}
+        return marks
+
+    def _news(before: dict[str, Any], now: dict[str, Any]) -> Iterator[str]:
+        if (before["layout_version"], before["dashboard"]) != (now["layout_version"], now["dashboard"]):
+            yield _frame("dashboard", {"layout_version": now["layout_version"]})
+        changed = sorted(pin_id for pin_id, mark in now["pins"].items() if before["pins"].get(pin_id) != mark)
+        removed = sorted(set(before["pins"]) - set(now["pins"]))
+        if changed or removed:
+            yield _frame("pins", {"changed": changed, "removed": removed})
+
+    @router.get(f"{B}/{{dashboard_id}}/events")
+    async def follow_dashboard(workspace_id: str, dashboard_id: str) -> StreamingResponse:
+        with _saving("follow the dashboard"):
+            followed = str(_found(await asyncio.to_thread(app.state.repo_dashboards.get_dashboard, workspace_id, dashboard_id))["dashboard_id"])
+
+        async def stream() -> AsyncIterator[str]:
+            with ctx.dashboard_changes.watching(workspace_id) as woken:
+                seen = await asyncio.to_thread(_marks, workspace_id, followed)
+                yield f"retry: {STREAM_RETRY_MS}\n\n"
+                ends = time.monotonic() + support.SSE_MAX_STREAM_SECONDS
+                while seen is not None and time.monotonic() < ends:
+                    try:
+                        await asyncio.wait_for(woken.wait(), min(support.SSE_HEARTBEAT_SECONDS, max(ends - time.monotonic(), 0)))
+                        await asyncio.sleep(SETTLE_SECONDS)
+                    except TimeoutError:
+                        yield ": heartbeat\n\n"
+                    woken.clear()
+                    try:
+                        now = await asyncio.to_thread(_marks, workspace_id, followed)
+                    except SQLAlchemyError:
+                        logger.exception("Stopped following dashboard %s", followed)
+                        return
+                    if now is None:
+                        yield _frame("gone", {})
+                        return
+                    for frame in _news(seen, now):
+                        yield frame
+                    seen = now
+
+        return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+
     return router
+
+
+def _frame(event: str, data: dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
