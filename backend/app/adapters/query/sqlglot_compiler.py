@@ -86,6 +86,19 @@ def _is_temporal(schema: TableSchema, field_id: str) -> bool:
     return column_kind(_arrow_type(schema, field_id)) == "date"
 
 
+def _is_text(schema: TableSchema, field_id: str) -> bool:
+    return column_kind(_arrow_type(schema, field_id)) == "text"
+
+
+def _iso_bound(value: Any) -> date | datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return _parse_bound(value, "value")
+    except QueryValidationError:
+        return None
+
+
 def validate_sql_ast(sql: str) -> Any:
     try:
         import sqlglot
@@ -386,7 +399,10 @@ class SqlGlotQueryCompiler:
                     )
                 _check_value_kind(schemas[table_id], f.field_id, f.value)
                 sql_op = op_map[f.op]
-                if _is_temporal(schemas[table_id], f.field_id) and isinstance(f.value, str):
+                dated_text = _is_text(schemas[table_id], f.field_id) and _iso_bound(f.value) is not None
+                if dated_text:
+                    col_sql = f"TRY_CAST({col_sql} AS TIMESTAMPTZ)"
+                if (dated_text or _is_temporal(schemas[table_id], f.field_id)) and isinstance(f.value, str):
                     bound = _parse_bound(f.value, f.field_id)
                     if not isinstance(bound, datetime):
                         clauses.append(_whole_day_filter(col_sql, f.op, bound, f.field_id, params))
