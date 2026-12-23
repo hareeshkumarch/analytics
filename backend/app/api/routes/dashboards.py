@@ -75,7 +75,7 @@ def register(ctx: ApiContext) -> APIRouter:
             if card.part in {pin["part"] for pin in pins}:
                 raise HTTPException(status_code=422, detail=f"“{card.title}” is in the list twice")
             pins.append(
-                {"pin_id": f"pin_{uuid.uuid4().hex[:10]}", "title": card.title.strip(), "question_text": str(run.get("question") or ""), "run_id": chosen.run_id, "part": card.part}
+                {"pin_id": f"pin_{uuid.uuid4().hex[:10]}", "title": card.title.strip(), "question_text": str((item or {}).get("purpose") or run.get("question") or ""), "run_id": chosen.run_id, "part": card.part}
             )
         return pins
 

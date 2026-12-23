@@ -154,6 +154,11 @@ def _chart_for(evidence: dict[str, Any]) -> ChartSpec | None:
     if shape is None:
         return None
     chart_type, x_field, y_fields, points = shape
+    currencies = evidence.get("currencies") or {}
+    units = [currencies.get(y, currencies.get("current_value")) for y in y_fields]
+    kept = [i for i, unit in enumerate(units) if unit == units[0]]
+    y_fields = tuple(y_fields[i] for i in kept)
+    points = [(p[0], *(p[1 + i] for i in kept)) for p in points]
     points = [p for p in points if any(v is not None for v in p[1:])]
     if len(points) < MIN_CHART_POINTS:
         return None
@@ -163,8 +168,6 @@ def _chart_for(evidence: dict[str, Any]) -> ChartSpec | None:
     purpose = without_control_runs(str(evidence.get("purpose") or "")).strip()
     title = (purpose or f"{', '.join(y_fields)} by {x_field}")[:MAX_TITLE_CHARS]
     row_count = evidence.get("row_count")
-    currencies = evidence.get("currencies") or {}
-    series_currencies = {currencies.get(y, currencies.get("current_value")) for y in y_fields}
     return ChartSpec(
         chart_id=f"chart_{evidence_id.removeprefix('ev_')}",
         chart_type=chart_type,
@@ -176,7 +179,7 @@ def _chart_for(evidence: dict[str, Any]) -> ChartSpec | None:
         truncated=bool(
             cut or evidence.get("truncated") or (isinstance(row_count, int) and row_count > len(rows))
         ),
-        currency=series_currencies.pop() if len(series_currencies) == 1 else None,
+        currency=units[0],
     )
 
 

@@ -10,7 +10,7 @@ import pyarrow.ipc as pa_ipc
 
 from app.application.ports.query import QueryCompiler, QueryResult, RecordCounts
 from app.application.ports.storage import ArtifactStore
-from app.application.services.profiling import column_facts
+from app.application.services.profiling import column_facts, copied_rows
 from app.domain.errors import NotFoundError, QueryValidationError
 from app.domain.models import ColumnSchema, TableSchema
 from app.domain.limits import DEFAULT_GLOBAL_LIMITS
@@ -24,6 +24,7 @@ from app.adapters.query.series_shape import shaped
 SHARED_RESULT_CACHE: SingleFlightCache[QueryResult] = SingleFlightCache()
 SHARED_FACTS_CACHE: SingleFlightCache[dict[str, str]] = SingleFlightCache()
 SHARED_COUNTS_CACHE: SingleFlightCache[RecordCounts] = SingleFlightCache()
+SHARED_COPIES_CACHE: SingleFlightCache[int] = SingleFlightCache()
 
 
 def record_counts(table: pa.Table, columns: tuple[str, ...]) -> RecordCounts:
@@ -118,6 +119,10 @@ class SnapshotQueryEngine:
     def column_facts(self, snapshot: dict[str, Any], table_name: str) -> dict[str, str]:
         key = (str(snapshot["snapshot_id"]), table_name)
         return SHARED_FACTS_CACHE.get_or_compute(key, lambda: column_facts(self.load_table(snapshot, table_name)))[0]
+
+    def copied_rows(self, snapshot: dict[str, Any], table_name: str) -> int:
+        key = (str(snapshot["snapshot_id"]), "copied_rows", table_name)
+        return SHARED_COPIES_CACHE.get_or_compute(key, lambda: copied_rows(self.load_table(snapshot, table_name)))[0]
 
     def record_counts(
         self, snapshot: dict[str, Any], table_name: str, columns: tuple[str, ...], lookups: tuple[Lookup, ...] = ()
@@ -233,4 +238,5 @@ class SnapshotQueryEngine:
 
         SHARED_FACTS_CACHE.invalidate(belongs)
         SHARED_COUNTS_CACHE.invalidate(belongs)
+        SHARED_COPIES_CACHE.invalidate(belongs)
         return self._results.invalidate(belongs)
