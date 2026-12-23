@@ -5,7 +5,7 @@ from sqlalchemy import select, update
 
 from app.adapters.persistence.database import create_db_engine, create_session_factory
 from app.adapters.persistence.orm_models import OutboxJobRow
-from app.adapters.persistence.repositories.runs import PgRunRepository
+from app.adapters.persistence.repositories.runs import MAX_OUTBOX_ATTEMPTS, OUTBOX_LONGEST_RETRY_SECONDS, PgRunRepository
 from app.domain.models import RunStatus
 from app.jobs.outbox import dispatch_pending
 
@@ -36,12 +36,40 @@ class TestRunOutbox(unittest.TestCase):
 
         self.assertEqual(dispatch_pending(self.repo, broken), 0)
         self.assertEqual({j.status for j in self._jobs()}, {"pending"})
+        self.assertEqual(dispatch_pending(self.repo, broken), 0)
+        self.assertEqual({j.attempts for j in self._jobs()}, {1})
+        self._wait_passes()
 
         sent: list[str] = []
         self.assertEqual(dispatch_pending(self.repo, lambda job: sent.append(job["payload"]["run_id"])), 2)
         self.assertEqual(sent, ["run_a", "run_b"])
         self.assertEqual(self._jobs(), [])
         self.assertEqual(dispatch_pending(self.repo, lambda job: sent.append("again")), 0)
+
+    def _wait_passes(self) -> None:
+        with self.sf() as db, db.begin():
+            db.execute(update(OutboxJobRow).values(claimed_at=datetime.now(timezone.utc) - timedelta(seconds=1)))
+
+    def test_each_failed_publish_waits_longer_and_the_run_fails_after_the_last_try(self) -> None:
+        self._run("run_e", enqueue=True)
+
+        def broken(job: dict) -> None:
+            raise ConnectionError("redis down")
+
+        waits = []
+        for _ in range(MAX_OUTBOX_ATTEMPTS - 1):
+            dispatch_pending(self.repo, broken)
+            (job,) = self._jobs()
+            waits.append(round((job.claimed_at.replace(tzinfo=timezone.utc) - datetime.now(timezone.utc)).total_seconds()))
+            self._wait_passes()
+        self.assertTrue(all(later >= earlier for earlier, later in zip(waits, waits[1:])))
+        self.assertEqual((waits[0], waits[-1]), (5, OUTBOX_LONGEST_RETRY_SECONDS))
+        dispatch_pending(self.repo, broken)
+        self.assertEqual(self._jobs(), [])
+        run = self.repo.get_run("run_e")
+        assert run is not None
+        self.assertEqual(run["status"], RunStatus.FAILED.value)
+        self.assertEqual(run["error_code"], "interrupted")
 
     def test_a_stalled_claim_is_published_again(self) -> None:
         self._run("run_c", enqueue=True)

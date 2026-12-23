@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import uuid
 from typing import Any
 
-from sqlalchemy import and_, delete, func, inspect, or_, select, text
+from sqlalchemy import and_, delete, func, inspect, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -11,6 +11,7 @@ from app.adapters.persistence.database import (
     ensure_conversation,
 )
 from app.adapters.persistence.orm_models import (
+    ExportArtifactRow,
     IdempotencyKeyRow,
     OutboxJobRow,
     PinRow,
@@ -18,6 +19,7 @@ from app.adapters.persistence.orm_models import (
     RunEvidenceRow,
     RunRow,
     RunTaskRow,
+    ToolExecutionRow,
 )
 from app.domain.errors import (
     IdempotencyKeyTaken,
@@ -65,6 +67,9 @@ RUN_JOB = "run_investigation"
 
 
 OUTBOX_STALE_SECONDS = 60
+OUTBOX_FIRST_RETRY_SECONDS = 5
+OUTBOX_LONGEST_RETRY_SECONDS = 300
+MAX_OUTBOX_ATTEMPTS = 10
 
 
 RUN_LEASE_SECONDS = 120
@@ -81,6 +86,9 @@ FINISHED_RUN_STATUSES = frozenset(
 )
 
 
+UNQUEUED_RUN_ERROR = RunError(
+    RunErrorCode.INTERRUPTED, "The app couldn't hand this question to a worker after several tries, so it gave up on it."
+)
 STRANDED_RUN_ERROR = RunError(
     RunErrorCode.INTERRUPTED, "The worker answering this question stopped several times, so the app gave up on it."
 )
@@ -433,8 +441,9 @@ class PgRunRepository:
                 run = db.get(RunRow, run_id, with_for_update=True)
                 if run is None or run.workspace_id != workspace_id or run.status == RunStatus.DELETED.value:
                     return False
-                for model in (RunEventRow, RunEvidenceRow, RunTaskRow):
+                for model in (RunEventRow, RunEvidenceRow, RunTaskRow, ToolExecutionRow):
                     db.execute(delete(model).where(model.run_id == run_id))
+                db.execute(update(ExportArtifactRow).where(ExportArtifactRow.run_id == run_id).values(expires_at=datetime.now(timezone.utc)))
                 _delete_pins(db, and_(PinRow.workspace_id == workspace_id, PinRow.run_id == run_id))
                 checkpoint_tables = {"checkpoint_writes", "checkpoint_blobs", "checkpoints"} & set(
                     inspect(db.connection()).get_table_names()
@@ -754,7 +763,7 @@ class PgRunRepository:
                 rows = db.scalars(
                     select(OutboxJobRow)
                     .where(
-                        (OutboxJobRow.status == "pending")
+                        ((OutboxJobRow.status == "pending") & (OutboxJobRow.claimed_at.is_(None) | (OutboxJobRow.claimed_at <= now)))
                         | ((OutboxJobRow.status == "publishing") & (OutboxJobRow.claimed_at < stale))
                     )
                     .order_by(OutboxJobRow.created_at)
@@ -778,9 +787,18 @@ class PgRunRepository:
                     if run is not None and run.status == RunStatus.QUEUED.value:
                         run.lease_expires_at = datetime.now(timezone.utc) + timedelta(seconds=QUEUED_RUN_GRACE_SECONDS)
                     db.delete(row)
+                elif row.attempts >= MAX_OUTBOX_ATTEMPTS:
+                    run = db.get(RunRow, str((row.payload_json or {}).get("run_id")), with_for_update=True)
+                    if run is not None and run.status == RunStatus.QUEUED.value:
+                        run.status = RunStatus.FAILED.value
+                        run.outcome = "failed"
+                        run.answer_json = {**(run.answer_json or {}), **UNQUEUED_RUN_ERROR.payload()}
+                        _append_run_event(db, run, EventType.RUN_FINISHED, {"status": RunStatus.FAILED.value, **UNQUEUED_RUN_ERROR.payload()})
+                    db.delete(row)
                 else:
+                    wait = min(OUTBOX_LONGEST_RETRY_SECONDS, OUTBOX_FIRST_RETRY_SECONDS * 2 ** max(0, row.attempts - 1))
                     row.status = "pending"
-                    row.claimed_at = None
+                    row.claimed_at = datetime.now(timezone.utc) + timedelta(seconds=wait)
 
     def save_answer(
         self, answer: Answer, final_status: str = "completed", fence: int | None = None, mark_finished: bool = True

@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import case, func, select, text
+from sqlalchemy import case, func, inspect, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.adapters.persistence.database import (
@@ -55,6 +55,12 @@ class PgOpsMetrics:
         with self._sf() as db:
             db.execute(text("SELECT 1"))
 
+    def schema_revision(self) -> str | None:
+        with self._sf() as db:
+            if not inspect(db.connection()).has_table("alembic_version"):
+                return None
+            return db.execute(text("SELECT version_num FROM alembic_version")).scalar_one_or_none()
+
     def snapshot(self, *, now: datetime, latency_window_seconds: int, stuck_after_seconds: int) -> dict[str, Any]:
         since = now - timedelta(seconds=latency_window_seconds)
         with self._sf() as db:
@@ -76,7 +82,9 @@ class PgOpsMetrics:
                     BudgetReservationRow.provider_id,
                     case((BudgetReservationRow.unresolved_reason.is_(None), "ok"), else_="error"),
                     func.count(),
-                ).group_by(BudgetReservationRow.provider_id, BudgetReservationRow.unresolved_reason.is_(None))
+                )
+                .where(BudgetReservationRow.settled | BudgetReservationRow.unresolved_reason.is_not(None))
+                .group_by(BudgetReservationRow.provider_id, BudgetReservationRow.unresolved_reason.is_(None))
             ).all()
             outbox = db.scalar(select(func.count()).select_from(OutboxJobRow))
         durations: dict[str, list[float]] = {}

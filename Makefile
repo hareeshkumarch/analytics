@@ -39,7 +39,7 @@ eval:
 	cd backend && python3 -m app.evaluation $(EVAL_ARGS)
 
 smoke:
-	curl -sf http://127.0.0.1:8080/api/v1/health | python3 -m json.tool
+	curl -sf http://127.0.0.1:8080/api/v1/ready | python3 -m json.tool
 
 backup-dev:
 	bash scripts/local_runner/backup_dev.sh
