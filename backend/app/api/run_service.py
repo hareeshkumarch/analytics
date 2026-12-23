@@ -6,15 +6,15 @@ from typing import Any
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.adapters.persistence.database import run_error
 from app.application.runtime_settings import uses_celery
+from app.application.services.dataset_notes import note_keeper
 from app.application.services.artifact_lifecycle import SWEEP_INTERVAL_SECONDS, sweep_artifacts
 from app.application.services.orchestration_service import PRIOR_TURNS, InvestigationOrchestrator, context_turns_for
 from app.bootstrap.logging_setup import run_id_var
-from app.domain.errors import (
-    ClarificationRequired,
-    public_message,
-)
+from app.domain.errors import ClarificationRequired
 from app.domain.models import RunMode, RunStatus
+from app.domain.run_errors import RunError
 
 from app.api.context import ApiContext
 from app.jobs.outbox import dispatch_pending, requeue_stranded
@@ -112,9 +112,13 @@ def register(ctx: ApiContext) -> None:
                     evidence_lookup=lambda evidence_id: app.state.repo_evidence.get(run_id, evidence_id),
                     task_history_loader=lambda task_id: _load_task_history(run_id, task_id),
                     clarification_answer=orchestration_state.get("clarification_answer"),
+                    clarification_question=orchestration_state.get("last_clarification_prompt"),
                     prior_turns=prior_turns,
                     initial_plan=orchestration_state.get("plan"),
                     on_plan=lambda plan: app.state.repo_runs.save_plan(run_id, plan),
+                    keep_note=note_keeper(app.state.repo_snapshots, workspace_id, str(snapshot.get("source_id") or ""))
+                    if snapshot is not None
+                    else None,
                 )
                 if _is_cancelled():
                     return
@@ -123,8 +127,9 @@ def register(ctx: ApiContext) -> None:
                 run_rec["status"] = final_status
                 run_rec["outcome"] = answer.outcome if final_status == RunStatus.COMPLETED.value else final_status
                 run_rec["answer_id"] = answer.answer_id
-                if final.get("error"):
-                    run_rec["error"] = final["error"]
+                failure = RunError.read(final)
+                if failure is not None:
+                    run_rec.update(failure.payload())
                 if app.state.repo_runs.save_answer(answer, final_status=final_status, mark_finished=False):
                     for evt_dict in held_finish:
                         _publish_event(run_id, evt_dict, skip_if_cancelled=True)
@@ -132,7 +137,7 @@ def register(ctx: ApiContext) -> None:
                         run_id,
                         final_status,
                         outcome=run_rec["outcome"],
-                        error=final.get("error"),
+                        error=failure,
                         unless_cancelled=True,
                     )
         except ClarificationRequired as exc:
@@ -147,18 +152,15 @@ def register(ctx: ApiContext) -> None:
         except Exception as exc:  # noqa: BLE001
             logger.exception("Run %s failed", run_id)
             if not _is_cancelled():
+                failure = run_error(exc)
                 run_rec["status"] = RunStatus.FAILED.value
                 run_rec["outcome"] = "failed"
-                run_rec["error"] = public_message(exc)
+                run_rec.update(failure.payload())
                 try:
-                    app.state.repo_runs.update_status(
-                        run_id, RunStatus.FAILED, outcome="failed", error=run_rec["error"]
-                    )
+                    app.state.repo_runs.update_status(run_id, RunStatus.FAILED, outcome="failed", error=failure)
                 except SQLAlchemyError:
                     logger.exception("Could not record failure of run %s", run_id)
-                _publish_api_event(
-                    run_id, "run.finished", {"status": RunStatus.FAILED.value, "error": run_rec["error"]}
-                )
+                _publish_api_event(run_id, "run.finished", {"status": RunStatus.FAILED.value, **failure.payload()})
         finally:
             run_id_var.reset(run_token)
             if app.state.bg_tasks.get(run_id) is current_task:

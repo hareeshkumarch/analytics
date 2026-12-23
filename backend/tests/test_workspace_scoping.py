@@ -1,6 +1,5 @@
 import base64
 import os
-import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -59,6 +58,7 @@ BODIES = {
     ("post", "/approve"): {"expected_version": 1},
     ("patch", "/semantics/{snapshot_id}"): {"expected_version": 1, "metrics": []},
     ("patch", "/pins/{pin_id}"): {"auto_refresh": True},
+    ("patch", "/cards/{card_id}"): {"dates": "fixed"},
     ("post", "/notes"): {"text": "Revenue means paid orders only."},
 }
 
@@ -74,7 +74,8 @@ class TestEveryObjectRouteIsScoped(unittest.TestCase):
         a = "/api/v1/workspaces/ws_a"
         self.snapshot_id = self.client.post(f"{a}/samples/inr_acceptance/import").json()["snapshot"]["snapshot_id"]
         self.run_id = self.client.post(f"{a}/runs", json={"question": "Total fees?", "snapshot_id": self.snapshot_id, "execute_inline": True}).json()["run_id"]
-        self.pin_id = self.client.post(f"{a}/pins", json={"title": "Fees", "question_text": "Total fees?", "run_id": self.run_id}).json()["pin_id"]
+        pin = self.client.post(f"{a}/pins", json={"title": "Fees", "question_text": "Total fees?", "run_id": self.run_id}).json()
+        self.pin_id, self.card_id = pin["pin_id"], pin["card"]["card_id"]
         self.export_id = self.client.post(f"{a}/exports", json={"run_id": self.run_id, "format": "html"}).json()["artifact_id"]
         self.upload_id = self.client.post(f"{a}/uploads", content=b"x,y\n1,2\n", headers={"Content-Type": "application/octet-stream"}).json()["upload_id"]
 
@@ -89,13 +90,15 @@ class TestEveryObjectRouteIsScoped(unittest.TestCase):
             "run_id": self.run_id,
             "snapshot_id": self.snapshot_id,
             "pin_id": self.pin_id,
+            "card_id": self.card_id,
+            "result_id": "cres_000000000000",
             "artifact_id": self.export_id,
             "evidence_id": "ev_000000000000",
         }
         paths = self.client.get("/api/openapi.json").json()["paths"]
         checked = []
         for path, operations in paths.items():
-            params = set(re.findall(r"{(\w+)}", path))
+            params = {piece.partition("}")[0] for piece in path.split("{")[1:]}
             if "workspace_id" not in params or not params & ids.keys():
                 continue
             for method in operations:
@@ -118,6 +121,7 @@ class TestEveryObjectRouteIsScoped(unittest.TestCase):
             (f"{b}/runs", {"question": "q", "follow_up_of": self.run_id}),
             (f"{b}/pins", {"title": "t", "question_text": "q", "run_id": self.run_id}),
             (f"{b}/exports", {"run_id": self.run_id, "format": "html"}),
+            (f"{b}/exports", {"card_id": self.card_id, "summary_markdown": "Fees.", "format": "html"}),
             (f"{b}/connectors/extract", {"family": "uploaded_file", "config": {"format": "csv", "table_name": "t", "upload_id": self.upload_id}, "selected_tables": ["t"]}),
         ]
         for url, body in cases:

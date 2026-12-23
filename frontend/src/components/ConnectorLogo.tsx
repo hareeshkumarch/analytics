@@ -140,6 +140,7 @@ function GlyphSvg({ name, className }: { name: Glyph; className: string }) {
 }
 
 const SIZES = {
+  xs: { box: "h-5 w-5", mark: "h-3.5 w-3.5", text: "text-2xs" },
   sm: { box: "h-7 w-7", mark: "h-4 w-4", text: "text-2xs" },
   md: { box: "h-10 w-10", mark: "h-[22px] w-[22px]", text: "text-sm" },
   lg: { box: "h-12 w-12", mark: "h-7 w-7", text: "text-md" },

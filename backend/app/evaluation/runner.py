@@ -66,7 +66,9 @@ def score(question: dict[str, Any], status: str, outcome: str | None, answer: st
     if status != "completed":
         return [*reasons, f"Run ended {status}"]
     if outcome == "needs_review":
-        reasons.append("The answer cites figures its evidence does not support")
+        reasons.append("The answer says something its results do not support")
+    if outcome == "unchecked":
+        reasons.append("The answer could not be checked against its results")
     if kind == "figures":
         for raw in question["expect"]:
             value = Decimal(raw)

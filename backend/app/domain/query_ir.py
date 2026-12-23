@@ -1,13 +1,16 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from enum import Enum
 from typing import Any, Literal, Union
 
 from app.domain.limits import PUBLIC_ERROR_CHARS
+from app.domain.periods import TIME_FRAME_KINDS, TIME_FRAME_UNITS, TimeFrame
+from app.domain.polarity import POLARITIES
 
 MAX_QUERY_ROWS = 1000
 DEFAULT_LIST_ROWS = 100
 DEFAULT_BUCKETS = 10
 MAX_BUCKETS = 100
+MAX_PERIOD_COUNT = 1100
 
 
 class FilterOperator(str, Enum):
@@ -57,6 +60,7 @@ class AggregateMetricSpec:
     # An approved metric definition to compute. Set by the parser when the query names one; func and field_id are
     # placeholders until resolve_metric_refs fills them from the definition (docs/semantic-layer.md).
     metric_id: str = ""
+    polarity: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +73,7 @@ class AggregateQueryIR:
     order_by: tuple[SortSpec, ...] = ()
     limit: int = MAX_QUERY_ROWS
     purpose: str = ""
+    period: TimeFrame | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +85,7 @@ class DetailQueryIR:
     order_by: tuple[SortSpec, ...] = ()
     limit: int = MAX_QUERY_ROWS
     purpose: str = ""
+    period: TimeFrame | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +104,7 @@ class ComparePeriodsQueryIR:
     filters: tuple[FilterPredicate, ...] = ()
     limit: int = MAX_QUERY_ROWS
     purpose: str = ""
+    period: TimeFrame | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +118,7 @@ class ContributionBreakdownQueryIR:
     filters: tuple[FilterPredicate, ...] = ()
     limit: int = DEFAULT_LIST_ROWS
     purpose: str = ""
+    period: TimeFrame | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +130,7 @@ class DistributionQueryIR:
     filters: tuple[FilterPredicate, ...] = ()
     limit: int = DEFAULT_LIST_ROWS
     purpose: str = ""
+    period: TimeFrame | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,6 +145,7 @@ class ReconciliationLookupQueryIR:
     filters: tuple[FilterPredicate, ...] = ()
     limit: int = MAX_QUERY_ROWS
     purpose: str = ""
+    period: TimeFrame | None = None
 
 
 TREND_GRAINS = ("day", "week", "month", "quarter", "year")
@@ -159,6 +169,7 @@ class TrendQueryIR:
     filters: tuple[FilterPredicate, ...] = ()
     limit: int = MAX_QUERY_ROWS
     purpose: str = ""
+    period: TimeFrame | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,6 +184,7 @@ class PercentilesQueryIR:
     filters: tuple[FilterPredicate, ...] = ()
     limit: int = DEFAULT_LIST_ROWS
     purpose: str = ""
+    period: TimeFrame | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,6 +198,7 @@ class OutliersQueryIR:
     filters: tuple[FilterPredicate, ...] = ()
     limit: int = DEFAULT_LIST_ROWS
     purpose: str = ""
+    period: TimeFrame | None = None
 
 
 QueryIR = Union[
@@ -260,12 +273,20 @@ def _metric(payload: Any, key: str) -> AggregateMetricSpec:
             )
         metric_id = _ident(payload, "metric_id", failed_key=key)
         alias = metric_id if payload.get("alias") in (None, "") else _ident(payload, "alias", failed_key=key)
-        return AggregateMetricSpec(alias=alias, func=AggregateFunction.SUM, field_id="", metric_id=metric_id)
+        return AggregateMetricSpec(alias=alias, func=AggregateFunction.SUM, field_id="", metric_id=metric_id, polarity=_polarity(payload, key))
     return AggregateMetricSpec(
         alias=_ident(payload, "alias", failed_key=key),
         func=_enum(AggregateFunction, payload.get("func"), f"{key}.func", failed_key=key),
         field_id=_ident(payload, "field_id", failed_key=key),
+        polarity=_polarity(payload, key),
     )
+
+
+def _polarity(payload: dict[str, Any], key: str) -> str:
+    value = payload.get("polarity") or ""
+    if value and value not in POLARITIES:
+        raise QueryIRParseError(f"'{key}.polarity' must be one of: {', '.join(POLARITIES)}", failed_fields=(key,))
+    return str(value)
 
 
 def _filters(payload: dict[str, Any]) -> tuple[FilterPredicate, ...]:
@@ -321,7 +342,24 @@ def _purpose(payload: dict[str, Any]) -> str:
     return value[:PUBLIC_ERROR_CHARS] if isinstance(value, str) else ""
 
 
-_COMMON_KEYS = frozenset({"operation", "purpose", "filters", "limit"})
+def _period(payload: dict[str, Any]) -> TimeFrame | None:
+    raw = payload.get("period")
+    if raw in (None, {}):
+        return None
+    if not isinstance(raw, dict) or raw.get("kind") not in TIME_FRAME_KINDS:
+        raise QueryIRParseError(f"'period' must be an object whose kind is one of: {', '.join(TIME_FRAME_KINDS)}", failed_fields=("period",))
+    unit, count = raw.get("unit") or "", raw.get("count") or 0
+    if unit and unit not in TIME_FRAME_UNITS:
+        raise QueryIRParseError(f"'period.unit' must be one of: {', '.join(TIME_FRAME_UNITS)}", failed_fields=("period",))
+    if not isinstance(count, int) or isinstance(count, bool) or not 0 <= count <= MAX_PERIOD_COUNT:
+        raise QueryIRParseError(f"'period.count' must be a whole number from 1 to {MAX_PERIOD_COUNT}", failed_fields=("period",))
+    column = raw.get("column") or ""
+    if not isinstance(column, str) or len(column) > _MAX_IDENT:
+        raise QueryIRParseError("'period.column' must be a column name", failed_fields=("period",))
+    return TimeFrame(raw["kind"], unit, count, column)
+
+
+_COMMON_KEYS = frozenset({"operation", "purpose", "filters", "limit", "period"})
 SUPPORTED_KEYS: dict[str, frozenset[str]] = {
     "aggregate": frozenset({"table_id", "metrics", "group_by", "order_by"}),
     "detail": frozenset({"table_id", "select_fields", "order_by"}),
@@ -349,7 +387,7 @@ def _reject_unsupported(payload: dict[str, Any], operation: str) -> None:
     if extra:
         raise QueryIRParseError(
             f"{operation} does not support {', '.join(repr(k) for k in extra)}. "
-            f"It accepts: {', '.join(sorted(SUPPORTED_KEYS[operation] | {'filters', 'limit'}))}",
+            f"It accepts: {', '.join(sorted(SUPPORTED_KEYS[operation] | {'filters', 'limit', 'period'}))}",
             failed_fields=tuple(extra),
         )
 
@@ -372,6 +410,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             order_by=_order_by(payload),
             limit=_limit(payload, MAX_QUERY_ROWS),
             purpose=_purpose(payload),
+            period=_period(payload),
         )
     if operation == "detail":
         return DetailQueryIR(
@@ -381,6 +420,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             order_by=_order_by(payload),
             limit=_limit(payload, DEFAULT_LIST_ROWS),
             purpose=_purpose(payload),
+            period=_period(payload),
         )
     if operation == "compare_periods":
         return ComparePeriodsQueryIR(
@@ -395,6 +435,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             filters=_filters(payload),
             limit=_limit(payload, MAX_QUERY_ROWS),
             purpose=_purpose(payload),
+            period=_period(payload),
         )
     if operation == "contribution_breakdown":
         return ContributionBreakdownQueryIR(
@@ -404,6 +445,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             filters=_filters(payload),
             limit=_limit(payload, DEFAULT_LIST_ROWS),
             purpose=_purpose(payload),
+            period=_period(payload),
         )
     if operation == "distribution":
         buckets = payload.get("buckets", DEFAULT_BUCKETS)
@@ -416,6 +458,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             filters=_filters(payload),
             limit=_limit(payload, DEFAULT_LIST_ROWS),
             purpose=_purpose(payload),
+            period=_period(payload),
         )
     if operation == "reconciliation_lookup":
         return ReconciliationLookupQueryIR(
@@ -428,6 +471,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             filters=_filters(payload),
             limit=_limit(payload, MAX_QUERY_ROWS),
             purpose=_purpose(payload),
+            period=_period(payload),
         )
     if operation == "trend":
         grain = payload.get("grain") or "month"
@@ -445,6 +489,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             filters=_filters(payload),
             limit=_limit(payload, MAX_QUERY_ROWS),
             purpose=_purpose(payload),
+            period=_period(payload),
         )
     if operation == "percentiles":
         raw = payload.get("percentiles") or list(DEFAULT_PERCENTILES)
@@ -464,6 +509,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             filters=_filters(payload),
             limit=_limit(payload, DEFAULT_LIST_ROWS),
             purpose=_purpose(payload),
+            period=_period(payload),
         )
     if operation == "outliers":
         return OutliersQueryIR(
@@ -473,9 +519,29 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             filters=_filters(payload),
             limit=_limit(payload, DEFAULT_LIST_ROWS),
             purpose=_purpose(payload),
+            period=_period(payload),
         )
     raise QueryIRParseError(
         "'operation' must be one of: aggregate, detail, compare_periods, contribution_breakdown, "
         "distribution, reconciliation_lookup, trend, percentiles, outliers",
         failed_fields=("operation",),
     )
+
+
+def _json_value(value: Any) -> Any:
+    if isinstance(value, AggregateMetricSpec):
+        named = {"metric_id": value.metric_id} if value.metric_id else {"func": value.func.value, "field_id": value.field_id}
+        return {"alias": value.alias, **named, **({"polarity": value.polarity} if value.polarity else {})}
+    if isinstance(value, FilterPredicate):
+        return {"field_id": value.field_id, "op": value.op.value, "value": _json_value(value.value)}
+    if isinstance(value, SortSpec):
+        return {"field_id": value.field_id, "direction": value.direction}
+    if isinstance(value, TimeFrame):
+        return {"kind": value.kind, "unit": value.unit, "count": value.count, **({"column": value.column} if value.column else {})}
+    if isinstance(value, tuple):
+        return [_json_value(v) for v in value]
+    return value
+
+
+def query_ir_to_dict(ir: QueryIR) -> dict[str, Any]:
+    return {f.name: _json_value(getattr(ir, f.name)) for f in fields(ir)}

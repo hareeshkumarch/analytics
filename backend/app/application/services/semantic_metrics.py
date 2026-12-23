@@ -6,7 +6,6 @@ A definition stores its aggregate as `func` + `field_id` (older ones only as an 
 compiler and its SQL checks stay the only way a query reaches the data.
 """
 
-import re
 import uuid
 from dataclasses import replace
 from typing import Any, Sequence
@@ -26,10 +25,29 @@ from app.domain.query_ir import (
 
 ROW_COUNT_FIELD = "*"
 MAX_METRIC_FILTERS = 5
-# One greedy group, anchored at both ends: linear time. The lazy "\s*(.+?)\s*\)" this replaces was cubic on a
-# long run of spaces with no closing bracket (2000 spaces took ~10s), and column names reach it from uploads.
-_EXPRESSION = re.compile(r"(SUM|AVG|MIN|MAX|COUNT)\s*\((.*)\)", re.IGNORECASE | re.DOTALL)
-_DISTINCT = re.compile(r"DISTINCT\s+", re.IGNORECASE)
+AGGREGATE_NAMES = ("COUNT", "SUM", "AVG", "MIN", "MAX")
+DISTINCT_WORD = "DISTINCT"
+
+
+def _aggregate_parts(expression: str) -> tuple[str, str] | None:
+    name = next((n for n in AGGREGATE_NAMES if expression[: len(n)].upper() == n), "")
+    opening = len(name)
+    while opening < len(expression) and expression[opening].isspace():
+        opening += 1
+    if not name or expression[opening : opening + 1] != "(" or not expression.endswith(")") or len(expression) < opening + 2:
+        return None
+    return name, expression[opening + 1 : -1]
+
+
+def _after_distinct(inner: str) -> int:
+    word = len(DISTINCT_WORD)
+    if inner[:word].upper() != DISTINCT_WORD or not inner[word : word + 1].isspace():
+        return 0
+    while word < len(inner) and inner[word].isspace():
+        word += 1
+    return word
+
+
 _OP_TEXT = {
     FilterOperator.EQ: "=",
     FilterOperator.NEQ: "!=",
@@ -66,13 +84,13 @@ def metric_parts(definition: dict[str, Any]) -> tuple[AggregateFunction, str]:
         except ValueError as exc:
             raise MetricDefinitionError(f"unknown aggregate {func!r}") from exc
     expression = str(definition.get("expression") or "").strip()
-    match = _EXPRESSION.fullmatch(expression)
-    if match is None:
+    parts = _aggregate_parts(expression)
+    if parts is None:
         raise MetricDefinitionError(f"expression {expression!r} is not SUM/AVG/MIN/MAX/COUNT of one column")
-    name, inner = match.group(1).upper(), match.group(2).strip()
-    distinct_prefix = _DISTINCT.match(inner)
-    distinct = distinct_prefix is not None
-    column = (inner[distinct_prefix.end():] if distinct_prefix else inner).strip().strip('"')
+    name, inner = parts[0], parts[1].strip()
+    skip = _after_distinct(inner)
+    distinct = skip > 0
+    column = inner[skip:].strip().strip('"')
     if not column:
         raise MetricDefinitionError(f"expression {expression!r} is not SUM/AVG/MIN/MAX/COUNT of one column")
     if not _balanced(column):
@@ -141,7 +159,7 @@ def new_metric_id() -> str:
     return f"custom_{uuid.uuid4().hex[:10]}"
 
 
-def _specs(ir: QueryIR) -> list[AggregateMetricSpec]:
+def metric_specs(ir: QueryIR) -> list[AggregateMetricSpec]:
     specs = list(getattr(ir, "metrics", ()) or ())
     single = getattr(ir, "metric", None)
     if single is not None:
@@ -151,7 +169,7 @@ def _specs(ir: QueryIR) -> list[AggregateMetricSpec]:
 
 def resolve_metric_refs(ir: QueryIR, semantics: dict[str, Any] | None) -> tuple[QueryIR, list[str]]:
     """Expand metric_id references into the approved aggregate and filters. Returns the query and the ids used."""
-    specs = _specs(ir)
+    specs = metric_specs(ir)
     if not any(s.metric_id for s in specs):
         return ir, []
     sem = semantics or {}

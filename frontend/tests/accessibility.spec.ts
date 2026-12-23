@@ -5,6 +5,7 @@ for (const theme of ["light", "dark"] as const) {
   for (const path of ["/ask", "/data", "/dashboard", "/usage", "/settings"]) {
     test(`${path} (${theme}) has no serious accessibility violations`, async ({ page }) => {
       await page.addInitScript((t) => localStorage.setItem("stitch.theme", t), theme);
+      await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(path);
       await expect(page.getByRole("main")).toBeVisible();
       const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();

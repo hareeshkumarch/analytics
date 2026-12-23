@@ -1,5 +1,4 @@
 import json
-import re
 import tempfile
 import unittest
 from collections import Counter
@@ -17,6 +16,8 @@ from app.bootstrap.container import build_container
 from app.domain.errors import ValidationError, VersionConflictError
 from app.domain.models import RunMode, TaskBudget, TaskRecord
 from app.domain.providers import ModelProfile, ProviderId, ProviderProfile
+from app.application.services.text_scan import evidence_ids_in
+from tests.support import played_check
 from tests.test_tool_loop import QUERY, _publish_orders
 
 APPROVE = json.dumps({"approved": True, "gaps": [], "contradictions": [], "summary": "Supported."})
@@ -35,6 +36,9 @@ class DeepGateway:
         self.calls: Counter[str] = Counter()
 
     def invoke(self, request: ModelRequest, provider_profile: ProviderProfile, model_profile: ModelProfile, api_key: str) -> ModelResponse:
+        if check := played_check(request, model_profile):
+            self.calls["check"] += 1
+            return check
         role = request.role.value
         self.calls[role] += 1
         if role == self.crash_on:
@@ -49,7 +53,7 @@ class DeepGateway:
         if role == "evidence_reviewer":
             text = APPROVE
         else:
-            found = re.findall(r"ev_[0-9a-f]{12}", text_in)
+            found = evidence_ids_in(text_in)
             text = f"North leads with 12.5 [{found[-1]}]." if found else "No data."
         return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text=text, input_tokens=5, output_tokens=5)
 
@@ -105,11 +109,13 @@ class TestFingerprintsAndSlices(unittest.TestCase):
             toolbox = AnalyticsToolbox(engine=InvestigationOrchestrator(c)._engine(), snapshot=snapshot, semantics=None, budget=ToolBudget(10, 10))
             trace: list = []
             run_query = next(d for d in toolbox.definitions if d.name == "run_query_ir")
-            tool = _langchain_tool(run_query, toolbox, on_tool=None, should_cancel=None, trace=trace, evidence=[], max_calls=1)
+            tool = _langchain_tool(
+                run_query, toolbox, on_tool=None, should_cancel=None, trace=trace, evidence=[], calls_left=lambda: 1 - len(trace)
+            )
             tool.func(**QUERY)
             second = json.loads(tool.func(**QUERY))
             self.assertEqual(second["status"], "denied")
-            self.assertIn("share of 1 tool calls", json.dumps(second))
+            self.assertIn("used its share of the tool calls", json.dumps(second))
             self.assertEqual(toolbox.budget.used, 1)
 
 
@@ -152,7 +158,7 @@ class TestDurableTasks(unittest.TestCase):
         answer, events = self._run(resumed, evidence_lookup=lookup)
         self.assertEqual(resumed.calls["data_specialist"], 0, resumed.calls)
         self.assertEqual(resumed.calls["reconciliation_specialist"], 0, resumed.calls)
-        self.assertEqual(resumed.calls["evidence_reviewer"], 1, resumed.calls)
+        self.assertEqual((resumed.calls["evidence_reviewer"], resumed.calls["check"]), (1, 1), resumed.calls)
         self.assertEqual(len(self.c.tool_executions.list_for_runs(["run_tasks"])), executions_before)
         restored = [e.payload["task_id"] for e in events if e.type.value == "task.status" and e.payload.get("restored")]
         self.assertEqual(sorted(restored), ["t1_analyze", "t1_reconcile"])

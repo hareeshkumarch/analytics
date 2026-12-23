@@ -15,7 +15,7 @@ from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.api.main import create_app
 from app.application.ports.providers import ToolCallResult
 from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
-from app.application.services.verification import headline_value, stated_figures, ungrounded_figures
+from app.application.services.verification import headline_value, stated_figures
 from app.bootstrap.container import build_container
 from app.domain.models import Answer
 from app.domain.providers import ProviderId
@@ -90,48 +90,37 @@ class TestDatasetNotes(_Case):
         snapshot = self._import("orders", "1,10\n2,20\n")
         self.client.post(f"{B}/snapshots/{snapshot['snapshot_id']}/notes", json={"text": "Amounts are in rupees."})
         self.client.post(f"{B}/runs", json={"question": "Total amount?", "snapshot_id": snapshot["snapshot_id"], "execute_inline": True})
-        tool_results = " ".join(str(m.get("content")) for r in self.gateway.requests for m in r.messages if m.get("role") == "tool")
-        self.assertIn("Amounts are in rupees.", tool_results)
+        self.assertIn('- "Amounts are in rupees."', str(self.gateway.requests[0].messages[1]["content"]))
 
 
 class TestHeadlineValue(unittest.TestCase):
-    def test_reads_the_first_bold_figure(self) -> None:
-        self.assertEqual(headline_value("**Net revenue was $1,284,300** [ev_0123456789ab], up 18%."), 1284300)
-        self.assertEqual(headline_value("Refunds were **3.1%** of sales and **$40K** in total."), headline_value("**3.1%**"))
-        self.assertEqual(headline_value("It reached **1.2M** units."), 1200000)
-        self.assertIsNone(headline_value("No bold figure here: 500."))
-        self.assertIsNone(headline_value("**In 2026** nothing was sold."))
+    def test_the_checked_lead_figure_gives_its_cells_value(self) -> None:
+        figures = [
+            {"text": "18%", "evidence_id": "ev_0123456789ab", "row": 0, "column": "growth", "value": "0.18", "power": 0, "bold": False},
+            {"text": "₹2.5 crore", "evidence_id": "ev_0123456789ab", "row": 0, "column": "net", "value": "25012345.5", "power": 7, "bold": True},
+        ]
+        self.assertEqual(headline_value({"summary_markdown": "Up 18%, to **₹2.5 crore**.", "figures": figures}), Decimal("25012345.5"))
+        self.assertIsNone(headline_value({"summary_markdown": "Up 18%.", "figures": figures[:1]}))
 
-    def test_signs_indian_scales_and_written_currencies(self) -> None:
-        # Alerts compare this number, so a lost minus sign or scale word flips them.
+    def test_without_a_check_only_an_unscaled_bold_figure_counts(self) -> None:
         cases = {
+            "**Net revenue was $1,284,300** [ev_0123456789ab], up 18%.": 1284300,
+            "Refunds were **3.1%** of sales and **$40K** in total.": Decimal("3.1"),
             "**-₹1,200**": -1200,
             "**₹-1,200**": -1200,
             "**−4.5%**": Decimal("-4.5"),
             "**(₹300)**": -300,
-            "**₹2.5 crore**": 25_000_000,
-            "**₹3.2 lakh**": 320_000,
-            "**₹12 Cr**": 120_000_000,
-            "**12.5 million**": 12_500_000,
             "**Rs.1,000**": 1000,
-            "**Rs 1,000**": 1000,
             "**INR1,234,567**": 1_234_567,
             "**₹12,34,567**": 1_234_567,
-            "**Revenue fell 4.5% (₹300) to ₹6,300**": Decimal("4.5"),
-            "**Up 18 (4.5%)**": 18,
+            "**users 500**": 500,
         }
         for text, expected in cases.items():
             with self.subTest(text=text):
-                self.assertEqual(headline_value(text), Decimal(expected))
-        # A range or a bullet is not a negative number.
-        self.assertEqual(headline_value("**10-20 orders**"), 10)
-        self.assertEqual(headline_value("**users 500**"), 500)
-
-    def test_grounding_reads_the_same_scales(self) -> None:
-        evidence = [{"evidence_id": "ev_0123456789ab", "rows": [[25_000_000]], "row_count": 1}]
-        self.assertEqual(ungrounded_figures("Sales were ₹2.5 crore [ev_0123456789ab].", evidence), [])
-        self.assertEqual(ungrounded_figures("Sales were ₹3 crore [ev_0123456789ab].", evidence), [])
-        self.assertEqual(ungrounded_figures("Sales were ₹4 crore [ev_0123456789ab].", evidence), ["₹4 crore"])
+                self.assertEqual(headline_value({"summary_markdown": text}), Decimal(expected))
+        for text in ("No bold figure here: 500.", "**In 2026** nothing was sold.", "It reached **1.2M** units.", "**₹2.5 crore**"):
+            with self.subTest(text=text):
+                self.assertIsNone(headline_value({"summary_markdown": text}))
 
     def test_figure_scan_stays_linear_on_long_answers(self) -> None:
         import time

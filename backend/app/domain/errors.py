@@ -104,9 +104,22 @@ class QueryTimeoutError(DomainError):
     code = "query_timeout"
 
 
+class CardRefusedError(DomainError):
+    code = "card_refused"
+    http_status = 409
+
+
 class BudgetExhaustedError(DomainError):
     code = "budget_exhausted"
     http_status = 429
+
+
+class TimeLimitError(BudgetExhaustedError):
+    code = "time_limit"
+
+
+class SpendingLimitError(BudgetExhaustedError):
+    code = "spending_limit"
 
 
 class ServicePausedError(DomainError):
@@ -132,6 +145,8 @@ class ProviderError(DomainError):
     retry_after: float | None = None
     # (input, output) tokens the provider reported for a reply it then cut off. The call failed, but it was billed.
     billed_tokens: tuple[int, int] | None = None
+    # The key or the account was turned away, so the provider's other models would be too.
+    whole_account: bool = False
 
 
 class CircuitOpenError(ProviderError):

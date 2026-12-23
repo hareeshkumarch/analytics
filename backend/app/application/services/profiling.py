@@ -1,5 +1,5 @@
 import json
-import re
+import time
 from typing import Any
 
 import pyarrow as pa
@@ -19,11 +19,16 @@ NUMERIC_TYPE_HINTS = ("int", "decimal", "float", "double", "numeric", "real")
 # A column whose name ends in one of these labels or identifies rows ("fee_id", "fee_type", "price_code"), so
 # summing it is meaningless even when it is stored as a number.
 NON_MEASURE_SUFFIXES = frozenset({"id", "key", "code", "type", "name", "status", "category"})
-_TOKEN = re.compile(r"[a-z0-9]+")
-
-
 def _tokens(name: str) -> list[str]:
-    return _TOKEN.findall(name.lower())
+    words: list[str] = []
+    current = ""
+    for character in name.lower():
+        if ("a" <= character <= "z") or ("0" <= character <= "9"):
+            current += character
+        elif current:
+            words.append(current)
+            current = ""
+    return [*words, current] if current else words
 
 
 def detect_currency(column_name: str, declared: str | None = None) -> str | None:
@@ -129,6 +134,65 @@ def profile_arrow_table(table: pa.Table, is_sampled: bool = False) -> tuple[Colu
             )
         )
     return tuple(profiles)
+
+
+LISTED_VALUES = 20
+LISTED_VALUE_CHARS = 40
+FIRST_LOOK_ROWS = 10_000
+FACTS_SECONDS = 2.0
+
+
+def _counted(number: int, noun: str) -> str:
+    return f"{number:,} {noun}" if number == 1 else f"{number:,} {noun}s"
+
+
+def _listed_values(column: pa.ChunkedArray) -> str:
+    """The values themselves when they are categories: few and short. One that stands in a single row is only counted."""
+    if pc.count_distinct(column.slice(0, FIRST_LOOK_ROWS), mode="only_valid").as_py() > LISTED_VALUES:
+        return ""
+    counted = pc.value_counts(column.drop_null())
+    if len(counted) > LISTED_VALUES:
+        return ""
+    rows = {item["values"]: item["counts"] for item in counted.to_pylist()}
+    repeated = sorted(value for value, count in rows.items() if count > 1)
+    if not repeated or any(len(str(value)) > LISTED_VALUE_CHARS for value in rows):
+        return ""
+    single = len(rows) - len(repeated)
+    others = [f"plus {_counted(single, 'value')} found in one row only"] if single else []
+    return ", ".join([*(json.dumps(value, ensure_ascii=False) for value in repeated), *others])
+
+
+def _facts(column: pa.ChunkedArray, *, count: bool) -> list[str]:
+    filled = len(column) - column.null_count
+    if not filled:
+        return ["empty in every row"]
+    facts: list[str] = []
+    if pa.types.is_date(column.type) or pa.types.is_timestamp(column.type):
+        bounds = pc.min_max(column)
+        first, last = (str(bounds[side].as_py())[:10] for side in ("min", "max"))
+        facts.append(f"{first} to {last}" if first != last else f"always {first}")
+    elif count and (pa.types.is_integer(column.type) or pa.types.is_string(column.type) or pa.types.is_large_string(column.type)):
+        listed = _listed_values(column)
+        if listed:
+            facts.append(f"one of {listed}")
+        else:
+            different = pc.count_distinct(column, mode="only_valid").as_py()
+            facts.append("different in every row" if different == filled else f"{different:,} different values")
+    if column.null_count:
+        facts.append(f"empty in {_counted(column.null_count, 'row')}")
+    return facts
+
+
+def column_facts(table: pa.Table) -> dict[str, str]:
+    """What each column holds, in words."""
+    stop_counting = time.monotonic() + FACTS_SECONDS
+    found: dict[str, str] = {}
+    for name in table.column_names:
+        column = table[name]
+        if pa.types.is_dictionary(column.type):
+            column = column.cast(column.type.value_type)
+        found[name] = ", ".join(_facts(column, count=time.monotonic() < stop_counting))
+    return found
 
 
 def propose_metrics_from_schema(schema: TableSchema) -> tuple[MetricDefinition, ...]:

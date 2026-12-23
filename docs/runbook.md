@@ -25,7 +25,7 @@ docker compose --profile monitoring up -d
 |---|---|
 | `stitch_runs{status,mode,outcome}` | Runs by current state. |
 | `stitch_runs_finished_window{outcome}` | Runs finished in the last hour. |
-| `stitch_verified_completion_ratio` | Share of last-hour runs whose outcome is `success`. 1 when nothing finished. |
+| `stitch_verified_completion_ratio` | Share of last-hour runs whose outcome is `success`, leaving out cancelled runs and replies with nothing to check. 1 when no such run finished. |
 | `stitch_run_duration_seconds{mode,quantile}` | p50 and p95 from creation to finish, last hour. |
 | `stitch_model_calls_total{provider,result}` | Model calls, `ok` or `error` (a call that failed or was abandoned). |
 | `stitch_queue_depth`, `stitch_queue_oldest_age_seconds` | Runs waiting to start and the age of the oldest one. |
@@ -37,8 +37,8 @@ docker compose --profile monitoring up -d
 
 Pausing is the first step for most incidents. It is reversible and deletes nothing.
 
-- **Pause new questions** (`runs`): new runs and pin refreshes get `503 service_paused` with your reason. Runs already queued or running continue.
-- **Pause a provider** (`provider:<id>`, such as `provider:openai`): routing skips that provider's models from the next model call (within about 5 seconds in every process). Roles with a fallback model on another provider keep working. A run whose only models are paused fails with "paused providers: …" in its error.
+- **Pause new questions** (`runs`): new runs, and pinned answers that need the AI to re-run, get `503 service_paused` with your reason. Runs already queued or running continue, and so do cards that re-run their saved queries.
+- **Pause a provider** (`provider:<id>`, such as `provider:openai`): routing skips that provider's models from the next model call (within about 5 seconds in every process). Roles with a fallback model on another provider keep working. A run whose only models are paused fails with `provider_paused`.
 
 Every change needs a reason and is stored in `ops_switch_changes`. From the command line:
 
@@ -50,11 +50,11 @@ Resume with `"paused": false` and a reason. `StitchSwitchPaused` reminds you aft
 
 ## A provider is failing
 
-Alert `StitchModelErrorsHigh`. Also look for runs failing with `provider_error`.
+Alert `StitchModelErrorsHigh`. Also look at the `error_code` of failed runs (`docs/orchestration.md` lists them all). The log of the process that ran the question shows how the provider replied, as "<provider> returned HTTP …".
 
-1. Check the provider's status page and the API logs for `provider_error` with the provider id.
-2. If the errors are 401 or 403, the key was revoked or rotated: save a new key under Settings → Providers.
-3. If the provider is down or rate limiting, pause `provider:<id>`. Under Settings → Routing, make sure each role has a model from another provider, or turn on fallback.
+1. `key_refused`: the key was revoked or rotated. Save a new key under Settings → Providers.
+2. `out_of_credit`: add credit or raise the limit in the provider's own console.
+3. `provider_unavailable` or `provider_timeout`: check the provider's status page. If it is down or rate limiting, pause `provider:<id>`. Under Settings → Routing, make sure each role has a model from another provider, or turn on fallback.
 4. When the provider recovers, resume the switch. Circuit breakers close on their own after the cool-down.
 
 ## Runs are stuck in the queue
@@ -86,7 +86,7 @@ Alert `StitchRunLatencyHigh`.
 
 Alert `StitchVerifiedCompletionLow`.
 
-1. Look at recent runs with outcome `needs_review` or `partial_success`, and at their criteria.
+1. Look at recent runs with outcome `needs_review`, `partial_success` or `unchecked`, and at their criteria. `unchecked` means that no model could check the answer: look for failing or busy providers, and for models without structured output under Settings → Routing.
 2. Check whether a prompt version changed (`GET /api/v1/prompts`, `/runs/{id}/model-calls`) or a model was re-routed.
 3. Run `make eval` against the current routing and compare it with the baseline (see `docs/operations.md`).
 4. Roll back the routing or prompt change. Pause the provider if a model update caused the drop.
@@ -100,9 +100,11 @@ Alert `StitchApiDown`, or `/api/v1/ready` returns 503.
    - datasets with missing files are marked unavailable (runs on them get a 409 until they are re-imported)
    - exports whose file is gone are removed
    - in Celery mode, runs that were queued or running are re-queued and resume from their finished tasks
-   - files that nothing references are deleted
+   - files that nothing references are set aside in `discarded/` and removed for good after a week; reading one brings it back
 
    Running it again is safe and should report nothing to do.
+
+   The database and the data folder (`ARTIFACT_ROOT`) share an installation mark (the `installation` table and the `installation` file). The hourly clean-up and this job remove nothing when the marks differ, when the folder has a mark the database lacks, when the database has a mark but the folder holds unmarked files, when the database knows none of the stored files, or when most stored files would go at once. They log "Artifact sweep skipped" or report "Kept every stored file" with the reason. That usually means the app was started with the wrong `DATABASE_URL` or an old backup: point it at the right database. If the pairing is really new (a deliberate move to a fresh database), import the datasets again; the old files stay until you remove them yourself.
 3. If Redis is unavailable, restart `redis`. Runs created meanwhile wait in the outbox.
 4. On shutdown, the API stops its background tasks, and Compose gives it 30 seconds. In inline mode, runs that were active resume when the API starts again. In Celery mode, the worker owns runs, and they are redelivered after a restart.
 

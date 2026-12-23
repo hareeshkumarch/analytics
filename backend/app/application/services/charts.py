@@ -1,8 +1,8 @@
 import math
-import re
 from collections.abc import Collection, Iterable
 from typing import Any
 
+from app.domain.formats import is_decimal_text, is_iso_moment, without_control_runs
 from app.domain.models import ChartSpec
 
 MAX_CHARTS = 3
@@ -13,9 +13,6 @@ MIN_CHART_POINTS = 2
 CHARTABLE_OPERATIONS = frozenset(
     {"aggregate", "contribution_breakdown", "compare_periods", "distribution", "reconciliation_lookup", "trend"}
 )
-_NUMBER = re.compile(r"-?\d+(\.\d+)?([eE][-+]?\d+)?")
-_ISO_DATE = re.compile(r"\d{4}-\d{2}(-\d{2})?([ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?")
-_CONTROL = re.compile(r"[\x00-\x1F\x7F]+")
 
 Row = tuple[str | float | None, ...]
 
@@ -25,7 +22,7 @@ def _number(value: Any) -> float | None:
         return None
     if isinstance(value, (int, float)):
         number = float(value)
-    elif isinstance(value, str) and _NUMBER.fullmatch(value.strip()):
+    elif isinstance(value, str) and is_decimal_text(value.strip()):
         number = float(value)
     else:
         return None
@@ -99,7 +96,7 @@ def _grouped(columns: list[str], rows: list[list[Any]]) -> tuple[str, str, tuple
     if not series or len(labels) > 1:
         return None
     points: list[Row] = [(_label(r[x]), *(_number(r[i]) for i in series)) for r in rows]
-    is_dates = all(isinstance(p[0], str) and _ISO_DATE.fullmatch(p[0]) for p in points)
+    is_dates = all(isinstance(p[0], str) and is_iso_moment(p[0]) for p in points)
     if is_dates:
         points.sort(key=lambda p: str(p[0]))
     return ("line" if is_dates else "bar"), columns[x], tuple(columns[i] for i in series), points
@@ -130,11 +127,11 @@ def _chart_for(evidence: dict[str, Any]) -> ChartSpec | None:
     cut = len(points) > MAX_POINTS
     points = points[-MAX_POINTS:] if chart_type == "line" else points[:MAX_POINTS]
     evidence_id = str(evidence["evidence_id"])
-    purpose = _CONTROL.sub(" ", str(evidence.get("purpose") or "")).strip()
+    purpose = without_control_runs(str(evidence.get("purpose") or "")).strip()
     title = (purpose or f"{', '.join(y_fields)} by {x_field}")[:MAX_TITLE_CHARS]
     row_count = evidence.get("row_count")
     currencies = evidence.get("currencies") or {}
-    series_currencies = {currencies.get(y) for y in y_fields}
+    series_currencies = {currencies.get(y, currencies.get("current_value")) for y in y_fields}
     return ChartSpec(
         chart_id=f"chart_{evidence_id.removeprefix('ev_')}",
         chart_type=chart_type,

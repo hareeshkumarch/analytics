@@ -1,5 +1,6 @@
 "use client";
 
+import { dropSuffix } from "@/lib/scan";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -8,25 +9,30 @@ import { AnswerVerification, OutcomeBadge } from "@/components/AnswerVerificatio
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Icon } from "@/components/Icon";
 import { EvidenceContext, SafeMarkdown } from "@/components/SafeMarkdown";
-import { Badge, Details, Notice, Skeleton, Spinner, btn, btnSm, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls, textBtnLgCls } from "@/components/ui";
+import { Badge, Notice, Skeleton, Spinner, btn, btnSm, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls, textBtnCls, textBtnLgCls } from "@/components/ui";
 import { AnswerMenu } from "@/features/ask/AnswerMenu";
+import { DashboardProposal } from "@/features/ask/DashboardProposal";
+import { KeptNotes } from "@/features/ask/KeptNotes";
 import {
   BUDGET_RESOURCES,
   OPERATION_LABELS,
   ROUTE_LABELS,
   type Session,
   eventSummary,
-  failureLook,
-  friendlyError,
+  failureOf,
   isTerminal,
+  keptNotes,
+  proposedDashboard,
   statusLabel,
   statusTone,
   stepLabel,
   taskName,
 } from "@/features/ask/askTypes";
+import type { PinRef } from "@/features/dashboard/PinToDialog";
 import type { SnapshotOut, TaskRecordListOut } from "@/lib/api/types";
 import { apiFetch } from "@/lib/api/client";
-import { progressSteps } from "@/lib/progress";
+import { dashboardHref, useDashboards } from "@/lib/api/dashboards";
+import { isSourceTool, progressSteps } from "@/lib/progress";
 import { citationNumbers, stripEvidenceIds } from "@/lib/text";
 import { toast } from "@/lib/toast";
 import type { RunMode } from "@/lib/types";
@@ -106,6 +112,61 @@ export function RunProgress({
   );
 }
 
+/** Why a question failed, in the server's own words, and what can be done about it. */
+function FailureNotice({
+  session: s,
+  canRetry,
+  submitting,
+  onRetry,
+  onAskDifferently,
+}: { session: Session; canRetry: boolean } & Pick<AskThreadTurnProps, "submitting" | "onRetry" | "onAskDifferently">) {
+  const failure = failureOf(s.errorCode);
+  const narrowInQuick = failure.next === "narrow" && s.mode === "deep";
+  return (
+    <Notice
+      tone={failure.tone}
+      title={failure.title}
+      action={
+        <>
+          {failure.next === "settings" && (
+            <Link href={`/settings#${failure.settings}`} className={btn.secondary}>
+              Open Settings
+            </Link>
+          )}
+          {narrowInQuick && canRetry && (
+            <button type="button" className={btn.secondary} disabled={submitting} onClick={() => onRetry(s, "quick")}>
+              Ask again in Quick mode
+            </button>
+          )}
+          {(failure.next === "rephrase" || failure.next === "narrow") && !narrowInQuick && (
+            <button type="button" className={btn.secondary} onClick={onAskDifferently}>
+              Ask differently
+            </button>
+          )}
+          {(failure.next === "retry" || failure.next === "settings") && canRetry && (
+            <button
+              type="button"
+              className={failure.next === "retry" ? btn.secondary : textBtnLgCls}
+              disabled={submitting}
+              onClick={() => onRetry(s)}
+            >
+              Retry question
+            </button>
+          )}
+          {failure.next === "narrow" && failure.settings && (
+            <Link href={`/settings#${failure.settings}`} className={textBtnLgCls}>
+              Spending limit
+            </Link>
+          )}
+        </>
+      }
+    >
+      {s.error && <p className="break-words">{s.error}</p>}
+      <p>{failure.hint}</p>
+    </Notice>
+  );
+}
+
 /** The quiet toggles at the right of an answer's footer row (Sources, Technical details). */
 const toggleCls = `inline-flex min-h-[32px] ${coarseTallCls} items-center gap-1.5 px-1 text-sm text-secondary transition-colors hover:text-ink`;
 
@@ -122,9 +183,11 @@ interface AskThreadTurnProps {
   submitting: boolean;
   pinningRunId: string | null;
   pinnedRunIds: Set<string>;
+  pins: PinRef[];
   confirmDeleteId: string | null;
   registerRef?: (el: HTMLElement | null) => void;
   onPin: (session: Session) => void;
+  onPinTo: (session: Session, part: string | null) => void;
   /** Stops the run. The button shows "Stopping…" until the returned promise settles. */
   onCancel: (session: Session) => void | Promise<void>;
   onRequestDelete: (session: Session) => void;
@@ -152,9 +215,11 @@ export function AskThreadTurn({
   submitting,
   pinningRunId,
   pinnedRunIds,
+  pins,
   confirmDeleteId,
   registerRef,
   onPin,
+  onPinTo,
   onCancel,
   onRequestDelete,
   onConfirmDelete,
@@ -190,18 +255,27 @@ export function AskThreadTurn({
   // A dashboard card needs a figure: "not enough data" and conversational replies have none.
   const canPin = s.status === "completed" && Boolean(s.runId) && s.outcome !== "insufficient_data" && s.outcome !== "answered";
   const hasTechDetails = Boolean(s.runId) || s.events.length > 0;
+  const dashboards = useDashboards();
+  const placeOf = (part: string | null) => {
+    const pin = pins.find((p) => (p.part ?? null) === part);
+    const dashboard = dashboards.find((d) => d.dashboard_id === pin?.dashboard_id);
+    return { pinned: Boolean(pin), href: dashboard ? dashboardHref(dashboard) : "/dashboard", name: dashboard?.name ?? "Dashboard" };
+  };
+  const place = placeOf(null);
 
   const sourceNumbers = useMemo(() => citationNumbers(s.answer), [s.answer]);
 
   const toolEvents = s.events.filter((e) => e.type === "tool.result");
-  const nonSchemaTools = toolEvents.filter(
+  const sourceEvents = toolEvents.filter(
     (e, i, all) =>
-      e.payload.tool !== "inspect_schema" &&
+      isSourceTool(e.payload.tool) &&
       (typeof e.payload.evidence_id !== "string" || all.findIndex((o) => o.payload.evidence_id === e.payload.evidence_id) === i),
   );
   // Cited sources first, in the order of their [n] numbers; sources nothing in the text cites come after them.
   const citedNumber = (e: SseEnvelope) => (typeof e.payload.evidence_id === "string" ? sourceNumbers.get(e.payload.evidence_id) : undefined) ?? Infinity;
-  const sources = [...nonSchemaTools].sort((a, b) => citedNumber(a) - citedNumber(b));
+  const sources = [...sourceEvents].sort((a, b) => citedNumber(a) - citedNumber(b));
+  const kept = keptNotes(s.events);
+  const proposal = s.status === "completed" ? proposedDashboard(s.events) : null;
   const finishedEvent = [...s.events].reverse().find((e) => e.type === "run.finished");
   const timeLimited = Boolean(finishedEvent?.payload.time_budget_exceeded);
   const budgetWarnings = s.events.filter((e) => e.type === "budget.warning");
@@ -211,7 +285,7 @@ export function AskThreadTurn({
     new Set(s.events.filter((e) => e.type === "route.selected").map((e) => `${String(e.payload.provider ?? "")} · ${String(e.payload.model ?? "")}`)),
   );
   const showSteps = s.events.filter((e) => e.type !== "answer.delta");
-  const errorInfo = s.error ? friendlyError(s.error) : null;
+  const failure = s.status === "failed" ? failureOf(s.errorCode) : null;
 
   async function copyAnswer() {
     if (!s.answer) return;
@@ -261,8 +335,8 @@ export function AskThreadTurn({
             <OutcomeBadge outcome={s.outcome} />
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={s.status === "failed" ? failureLook(s.error).tone : statusTone(s.status)} dot pulse={isWorking}>
-                {s.status === "failed" ? failureLook(s.error).label : statusLabel(s.status)}
+              <Badge tone={failure?.tone ?? statusTone(s.status)} dot pulse={isWorking}>
+                {failure?.label ?? statusLabel(s.status)}
               </Badge>
               {isBusy && s.runId && (
                 <button
@@ -296,61 +370,20 @@ export function AskThreadTurn({
           </Notice>
         )}
 
-        {errorInfo && (
-          <Notice
-            tone={s.status !== "failed" ? "warn" : errorInfo.next === "retry" ? "err" : errorInfo.next === "rephrase" ? "neutral" : "warn"}
-            title={errorInfo.title}
-            action={
-              s.status !== "failed" ? undefined : errorInfo.next === "settings" ? (
-                <Link href="/settings" className={btn.secondary}>
-                  Open Settings
-                </Link>
-              ) : errorInfo.next === "data" ? (
-                <Link href="/data" className={btn.secondary}>
-                  Open Data
-                </Link>
-              ) : errorInfo.next === "quick" && canAsk && (dataset?.approved || fallbackSnapshot) ? (
-                <>
-                  <button type="button" className={btn.secondary} disabled={submitting} onClick={() => onRetry(s, "quick")}>
-                    Ask again in Quick mode
-                  </button>
-                  <Link href="/settings#answers" className={textBtnLgCls}>
-                    Spending limit
-                  </Link>
-                </>
-              ) : errorInfo.next === "rephrase" ? (
-                <>
-                  <button type="button" className={btn.secondary} onClick={onAskDifferently}>
-                    Ask differently
-                  </button>
-                  {(dataset ?? fallbackSnapshot) && (
-                    <Link
-                      href={`/data?dataset=${encodeURIComponent((dataset ?? fallbackSnapshot)!.snapshot_id)}&tab=profile`}
-                      className={textBtnLgCls}
-                    >
-                      What&apos;s in {datasetLabel((dataset ?? fallbackSnapshot)!)}
-                    </Link>
-                  )}
-                </>
-              ) : errorInfo.next === "retry" && canAsk && (dataset?.approved || fallbackSnapshot) ? (
-                <button type="button" className={btn.secondary} disabled={submitting} onClick={() => onRetry(s)}>
-                  Retry question
-                </button>
-              ) : undefined
-            }
-          >
-            {errorInfo.hint}
-            {errorInfo.showRaw && (
-              <Details summary="What the server said" className="mt-1">
-                <p className="break-words text-xs">{s.error}</p>
-              </Details>
-            )}
-          </Notice>
+        {failure && (
+          <FailureNotice
+            session={s}
+            canRetry={canAsk && Boolean(dataset?.approved || fallbackSnapshot)}
+            submitting={submitting}
+            onRetry={onRetry}
+            onAskDifferently={onAskDifferently}
+          />
         )}
+        {s.actionError && <Notice tone="err" title={s.actionError} />}
 
         {timeLimited && (
           <Notice tone="warn" title="Stopped at the time limit">
-            The answer may be incomplete. Try Quick mode or a narrower question.
+            The answer may be incomplete. Try {s.mode === "deep" ? "Quick mode or " : ""}a narrower question.
           </Notice>
         )}
         {budgetWarnings.length > 0 && (
@@ -380,7 +413,7 @@ export function AskThreadTurn({
           />
         )}
 
-        {s.answer ? (
+        {s.answer && !failure ? (
           <ErrorBoundary title="This answer couldn't be formatted">
             <EvidenceContext.Provider value={s.runId ? (evId) => onOpenEvidence(s.runId!, evId) : null}>
               {/* While the answer streams in, a caret blinks after its last line (see .streaming-caret in globals.css). */}
@@ -402,7 +435,27 @@ export function AskThreadTurn({
                   )}
                 </section>
               )}
-              {s.status === "completed" && <AnswerCharts charts={s.charts} />}
+              {s.status === "completed" && (
+                <AnswerCharts
+                  charts={s.charts}
+                  renderPin={
+                    canPin
+                      ? (chart) => {
+                          const chartPlace = placeOf(chart.evidence_id);
+                          return chartPlace.pinned ? (
+                            <Link href={chartPlace.href} className={textBtnCls}>
+                              Pinned to {chartPlace.name}
+                            </Link>
+                          ) : (
+                            <button type="button" className={textBtnCls} aria-label={`Pin chart ${chart.title}`} onClick={() => onPinTo(s, chart.evidence_id)}>
+                              Pin chart…
+                            </button>
+                          );
+                        }
+                      : undefined
+                  }
+                />
+              )}
             </EvidenceContext.Provider>
             {s.status === "completed" && <AnswerVerification outcome={s.outcome} criteria={s.criteria} label={`Checks on answer ${turnIndex + 1}`} />}
           </ErrorBoundary>
@@ -416,15 +469,21 @@ export function AskThreadTurn({
           )
         )}
 
+        {kept.length > 0 && s.snapshotId && (
+          <KeptNotes notes={kept} workspaceId={workspaceId} snapshotId={s.snapshotId} sourceId={dataset?.source_id ?? null} />
+        )}
+
+        {proposal && s.runId && <DashboardProposal key={s.runId} proposal={proposal} runId={s.runId} />}
+
         {/* One row ends every answer: its actions on the left, the technical-details toggle on the right. */}
         {(canPin || canCopy || canDelete || hasTechDetails) && (
           <div className="flex flex-wrap items-center gap-2">
             <div ref={actionsRef} className="flex flex-wrap items-center gap-2">
               {canPin &&
                 (pinnedRunIds.has(s.runId!) ? (
-                  <Link href="/dashboard" className={btn.secondary}>
+                  <Link href={place.href} className={cx(btn.secondary, "max-w-full")}>
                     <Icon name="check" className="h-3.5 w-3.5 text-ok" strokeWidth={2.25} />
-                    Pinned · open Dashboard
+                    <span className="truncate">Pinned · open {place.name}</span>
                   </Link>
                 ) : (
                   <button type="button" onClick={() => onPin(s)} disabled={pinningRunId === s.runId} className={btn.secondary}>
@@ -432,8 +491,18 @@ export function AskThreadTurn({
                     {pinningRunId === s.runId ? "Pinning…" : "Pin to Dashboard"}
                   </button>
                 ))}
+              {s.outcome === "insufficient_data" && dataset && (
+                <Link href={`/data?dataset=${encodeURIComponent(dataset.snapshot_id)}&tab=profile`} className={cx(btn.secondary, "max-w-full")}>
+                  <span className="truncate">What&apos;s in {datasetLabel(dataset)}</span>
+                </Link>
+              )}
               {confirmOpen ? (
                 <>
+                  {pins.length > 0 && (
+                    <span className="text-sm text-body">
+                      {pins.length === 1 ? "Its dashboard card goes too." : `Its ${pins.length} dashboard cards go too.`}
+                    </span>
+                  )}
                   <button type="button" onClick={() => onConfirmDelete(s)} className={dangerConfirmBtnCls}>
                     Confirm delete
                   </button>
@@ -456,6 +525,7 @@ export function AskThreadTurn({
                     runId={canCopy ? s.runId : null}
                     question={s.question}
                     copied={copied}
+                    onPinTo={canPin ? () => onPinTo(s, null) : undefined}
                     onCopy={canCopy ? () => void copyAnswer() : undefined}
                     onDelete={canDelete ? () => onRequestDelete(s) : undefined}
                   />
@@ -497,7 +567,7 @@ export function AskThreadTurn({
             {sources.map((evt) => {
               const p = evt.payload;
               const evId = typeof p.evidence_id === "string" ? p.evidence_id : null;
-              const purpose = typeof p.purpose === "string" ? p.purpose.trim().replace(/\.$/, "") : "";
+              const purpose = typeof p.purpose === "string" ? dropSuffix(p.purpose.trim(), ".") : "";
               const cited = evId ? sourceNumbers.get(evId) : undefined;
               const rows = p.row_count !== undefined ? Number(p.row_count) : null;
               const label = `${cited ? `${cited}. ` : ""}${purpose || (OPERATION_LABELS[String(p.operation ?? "")] ?? "Query")}${

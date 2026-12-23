@@ -21,10 +21,13 @@ class ReconcileReport:
     exports_removed: list[str] = field(default_factory=list)
     runs_requeued: list[str] = field(default_factory=list)
     orphans_removed: int = 0
+    sweep_skipped: str = ""
 
     @property
     def changed(self) -> bool:
-        return bool(self.datasets_missing_files or self.datasets_recovered or self.exports_removed or self.runs_requeued or self.orphans_removed)
+        return bool(
+            self.datasets_missing_files or self.datasets_recovered or self.exports_removed or self.runs_requeued or self.orphans_removed or self.sweep_skipped
+        )
 
     def summary(self) -> str:
         if not self.changed:
@@ -36,7 +39,9 @@ class ReconcileReport:
         lines += [f"Removed export {artifact_id}: its file is missing." for artifact_id in self.exports_removed]
         lines += [f"Re-queued run {run_id}." for run_id in self.runs_requeued]
         if self.orphans_removed:
-            lines.append(f"Removed {self.orphans_removed} files that nothing references.")
+            lines.append(f"Set aside {self.orphans_removed} files that nothing references; they are removed for good after a week unless read again.")
+        if self.sweep_skipped:
+            lines.append(f"Kept every stored file: {self.sweep_skipped}.")
         return "\n".join(lines)
 
 
@@ -57,5 +62,6 @@ def reconcile_after_restore(
     if requeue_runs:
         report.runs_requeued = state.active_runs_without_job()
         state.enqueue_runs(report.runs_requeued)
-    report.orphans_removed = sweep_artifacts(store, index, now).orphans
+    swept = sweep_artifacts(store, index, now)
+    report.orphans_removed, report.sweep_skipped = swept.orphans, swept.skipped
     return report

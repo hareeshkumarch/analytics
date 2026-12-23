@@ -1,9 +1,22 @@
-from typing import Any, Literal, Union
+from datetime import date
+from typing import Annotated, Any, Literal, Union, cast
 from decimal import Decimal
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.domain.limits import DEFAULT_GLOBAL_LIMITS, DISPLAY_NAME_CHARS, IDENTIFIER_CHARS, MAX_CONNECTOR_FIELDS, MAX_CONNECTOR_VALUE_CHARS
+from app.domain.cards import CompareMode
+from app.domain.dashboards import GRID_COLUMNS, Layout
+from app.domain.limits import (
+    CARD_TITLE_CHARS,
+    DATASET_NOTE_CHARS,
+    DEFAULT_GLOBAL_LIMITS,
+    DISPLAY_NAME_CHARS,
+    IDENTIFIER_CHARS,
+    MAX_CONNECTOR_FIELDS,
+    MAX_CONNECTOR_VALUE_CHARS,
+    MAX_PROPOSED_CARDS,
+)
 from app.domain.models import ConnectorFamily, RunMode
+from app.domain.polarity import Polarity
 from app.domain.providers import ProviderId, RoutingPreset
 from app.domain.query_ir import (
     DEFAULT_BUCKETS,
@@ -21,6 +34,22 @@ from app.domain.query_ir import (
     ReconciliationLookupQueryIR,
     SortSpec,
 )
+
+def _plain_id(prefix: str, extra: str, *, lower_only: bool = False, most: int | None = None) -> AfterValidator:
+    def check(value: str) -> str:
+        body = value.removeprefix(prefix)
+        allowed = all(c.isascii() and (c.isdigit() or (c.islower() if lower_only else c.isalpha()) or c in extra) for c in body)
+        if not value.startswith(prefix) or not body or not allowed or (most is not None and len(value) > most):
+            raise ValueError(f"must be {prefix or ''}followed by letters, digits{' or ' + ' '.join(extra) if extra else ''}")
+        return value
+
+    return AfterValidator(check)
+
+
+ConnectorId = Annotated[str, _plain_id("", "_-", lower_only=True)]
+SourceId = Annotated[str, _plain_id("src_", "_-")]
+RunReference = Annotated[str, _plain_id("run_", "")]
+
 
 
 class StrictApiModel(BaseModel):
@@ -215,7 +244,7 @@ class ConnectorProbeRequest(StrictApiModel):
 
 
 class ImportForm(StrictApiModel):
-    connector_id: str = Field(..., min_length=1, max_length=IDENTIFIER_CHARS, pattern=r"^[a-z0-9_-]+$")
+    connector_id: ConnectorId = Field(..., min_length=1, max_length=IDENTIFIER_CHARS)
     values: dict[str, str | bool | int | float] = Field(default_factory=dict, max_length=MAX_CONNECTOR_FIELDS)
 
     @field_validator("values")
@@ -229,7 +258,7 @@ class ImportForm(StrictApiModel):
 
 class ConnectorExtractRequest(StrictApiModel):
     family: ConnectorFamily
-    source_id: str | None = Field(default=None, min_length=5, max_length=64, pattern=r"^src_[A-Za-z0-9_-]+$")
+    source_id: SourceId | None = Field(default=None, min_length=5, max_length=64)
     config: dict[str, Any] = Field(default_factory=dict)
     credentials: dict[str, str] = Field(default_factory=dict)
     selected_tables: list[str] = Field(default_factory=list)
@@ -247,6 +276,7 @@ class MetricDefinitionEdit(StrictApiModel):
     display_name: str = Field(..., min_length=1, max_length=DISPLAY_NAME_CHARS)
     unit: str | None = Field(default=None, max_length=32)
     currency: str | None = Field(default=None, max_length=16)
+    polarity: Polarity | None = None
 
 
 METRIC_COLUMN_CHARS = 128
@@ -268,6 +298,7 @@ class NewMetricDefinition(StrictApiModel):
     filters: list[MetricFilterIn] = Field(default_factory=list, max_length=5)
     unit: str | None = Field(default=None, max_length=32)
     currency: str | None = Field(default=None, max_length=16)
+    polarity: Polarity | None = None
 
 
 class UpdateSemanticsRequest(StrictApiModel):
@@ -296,7 +327,7 @@ class CreateRunRequest(StrictApiModel):
     semantic_version_id: str | None = None
     execute_inline: bool = False
     background_async: bool = True
-    follow_up_of: str | None = Field(default=None, max_length=64, pattern=r"^run_[A-Za-z0-9]+$")
+    follow_up_of: RunReference | None = Field(default=None, max_length=64)
 
     @model_validator(mode="after")
     def _runs_somewhere(self) -> "CreateRunRequest":
@@ -314,6 +345,9 @@ class CreatePinRequest(StrictApiModel):
     title: str = Field(..., min_length=1, max_length=DEFAULT_GLOBAL_LIMITS.max_pin_title_chars)
     question_text: str = Field(..., min_length=1, max_length=DEFAULT_GLOBAL_LIMITS.max_question_chars)
     run_id: str = Field(..., min_length=1, max_length=64)
+    dashboard_id: str | None = Field(default=None, min_length=1, max_length=IDENTIFIER_CHARS)
+    # The evidence behind one chart of the answer, to pin that chart alone.
+    part: str | None = Field(default=None, min_length=1, max_length=IDENTIFIER_CHARS)
 
 
 class SetOpsSwitchRequest(StrictApiModel):
@@ -330,6 +364,7 @@ class PinAlertRequest(StrictApiModel):
 class UpdatePinRequest(StrictApiModel):
     # Every field is optional: send only what should change.
     title: str | None = Field(default=None, min_length=1, max_length=DEFAULT_GLOBAL_LIMITS.max_pin_title_chars)
+    dashboard_id: str | None = Field(default=None, min_length=1, max_length=IDENTIFIER_CHARS)
     auto_refresh: bool | None = None
     schedule: Literal["off", "daily", "weekly"] | None = None
     alert: PinAlertRequest | None = None
@@ -337,7 +372,42 @@ class UpdatePinRequest(StrictApiModel):
 
 
 class CreateDatasetNoteRequest(StrictApiModel):
-    text: str = Field(..., min_length=3, max_length=300)
+    text: str = Field(..., min_length=3, max_length=DATASET_NOTE_CHARS)
+
+
+class RefreshPinRequest(StrictApiModel):
+    ask_again: bool = False
+
+
+class ExecuteCardRequest(StrictApiModel):
+    filters: list[FilterPredicateSchema] = Field(default_factory=list, max_length=10)
+
+
+class CardCompareIn(StrictApiModel):
+    mode: CompareMode
+    start: date | None = None
+    end: date | None = None
+
+    @model_validator(mode="after")
+    def _baseline_names_its_days(self) -> "CardCompareIn":
+        if self.mode != "baseline":
+            return self
+        if self.start is None or self.end is None:
+            raise ValueError("Give the first and the last day to compare with")
+        if self.start > self.end:
+            raise ValueError("The first day to compare with comes after the last")
+        return self
+
+
+class UpdateCardRequest(StrictApiModel):
+    dates: Literal["rolling", "fixed"] | None = None
+    compare: CardCompareIn | None = None
+
+    @model_validator(mode="after")
+    def _changes_something(self) -> "UpdateCardRequest":
+        if self.dates is None and self.compare is None:
+            raise ValueError("Nothing to change")
+        return self
 
 
 class RefreshPinsRequest(StrictApiModel):
@@ -345,9 +415,137 @@ class RefreshPinsRequest(StrictApiModel):
     pin_ids: list[str] | None = Field(default=None, max_length=200)
 
 
+MAX_TABS = 12
+MAX_SECTIONS = 60
+MAX_ITEMS = 200
+LayoutId = Annotated[str, _plain_id("", "_-", most=64)]
+
+
+class PlaceIn(StrictApiModel):
+    x: int = Field(..., ge=0, le=11)
+    y: int = Field(..., ge=0, le=10_000)
+    w: int = Field(..., ge=1, le=12)
+    h: int = Field(..., ge=1, le=60)
+
+
+class ItemLayoutsIn(StrictApiModel):
+    lg: PlaceIn | None = None
+    md: PlaceIn | None = None
+    sm: PlaceIn | None = None
+
+    @model_validator(mode="after")
+    def _fits_the_grid(self) -> "ItemLayoutsIn":
+        for breakpoint, columns in GRID_COLUMNS.items():
+            place: PlaceIn | None = getattr(self, breakpoint)
+            if place is not None and place.x + place.w > columns:
+                raise ValueError(f"An item reaches past the last of {columns} columns")
+        return self
+
+
+class LayoutItemIn(StrictApiModel):
+    item_id: LayoutId
+    kind: Literal["card", "text"]
+    pin_id: str | None = Field(default=None, min_length=1, max_length=IDENTIFIER_CHARS)
+    text: str | None = Field(default=None, min_length=1, max_length=4_000)
+    layouts: ItemLayoutsIn = Field(default_factory=ItemLayoutsIn)
+
+    @model_validator(mode="after")
+    def _shows_something(self) -> "LayoutItemIn":
+        if (self.kind == "card") != (self.pin_id is not None) or (self.kind == "text") != (self.text is not None):
+            raise ValueError("A card names its pin and a text item has its text")
+        return self
+
+
+class LayoutSectionIn(StrictApiModel):
+    section_id: LayoutId
+    title: str = Field(default="", max_length=DISPLAY_NAME_CHARS)
+    collapsed: bool = False
+    items: list[LayoutItemIn] = Field(default_factory=list, max_length=MAX_ITEMS)
+
+
+class LayoutTabIn(StrictApiModel):
+    tab_id: LayoutId
+    name: str = Field(default="", max_length=60)
+    sections: list[LayoutSectionIn] = Field(..., min_length=1, max_length=MAX_SECTIONS)
+
+
+class LayoutIn(StrictApiModel):
+    tabs: list[LayoutTabIn] = Field(..., min_length=1, max_length=MAX_TABS)
+
+    @model_validator(mode="after")
+    def _nothing_twice(self) -> "LayoutIn":
+        sections = [section for tab in self.tabs for section in tab.sections]
+        items = [item for section in sections for item in section.items]
+        if len(items) > MAX_ITEMS:
+            raise ValueError(f"A dashboard can have up to {MAX_ITEMS} items")
+        pins = [item.pin_id for item in items if item.pin_id]
+        for ids in ([t.tab_id for t in self.tabs], [s.section_id for s in sections], [i.item_id for i in items], pins):
+            if len(set(ids)) < len(ids):
+                raise ValueError("The same tab, section or item is in the layout twice")
+        if len(self.tabs) > 1 and any(not tab.name.strip() for tab in self.tabs):
+            raise ValueError("Every tab needs a name")
+        return self
+
+    def to_domain(self) -> Layout:
+        return cast(Layout, self.model_dump(exclude_none=True))
+
+
+class SaveLayoutRequest(StrictApiModel):
+    # The version this layout was edited from. A newer one on the server means someone else saved in between.
+    layout_version: int = Field(..., ge=1)
+    layout: LayoutIn
+    removed_pin_ids: list[str] = Field(default_factory=list, max_length=500)
+
+
+class RestoreVersionRequest(StrictApiModel):
+    layout_version: int = Field(..., ge=1)
+
+
+def _clean_name(name: str) -> str:
+    clean = " ".join(name.split())
+    if not clean:
+        raise ValueError("A dashboard needs a name")
+    return clean
+
+
+DashboardName = Annotated[str, Field(min_length=1, max_length=DISPLAY_NAME_CHARS), AfterValidator(_clean_name)]
+
+
+class AnswerCardRequest(StrictApiModel):
+    # One result of the answer: its evidence id, or evidence id, "/" and the column of a single figure.
+    part: str = Field(..., min_length=1, max_length=IDENTIFIER_CHARS)
+    title: str = Field(..., min_length=1, max_length=CARD_TITLE_CHARS)
+
+
+class DashboardFromAnswerRequest(StrictApiModel):
+    run_id: str = Field(..., min_length=1, max_length=IDENTIFIER_CHARS)
+    cards: list[AnswerCardRequest] = Field(..., min_length=1, max_length=MAX_PROPOSED_CARDS)
+
+
+class CreateDashboardRequest(StrictApiModel):
+    name: DashboardName
+    description: str = Field(default="", max_length=500)
+    copy_of: str | None = Field(default=None, min_length=1, max_length=IDENTIFIER_CHARS)
+    # The cards an answer proposed, as the person kept them in the preview.
+    from_answer: DashboardFromAnswerRequest | None = None
+
+    @model_validator(mode="after")
+    def _one_source(self) -> "CreateDashboardRequest":
+        if self.copy_of and self.from_answer:
+            raise ValueError("Give copy_of or from_answer, not both")
+        return self
+
+
+class UpdateDashboardRequest(StrictApiModel):
+    name: DashboardName | None = None
+    description: str | None = Field(default=None, max_length=500)
+    is_default: Literal[True] | None = None
+
+
 class CreateExportRequest(StrictApiModel):
     format: Literal["csv", "html", "pdf", "docx"] = "html"
     run_id: str = ""
+    card_id: str = ""
     summary_markdown: str = Field("", max_length=200_000)
     snapshot_id: str = ""
     semantic_version_id: str = ""

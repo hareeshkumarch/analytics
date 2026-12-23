@@ -10,7 +10,7 @@ groups:
           runbook: docs/runbook.md#api-down-or-not-ready
 
       - alert: StitchVerifiedCompletionLow
-        expr: stitch_verified_completion_ratio < 0.7 and sum(stitch_runs_finished_window) >= 10
+        expr: stitch_verified_completion_ratio < 0.7 and on() sum(stitch_runs_finished_window{outcome!~"answered|cancelled"}) >= 10
         for: 15m
         labels: {severity: ticket}
         annotations:

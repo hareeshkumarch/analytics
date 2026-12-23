@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import type { ChartOut } from "@/lib/api/types";
 import { HScroll } from "@/components/HScroll";
 import { EvidenceContext } from "@/components/SafeMarkdown";
-import { Skeleton, tableHeadCls, textBtnCls } from "@/components/ui";
+import { Skeleton, cx, tableHeadCls, textBtnCls } from "@/components/ui";
 import { columnTitle, dateFormats, fillMissingDays, periodUnit } from "@/lib/chart";
 import { useThemeColor } from "@/lib/theme";
 
@@ -39,7 +39,17 @@ function numberFormats(currency: string | null | undefined, whole: boolean): Num
   }
 }
 
-function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boolean; showTitle: boolean }) {
+function ChartCard({
+  chart,
+  small,
+  showTitle,
+  renderPin,
+}: {
+  chart: AnswerChart;
+  small: boolean;
+  showTitle: boolean;
+  renderPin?: (chart: AnswerChart) => React.ReactNode;
+}) {
   const openEvidence = useContext(EvidenceContext);
   const [showData, setShowData] = useState(false);
   const whole = chart.rows.every((row) => row.slice(1).every((v) => typeof v !== "number" || Number.isInteger(v)));
@@ -64,8 +74,8 @@ function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boo
   const tableId = `${chart.chart_id}-data`;
 
   return (
-    // On the Dashboard the card is the frame, so the chart doesn't draw a second one.
-    <figure className={small ? undefined : "rounded-xl border border-border bg-surface p-3.5"}>
+    // On the Dashboard the card is the frame, so the chart doesn't draw a second one, and grows with the card.
+    <figure className={small ? "flex min-w-0 flex-1 flex-col" : "rounded-xl border border-border bg-surface p-3.5"}>
       {(showTitle || keys.length > 1) && (
         <figcaption className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           {showTitle && <span className="text-sm font-medium text-ink">{chart.title}</span>}
@@ -81,8 +91,10 @@ function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boo
           )}
         </figcaption>
       )}
-      <div className={small ? "h-36 w-full" : "h-52 w-full"} role="img" aria-label={label}>
-        <ChartPlot chart={chart} data={data} keys={keys} names={names} colors={palette} formats={formats} dates={dates} points={points.length} />
+      <div className={small ? "relative min-h-36 flex-1" : "h-52"} role="img" aria-label={label}>
+        <div className={small ? "absolute inset-0" : "h-full"}>
+          <ChartPlot chart={chart} data={data} keys={keys} names={names} colors={palette} formats={formats} dates={dates} points={points.length} />
+        </div>
       </div>
       {/* One footer row: the data behind the chart, and the query it came from. */}
       {(!small || openEvidence || chart.truncated) && (
@@ -97,6 +109,7 @@ function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boo
               View source query
             </button>
           )}
+          {renderPin?.(chart)}
           {chart.truncated && <span>Partial data: only the first rows are shown</span>}
         </p>
       )}
@@ -138,13 +151,26 @@ function ChartCard({ chart, small, showTitle }: { chart: AnswerChart; small: boo
 
 const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-export function AnswerCharts({ charts, small = false, contextTitle }: { charts?: AnswerChart[] | null; small?: boolean; contextTitle?: string }) {
+export function AnswerCharts({
+  charts,
+  small = false,
+  contextTitle,
+  renderPin,
+}: {
+  charts?: AnswerChart[] | null;
+  small?: boolean;
+  contextTitle?: string;
+  renderPin?: (chart: AnswerChart) => React.ReactNode;
+}) {
   if (!charts?.length) return null;
-  const shown = small ? charts.slice(0, 1) : charts;
+  const several = charts.length > 1;
+  const layout = small
+    ? cx("flex-1", several ? "grid auto-rows-fr grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-x-6 gap-y-5" : "flex flex-col")
+    : cx("mt-4", several && "grid gap-3 lg:grid-cols-2");
   return (
-    <div className={small ? undefined : shown.length > 1 ? "mt-4 grid gap-3 lg:grid-cols-2" : "mt-4"}>
-      {shown.map((chart) => (
-        <ChartCard key={chart.chart_id} chart={chart} small={small} showTitle={!contextTitle || !sameTitle(chart.title, contextTitle)} />
+    <div className={layout}>
+      {charts.map((chart) => (
+        <ChartCard key={chart.chart_id} chart={chart} small={small} showTitle={!contextTitle || !sameTitle(chart.title, contextTitle)} renderPin={renderPin} />
       ))}
     </div>
   );

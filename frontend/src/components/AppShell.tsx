@@ -12,7 +12,11 @@ import { LogoMark, Wordmark } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Toaster } from "@/components/Toaster";
 import { Notice, Spinner, btn, coarseTallCls, cx, navActiveCls, navIdleCls, pageWidthCls, shellPadCls } from "@/components/ui";
+import { useUnsavedDraftWarning } from "@/features/dashboard/draft";
+import { dashboardHref, useDashboards } from "@/lib/api/dashboards";
 import { useHealth, useReady, useServerDown } from "@/lib/workspace";
+
+const APPLE_DEVICES = ["mac", "iphone", "ipad"];
 
 // Order follows the user journey: ask, bring in data, keep answers, watch spend, configure.
 const NAV = [
@@ -65,6 +69,34 @@ function useFocusPageOnNavigate(pathname: string | null) {
     });
     return () => window.cancelAnimationFrame(id);
   }, [pathname]);
+}
+
+function DashboardLinks({ pathname, className }: { pathname: string | null; className: string }) {
+  const dashboards = useDashboards();
+  if (dashboards.length < 2) return null;
+  return (
+    <ul aria-label="Dashboards" className={cx("mb-1 flex max-h-[38vh] flex-col gap-0.5 overflow-y-auto", className)}>
+      {dashboards.map((dashboard) => {
+        const href = dashboardHref(dashboard);
+        const active = pathname === href;
+        return (
+          <li key={dashboard.dashboard_id}>
+            <Link
+              href={href}
+              title={dashboard.name}
+              aria-current={active ? "page" : undefined}
+              className={cx(
+                "flex h-7 items-center rounded-md pl-[34px] pr-2 text-sm transition-colors [@media(pointer:coarse)]:h-11",
+                active ? `${navActiveCls} font-medium` : `text-secondary hover:text-ink ${navIdleCls}`,
+              )}
+            >
+              <span className="truncate">{dashboard.name}</span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 /** One explanation for the whole app when the API is unreachable, instead of an error per request. */
@@ -125,10 +157,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Only after a toggle: on a page load the labels are simply there.
   const [fadeLabels, setFadeLabels] = useState(false);
   useFocusPageOnNavigate(pathname);
+  useUnsavedDraftWarning();
   const labelFade = fadeLabels ? "animate-fade-in [animation-delay:80ms]" : "";
 
   useEffect(() => {
-    setIsMac(/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent));
+    setIsMac(APPLE_DEVICES.some((device) => (navigator.platform || navigator.userAgent).toLowerCase().includes(device)));
     let saved: string | null = null;
     try {
       saved = window.localStorage.getItem(COLLAPSE_KEY);
@@ -243,24 +276,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {NAV.map((item) => {
               const active = isActive(item.href);
               return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-label={collapsed ? item.label : undefined}
-                  aria-current={active ? "page" : undefined}
-                  className={`group relative flex h-8 items-center gap-2.5 rounded-md text-base transition-colors [@media(pointer:coarse)]:h-11 ${
-                    collapsed ? "justify-center" : "px-2"
-                  } ${
-                    // The current page: a stronger tint and a heavier label. No accent bar.
-                    active ? `${navActiveCls} font-semibold` : `font-medium text-ink ${navIdleCls}`
-                  }`}
-                >
-                  <span className="text-ink">
-                    <NavIcon name={item.icon} />
-                  </span>
-                  {!collapsed && <span className={cx("truncate", labelFade)}>{item.label}</span>}
-                  <RailTip show={collapsed}>{item.label}</RailTip>
-                </Link>
+                <React.Fragment key={item.href}>
+                  <Link
+                    href={item.href}
+                    aria-label={collapsed ? item.label : undefined}
+                    aria-current={active ? "page" : undefined}
+                    className={`group relative flex h-8 items-center gap-2.5 rounded-md text-base transition-colors [@media(pointer:coarse)]:h-11 ${
+                      collapsed ? "justify-center" : "px-2"
+                    } ${
+                      // The current page: a stronger tint and a heavier label. No accent bar.
+                      active ? `${navActiveCls} font-semibold` : `font-medium text-ink ${navIdleCls}`
+                    }`}
+                  >
+                    <span className="text-ink">
+                      <NavIcon name={item.icon} />
+                    </span>
+                    {!collapsed && <span className={cx("truncate", labelFade)}>{item.label}</span>}
+                    <RailTip show={collapsed}>{item.label}</RailTip>
+                  </Link>
+                  {item.href === "/dashboard" && !collapsed && <DashboardLinks pathname={pathname} className={labelFade} />}
+                </React.Fragment>
               );
             })}
           </nav>

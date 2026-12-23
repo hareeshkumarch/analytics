@@ -72,11 +72,20 @@ class ClarificationTestGateway:
                                 "objective": "Answer using the clarified currency",
                                 "dependencies": [],
                                 "required_inputs": [],
-                            }
+                            },
+                            {
+                                "task_id": "t2_review",
+                                "kind": "evidence_reviewer",
+                                "objective": "Review the answer",
+                                "dependencies": ["t1_analyze"],
+                                "required_inputs": ["t1_analyze"],
+                            },
                         ],
                     }
                 )
             )
+        elif request.role.value == "evidence_reviewer":
+            text = json.dumps({"approved": True, "gaps": [], "contradictions": [], "summary": "Nothing to correct."})
         elif request.role.value == "answer_composer":
             text = "The analysis used the clarified INR currency."
         else:
@@ -103,7 +112,7 @@ class TestEndToEndSlice(unittest.TestCase):
                 with TestClient(app) as client:
                     created = client.post(
                         "/api/v1/workspaces/ws1/runs",
-                        json={"question": "What is the amount?", "mode": "quick", "execute_inline": True},
+                        json={"question": "What is the amount?", "mode": "deep", "execute_inline": True},
                     )
                     self.assertEqual(created.status_code, 202)
                     run_id = created.json()["run_id"]

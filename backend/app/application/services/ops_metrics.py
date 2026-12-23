@@ -5,6 +5,7 @@ from typing import Any
 from app.domain.models import RunOutcome
 
 VERIFIED_OUTCOMES = {RunOutcome.SUCCESS.value}
+NOTHING_TO_CHECK = {RunOutcome.ANSWERED.value, RunOutcome.CANCELLED.value}
 
 
 def _quantile(values: list[float], q: float) -> float:
@@ -40,11 +41,13 @@ def render_prometheus(snapshot: dict[str, Any], paused: dict[str, str], window_s
         [({"outcome": o}, n) for o, n in sorted(by_outcome.items())],
     )
     verified = sum(n for o, n in by_outcome.items() if o in VERIFIED_OUTCOMES)
+    to_check = sum(n for o, n in by_outcome.items() if o not in NOTHING_TO_CHECK)
     metric(
         "stitch_verified_completion_ratio",
         "gauge",
-        f"Share of runs finished in the last {window_seconds} seconds whose answer was fully verified.",
-        [({}, verified / len(recent) if recent else 1.0)],
+        f"Share of runs finished in the last {window_seconds} seconds whose answer was fully verified, "
+        "leaving out cancelled runs and replies with nothing to check.",
+        [({}, verified / to_check if to_check else 1.0)],
     )
     metric(
         "stitch_run_duration_seconds",

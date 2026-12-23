@@ -36,6 +36,14 @@ class RunMode(str, Enum):
     DEEP = "deep"
 
 
+class ExecutionRoute(str, Enum):
+    DIRECT_QUERY = "direct_query"
+    DEEP = "deep"
+    # Older runs only: a planned Quick run, and a greeting answered with a fixed reply.
+    STANDARD = "standard"
+    SMALL_TALK = "small_talk"
+
+
 class RunStatus(str, Enum):
     QUEUED = "queued"
     RUNNING = "running"
@@ -51,6 +59,7 @@ class RunOutcome(str, Enum):
     SUCCESS = "success"
     PARTIAL_SUCCESS = "partial_success"
     NEEDS_REVIEW = "needs_review"
+    UNCHECKED = "unchecked"
     INSUFFICIENT_DATA = "insufficient_data"
     CLARIFICATION_EXPIRED = "clarification_expired"
     FAILED = "failed"
@@ -256,6 +265,19 @@ class ChartSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class AnswerFigure:
+    """A figure in the answer, tied by the answer check to the one result cell it states."""
+
+    text: str
+    evidence_id: str
+    row: int
+    column: str
+    value: str
+    power: int = 0
+    bold: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class CriterionResult:
     criterion: str
     status: str
@@ -274,8 +296,11 @@ class Answer:
     snapshot_id: str
     semantic_version_id: str
     created_at: datetime
-    outcome: str = "success"
+    outcome: str = RunOutcome.UNCHECKED.value
     criteria: tuple[CriterionResult, ...] = ()
     route: str = "standard"
     # Questions the user could ask next, suggested after the answer is written.
     follow_ups: tuple[str, ...] = ()
+    # The answer as the model wrote it, with placeholders for values the data policy kept from it; set when they differ.
+    sealed_markdown: str = ""
+    figures: tuple[AnswerFigure, ...] = ()

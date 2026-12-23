@@ -92,7 +92,7 @@ class TestOrchestratorBudgetGuardrails(unittest.TestCase):
             c.routing_service._api_keys[ProviderId.OPENAI] = "test-key"
             orch = InvestigationOrchestrator(c)
             events: list = []
-            with patch.object(supervisor_module, "DEEP_BUDGET_LIMITS", limits or DEEP_BUDGET_LIMITS):
+            with patch.object(supervisor_module, "limits_for", return_value=limits or DEEP_BUDGET_LIMITS):
                 answer = orch.execute_local(
                     run_id=run_id,
                     workspace_id="ws1",
@@ -134,8 +134,8 @@ class TestOrchestratorBudgetGuardrails(unittest.TestCase):
         self.assertEqual(self._finished(events)["status"], "completed")
         self.assertTrue(any("limit of 2 analysis steps" in item for item in answer.limitations))
 
-    def test_model_call_budget_keeps_a_reserve_for_the_answer(self) -> None:
-        tight = dataclasses.replace(DEEP_BUDGET_LIMITS, total_model_attempts=3)
+    def test_model_call_budget_keeps_a_reserve_for_the_answer_and_its_check(self) -> None:
+        tight = dataclasses.replace(DEEP_BUDGET_LIMITS, total_model_attempts=6)
         answer, events = self._run("run_attempt_limit", tight)
         skipped = [
             e.payload["task_id"]
@@ -148,7 +148,7 @@ class TestOrchestratorBudgetGuardrails(unittest.TestCase):
         self.assertEqual(sorted(skipped), ["t1_reconcile", "t2_review"])
         self.assertEqual(len(composer_routes), 1)
         self.assertEqual(self._finished(events)["status"], "completed")
-        self.assertTrue(any("used its 3 model calls" in item for item in answer.limitations))
+        self.assertTrue(any("limit of 6 model calls" in item for item in answer.limitations))
 
 
 if __name__ == "__main__":

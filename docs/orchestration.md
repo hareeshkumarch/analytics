@@ -8,38 +8,162 @@ runs through evidence review and bounded remediation. `DeterministicSupervisor` 
 authority for DAG readiness and task/tool budgets; ready specialists run concurrently in a
 `ThreadPoolExecutor`.
 
-Before any of that, `choose_route()` (`execution_router.py`) picks the run's route. A message that is only
-a greeting, thanks or goodbye ("hi", "thanks so much", "bye") takes the `small_talk` route in Quick and
-Deep mode: a fixed reply that points the user to their data, recorded as a completed run with outcome
-`answered` and no plan, tool or model calls. The check (`small_talk.py`) is deterministic and narrow:
-every word must belong to a known phrase or a short filler list, so "hi, how many rows?", digits, other
-scripts and bare acknowledgements such as "ok" or "yes" stay on the normal path. Small-talk turns are left
-out of a follow-up's previous turns. Otherwise a short, single-step English Quick question on a single-table
-dataset with no earlier turns takes `direct_query`, other Quick questions `standard`, and Deep mode `deep`.
+Quick and Deep differ in who does the work, and no word list picks between them or guesses what a message
+means: the model reads it. Both start from the same description of the dataset (`dataset_card.py`): today's
+date, every table and column with its values or date range, the agreed metrics and the workspace notes. A
+dataset too wide to describe in full names what was left out, and only then are the agents offered
+`inspect_schema`.
 
-The default path uses Deep Agents for planning, each specialist step, and final answer composition.
-The planner can inspect the bound schema and returns a validated, bounded `PlanDAG`; the supervisor
-still owns DAG readiness, task limits, and tool budgets. Model calls use the existing
-`RoutingService`, while analytics tools stay bound to `AnalyticsToolbox` and its typed QueryIR,
-read-only execution, evidence capture, and call limits.
+### Quick: one analyst
 
-Specialists are offered only the approved analytics tools (`inspect_schema`, `run_query_ir`,
-`calculate`). They get no subagents, so Deep Agents' `task` tool is never sent, and the harness profile
-excludes it along with the general-purpose subagent, filesystem tools, shell, and interpreter. The evidence reviewer returns
-a structured approval, gaps, and contradictions. When a review is rejected and the budget allows, the
-planner sees the gaps, contradictions and findings and decides the next step: one remediation task
-(a data or reconciliation specialist with its own objective) followed by an automatic re-review, or
+Quick has no planning step. One analyst (`DirectAnswer` in `deep_agent_runtime.py`) talks to the person
+directly: it gets the dataset description, the earlier turns and the question, keeps `run_query_ir` and
+`calculate` until it is done, and its reply is streamed as the answer. A message that needs no figures (a
+greeting, a question about the data itself, thanks) simply gets a reply, whatever language it is in. When
+two readings of a question would give different figures it can call `ask_user` once: the run pauses as
+`awaiting_input`, and the person's answer arrives as the result of that call in the same conversation, with
+the earlier results still usable and a second full allowance of calls and queries.
+
+### Conversations and kept rules
+
+Every run reads the earlier turns of its conversation, up to 30: each question, the latest three answers in full
+and older answers shortened, so a rule given in the first message still counts in the tenth. A rule meant to
+outlast the conversation ("leave out test orders", "revenue means after refunds") is kept with the `remember`
+tool, which the Quick analyst, the Deep planner and its specialists have whenever the run has a dataset. The
+model decides when a message gives such a rule; code only checks the length, skips a note that is already
+kept and saves it as a dataset note (`dataset_notes.py`, at most 20 per source). Notes are read on every run,
+so the rule reaches new conversations and every version of the source. The answer shows "Kept for later
+questions" with an Undo, and the Data page lists the notes.
+
+### Deep: a plan, specialists and a review
+
+The planner returns a validated, bounded `PlanDAG`; the supervisor owns DAG readiness, task limits and tool
+budgets. A message that needs no data gets the planner's own reply instead of a plan. Model calls use the
+existing `RoutingService`, while analytics tools stay bound to `AnalyticsToolbox` and its typed QueryIR,
+read-only execution, evidence capture and call limits.
+
+Specialists are offered only the approved analytics tools. They get no subagents, so Deep Agents' `task` tool
+is never sent, and the harness profile excludes it along with the general-purpose subagent, filesystem tools,
+shell and interpreter. The evidence reviewer returns a structured approval, gaps and contradictions; an
+approval counts only when the reviewer ran a query of its own. When a review is rejected and the budget
+allows, the planner sees the gaps, contradictions and findings and decides the next step: one remediation
+task (a data or reconciliation specialist with its own objective) followed by an automatic re-review, or
 stopping with a reason that becomes an answer limitation. An unusable planner reply falls back to a
-data-specialist remediation, and any planner fallback is flagged in `plan.updated` (`fallback`) and in
-the answer's limitations. The replan decision uses the provider's native structured output (`REPLAN_SCHEMA`). The planner and reviewer keep their tool-using Deep Agents turn, because most models can't combine tools with structured output; when that reply isn't valid JSON, one structured repair call converts it with `PLAN_SCHEMA` or `REVIEW_SCHEMA` before the run falls back. The planner repair runs only when model calls remain for at least one task. A deterministic evidence check still blocks a step that states figures without citing query evidence; a step that reports no figures (read with the same figure rules as the answer's grounding check) is not sent back for remediation. The answer composer streams: OpenAI, xAI, Anthropic, Groq, Kimi and NVIDIA NIM adapters implement `stream()` (Gemini uses the non-streaming call), the router streams text-only requests to streaming-capable models and calls `on_reset` before a fallback model if a stream failed part-way, and the orchestrator sends `answer.delta` events in batches of about 120 characters or 0.25 s, then replaces the text with the final version if citation filtering changed it. A provider that answers a streaming request with a normal JSON body is retried without streaming. The answer
-composer receives only specialist findings and validated claims, and cannot access dataset tools.
+data-specialist remediation, and any planner fallback is flagged in `plan.updated` (`fallback`) and in the
+answer's limitations. The replan decision uses the provider's native structured output (`REPLAN_SCHEMA`). The
+planner and reviewer keep their tool-using Deep Agents turn, because most models can't combine tools with
+structured output; when that reply isn't valid JSON, one structured repair call converts it with
+`PLAN_SCHEMA` or `REVIEW_SCHEMA` before the run falls back. The planner repair runs only when model calls
+remain for at least one task. A deterministic evidence check still blocks a step that states figures without
+citing query evidence; a step that reports no figures is not sent back for remediation. The answer composer
+receives only specialist findings, validated claims and open points, and cannot access dataset tools.
+
+### Checking the answer
+
+No answer is called verified because its writer says so. `answer_check.py` splits the finished text into
+passages, marks every number in it, and sends both to a second model (the evidence reviewer's model, or the
+planner's when no other can write structured output) together with every query and its rows. The model fills in
+`ANSWER_CHECK_SCHEMA`:
+
+- for each number, where it comes from: the result cell it is about, or the cells it is a sum, share,
+  difference or percent change of;
+- for each passage, whether the results bear it out;
+- whether the whole question is answered, which of the plan's criteria are met, and the questions the person
+  could ask next.
+
+A value the data policy keeps from the model appears in the reply as a placeholder (see `docs/security.md`);
+the check reads it as "value of E2.r0.amount", judges only the words around it, and flags a placeholder that
+names no row and column of a result. The app fills the values in after the check.
+
+Code then does the comparing: it reads the number as written (separators, "1.2 crore", percent, "more than"),
+works out what the named cells give, and compares value, rounding, sign and direction. It also refuses a
+number whose sentence names another group than the cell does, a sum over a list that was cut off, and a
+citation of the wrong result. Deciding what a sentence means is the model's part; code only compares.
+Every figure the model tied to one cell, and that compared right, is stored with the answer (`Answer.figures`)
+together with the power of ten the model read, so a card or an alert later starts from that cell and not
+from the text.
+
+Reading the text needs no patterns: `text_scan.py` is a small hand-written scanner for evidence ids,
+citations, placeholders, ISO dates, numbers, Markdown list markers, bold and sentence ends. The frontend reads
+Markdown the same way (`lib/scan.ts`, `lib/markdownBlocks.ts`), and both sides have a test that fails on any
+regular expression, tests included. Meaning comes from typed fields rather than names: each query result lists its
+`additive_columns` (sums and counts), so an evidence table totals only those, never a column whose name sounds summable.
+
+An answer with a problem, or one that leaves out part of the question, goes back to its writer once with the
+findings. In Quick that is the same conversation, still with its query tools; in Deep the composer writes
+again. The new text is checked again, and whatever is still wrong is shown with the answer. The run then ends
+with one of these outcomes:
+
+| Outcome | Shown as | When |
+|---|---|---|
+| `success` | Verified | Results were used, the check found nothing wrong, the question is answered and the plan's criteria are met |
+| `partial_success` | Partly verified | Nothing is wrong, but part of the question, a criterion or a planned step is open, or the reviewer objected |
+| `needs_review` | Needs review | The check found a number or statement the results don't support, or the reviewer found a contradiction |
+| `unchecked` | Not checked | No model could check the answer, or its report was unusable twice |
+| `insufficient_data` | Not enough data | The answer rightly says that the data doesn't hold what was asked |
+| `answered` | no badge | There was nothing to check, for example a reply to a greeting |
+
+The check is the one step no budget may skip: model calls, tokens and time are set aside for it (see
+Budgets). It appears as the steps `check` and `correct` in `task.status` events. The last word is still a
+model's: the comparison catches a wrong number whatever the model thinks of it, but a wrong statement without
+a number is only found if the checking model sees it.
+
+### Streaming
+
+The analyst and the composer stream: OpenAI, xAI, Anthropic, Groq, Kimi and NVIDIA NIM adapters implement
+`stream()`, also for a model that is offered tools (Gemini uses the non-streaming call). The router streams to
+streaming-capable models and calls `on_reset` when a stream failed part-way, before a fallback model or when
+none is left, and `AnswerStream` sends `answer.delta` events in batches of about 120 characters or 0.25 s, with withheld values
+filled in and an unfinished placeholder held back, then replaces the text
+with the final version if citation filtering or a correction changed it. A provider that answers a streaming
+request with a normal JSON body is retried without streaming. The event stream is sent with `no-transform`:
+Next.js would otherwise compress it and hold every event back until the run has ended.
+
 Set `AGENT_RUNTIME=legacy` to use the previous hand-written specialist loop with the bounded default
 plan and summary assembly.
 
-When the planner cannot proceed without one missing detail, the run is saved as `awaiting_input`.
-Clarification revision, prompt, answer, and the accepted plan are persisted with the run. The Ask
-screen submits the answer with the current revision and resumes the same run in inline or Celery
+### Clarification
+
+When the analyst or the planner cannot proceed without one missing detail, the run is saved as
+`awaiting_input`. Clarification revision, prompt, answer, and the accepted plan are persisted with the run. The
+Ask screen submits the answer with the current revision and resumes the same run in inline or Celery
 mode. Stale or duplicate clarification submissions return a conflict.
+
+### When a question fails
+
+A failed run carries `error`, one sentence about what happened, and `error_code`, its cause. The same pair is on
+the `run.finished` event and on the `task.status` event of a failed step. The page picks its title, its advice and
+its buttons by the code alone, never by the wording of the sentence, and only a finished answer can say that the
+data doesn't hold what was asked for.
+
+| `error_code` | What happened | What the page offers |
+| --- | --- | --- |
+| `no_provider` | No chosen model has a key or can do the step | Settings, retry |
+| `provider_paused` | An operator paused every chosen provider | Settings, retry |
+| `key_refused` | The provider refused the API key | Settings, retry |
+| `out_of_credit` | The provider's account has no credit left or reached its own limit | Settings, retry |
+| `request_rejected` | The provider rejected the request, for example an unknown model | Settings, retry |
+| `provider_unavailable` | The provider is down, overloaded or can't be reached | Retry |
+| `provider_timeout` | The provider didn't finish its reply in time | Retry |
+| `unusable_reply` | The reply was empty or couldn't be read | Retry |
+| `interrupted` | The server stopped while it worked on the question | Retry |
+| `database_unavailable` | The app couldn't reach its database | Retry |
+| `unexpected` | Anything else, and runs that failed before codes existed | Retry |
+| `model_refused` | The model declined to answer | Ask differently |
+| `time_limit` | The run used all its time without an answer | Ask differently; from Deep, ask again in Quick |
+| `run_limit` | The question needed more model calls, tokens or text than one run may use | Ask differently; from Deep, ask again in Quick |
+| `spending_limit` | The run reached the spending limit | Ask differently, the limit in Settings |
+
+`domain/run_errors.py` holds the codes and maps the app's own errors to them. The adapters tell a refused key, an
+empty account and an outage apart by HTTP status and by the machine-readable codes in the reply
+(`adapters/providers/http_utils.py`), also when a provider sends its error inside a `200` reply or in the middle
+of a stream. The start of the provider's own text goes to the log, not to the page. After a refused key or an
+empty account the provider's other models are skipped, so that the next attempt goes to another provider.
+
+A step that fails doesn't fail a Deep run that has other findings: the answer says that its findings may be
+partial. A run in which nobody wrote an answer has failed, whatever it gathered.
+
+### Persistence and workers
 
 When `DATABASE_URL` points to PostgreSQL, the outer LangGraph workflow and each specialist use a
 Postgres checkpointer with stable run/task thread IDs. Checkpoint tables are initialized on first
@@ -51,8 +175,11 @@ breakers and the latency figures the speed preset sorts by carry over from run t
 saved keys are replaced on every run, so a key removed in Settings stops being used. When every eligible
 model's provider is at its concurrency limit, the router waits briefly before trying the next model
 (longer for the last one) and then fails with `provider_busy` rather than `circuit_open`.
-A step's first model call keeps the timeout its caller chose; retries, rate-limit waits, schema repairs,
-fallback models and the pinned-model fallback only run while the run's deadline has time left, and each
+A model call may take 120 s, but no more than half of the time the run has left or 45 s, whichever is longer, so
+that another try fits in when a provider hangs. The limit covers the whole reply: a provider that keeps the
+line open without sending any of the answer is cut off too. When a call fails, the next model is tried at once,
+and only a step's last attempt waits a moment if its provider has just failed. Retries, rate-limit waits, schema
+repairs, fallback models and the pinned-model fallback only run while the run's deadline has time left, and each
 gets no more than that time, so a step overruns the budget by at most one call's minimum timeout.
 The worker persists status, events, evidence, and answers; SSE replays and polls the
 shared PostgreSQL event log. Celery acknowledges tasks after completion and rejects tasks whose
@@ -64,9 +191,11 @@ worker support; Celery mode requires PostgreSQL.
 Set `RUN_EXECUTION_MODE=inline` to run in the API process instead. In that mode, API startup replays
 queued or running runs from their saved inputs. Both paths use the same orchestration graph.
 
-A pinned answer's re-run (manual, on new data or on a schedule) asks the pinned run's own question and
-carries the up-to-three turns that came before it in its conversation, saved with the new run as
-`context_turns`. Without them a pinned follow-up such as "and by region?" would be asked on its own.
+A pinned answer's re-run (manual, on new data or on a schedule) runs the queries saved with it and starts
+no investigation (see `docs/dashboards.md`). When they weren't saved, or the user picks **Ask again**, it asks
+the pinned run's own question and carries the turns that came before it in its conversation, saved
+with the new run as `context_turns`. Without them a pinned follow-up such as "and by region?" would be asked on
+its own.
 
 The local backend suite exercises the Deep Agents planning, specialist, review, composition, and
 clarification paths with deterministic provider gateways. PostgreSQL/Redis/Celery execution and live
@@ -74,15 +203,22 @@ provider calls require an environment with Docker running and provider credentia
 
 ## Budgets
 
-| Mode | Active time | Model attempts | Analytical calls | Accepted tasks | Concurrent specialists | Replans | Tool calls |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Quick | 120 s | 6 | 4 | 4 | 1 | 0 | 16 |
-| Deep | 600 s | 24 | 16 | 12 | 2 | 2 | 64 |
+| Mode | Active time | Model calls | Queries | Accepted tasks | Concurrent specialists | Replans | Tool calls | Tokens |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Quick | 120 s | 10 | 8 | 4 | 1 | 0 | 16 | 200,000 |
+| Quick, once the person has answered a question | 120 s | 20 | 16 | 4 | 1 | 0 | 32 | 400,000 |
+| Deep | 600 s | 36 | 16 | 12 | 2 | 2 | 64 | 500,000 |
 
-The values come from `QUICK_BUDGET_LIMITS` and `DEEP_BUDGET_LIMITS` in `domain/limits.py`. A run
+The values come from `QUICK_BUDGET_LIMITS`, `QUICK_CLARIFIED_BUDGET_LIMITS` and `DEEP_BUDGET_LIMITS` in
+`domain/limits.py`. A run
 may start at most 4 (quick) or 8 (deep) specialist instances. `planner_task_limit` subtracts two
 tasks per allowed replan from that, so the planner always leaves room for bounded remediation and
 re-review; limits that leave no planner capacity are rejected at import. A replan is skipped when the
 remaining instances or model calls can't cover it, each batch leaves one model call for the answer
 composer, and a run that exhausts its step or model-call budget cancels its pending tasks and
 finishes with a limitation instead of failing.
+
+Every run also keeps back three model calls, 45,000 tokens and 60 seconds beyond its active time for the
+check, one correction and the second check (`CHECK_ATTEMPT_RESERVE`, `check_reserve_tokens`,
+`check_seconds`). A correction starts only while 40 seconds are left, and stops 15 seconds before the end so
+that the new text can still be checked.

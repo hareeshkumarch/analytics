@@ -1,8 +1,12 @@
 import hashlib
 import json
+import logging
+import math
 import threading
 import time
-from dataclasses import dataclass, field, replace
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime, timezone
 from decimal import Decimal, DivisionByZero, InvalidOperation
 from enum import Enum
 from typing import Any
@@ -10,14 +14,18 @@ from typing import Any
 from opentelemetry import trace
 
 from app.application.ports.providers import ToolCallResult, ToolDefinition
-from app.application.ports.query import SnapshotQueryPort
+from app.application.ports.query import QueryResult, RecordCounts, SnapshotQueryPort
+from app.application.services.charts import build_answer_charts
 from app.application.services.profiling import detect_currency
+from app.application.services.sealed_values import shown_value
+from app.application.services.text_utils import sealed_reference
 from app.application.services.semantic_metrics import (
     MetricDefinitionError,
     definition_filters,
     metric_parts,
     resolve_metric_refs,
 )
+from app.domain.cards import PART_SEPARATOR
 from app.domain.errors import (
     BudgetExhaustedError,
     DomainError,
@@ -27,25 +35,48 @@ from app.domain.errors import (
     QueryValidationError,
     SecurityPolicyError,
 )
-from app.domain.limits import DEFAULT_GLOBAL_LIMITS, ERROR_DETAIL_CHARS, LOG_EXCERPT_CHARS, PUBLIC_ERROR_CHARS, ROW_LEVEL_MIN_GROUPS
-from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE
+from app.domain.limits import (
+    CARD_TITLE_CHARS,
+    DATASET_NOTE_CHARS,
+    MAX_PROPOSED_CARDS,
+    DEFAULT_GLOBAL_LIMITS,
+    DISPLAY_NAME_CHARS,
+    ERROR_DETAIL_CHARS,
+    LOG_EXCERPT_CHARS,
+    PUBLIC_ERROR_CHARS,
+    ROW_LEVEL_MIN_GROUPS,
+    ROW_LEVEL_SHEET_REPEATS,
+)
+from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE, business_date
+from app.domain.periods import TIME_FRAME_KINDS, TIME_FRAME_UNITS
+from app.domain.polarity import POLARITIES
 from app.domain.query_ir import (
     AggregateQueryIR,
+    ComparePeriodsQueryIR,
     MAX_BUCKETS,
+    MAX_PERIOD_COUNT,
     MAX_QUERY_ROWS,
     AggregateFunction,
     AggregateMetricSpec,
     DistributionQueryIR,
     FilterOperator,
+    FilterPredicate,
+    OutliersQueryIR,
+    PercentilesQueryIR,
     QueryIR,
     QueryIRParseError,
     ReconciliationLookupQueryIR,
     TrendQueryIR,
     parse_query_ir,
+    query_ir_to_dict,
 )
 
+logger = logging.getLogger(__name__)
 _tracer = trace.get_tracer("stitch.query")
+_RANGES = frozenset({FilterOperator.GT, FilterOperator.GTE, FilterOperator.LT, FilterOperator.LTE})
+_PICKS = frozenset({FilterOperator.EQ, FilterOperator.IN})
 _COUNTING = frozenset({AggregateFunction.COUNT, AggregateFunction.COUNT_DISTINCT})
+_ADDING = frozenset({AggregateFunction.SUM, AggregateFunction.COUNT})
 
 
 def _metric_currencies(ir: QueryIR, snapshot: dict[str, Any]) -> dict[str, str]:
@@ -54,7 +85,20 @@ def _metric_currencies(ir: QueryIR, snapshot: dict[str, Any]) -> dict[str, str]:
     metric = getattr(ir, "metric", None)
     specs = [*getattr(ir, "metrics", ()), *([metric] if isinstance(metric, AggregateMetricSpec) else [])]
     found = {m.alias: detect_currency(m.field_id, currency_of[m.field_id]) for m in specs if m.func not in _COUNTING and m.field_id in currency_of}
-    return {alias: currency for alias, currency in found.items() if currency}
+    if isinstance(ir, ComparePeriodsQueryIR):
+        found = {column: found.get(ir.metric.alias) for column in ("current_value", "previous_value")}
+    elif isinstance(ir, TrendQueryIR):
+        found |= {column: found.get(ir.metric.alias) for column in ("moving_average", "change")}
+    return {column: currency for column, currency in found.items() if currency}
+
+
+def _additive_columns(ir: QueryIR) -> list[str]:
+    metric = getattr(ir, "metric", None)
+    specs = [*getattr(ir, "metrics", ()), *([metric] if isinstance(metric, AggregateMetricSpec) else [])]
+    additive = [m.alias for m in specs if m.func in _ADDING]
+    if isinstance(ir, ComparePeriodsQueryIR):
+        return ["current_value", "previous_value"] if additive else []
+    return additive
 
 
 class ToolErrorCode(str, Enum):
@@ -112,7 +156,7 @@ MAX_ROWS_TO_MODEL = 50
 _STRING_LIST = {"type": "array", "items": {"type": "string"}}
 _METRIC = {
     "type": "object",
-    "description": "Either metric_id (an approved metric from inspect_schema) or func and field_id.",
+    "description": "Either metric_id (an approved metric) or func and field_id.",
     "properties": {
         "alias": {"type": "string", "description": "Output column name for the result, e.g. total_amount."},
         "metric_id": {
@@ -121,6 +165,14 @@ _METRIC = {
         },
         "func": {"type": "string", "enum": [f.value for f in AggregateFunction]},
         "field_id": {"type": "string", "description": "Column to aggregate; '*' with count counts rows."},
+        "polarity": {
+            "type": "string",
+            "enum": list(POLARITIES),
+            "description": (
+                "Whether a rise in this figure, with these filters, is good news for the business: revenue "
+                "higher_is_better, refunded orders or delivery days lower_is_better, temperature neutral."
+            ),
+        },
     },
     "required": ["alias"],
 }
@@ -157,7 +209,26 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
             ),
         },
         "purpose": {"type": "string", "description": "One sentence: what this query is for."},
-        "table_id": {"type": "string", "description": "Table name from inspect_schema."},
+        "period": {
+            "type": "object",
+            "description": (
+                "Set whenever the question limits the dates, so a dashboard card made from this answer keeps meaning the "
+                "same dates. kind relative: the words move with today (last month, the past 30 days, this year so far, "
+                "yesterday, the quarter to date). kind fixed: the words name dates on the calendar (March 2026, Q1, 2025, "
+                "since 1 June). unit and count say how it was named: last 3 months is month and 3, yesterday is day and 1."
+            ),
+            "properties": {
+                "kind": {"type": "string", "enum": list(TIME_FRAME_KINDS)},
+                "unit": {"type": "string", "enum": list(TIME_FRAME_UNITS)},
+                "count": {"type": "integer", "minimum": 1, "maximum": MAX_PERIOD_COUNT},
+                "column": {
+                    "type": "string",
+                    "description": "Only when the dates are limited through a column that is not a date, such as a year or month number.",
+                },
+            },
+            "required": ["kind"],
+        },
+        "table_id": {"type": "string", "description": "Table name, as the dataset lists it."},
         "metrics": {"type": "array", "items": _METRIC, "description": "aggregate only."},
         "metric": {**_METRIC, "description": "compare_periods, contribution_breakdown and trend."},
         "group_by": {**_STRING_LIST, "description": "aggregate, compare_periods, percentiles and outliers (one column for outliers)."},
@@ -243,10 +314,10 @@ RUN_QUERY_TOOL = ToolDefinition(
     name="run_query_ir",
     description=(
         "Run a read-only, typed query against the bound dataset snapshot and get the result rows plus an "
-        "evidence_id. Use only table and column names returned by inspect_schema. Raw SQL is not accepted. "
-        "Row-level values (detail queries, or grouping by an identifier such as an email) may be withheld by the "
-        "data policy; use aggregates over categories or periods for figures.\n"
-        "Each operation accepts only its own parameters, plus filters, limit and purpose; anything else is rejected:\n"
+        "evidence_id. Use only the table and column names the dataset lists. Raw SQL is not accepted. "
+        "Values of individual records (detail queries, a grouping or filter that picks out single people or orders) "
+        "are withheld from you by the data policy; the person still sees them through placeholders, as the result's note explains.\n"
+        "Each operation accepts only its own parameters, plus filters, limit, purpose and period; anything else is rejected:\n"
         "- aggregate: table_id, metrics, group_by, order_by\n"
         "- detail: table_id, select_fields, order_by\n"
         "- compare_periods: table_id, date_field, metric, current_start, current_end, previous_start, previous_end, group_by\n"
@@ -257,7 +328,7 @@ RUN_QUERY_TOOL = ToolDefinition(
         "- percentiles: table_id, field_id, percentiles, group_by\n"
         "- outliers: table_id, field_id, group_by\n"
         "sum and avg need a numeric column. count counts the rows where field_id is not null; field_id '*' counts all rows.\n"
-        "When inspect_schema lists an approved metric that fits, use it instead of func and field_id: "
+        "When an approved metric fits, use it instead of func and field_id: "
         '{"alias": "net_sales", "metric_id": "<metric_id>"}. It is computed exactly as approved, including its filters; '
         "set table_id to the metric's table, and put metrics with different filters in separate queries.\n"
         "Example, revenue by region, largest first: "
@@ -267,7 +338,8 @@ RUN_QUERY_TOOL = ToolDefinition(
         "Example, this March against last March: "
         '{"operation": "compare_periods", "purpose": "March revenue year on year", "table_id": "orders", '
         '"date_field": "order_date", "metric": {"alias": "revenue", "func": "sum", "field_id": "amount"}, '
-        '"current_start": "2026-03-01", "current_end": "2026-03-31", "previous_start": "2025-03-01", "previous_end": "2025-03-31"}\n'
+        '"current_start": "2026-03-01", "current_end": "2026-03-31", "previous_start": "2025-03-01", "previous_end": "2025-03-31", '
+        '"period": {"kind": "fixed", "unit": "month", "count": 1}}\n'
         "compare_periods start and end dates are both inclusive: a date-only end covers that whole day.\n"
         "Example, monthly revenue with a 3-month moving average and month-on-month growth: "
         '{"operation": "trend", "purpose": "Monthly revenue trend", "table_id": "orders", "date_field": "order_date", '
@@ -310,7 +382,82 @@ CALCULATE_TOOL = ToolDefinition(
     },
     strict=False,
 )
+ASK_USER_TOOL = ToolDefinition(
+    name="ask_user",
+    description=(
+        "Put one short question to the person and wait for the reply. Only for a question with two readings that give "
+        "clearly different figures, when neither the data, the notes nor the conversation settles it."
+    ),
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "question": {
+                "type": "string",
+                "description": "One question, in the person's language, that names the readings to choose from.",
+            }
+        },
+        "required": ["question"],
+    },
+    strict=False,
+)
+REMEMBER_TOOL = ToolDefinition(
+    name="remember",
+    description=(
+        "Keep a rule, definition or correction the person gave about this data so every later question applies it, "
+        "in this conversation and in new ones: which rows to leave out, what a column or term means, which figure "
+        "to use. Only for what the person says should hold from now on, never for a filter they want for one "
+        "question or something you worked out. The person sees what you kept and can undo it."
+    ),
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "note": {
+                "type": "string",
+                "description": (
+                    f"The rule as one sentence that stands alone, in the person's language, naming the columns and "
+                    f"values it is about (at most {DATASET_NOTE_CHARS} characters)."
+                ),
+            }
+        },
+        "required": ["note"],
+    },
+    strict=False,
+)
+PROPOSE_DASHBOARD_TOOL = ToolDefinition(
+    name="propose_dashboard",
+    description=(
+        "Lay out a dashboard the person asked for, from results of this run: run the queries for each card first, "
+        "then name them here. A card is one result: a one-row result shows as a figure (name its column), a longer "
+        "one as a chart or table. The person sees a preview and decides whether to create it; nothing is saved by "
+        "this call. Calling it again replaces the earlier proposal."
+    ),
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "description": f"The dashboard's name, at most {DISPLAY_NAME_CHARS} characters."},
+            "cards": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MAX_PROPOSED_CARDS,
+                "description": "In the order they should appear: the headline figures first.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "evidence_id": {"type": "string", "description": "A result of run_query_ir or calculate in this run."},
+                        "title": {"type": "string", "description": f"What the card shows, at most {CARD_TITLE_CHARS} characters."},
+                        "column": {"type": "string", "description": "One-row results only: the value to show as the figure."},
+                    },
+                    "required": ["evidence_id", "title"],
+                },
+            },
+        },
+        "required": ["name", "cards"],
+    },
+    strict=False,
+)
+QUERY_TOOLS = (RUN_QUERY_TOOL, CALCULATE_TOOL)
 _PAIRWISE_OPERATIONS = ("difference", "ratio", "percent_change")
+CALCULATED_PREFIX = "calculate_"
 MAX_CALCULATE_REFS = 50
 PAIRWISE_REFS = 2
 
@@ -318,6 +465,7 @@ PAIRWISE_REFS = 2
 class ToolEffect(str, Enum):
     READ = "read"
     COMPUTE = "compute"
+    WRITE = "write"
 
 
 @dataclass(frozen=True, slots=True)
@@ -339,6 +487,8 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         ToolSpec(INSPECT_SCHEMA_TOOL, "1", ToolEffect.READ, 5, 0, _INLINE_BYTES, "idempotent"),
         ToolSpec(RUN_QUERY_TOOL, "1", ToolEffect.READ, DEFAULT_GLOBAL_LIMITS.query_timeout_seconds, MAX_ROWS_TO_MODEL, _INLINE_BYTES, "idempotent"),
         ToolSpec(CALCULATE_TOOL, "1", ToolEffect.COMPUTE, 5, 1, _INLINE_BYTES, "idempotent"),
+        ToolSpec(PROPOSE_DASHBOARD_TOOL, "1", ToolEffect.COMPUTE, 5, 0, _INLINE_BYTES, "idempotent", max_argument_bytes=8_192),
+        ToolSpec(REMEMBER_TOOL, "1", ToolEffect.WRITE, 5, 0, _INLINE_BYTES, "deduplicated", max_argument_bytes=2_048),
     )
 }
 
@@ -387,7 +537,7 @@ def args_fingerprint(name: str, arguments: dict[str, Any]) -> str:
     return hashlib.sha256((name + json.dumps(arguments, sort_keys=True, default=str)).encode("utf-8")).hexdigest()[:32]
 
 
-def _number(value: Any) -> Decimal | None:
+def cell_number(value: Any) -> Decimal | None:
     if isinstance(value, bool) or value is None:
         return None
     try:
@@ -417,7 +567,7 @@ def _plain(number: Decimal) -> str:
     return "0" if text in ("-0", "") else text
 
 
-def _apply(operation: str, numbers: list[Decimal]) -> Decimal:
+def arithmetic(operation: str, numbers: list[Decimal]) -> Decimal:
     if operation == "sum":
         return sum(numbers, Decimal(0))
     current, baseline = numbers
@@ -426,6 +576,76 @@ def _apply(operation: str, numbers: list[Decimal]) -> Decimal:
     if baseline == 0:
         raise DivisionByZero
     return current / baseline if operation == "ratio" else (current - baseline) / abs(baseline) * 100
+
+
+def _is_requested_cut(ir: QueryIR, result: QueryResult, limit_requested: bool) -> bool:
+    return result.truncated and limit_requested and not isinstance(ir, TrendQueryIR) and result.row_count == getattr(ir, "limit", None)
+
+
+def _shown_rows(ir: QueryIR, result: QueryResult, max_rows: int) -> tuple[tuple[Any, ...], ...]:
+    return result.rows[-max_rows:] if isinstance(ir, TrendQueryIR) else result.rows[:max_rows]
+
+
+def query_evidence(
+    requested: QueryIR,
+    ir: QueryIR,
+    result: QueryResult,
+    sql: str,
+    *,
+    snapshot: dict[str, Any],
+    semantics: dict[str, Any] | None,
+    business_timezone: str,
+    max_rows: int,
+    limit_requested: bool,
+) -> dict[str, Any]:
+    query = query_ir_to_dict(requested)
+    if not limit_requested:
+        query.pop("limit")
+    return {
+        "evidence_id": "ev_" + hashlib.sha256(f"{result.query_ir_hash}:{result.result_hash}".encode("utf-8")).hexdigest()[:12],
+        "operation": ir.operation,
+        "purpose": ir.purpose,
+        "currencies": _metric_currencies(ir, snapshot),
+        "additive_columns": _additive_columns(ir),
+        "query_ir": query,
+        "query_ir_hash": result.query_ir_hash,
+        "compiler_version": result.compiler_version,
+        "result_hash": result.result_hash,
+        "sql": sql,
+        "row_count": result.row_count,
+        "truncated": result.truncated and not _is_requested_cut(ir, result, limit_requested),
+        "snapshot_id": result.snapshot_id,
+        "execution_ms": result.execution_ms,
+        "semantic_version_id": result.semantic_version_id or None,
+        "metric_ids": matched_metric_ids(ir, semantics),
+        "business_timezone": business_timezone,
+        "cache_hit": result.cache_hit,
+        "columns": list(result.columns),
+        "rows": json.loads(json.dumps([[json_number(v) for v in r] for r in _shown_rows(ir, result, max_rows)], default=str)),
+    }
+
+
+def calculated_evidence(
+    operation: str, inputs: list[dict[str, Any]], *, purpose: str, snapshot_id: Any, sealed: bool = False
+) -> dict[str, Any]:
+    result_text = _plain(arithmetic(operation, [Decimal(item["value"]) for item in inputs]))
+    formula = f"{operation}(" + ", ".join(f"{i['evidence_id']}[{i['row']}].{i['column']}" for i in inputs) + ")"
+    return {
+        "evidence_id": "ev_" + hashlib.sha256(f"{formula}:{result_text}".encode("utf-8")).hexdigest()[:12],
+        "operation": f"{CALCULATED_PREFIX}{operation}",
+        "purpose": purpose,
+        "query_ir_hash": hashlib.sha256(json.dumps(inputs, sort_keys=True).encode("utf-8")).hexdigest(),
+        "result_hash": hashlib.sha256(result_text.encode("utf-8")).hexdigest(),
+        "sql": formula,
+        "row_count": 1,
+        "truncated": False,
+        "snapshot_id": snapshot_id,
+        "execution_ms": 0,
+        "columns": ["result"],
+        "rows": [[result_text]],
+        "rows_withheld": sealed,
+        "inputs": inputs,
+    }
 
 
 class ToolBudget:
@@ -533,6 +753,8 @@ def _cap_schema(payload: dict[str, Any], limit: int) -> str:
             **{k: payload.get(k) for k in ("status", "summary", "evidence_refs", "freshness")},
             "snapshot_id": payload.get("snapshot_id"),
             "definitions_approved": payload.get("definitions_approved"),
+            "business_timezone": payload.get("business_timezone"),
+            "today": payload.get("today"),
             "tables": listed,
             "note": "The full schema is too large. Call inspect_schema with a table_id to see that table's columns.",
         },
@@ -549,9 +771,14 @@ class AnalyticsToolbox:
     max_rows_to_model: int = MAX_ROWS_TO_MODEL
     raw_record_egress: bool = False
     business_timezone: str = DEFAULT_BUSINESS_TIMEZONE
-    definitions: tuple[ToolDefinition, ...] = field(default=(INSPECT_SCHEMA_TOOL, RUN_QUERY_TOOL, CALCULATE_TOOL))
-    _calculable: dict[str, dict[str, Any]] = field(default_factory=dict, init=False, repr=False)
+    definitions: tuple[ToolDefinition, ...] = field(default=(INSPECT_SCHEMA_TOOL, *QUERY_TOOLS))
+    keep_note: Callable[[str], dict[str, Any] | None] | None = None
+    _results: dict[str, dict[str, Any]] = field(default_factory=dict, init=False, repr=False)
     _failed_calls: dict[str, str] = field(default_factory=dict, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.keep_note is not None and REMEMBER_TOOL not in self.definitions:
+            self.definitions = (*self.definitions, REMEMBER_TOOL)
 
     @property
     def available(self) -> bool:
@@ -559,6 +786,12 @@ class AnalyticsToolbox:
 
     def failure(self, tool: str, message: str, code: ToolErrorCode = ToolErrorCode.INTERNAL) -> ToolOutcome:
         return self._error(tool, message, code)
+
+    def restore(self, evidence: list[dict[str, Any]]) -> None:
+        """Let calculate use results from before a pause or restart; withheld rows stay withheld in what it returns."""
+        for item in evidence:
+            if "rows_withheld" in item:
+                self._results[str(item["evidence_id"])] = item
 
     def _error(
         self, tool: str, message: str, code: ToolErrorCode, *, retryable: bool = False, failed_fields: tuple[str, ...] = ()
@@ -623,6 +856,10 @@ class AnalyticsToolbox:
             outcome = self._inspect_schema(arguments.get("table_id"))
         elif name == CALCULATE_TOOL.name:
             outcome = self._calculate(arguments)
+        elif name == REMEMBER_TOOL.name:
+            outcome = self._remember(arguments)
+        elif name == PROPOSE_DASHBOARD_TOOL.name:
+            outcome = self._propose_dashboard(arguments)
         else:
             outcome = self._run_query(arguments)
         if outcome.is_error:
@@ -664,6 +901,7 @@ class AnalyticsToolbox:
             "snapshot_id": self.snapshot.get("snapshot_id"),
             "definitions_approved": bool(semantics.get("approved")),
             "business_timezone": self.business_timezone,
+            "today": business_date(datetime.now(timezone.utc), self.business_timezone).isoformat(),
             # metric_id lets a query compute a definition exactly as approved (run_query_ir metric_id); table is
             # the table it is computed over and filters are built in.
             "metric_definitions": [
@@ -690,6 +928,93 @@ class AnalyticsToolbox:
             summary={"tool": INSPECT_SCHEMA_TOOL.name, "ok": True, "tables": len(tables)},
         )
 
+    def _propose_dashboard(self, arguments: dict[str, Any]) -> ToolOutcome:
+        assert self.snapshot is not None
+        tool = PROPOSE_DASHBOARD_TOOL.name
+        name = " ".join(str(arguments.get("name") or "").split())
+        cards = arguments.get("cards")
+        if not 1 <= len(name) <= DISPLAY_NAME_CHARS:
+            return self._invalid(tool, f"Give the dashboard a name of 1 to {DISPLAY_NAME_CHARS} characters.", failed_fields=("name",))
+        if not isinstance(cards, list) or not 1 <= len(cards) <= MAX_PROPOSED_CARDS:
+            return self._invalid(tool, f"Give 1 to {MAX_PROPOSED_CARDS} cards.", failed_fields=("cards",))
+        laid_out: list[dict[str, Any]] = []
+        for position, card in enumerate(cards):
+            shown = self._proposed_card(card)
+            if isinstance(shown, str):
+                return self._invalid(tool, f"Card {position + 1}: {shown}", failed_fields=("cards",))
+            if shown["part"] in {c["part"] for c in laid_out}:
+                return self._invalid(tool, f"Card {position + 1} repeats an earlier card.", failed_fields=("cards",))
+            laid_out.append(shown)
+        return ToolOutcome(
+            content=json.dumps(
+                _success(
+                    f"Proposed {len(laid_out)} card(s). The person sees a preview and decides; tell them what the dashboard holds.",
+                    self.snapshot.get("snapshot_id"),
+                    [c["part"].partition(PART_SEPARATOR)[0] for c in laid_out],
+                    {"name": name},
+                )
+            ),
+            is_error=False,
+            summary={"tool": tool, "ok": True, "dashboard": {"name": name, "cards": laid_out}},
+        )
+
+    def _proposed_card(self, card: Any) -> dict[str, Any] | str:
+        if not isinstance(card, dict):
+            return "each card is an object with evidence_id and title."
+        title = " ".join(str(card.get("title") or "").split())
+        item = self._results.get(str(card.get("evidence_id") or ""))
+        column = str(card.get("column") or "")
+        if not 1 <= len(title) <= CARD_TITLE_CHARS:
+            return f"give a title of 1 to {CARD_TITLE_CHARS} characters."
+        if item is None:
+            return "evidence_id must be a result of run_query_ir or calculate in this run."
+        evidence_id, rows, columns = str(item["evidence_id"]), item.get("rows") or [], list(item.get("columns") or [])
+        if not rows:
+            return f"{evidence_id} has no rows to show."
+        if len(rows) > 1:
+            if column:
+                return f"{evidence_id} has {len(rows)} rows; leave out column to show it as a chart or table."
+            chart = build_answer_charts([item], {evidence_id})
+            return {"part": evidence_id, "title": title, "shows": "chart" if chart else "table", "rows": len(rows), **({"chart": asdict(chart[0])} if chart else {})}
+        numbers = [c for c, v in zip(columns, rows[0]) if cell_number(v) is not None]
+        column = column or ("current_value" if "current_value" in numbers else numbers[0] if numbers else "")
+        if column not in numbers:
+            return f"name a numeric column of {evidence_id} for the figure: {', '.join(numbers) or 'it has none'}."
+        value = rows[0][columns.index(column)]
+        return {"part": f"{evidence_id}{PART_SEPARATOR}{column}", "title": title, "shows": "figure", "value": shown_value(json_number(value))}
+
+    def _remember(self, arguments: dict[str, Any]) -> ToolOutcome:
+        assert self.snapshot is not None
+        text = " ".join(str(arguments.get("note") or "").split())
+        if not 3 <= len(text) <= DATASET_NOTE_CHARS:
+            return self._invalid(REMEMBER_TOOL.name, f"A note is one sentence of 3 to {DATASET_NOTE_CHARS} characters.", failed_fields=("note",))
+        kept = [str(n) for n in self.snapshot.get("dataset_notes") or []]
+        if text.casefold() in {n.casefold() for n in kept}:
+            return ToolOutcome(
+                content=json.dumps(_success("This note is already kept.", self.snapshot.get("snapshot_id"), [], {"note": text})),
+                is_error=False,
+                summary={"tool": REMEMBER_TOOL.name, "ok": True, "already_kept": True},
+            )
+        assert self.keep_note is not None
+        try:
+            note = self.keep_note(text)
+        except Exception:  # noqa: BLE001
+            logger.warning("A note could not be saved", exc_info=True)
+            return self._error(REMEMBER_TOOL.name, "The note could not be saved; apply it in this answer.", ToolErrorCode.INTERNAL, retryable=True)
+        if note is None:
+            return self._error(
+                REMEMBER_TOOL.name,
+                "This data source already holds as many notes as it may. Apply the rule in this answer and tell the "
+                "person they can delete notes they no longer need on the Data page.",
+                ToolErrorCode.LIMIT_EXCEEDED,
+            )
+        self.snapshot["dataset_notes"] = [*kept, text]
+        return ToolOutcome(
+            content=json.dumps(_success("Kept as a note on this data source; apply it from now on.", self.snapshot.get("snapshot_id"), [], {"note": text})),
+            is_error=False,
+            summary={"tool": REMEMBER_TOOL.name, "ok": True, "note_id": note["note_id"], "note": text},
+        )
+
     def _calculate(self, arguments: dict[str, Any]) -> ToolOutcome:
         assert self.snapshot is not None
         operation = arguments.get("operation")
@@ -707,12 +1032,13 @@ class AnalyticsToolbox:
                 failed_fields=("values",),
             )
         inputs: list[dict[str, Any]] = []
+        sealed = False
         for ref in refs:
-            source = self._calculable.get(str(ref.get("evidence_id"))) if isinstance(ref, dict) else None
+            source = self._results.get(str(ref.get("evidence_id"))) if isinstance(ref, dict) else None
             if source is None:
                 return self._error(
                     CALCULATE_TOOL.name,
-                    "Each value must reference an evidence_id returned by run_query_ir in this run whose rows you saw.",
+                    "Each value must reference an evidence_id returned by run_query_ir or calculate in this run.",
                     ToolErrorCode.NOT_FOUND,
                     failed_fields=("values",),
                 )
@@ -721,7 +1047,7 @@ class AnalyticsToolbox:
                 return self._error(
                     CALCULATE_TOOL.name, f"No row {row!r} / column {column!r} in {ref['evidence_id']}.", ToolErrorCode.NOT_FOUND, failed_fields=("values",)
                 )
-            number = _number(source["rows"][row][source["columns"].index(column)])
+            number = cell_number(source["rows"][row][source["columns"].index(column)])
             if number is None:
                 return self._invalid(
                     CALCULATE_TOOL.name,
@@ -729,41 +1055,39 @@ class AnalyticsToolbox:
                     failed_fields=("values",),
                 )
             inputs.append({"evidence_id": ref["evidence_id"], "row": row, "column": column, "value": str(number)})
+            sealed = sealed or bool(source["rows_withheld"])
         try:
-            result = _apply(operation, [Decimal(item["value"]) for item in inputs])
+            evidence = calculated_evidence(
+                operation,
+                inputs,
+                purpose=str(arguments.get("purpose") or "")[:PUBLIC_ERROR_CHARS],
+                snapshot_id=self.snapshot.get("snapshot_id"),
+                sealed=sealed,
+            )
         except (DivisionByZero, InvalidOperation):
             return self._invalid(
                 CALCULATE_TOOL.name,
                 "The baseline value is zero, so this can't be computed.",
                 failed_fields=("values",),
             )
-        formula = f"{operation}(" + ", ".join(f"{i['evidence_id']}[{i['row']}].{i['column']}" for i in inputs) + ")"
-        inputs_hash = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode("utf-8")).hexdigest()
-        result_text = _plain(result)
-        evidence_id = "ev_" + hashlib.sha256(f"{formula}:{result_text}".encode("utf-8")).hexdigest()[:12]
-        evidence = {
-            "evidence_id": evidence_id,
-            "operation": f"calculate_{operation}",
-            "purpose": str(arguments.get("purpose") or "")[:PUBLIC_ERROR_CHARS],
-            "query_ir_hash": inputs_hash,
-            "result_hash": hashlib.sha256(result_text.encode("utf-8")).hexdigest(),
-            "sql": formula,
-            "row_count": 1,
-            "truncated": False,
-            "snapshot_id": self.snapshot.get("snapshot_id"),
-            "execution_ms": 0,
-            "columns": ["result"],
-            "rows": [[result_text]],
-            "inputs": inputs,
-        }
-        self._calculable[evidence_id] = {"columns": ["result"], "rows": [[result_text]]}
+        evidence_id = evidence["evidence_id"]
+        result_text = evidence["rows"][0][0]
+        self._results[evidence_id] = evidence
+        shown: dict[str, Any] = {"evidence_id": evidence_id, "result": result_text, "formula": evidence["sql"]}
+        if sealed:
+            shown = {
+                "evidence_id": evidence_id,
+                "formula": evidence["sql"],
+                "rows_withheld": True,
+                "note": f"Worked out from withheld values, so it is withheld too. Write {sealed_reference(evidence_id, 0, 'result')} where it belongs.",
+            }
         return ToolOutcome(
             content=json.dumps(
                 _success(
-                    f"{operation} = {result_text}",
+                    f"{operation} worked out" if sealed else f"{operation} = {result_text}",
                     self.snapshot.get("snapshot_id"),
                     [evidence_id, *dict.fromkeys(i["evidence_id"] for i in inputs)],
-                    {"evidence_id": evidence_id, "result": result_text, "formula": formula},
+                    shown,
                 )
             ),
             is_error=False,
@@ -778,13 +1102,12 @@ class AnalyticsToolbox:
         return ""
 
     def _row_level_reason(self, ir: Any, semantic_version_id: str, timeout_seconds: int) -> str:
-        """Why this query's rows count as raw records under the data policy, or "" when they are real aggregates.
+        """Why this query's rows count as individual records under the data policy, or "" when they are real aggregates.
 
-        A detail query is raw records by definition. So is grouping by a column that is close to unique
-        (an email, an account number): each "group" is one record. So is MIN/MAX of a text column, which
-        returns a stored value rather than a figure, and a distribution of a text column, which reports
-        exactly that MIN/MAX. A reconciliation lookup returns one row per key, so its key columns are
-        judged like groupings.
+        A detail query is records by definition, and so is MIN/MAX or a distribution of a text column, which returns
+        stored values. Otherwise the rows are records when the columns that pick them out, grouped by or filtered on,
+        name single records across the whole table and most rows of this result rest on one record. Checks that
+        cannot run count as records: the policy fails closed.
         """
         if ir.operation == "detail":
             return "detail queries return individual records."
@@ -795,40 +1118,95 @@ class AnalyticsToolbox:
                 return f"the smallest or largest value of the text column {metric.field_id!r} is a stored record value."
         if isinstance(ir, DistributionQueryIR) and self._is_text(table_id, ir.field_id):
             return f"the distribution of the text column {ir.field_id!r} reports its smallest and largest stored values."
-        groupings: list[tuple[str, str]] = [(table_id, column) for column in getattr(ir, "group_by", ()) or ()]
-        if getattr(ir, "dimension_field", ""):
-            groupings.append((table_id, ir.dimension_field))
-        if isinstance(ir, ReconciliationLookupQueryIR):
-            groupings += [(ir.left_table_id, ir.left_key), (ir.right_table_id, ir.right_key)]
-        for group_table, column in groupings:
-            probe = AggregateQueryIR(
-                table_id=group_table,
-                metrics=(
-                    AggregateMetricSpec("rows_with_value", AggregateFunction.COUNT, column),
-                    AggregateMetricSpec("distinct_values", AggregateFunction.COUNT_DISTINCT, column),
-                ),
-                # Judged over the whole table, not the filtered rows: narrowing a query to a few
-                # customers does not make their emails any less identifying.
-                purpose="data policy check",
-            )
-            try:
-                result, _ = self.engine.run(
-                    self.snapshot or {},
-                    probe,
-                    semantic_version_id,
-                    MAX_QUERY_ROWS,
-                    timeout_seconds=timeout_seconds,
-                    business_timezone=self.business_timezone,
-                )
-                rows_with_value, distinct_values = (int(v or 0) for v in result.rows[0][:2])
-            except Exception:  # noqa: BLE001
-                # If the check itself cannot run, treat the grouping as row-level: the policy fails closed.
-                return f"the grouping column {column!r} could not be checked."
-            if distinct_values >= ROW_LEVEL_MIN_GROUPS and distinct_values * 2 > rows_with_value:
-                if isinstance(ir, ReconciliationLookupQueryIR):
-                    return f"matching on {column!r} gives about one row per key value, so each row is an individual record."
+        try:
+            if isinstance(ir, ReconciliationLookupQueryIR):
+                return self._reconciliation_reason(ir)
+            return self._record_reason(ir, table_id, metrics, semantic_version_id, timeout_seconds)
+        except Exception:  # noqa: BLE001
+            logger.warning("The data policy check for a %s query could not run", ir.operation, exc_info=True)
+            return "the query could not be checked against the data policy."
+
+    def _counts(self, table_id: str, columns: tuple[str, ...]) -> RecordCounts:
+        return self.engine.record_counts(self.snapshot or {}, table_id, columns)
+
+    def _names_one(self, table_id: str, column: str) -> bool:
+        counts = self._counts(table_id, (column,))
+        return counts.distinct[column] >= ROW_LEVEL_MIN_GROUPS and counts.distinct[column] * 2 > counts.filled[column]
+
+    def _records(self, ir: AggregateQueryIR, semantic_version_id: str, timeout_seconds: int) -> list[int]:
+        result, _ = self.engine.run(
+            self.snapshot or {}, ir, semantic_version_id, MAX_QUERY_ROWS, timeout_seconds=timeout_seconds, business_timezone=self.business_timezone
+        )
+        return [int(row[-1] or 0) for row in result.rows]
+
+    def _record_reason(
+        self, ir: Any, table_id: str, metrics: tuple[AggregateMetricSpec, ...], semantic_version_id: str, timeout_seconds: int
+    ) -> str:
+        groups = [*(getattr(ir, "group_by", ()) or ()), *([ir.dimension_field] if getattr(ir, "dimension_field", "") else [])]
+        for column in groups:
+            if self._names_one(table_id, column):
                 return f"grouping by {column!r} gives about one row per value, so each group is an individual record."
+        measured = {m.field_id for m in metrics} | ({ir.field_id} if isinstance(ir, (DistributionQueryIR, PercentilesQueryIR, OutliersQueryIR)) else set())
+        named = [f.field_id for f in ir.filters if f.op in _PICKS and self._names_one(table_id, f.field_id)]
+        ranged = dict.fromkeys(f.field_id for f in ir.filters if f.op in _RANGES and f.field_id not in measured)
+        for column in ranged:
+            if self._names_one(table_id, column):
+                probe = AggregateQueryIR(
+                    table_id=table_id,
+                    metrics=(AggregateMetricSpec("records", AggregateFunction.COUNT, "*"),),
+                    filters=tuple(f for f in ir.filters if f.field_id == column and f.op in _RANGES),
+                    purpose="data policy check",
+                )
+                if sum(self._records(probe, semantic_version_id, timeout_seconds)) <= 1:
+                    named.append(column)
+        key = tuple(dict.fromkeys([*groups, *(f.field_id for f in ir.filters if f.op in _PICKS), *named]))
+        if named:
+            reason = f"the filter on {named[0]!r} picks out individual records."
+        elif len(key) > 1 and self._names_together(self._counts(table_id, key), key):
+            reason = f"together, {', '.join(map(repr, key))} pick out individual records."
+        else:
+            return ""
+        filters = ir.filters
+        if isinstance(ir, ComparePeriodsQueryIR):
+            filters += (
+                FilterPredicate(ir.date_field, FilterOperator.GTE, min(ir.current_start, ir.previous_start)),
+                FilterPredicate(ir.date_field, FilterOperator.LTE, max(ir.current_end, ir.previous_end)),
+            )
+        probe = AggregateQueryIR(
+            table_id=table_id,
+            metrics=(AggregateMetricSpec("records", AggregateFunction.COUNT, "*"),),
+            group_by=key,
+            filters=filters,
+            purpose="data policy check",
+        )
+        records = self._records(probe, semantic_version_id, timeout_seconds)
+        if not records:
+            return reason
+        return reason if 2 * sum(count <= 1 for count in records) > len(records) else ""
+
+    @staticmethod
+    def _names_together(counts: RecordCounts, key: tuple[str, ...]) -> bool:
+        if counts.combinations < ROW_LEVEL_MIN_GROUPS or counts.alone * 2 <= counts.rows:
+            return False
+        cells = math.prod(max(counts.distinct[c], 1) for c in key)
+        built_as_sheet = counts.combinations == counts.rows and counts.rows * counts.rows >= 2 * ROW_LEVEL_SHEET_REPEATS * cells
+        return not built_as_sheet
+
+    def _reconciliation_reason(self, ir: ReconciliationLookupQueryIR) -> str:
+        for table_id, column in ((ir.left_table_id, ir.left_key), (ir.right_table_id, ir.right_key)):
+            if self._names_one(table_id, column):
+                return f"matching on {column!r} gives about one row per key value, so each row is an individual record."
+        columns = {table: set(self._columns(table)) for table in (ir.left_table_id, ir.right_table_id)}
+        for f in ir.filters:
+            if f.op in _PICKS | _RANGES:
+                table_id = ir.left_table_id if f.field_id in columns[ir.left_table_id] else ir.right_table_id
+                if self._names_one(table_id, f.field_id):
+                    return f"the filter on {f.field_id!r} picks out individual records."
         return ""
+
+    def _columns(self, table_id: str) -> list[str]:
+        table: dict[str, Any] = next((t for t in (self.snapshot or {}).get("table_details", []) if t.get("name") == table_id), {})
+        return [str(c.get("name")) for c in table.get("columns", [])]
 
     def _is_text(self, table_id: str, column: str) -> bool:
         kind = self._column_type(table_id, column).lower()
@@ -841,9 +1219,9 @@ class AnalyticsToolbox:
             self.budget.refund(analytical=True)
             return self._invalid(RUN_QUERY_TOOL.name, "Tool arguments were not valid JSON. Send a JSON object.")
         try:
-            ir = parse_query_ir(arguments)
+            requested = parse_query_ir(arguments)
             # metric_id references become the approved aggregate and filters before anything is compiled.
-            ir, _ = resolve_metric_refs(ir, self.semantics)
+            ir, _ = resolve_metric_refs(requested, self.semantics)
         except QueryIRParseError as exc:
             self.budget.refund(analytical=True)
             return self._invalid(
@@ -875,36 +1253,35 @@ class AnalyticsToolbox:
             )
         except DomainError as exc:
             return self._error(RUN_QUERY_TOOL.name, f"{exc}", _code_for(exc), retryable=exc.retryable)
-        except Exception as exc:  # noqa: BLE001
-            return self._error(RUN_QUERY_TOOL.name, f"Query failed: {exc}"[:PUBLIC_ERROR_CHARS], ToolErrorCode.INTERNAL)
-        evidence_id = "ev_" + hashlib.sha256(f"{result.query_ir_hash}:{result.result_hash}".encode("utf-8")).hexdigest()[:12]
-        is_trend = isinstance(ir, TrendQueryIR)
-        requested_cut = result.truncated and not is_trend and "limit" in arguments and result.row_count == getattr(ir, "limit", None)
-        evidence = {
-            "evidence_id": evidence_id,
-            "operation": ir.operation,
-            "purpose": getattr(ir, "purpose", ""),
-            "currencies": _metric_currencies(ir, self.snapshot or {}),
-            "query_ir_hash": result.query_ir_hash,
-            "result_hash": result.result_hash,
-            "sql": sql,
-            "row_count": result.row_count,
-            "truncated": result.truncated and not requested_cut,
-            "snapshot_id": result.snapshot_id,
-            "execution_ms": result.execution_ms,
-            "semantic_version_id": semantic_version_id or None,
-            "metric_ids": matched_metric_ids(ir, self.semantics),
-            "business_timezone": self.business_timezone,
-            "cache_hit": result.cache_hit,
-        }
+        except Exception:  # noqa: BLE001
+            # Engine messages can quote stored values, so they stay in the server log.
+            logger.warning("Query %s failed in the engine", ir.operation, exc_info=True)
+            return self._error(
+                RUN_QUERY_TOOL.name,
+                "The query engine could not run this query; the details are in the server log. Change the query or answer with the results you have.",
+                ToolErrorCode.INTERNAL,
+            )
         cap = min(self.max_rows_to_model, spec.max_inline_rows)
-        shown = result.rows[-cap:] if is_trend else result.rows[:cap]
-        evidence["columns"] = list(result.columns)
-        evidence["rows"] = json.loads(json.dumps([[json_number(v) for v in r] for r in shown], default=str))
+        limit_requested = "limit" in arguments
+        evidence = query_evidence(
+            requested,
+            ir,
+            result,
+            sql,
+            snapshot=self.snapshot,
+            semantics=self.semantics,
+            business_timezone=self.business_timezone,
+            max_rows=cap,
+            limit_requested=limit_requested,
+        )
+        evidence_id = evidence["evidence_id"]
+        is_trend = isinstance(ir, TrendQueryIR)
+        requested_cut = _is_requested_cut(ir, result, limit_requested)
+        shown = _shown_rows(ir, result, cap)
         withheld_reason = "" if self.raw_record_egress else self._row_level_reason(ir, semantic_version_id, spec.timeout_seconds)
         withheld = bool(withheld_reason)
-        if not withheld:
-            self._calculable[evidence_id] = {"columns": evidence["columns"], "rows": evidence["rows"]}
+        evidence["rows_withheld"] = withheld
+        self._results[evidence_id] = evidence
         rows_shown = 0 if withheld else len(shown)
         truncated = (result.truncated and not requested_cut) or len(shown) < result.row_count
         status = "empty" if result.row_count == 0 else "partial" if truncated else "success"
@@ -927,9 +1304,11 @@ class AnalyticsToolbox:
         if withheld:
             payload["rows_withheld"] = True
             notes.append(
-                f"The data policy keeps row-level values out of the model: {withheld_reason} The user can see these "
-                f"rows in evidence {evidence_id}; cite it, and never guess values. Use aggregate queries over "
-                "categories, periods or other coarse groupings for figures."
+                f"The data policy keeps row-level values out of the model: {withheld_reason} The person sees them: "
+                f"where a value belongs in your answer, write {sealed_reference(evidence_id, 0, str(result.columns[-1]) if result.columns else 'column')} "
+                f"with the row (from r0, in the query's order, up to r{max(len(shown) - 1, 0)}) and the column as listed, "
+                "and the app fills it in. You can't see, compare or compute with these values yourself, so never guess "
+                "them or describe them as large or small; calculate takes them and returns a withheld result."
             )
         if is_trend and truncated:
             notes.append(

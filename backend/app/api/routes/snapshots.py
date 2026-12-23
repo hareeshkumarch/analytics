@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import uuid
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
@@ -16,6 +15,7 @@ from app.api.schemas import (
     UpdateSemanticsRequest,
 )
 from app.application.services.analytics_tools import json_number
+from app.application.services.dataset_notes import new_note_id
 from app.application.services.profiling import detect_currency, profile_arrow_table
 from app.application.services.semantic_metrics import new_metric_id, readable_expression
 from app.domain.query_ir import (
@@ -33,6 +33,7 @@ from app.domain.errors import (
 )
 from app.domain.limits import (
     DEFAULT_DATA_LIMITS,
+    MAX_DATASET_NOTES,
 )
 
 from app.api.context import ApiContext
@@ -41,7 +42,6 @@ from app.api.responses import DatasetNoteListOut, DatasetNoteOut, SnapshotListOu
 logger = logging.getLogger(__name__)
 
 # Notes are handed to the agents with the schema, so a dataset keeps only a short, curated list.
-MAX_DATASET_NOTES = 20
 MAX_CACHED_PROFILES = 64
 
 
@@ -85,6 +85,7 @@ def _user_metric(snapshot: dict[str, Any], metric: NewMetricDefinition) -> dict[
         "field_id": metric.field_id,
         "filters": [{"field_id": f.field_id, "op": f.op.value, "value": f.value} for f in filters],
         "user_defined": True,
+        **({"polarity": metric.polarity} if metric.polarity else {}),
     }
 
 
@@ -225,6 +226,7 @@ def register(ctx: ApiContext) -> APIRouter:
                 "display_name": " ".join(m.display_name.split()),
                 "unit": m.unit.strip() if m.unit is not None and m.unit.strip() else None,
                 "currency": m.currency.strip() if m.currency is not None and m.currency.strip() else None,
+                "polarity": m.polarity,
             }
             for m in payload.metrics
         ]
@@ -266,7 +268,7 @@ def register(ctx: ApiContext) -> APIRouter:
             raise HTTPException(status_code=422, detail="A note needs a few words")
         try:
             note: dict[str, Any] | None = app.state.repo_snapshots.add_dataset_note(
-                workspace_id, str(snapshot["source_id"]), f"note_{uuid.uuid4().hex[:12]}", text, MAX_DATASET_NOTES
+                workspace_id, str(snapshot["source_id"]), new_note_id(), text, MAX_DATASET_NOTES
             )
         except SQLAlchemyError as exc:
             logger.exception("Failed to save a dataset note")

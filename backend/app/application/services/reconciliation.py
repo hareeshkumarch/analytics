@@ -1,9 +1,20 @@
-import re
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any, Iterable
 
-_AMOUNT_FIELD = re.compile(r"^amount(?:_([a-z]{3}))?$", re.IGNORECASE)
+AMOUNT_FIELD = "amount"
+CURRENCY_CODE_LETTERS = 3
+
+
+def amount_currency(key: str) -> str | None:
+    """"" for an amount column, its currency for one named like amount_inr, None for any other column."""
+    lowered = key.lower()
+    if lowered == AMOUNT_FIELD:
+        return ""
+    code = lowered.removeprefix(f"{AMOUNT_FIELD}_")
+    if code != lowered and len(code) == CURRENCY_CODE_LETTERS and all("a" <= c <= "z" for c in code):
+        return key[-CURRENCY_CODE_LETTERS:]
+    return None
 _ZERO = Decimal("0.00")
 
 
@@ -43,7 +54,7 @@ def _amount_key(row: dict[str, Any], rules: SettlementRules) -> str:
     if rules.amount_field:
         return rules.amount_field
     for key in row:
-        if _AMOUNT_FIELD.match(key):
+        if amount_currency(key) is not None:
             return key
     raise ValueError(
         f"No amount column found in row with columns {sorted(row)}; set SettlementRules.amount_field"
@@ -63,9 +74,9 @@ def _resolve_currency(rows: Iterable[dict[str, Any]], rules: SettlementRules) ->
     declared = {str(r[rules.currency_field]).upper() for r in rows if r.get(rules.currency_field)}
     if not declared:
         for r in rows:
-            match = _AMOUNT_FIELD.match(_amount_key(r, rules))
-            if match and match.group(1):
-                declared.add(match.group(1).upper())
+            code = amount_currency(_amount_key(r, rules))
+            if code:
+                declared.add(code.upper())
     if len(declared) > 1:
         raise ValueError(f"Mixed currencies detected without conversion rule: {sorted(declared)}")
     return next(iter(declared), None)

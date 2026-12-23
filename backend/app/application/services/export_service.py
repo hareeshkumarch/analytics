@@ -2,7 +2,6 @@ import csv
 import html
 import io
 import os
-import re
 import unicodedata
 from decimal import Decimal
 from pathlib import Path
@@ -13,13 +12,25 @@ from docx import Document
 from fpdf import FPDF, XPos, YPos
 from fpdf.fonts import TTFFont
 
+from app.application.services.markdown_text import (
+    bullet_item,
+    code_spans,
+    heading,
+    is_plain_number,
+    is_table_rule,
+    numbered_item,
+    replace_bold,
+    replace_citations,
+    replace_italic,
+)
 from app.domain.errors import LimitExceededError, ValidationError
 from app.domain.limits import DataLimits, DEFAULT_DATA_LIMITS
 from app.domain.models import Answer, ChartSpec
 
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
-_PLAIN_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
-_XML_INVALID = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+_XML_INVALID = frozenset(
+    [*map(chr, range(0x00, 0x09)), "\x0b", "\x0c", *map(chr, range(0x0E, 0x20)), *map(chr, range(0xD800, 0xE000)), "\ufffe", "\uffff"]
+)
 _UNICODE_FONT_FAMILY = "AnalyticsUnicode"
 _FALLBACK_FONT_CANDIDATES = (
     Path("/usr/share/fonts/truetype/freefont/FreeSans.ttf"),
@@ -49,7 +60,7 @@ def _fallback_font_paths() -> list[Path]:
 
 
 def _printable(text: str) -> str:
-    return _XML_INVALID.sub("", text)
+    return "".join(c for c in text if c not in _XML_INVALID)
 
 
 def _missing_glyphs(pdf: FPDF, texts: Iterable[str]) -> list[str]:
@@ -88,14 +99,20 @@ def neutralize_csv_cell(value: Any) -> str:
     if value is None:
         return ""
     s = str(value)
-    if isinstance(value, (int, float, Decimal)) or _PLAIN_NUMBER.fullmatch(s):
+    if isinstance(value, (int, float, Decimal)) or is_plain_number(s):
         return s
     if s and s[0] in _FORMULA_PREFIXES:
         return "'" + s
     return s
 
 
-OUTCOME_LABELS = {"success": "Verified", "partial_success": "Partly verified", "needs_review": "Needs review"}
+OUTCOME_LABELS = {
+    "success": "Verified",
+    "partial_success": "Partly verified",
+    "needs_review": "Needs review",
+    "unchecked": "Not checked",
+    "insufficient_data": "Not enough data",
+}
 
 
 def _verification_lines(answer: Answer) -> list[str]:
@@ -123,29 +140,21 @@ def _source_lines(evidence: Sequence[dict[str, Any]]) -> list[str]:
     return lines
 
 
-_INLINE_CODE_RE = re.compile(r"(`[^`\n]+`)")
-_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
-_ITALIC_RE = re.compile(r"(?<!\*)\*([^*\n]+)\*(?!\*)")
-_CITE_RE = re.compile(r"\[((?:ev|claim)_[A-Za-z0-9_]+)\]")
-_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+)$")
-_UL_RE = re.compile(r"^[-*+]\s+(.+)$")
-_OL_RE = re.compile(r"^\d+\.\s+(.+)$")
-_TABLE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*(?::?-{2,}:?\s*)?$")
 
 
 def _render_inline_html(text: str) -> str:
     """Escape text safely, then apply inline Markdown formatting and citation badges."""
     parts: list[str] = []
-    for chunk in _INLINE_CODE_RE.split(text):
+    for is_code, chunk in code_spans(text):
         if not chunk:
             continue
-        if chunk.startswith("`") and chunk.endswith("`") and len(chunk) >= 2:
+        if is_code or (chunk.startswith("`") and chunk.endswith("`") and len(chunk) >= 2):
             parts.append(f"<code>{html.escape(chunk[1:-1], quote=True)}</code>")
             continue
         escaped = html.escape(chunk, quote=True)
-        escaped = _BOLD_RE.sub(r"<strong>\1</strong>", escaped)
-        escaped = _ITALIC_RE.sub(r"<em>\1</em>", escaped)
-        escaped = _CITE_RE.sub(r"<span class='cite'>\1</span>", escaped)
+        escaped = replace_bold(escaped, lambda inner: f"<strong>{inner}</strong>")
+        escaped = replace_italic(escaped, lambda inner: f"<em>{inner}</em>")
+        escaped = replace_citations(escaped, lambda inner: f"<span class='cite'>{inner}</span>")
         parts.append(escaped)
     return "".join(parts)
 
@@ -179,13 +188,13 @@ def _render_markdown_html(markdown: str) -> str:
                 i += 1
             out.append(f"<pre><code>{html.escape(chr(10).join(code_lines), quote=True)}</code></pre>")
             continue
-        h_match = _HEADING_RE.match(stripped)
+        h_match = heading(stripped)
         if h_match:
-            level = min(len(h_match.group(1)) + 1, 6)
-            out.append(f"<h{level}>{_render_inline_html(h_match.group(2))}</h{level}>")
+            level = min(h_match[0] + 1, 6)
+            out.append(f"<h{level}>{_render_inline_html(h_match[1])}</h{level}>")
             i += 1
             continue
-        if "|" in stripped and i + 1 < len(lines) and _TABLE_SEP_RE.match(lines[i + 1]):
+        if "|" in stripped and i + 1 < len(lines) and is_table_rule(lines[i + 1]):
             headers = _split_table_cells(stripped)
             i += 2
             body_rows: list[list[str]] = []
@@ -206,32 +215,33 @@ def _render_markdown_html(markdown: str) -> str:
                 i += 1
             out.append(f"<blockquote><p>{_render_inline_html(' '.join(quote_lines))}</p></blockquote>")
             continue
-        if _UL_RE.match(stripped):
+        if bullet_item(stripped) is not None:
             items: list[str] = []
             while i < len(lines):
-                m = _UL_RE.match(lines[i].strip())
-                if not m:
+                bullet = bullet_item(lines[i].strip())
+                if bullet is None:
                     break
-                items.append(f"<li>{_render_inline_html(m.group(1))}</li>")
+                items.append(f"<li>{_render_inline_html(bullet)}</li>")
                 i += 1
             out.append(f"<ul>{''.join(items)}</ul>")
             continue
-        if _OL_RE.match(stripped):
+        if numbered_item(stripped) is not None:
             items = []
             while i < len(lines):
-                m = _OL_RE.match(lines[i].strip())
-                if not m:
+                numbered = numbered_item(lines[i].strip())
+                if numbered is None:
                     break
-                items.append(f"<li>{_render_inline_html(m.group(1))}</li>")
+                items.append(f"<li>{_render_inline_html(numbered)}</li>")
                 i += 1
             out.append(f"<ol>{''.join(items)}</ol>")
             continue
         para: list[str] = []
         while i < len(lines):
             cur = lines[i].strip()
-            if not cur or cur.startswith("```") or cur.startswith(">") or _HEADING_RE.match(cur) or _UL_RE.match(cur) or _OL_RE.match(cur):
+            starts_block = heading(cur) or bullet_item(cur) is not None or numbered_item(cur) is not None
+            if not cur or cur.startswith("```") or cur.startswith(">") or starts_block:
                 break
-            if "|" in cur and i + 1 < len(lines) and _TABLE_SEP_RE.match(lines[i + 1]):
+            if "|" in cur and i + 1 < len(lines) and is_table_rule(lines[i + 1]):
                 break
             para.append(cur)
             i += 1

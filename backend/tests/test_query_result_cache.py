@@ -139,7 +139,7 @@ class TestCacheHitsAreRecorded(unittest.TestCase):
                 InvestigationOrchestrator(c).execute_local(
                     run_id=run_id, workspace_id="ws1", question="Which region?", mode=RunMode.QUICK, snapshot_id="snap_cache_ledger", snapshot=snapshot
                 )
-            hits = {r.run_id: r.cache_hit for r in c.tool_executions.list_for_runs(["run_first", "run_again"]) if r.tool == "run_query_ir"}
+            hits = {r.run_id: r.cache_hit for r in c.tool_executions.list_for_runs(["run_first", "run_again"]) if r.status == "success"}
             self.assertEqual(hits, {"run_first": False, "run_again": True})
             (query_stats,) = [t for t in summarize_tool_executions(c.tool_executions.list_for_runs(["run_first", "run_again"])) if t["tool"] == "run_query_ir"]
             self.assertEqual(query_stats["cache_hits"], 1)

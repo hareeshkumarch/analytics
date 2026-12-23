@@ -1,9 +1,11 @@
 "use client";
 
+import { words } from "@/lib/scan";
 import React, { useId, useMemo, useState } from "react";
 import { RichSelect } from "@/components/RichSelect";
 import { btn, cx, inputCls } from "@/components/ui";
-import type { FilterOp, MetricFilter, MetricFunc, NewMetric } from "@/lib/api/semantics";
+import { RISE_OPTIONS } from "@/features/data/polarity";
+import type { FilterOp, MetricFilter, MetricFunc, NewMetric, Polarity } from "@/lib/api/semantics";
 import type { SnapshotSummary } from "@/lib/workspace";
 
 export type TableDetail = NonNullable<SnapshotSummary["table_details"]>[number];
@@ -34,8 +36,10 @@ const OPERATORS: { value: FilterOp; label: string }[] = [
 ];
 const NO_VALUE: FilterOp[] = ["is_null", "is_not_null"];
 const MAX_CONDITIONS = 3;
+const JUDGED_EACH_TIME = { value: "", label: "Judge it each time", sublabel: "Decided from what each question asks" };
+const NUMERIC_TYPES = ["int", "decimal", "float", "double", "numeric", "real"];
 
-const isNumericType = (type: string | undefined) => /int|decimal|float|double|numeric|real/i.test(type ?? "");
+const isNumericType = (type: string | undefined) => NUMERIC_TYPES.some((kind) => (type ?? "").toLowerCase().includes(kind));
 
 interface Condition {
   field_id: string;
@@ -82,6 +86,7 @@ export function AddMetricForm({ tables, onAdd }: { tables: TableDetail[]; onAdd:
   const [field, setField] = useState("");
   const [conditions, setConditions] = useState<Condition[]>([]);
   const [currency, setCurrency] = useState("");
+  const [polarity, setPolarity] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const columns = useMemo(() => tables.find((t) => t.name === table)?.columns ?? [], [tables, table]);
@@ -96,11 +101,12 @@ export function AddMetricForm({ tables, onAdd }: { tables: TableDetail[]; onAdd:
     setField("");
     setConditions([]);
     setCurrency("");
+    setPolarity("");
     setError(null);
   }
 
   function add() {
-    const displayName = name.trim().replace(/\s+/g, " ");
+    const displayName = words(name).join(" ");
     if (!displayName) return setError("Give the metric a name.");
     if (calculation !== "count_rows" && !field) return setError("Choose the column to calculate from.");
     const filters: MetricFilter[] = [];
@@ -124,6 +130,7 @@ export function AddMetricForm({ tables, onAdd }: { tables: TableDetail[]; onAdd:
       field_id: calculation === "count_rows" ? "*" : field,
       filters,
       currency: currency.trim() || null,
+      ...(polarity ? { polarity: polarity as Polarity } : {}),
     });
     reset();
   }
@@ -189,6 +196,7 @@ export function AddMetricForm({ tables, onAdd }: { tables: TableDetail[]; onAdd:
             className={cx(inputCls, "font-mono uppercase")}
           />
         </label>
+        <RichSelect label="If it goes up" value={polarity} options={[JUDGED_EACH_TIME, ...RISE_OPTIONS]} onChange={setPolarity} />
       </div>
 
       {conditions.length > 0 && (

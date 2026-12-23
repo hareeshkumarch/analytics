@@ -4,8 +4,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.domain.errors import BudgetExhaustedError, ValidationError
-from app.domain.limits import DEEP_BUDGET_LIMITS, QUICK_BUDGET_LIMITS, RunBudgetLimits
+from app.domain.limits import RunBudgetLimits, limits_for
 from app.domain.models import Claim, PlanDAG, RunMode, TaskNode, TaskStatus
+from app.domain.run_errors import RunError
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,7 +25,7 @@ class SpecialistOutcome:
     claim: Claim | None
     provider: str
     model: str
-    error: str | None
+    error: RunError | None
     tool_trace: list[dict[str, Any]] = field(default_factory=list)
     review_verdict: ReviewVerdict | None = None
 
@@ -73,9 +74,8 @@ class SchedulerState:
 
 
 class DeterministicSupervisor:
-    def __init__(self, mode: RunMode, run_id: str) -> None:
-        limits = QUICK_BUDGET_LIMITS if mode == RunMode.QUICK else DEEP_BUDGET_LIMITS
-        self.state = SchedulerState(run_id=run_id, mode=mode, limits=limits)
+    def __init__(self, mode: RunMode, run_id: str, *, clarified: bool = False) -> None:
+        self.state = SchedulerState(run_id=run_id, mode=mode, limits=limits_for(mode, clarified=clarified))
 
     def accept_plan(self, plan: PlanDAG, is_replan: bool = False) -> None:
         if self.state.cancelled:

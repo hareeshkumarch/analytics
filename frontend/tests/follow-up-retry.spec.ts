@@ -17,7 +17,8 @@ const FAILED = {
   run_id: "run_failed",
   question: "And by region?",
   status: "failed",
-  error: "Provider call timed out after 60s",
+  error: "OpenAI did not answer within 60 seconds",
+  error_code: "provider_timeout",
   created_at: at(5),
   answer: null,
 };

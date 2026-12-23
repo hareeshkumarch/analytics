@@ -11,7 +11,7 @@ from typing import Any
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.adapters.persistence.crypto import CredentialCipher
-from app.adapters.persistence.database import create_session_factory
+from app.adapters.persistence.database import create_session_factory, run_error
 from app.bootstrap.logging_setup import run_context
 from app.adapters.persistence.pg_repositories import (
     RUN_LEASE_SECONDS,
@@ -30,13 +30,15 @@ from app.adapters.persistence.pg_repositories import (
 from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.application.services.ops_controls import OpsSwitches
+from app.application.services.dataset_notes import note_keeper
 from app.application.services.orchestration_service import PRIOR_TURNS, InvestigationOrchestrator, context_turns_for
 from app.application.services.routing_service import routing_policy_from_saved
 from app.bootstrap.container import AppContainer, build_container
 from app.domain.events import EventType, RunEvent
-from app.domain.errors import ClarificationRequired, public_message
+from app.domain.errors import ClarificationRequired
 from app.domain.models import RunMode, RunStatus
 from app.domain.providers import ProviderId, RoutingPolicy
+from app.domain.run_errors import RunError
 
 logger = logging.getLogger(__name__)
 _worker_session_factory: sessionmaker[Session] | None = None
@@ -272,11 +274,13 @@ def _execute_persisted_run(run_id: str, lease: _LeaseKeeper) -> dict[str, str]:
             evidence_lookup=lambda evidence_id: evidence.get(run_id, evidence_id),
             task_history_loader=load_task_history,
             clarification_answer=orchestration_state.get("clarification_answer"),
+            clarification_question=orchestration_state.get("last_clarification_prompt"),
             prior_turns=context_turns_for(orchestration_state)
             or runs.conversation_turns(workspace_id, str(run.get("conversation_id") or ""), run_id, PRIOR_TURNS),
             initial_plan=orchestration_state.get("plan"),
             on_plan=save_plan,
             business_timezone=PgWorkspaceSettings(session_factory).get_business_timezone(workspace_id),
+            keep_note=note_keeper(snapshots, workspace_id, str(snapshot.get("source_id") or "")) if snapshot is not None else None,
         )
     except ClarificationRequired as exc:
         runs.pause_for_clarification(run_id, exc.prompt, fence=fence)
@@ -291,6 +295,7 @@ def _execute_persisted_run(run_id: str, lease: _LeaseKeeper) -> dict[str, str]:
     except Exception as exc:  # noqa: BLE001
         logger.exception("Worker execution failed for run %s", run_id)
         if not is_cancelled():
+            error = run_error(exc)
             with event_lock:
                 sequence += 1
                 failure = RunEvent(
@@ -301,13 +306,13 @@ def _execute_persisted_run(run_id: str, lease: _LeaseKeeper) -> dict[str, str]:
                     run_id=run_id,
                     type=EventType.RUN_FINISHED,
                     occurred_at=datetime.now(timezone.utc),
-                    payload={"status": RunStatus.FAILED.value, "error": public_message(exc)},
+                    payload={"status": RunStatus.FAILED.value, **error.payload()},
                 )
                 events.append(
                     failure,
                     status=RunStatus.FAILED,
                     outcome="failed",
-                    error=public_message(exc),
+                    error=error,
                     only_if_not_cancelled=True,
                     fence=fence,
                 )
@@ -347,7 +352,7 @@ def _execute_persisted_run(run_id: str, lease: _LeaseKeeper) -> dict[str, str]:
             finished,
             status=final_status,
             outcome=answer.outcome if final_status == RunStatus.COMPLETED.value else final_status,
-            error=str(finished.payload.get("error") or "") or None,
+            error=RunError.read(finished.payload),
             only_if_not_cancelled=True,
             fence=fence,
         )

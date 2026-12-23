@@ -2,7 +2,6 @@ import asyncio
 import ipaddress
 import logging
 import os
-import re
 import threading
 import time
 import uuid
@@ -29,6 +28,8 @@ from app.adapters.persistence.pg_repositories import (
     PgToolExecutionLedger,
     PgEventLog,
     PgEvidenceRepository,
+    PgCardRepository,
+    PgDashboardRepository,
     PgPinRepository,
     PgWorkspaceQuota,
     PgWorkspaceSettings,
@@ -51,6 +52,7 @@ from app.domain.limits import (
 from app.domain.providers import ProviderId
 
 from app.api.bounded_store import BoundedRunStore
+from app.api.card_service import CardService
 from app.api.context import ApiContext, persistence_error
 from app.api import run_service
 from app.api.support import (
@@ -61,15 +63,15 @@ from app.api.support import (
     MAX_RUN_LOCKS,
     all_workspaces_daily_quota,
 )
-from app.api.routes import connectors, exports, pins, runs, settings, snapshots, system, usage
+from app.api.routes import cards, connectors, dashboards, exports, pins, runs, settings, snapshots, system, usage
 
 ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "testserver", "api", "edge"})
 DEFAULT_CORS_ORIGINS = "http://127.0.0.1:3000,http://localhost:3000,http://127.0.0.1:8080,http://localhost:8080"
 # Methods that change something. A page on another site can make the browser send these without any CORS approval
 # (a form post, or fetch with mode "no-cors"), so they are checked against the request's Origin.
 STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-WORKSPACE_PATH = re.compile(r"^/api/v1/workspaces/([^/]*)")
-WORKSPACE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+WORKSPACE_PATH = "/api/v1/workspaces/"
+MAX_WORKSPACE_ID_CHARS = 64
 logger = logging.getLogger(__name__)
 access_logger = logging.getLogger("stitch.access")
 
@@ -92,13 +94,24 @@ def is_public_client(host: str | None) -> bool:
     return address.is_global
 
 
-def is_foreign_origin(origin: str | None, allowed: frozenset[str], pattern: re.Pattern[str] | None) -> bool:
+def is_foreign_origin(origin: str | None, allowed: frozenset[str]) -> bool:
     """True when a browser says the request comes from a page that is not this app. No Origin (a script, curl, the
     app's own server-side proxy calls) is not foreign: the loopback and Host checks cover those."""
     if origin is None:
         return False
-    clean = origin.strip().rstrip("/")
-    return clean not in allowed and not (pattern is not None and pattern.fullmatch(clean))
+    return origin.strip().rstrip("/") not in allowed
+
+
+def _id_character(character: str, first: bool) -> bool:
+    return character.isascii() and (character.isalnum() or (not first and character in "_.-"))
+
+
+def is_workspace_id(text: str) -> bool:
+    return 0 < len(text) <= MAX_WORKSPACE_ID_CHARS and all(_id_character(c, at == 0) for at, c in enumerate(text))
+
+
+def workspace_in_path(path: str) -> str | None:
+    return path[len(WORKSPACE_PATH) :].partition("/")[0] if path.startswith(WORKSPACE_PATH) else None
 
 
 @asynccontextmanager
@@ -147,6 +160,8 @@ def create_app(
     app.state.repo_routing = PgRoutingRepository(sf)
     app.state.repo_snapshots = PgSnapshotRepository(sf)
     app.state.repo_pins = PgPinRepository(sf)
+    app.state.repo_cards = PgCardRepository(sf)
+    app.state.repo_dashboards = PgDashboardRepository(sf)
     app.state.repo_quota = PgWorkspaceQuota(sf)
     app.state.repo_workspace_settings = PgWorkspaceSettings(sf)
     app.state.repo_artifacts = PgArtifactRepository(sf)
@@ -199,17 +214,14 @@ def create_app(
 
     _load_saved_credentials()
 
-    allow_origin_regex = os.environ.get("CORS_ALLOW_ORIGIN_REGEX", "").strip() or None
     allowed_origins = [
         o.strip().rstrip("/") for o in os.environ.get("CORS_ALLOW_ORIGINS", DEFAULT_CORS_ORIGINS).split(",") if o.strip()
     ]
     allowed_origin_set = frozenset(allowed_origins)
-    allowed_origin_pattern = re.compile(allow_origin_regex) if allow_origin_regex else None
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=allowed_origins,
-        allow_origin_regex=allow_origin_regex,
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type", "Idempotency-Key", "Last-Event-ID", "X-Request-ID"],
@@ -247,9 +259,7 @@ def create_app(
         # CORS only stops another site from reading responses; it does not stop the browser sending a form post or a
         # no-cors fetch. With no sign-in and a predictable workspace id ("default"), any page the user opens could
         # otherwise upload files, import samples or call providers here. Browsers send Origin on those requests.
-        if request.method in STATE_CHANGING_METHODS and is_foreign_origin(
-            request.headers.get("origin"), allowed_origin_set, allowed_origin_pattern
-        ):
+        if request.method in STATE_CHANGING_METHODS and is_foreign_origin(request.headers.get("origin"), allowed_origin_set):
             return JSONResponse(
                 status_code=403,
                 content={
@@ -262,8 +272,8 @@ def create_app(
 
     @app.middleware("http")
     async def workspace_id_guard(request: Request, call_next: Any) -> Any:
-        match = WORKSPACE_PATH.match(request.scope.get("path", ""))
-        if match and not WORKSPACE_ID.fullmatch(match.group(1)):
+        workspace_id = workspace_in_path(request.scope.get("path", ""))
+        if workspace_id is not None and not is_workspace_id(workspace_id):
             return JSONResponse(
                 status_code=422,
                 content={
@@ -332,7 +342,8 @@ def create_app(
     instrument_app(app)
     ctx = ApiContext(app)
     app.state.api_context = ctx
+    ctx.cards = CardService(ctx)
     run_service.register(ctx)
-    for area in (system, connectors, snapshots, settings, runs, pins, exports, usage):
+    for area in (system, connectors, snapshots, settings, runs, dashboards, pins, cards, exports, usage):
         app.include_router(area.register(ctx))
     return app

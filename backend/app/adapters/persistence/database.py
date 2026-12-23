@@ -1,12 +1,15 @@
 import os
 from pathlib import Path
 import tempfile
+import uuid
 from typing import Any
-from sqlalchemy import create_engine, inspect, pool, text
+from sqlalchemy import create_engine, inspect, pool, select, text
 from sqlalchemy.dialects import postgresql, sqlite
+from sqlalchemy.exc import InterfaceError, OperationalError, TimeoutError as PoolTimeoutError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.adapters.persistence.orm_models import Base, ConversationRow, WorkspaceRow
+from app.adapters.persistence.orm_models import Base, ConversationRow, DashboardRow, WorkspaceRow
+from app.domain.run_errors import RunError, RunErrorCode
 
 LOCK_TIMEOUT_MS = 5_000
 STATEMENT_TIMEOUT_MS = 30_000
@@ -15,6 +18,12 @@ STATEMENT_TIMEOUT_MS = 30_000
 POOL_TIMEOUT_SECONDS = 5
 POOL_SIZE = 10
 POOL_MAX_OVERFLOW = 20
+
+
+def run_error(exc: BaseException) -> RunError:
+    if isinstance(exc, (OperationalError, InterfaceError, PoolTimeoutError)):
+        return RunError(RunErrorCode.DATABASE_UNAVAILABLE, "The app's database stopped responding.")
+    return RunError.of(exc)
 
 
 def create_db_engine(database_url: str | None = None) -> Any:
@@ -86,3 +95,19 @@ def ensure_conversation(
         conv = db.get(ConversationRow, conversation_id)
     assert conv is not None
     return conv
+
+
+def new_dashboard_id() -> str:
+    return f"dash_{uuid.uuid4().hex[:10]}"
+
+
+def ensure_default_dashboard(db: Session, workspace_id: str) -> str:
+    ensure_workspace(db, workspace_id)
+    default = select(DashboardRow.dashboard_id).where(DashboardRow.workspace_id == workspace_id, DashboardRow.is_default)
+    found = db.scalar(default)
+    if found is None:
+        values = {"dashboard_id": new_dashboard_id(), "workspace_id": workspace_id, "name": "Dashboard", "is_default": True}
+        _insert_if_missing(db, DashboardRow, values)
+        found = db.scalar(default)
+    assert found is not None
+    return found

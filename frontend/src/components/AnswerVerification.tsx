@@ -11,6 +11,7 @@ const OUTCOMES: Record<string, { label: string; tone: "ok" | "warn" | "err" | "n
   success: { label: "Verified", tone: "ok" },
   partial_success: { label: "Partly verified", tone: "warn" },
   needs_review: { label: "Needs review", tone: "err" },
+  unchecked: { label: "Not checked", tone: "warn" },
   insufficient_data: { label: "Not enough data", tone: "warn" },
   answered: { label: "No data used", tone: "neutral" },
 };
@@ -24,6 +25,7 @@ export function outcomeLook(outcome: string | null): { label: string; dot: strin
 
 const STATUS_LABELS: Record<string, string> = {
   verified: "Verified",
+  unmet: "Not met",
   failed: "Failed",
   blocked: "Not checked",
   unreviewed: "Not reviewed",
@@ -54,7 +56,7 @@ export function AnswerVerification({
 }) {
   if (!outcome || !OUTCOMES[outcome] || criteria.length === 0) return null;
   const passed = criteria.filter((c) => c.status === "verified").length;
-  // Criteria nobody reviewed (Quick mode has no evidence review) are reported apart from the checks that ran.
+  // Criteria nobody reviewed are reported apart from the checks that ran.
   const unreviewed = criteria.filter((c) => c.status === "unreviewed").length;
   const checked = criteria.length - unreviewed;
   return (
@@ -76,7 +78,7 @@ export function AnswerVerification({
           {criteria.map((c) => (
             // A fixed status column keeps every criterion starting at the same place.
             <li key={c.criterion} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2">
-              <span className={`whitespace-nowrap ${c.status === "verified" ? "text-ok" : c.status === "failed" ? "text-err" : "text-secondary"}`}>
+              <span className={`whitespace-nowrap ${c.status === "verified" ? "text-ok" : c.status === "failed" ? "text-err" : c.status === "unmet" ? "text-warn" : "text-secondary"}`}>
                 {STATUS_LABELS[c.status] ?? c.status}
               </span>
               <span className="text-body">

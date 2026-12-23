@@ -33,5 +33,5 @@ def agent_runtime() -> AgentRuntime:
 
 
 def follow_up_suggestions() -> bool:
-    """Whether to spend one small model call after each answer on suggested next questions. On unless FOLLOW_UP_SUGGESTIONS=0."""
+    """Whether the check of an answer also suggests next questions. On unless FOLLOW_UP_SUGGESTIONS=0."""
     return os.environ.get("FOLLOW_UP_SUGGESTIONS", "1").strip().lower() not in ("0", "false", "off", "no")

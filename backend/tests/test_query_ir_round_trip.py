@@ -1,0 +1,115 @@
+import json
+import unittest
+from typing import Any
+
+from hypothesis import given, settings, strategies as st
+
+from app.domain.query_ir import (
+    MAX_BUCKETS,
+    MAX_PERCENTILES,
+    MAX_QUERY_ROWS,
+    MAX_TREND_WINDOW,
+    SUPPORTED_KEYS,
+    TREND_GRAINS,
+    AggregateFunction,
+    FilterOperator,
+    parse_query_ir,
+    query_ir_to_dict,
+)
+
+NAMES = st.text(st.characters(categories=("L", "N"), include_characters="_ ()₹.-"), min_size=1, max_size=20).filter(lambda s: s.strip() == s)
+DATES = st.dates().map(lambda d: d.isoformat())
+SCALARS = st.one_of(NAMES, st.integers(-(10**9), 10**9), st.floats(allow_nan=False, allow_infinity=False, width=32), st.booleans())
+NO_VALUE = (FilterOperator.IS_NULL, FilterOperator.IS_NOT_NULL)
+
+METRIC = st.one_of(
+    st.fixed_dictionaries({"alias": NAMES, "func": st.sampled_from([f.value for f in AggregateFunction]), "field_id": NAMES}),
+    st.fixed_dictionaries({"alias": NAMES, "metric_id": NAMES}),
+)
+FILTER = st.one_of(
+    st.fixed_dictionaries({"field_id": NAMES, "op": st.sampled_from([o.value for o in NO_VALUE])}),
+    st.fixed_dictionaries({"field_id": NAMES, "op": st.just("in"), "value": st.lists(NAMES, min_size=1, max_size=4)}),
+    st.fixed_dictionaries(
+        {
+            "field_id": NAMES,
+            "op": st.sampled_from([o.value for o in FilterOperator if o not in NO_VALUE and o != FilterOperator.IN]),
+            "value": SCALARS,
+        }
+    ),
+)
+ORDER = st.fixed_dictionaries({"field_id": NAMES, "direction": st.sampled_from(["asc", "desc"])})
+UNIQUE_NAMES = st.lists(NAMES, unique=True, max_size=3)
+
+
+def query(operation: str, **fields: st.SearchStrategy[Any]) -> st.SearchStrategy[dict[str, Any]]:
+    return st.fixed_dictionaries(
+        {"operation": st.just(operation), "purpose": st.text(max_size=40), **fields},
+        optional={"filters": st.lists(FILTER, max_size=3), "limit": st.integers(1, MAX_QUERY_ROWS)},
+    )
+
+
+QUERIES = {
+    "aggregate": query(
+        "aggregate",
+        table_id=NAMES,
+        metrics=st.lists(METRIC, min_size=1, max_size=3, unique_by=lambda m: m["alias"]),
+        group_by=UNIQUE_NAMES,
+        order_by=st.lists(ORDER, max_size=2),
+    ),
+    "detail": query("detail", table_id=NAMES, select_fields=st.lists(NAMES, min_size=1, max_size=4, unique=True), order_by=st.lists(ORDER, max_size=2)),
+    "compare_periods": query(
+        "compare_periods",
+        table_id=NAMES,
+        date_field=NAMES,
+        metric=METRIC,
+        current_start=DATES,
+        current_end=DATES,
+        previous_start=DATES,
+        previous_end=DATES,
+        group_by=UNIQUE_NAMES,
+    ),
+    "contribution_breakdown": query("contribution_breakdown", table_id=NAMES, metric=METRIC, dimension_field=NAMES),
+    "distribution": query("distribution", table_id=NAMES, field_id=NAMES, buckets=st.integers(1, MAX_BUCKETS)),
+    "reconciliation_lookup": query(
+        "reconciliation_lookup",
+        left_table_id=NAMES,
+        right_table_id=NAMES,
+        left_key=NAMES,
+        right_key=NAMES,
+        left_amount_field=NAMES,
+        right_amount_field=NAMES,
+    ),
+    "trend": query(
+        "trend",
+        table_id=NAMES,
+        date_field=NAMES,
+        metric=METRIC,
+        grain=st.sampled_from(TREND_GRAINS),
+        window=st.integers(1, MAX_TREND_WINDOW),
+    ),
+    "percentiles": query(
+        "percentiles",
+        table_id=NAMES,
+        field_id=NAMES,
+        percentiles=st.lists(st.integers(1, 99).map(lambda n: n / 100), min_size=1, max_size=MAX_PERCENTILES, unique=True),
+        group_by=UNIQUE_NAMES,
+    ),
+    "outliers": query("outliers", table_id=NAMES, field_id=NAMES, group_by=st.lists(NAMES, max_size=1)),
+}
+
+
+class TestQueriesSurviveStorage(unittest.TestCase):
+    def test_every_operation_is_covered(self) -> None:
+        self.assertEqual(set(QUERIES), set(SUPPORTED_KEYS))
+
+    @settings(max_examples=300, deadline=None)
+    @given(st.one_of(*QUERIES.values()))
+    def test_a_stored_query_reads_back_the_same(self, arguments: dict[str, Any]) -> None:
+        ir = parse_query_ir(arguments)
+        stored = json.loads(json.dumps(query_ir_to_dict(ir)))
+        self.assertEqual(parse_query_ir(stored), ir)
+        self.assertEqual(query_ir_to_dict(parse_query_ir(stored)), stored)
+
+
+if __name__ == "__main__":
+    unittest.main()

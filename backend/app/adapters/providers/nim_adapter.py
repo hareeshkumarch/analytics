@@ -2,7 +2,7 @@ from typing import Any, Generator
 
 import httpx
 
-from app.adapters.providers.http_utils import classify_http_error, parse_strict_json, read_chat_completions_event, stream_sse_text, raise_if_truncated, read_json_body
+from app.adapters.providers.http_utils import chat_completions_body, parse_strict_json, post_json, raise_if_truncated, read_chat_completions_event, stream_sse_text
 from app.adapters.providers.message_format import parse_arguments, to_chat_completions
 from app.application.ports.providers import ModelRequest, ModelResponse, ToolCallResult
 from app.domain.errors import ProviderError, ValidationError
@@ -60,7 +60,7 @@ class NvidiaNimAdapter:
     ) -> Generator[str, None, ModelResponse]:
         if not api_key:
             raise ProviderError("NVIDIA NIM API key not configured", code="setup_required", retryable=False)
-        text, state = yield from stream_sse_text(
+        state = yield from stream_sse_text(
             f"{provider_profile.base_url.rstrip('/')}/chat/completions",
             {**self.build_payload(request, model_profile), "stream": True, "stream_options": {"include_usage": True}},
             {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
@@ -69,15 +69,7 @@ class NvidiaNimAdapter:
             "NVIDIA NIM",
             read_chat_completions_event,
         )
-        return ModelResponse(
-            provider_id=self.provider_id,
-            model_id=model_profile.model_id,
-            text=text,
-            finish_reason=str(state["finish_reason"]),
-            input_tokens=int(state["input_tokens"]),
-            cached_input_tokens=int(state.get("cached_input_tokens", 0)),
-            output_tokens=int(state["output_tokens"]),
-        )
+        return self._response(chat_completions_body(state), request, model_profile)
 
     def invoke(
         self,
@@ -90,14 +82,11 @@ class NvidiaNimAdapter:
             raise ProviderError("NVIDIA NIM API key not configured", code="setup_required", retryable=False)
         payload = self.build_payload(request, model_profile)
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-        with httpx.Client(timeout=request.timeout_seconds, transport=self._transport) as client:
-            resp = client.post(
-                f"{provider_profile.base_url.rstrip('/')}/chat/completions", json=payload, headers=headers
-            )
-        if resp.status_code >= 400:
-            raise classify_http_error(resp.status_code, resp.text, "NVIDIA NIM", resp.headers.get("retry-after"))
+        url = f"{provider_profile.base_url.rstrip('/')}/chat/completions"
+        data = post_json(url, payload, headers, request.timeout_seconds, self._transport, "NVIDIA NIM")
+        return self._response(data, request, model_profile)
 
-        data = read_json_body(resp, "NVIDIA NIM")
+    def _response(self, data: dict[str, Any], request: ModelRequest, model_profile: ModelProfile) -> ModelResponse:
         choice = (data.get("choices") or [{}])[0]
         usage = data.get("usage") or {}
         raise_if_truncated(

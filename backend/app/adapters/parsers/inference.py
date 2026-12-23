@@ -1,4 +1,3 @@
-import re
 import unicodedata
 from dataclasses import replace
 from datetime import datetime, time
@@ -8,6 +7,7 @@ from typing import Any, Callable, NamedTuple, Sequence, TypeVar
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from app.adapters.parsers.cell_text import DateParts, amount_parts, date_parts
 from app.domain.models import ColumnSchema
 
 T = TypeVar("T")
@@ -37,21 +37,6 @@ AMBIGUOUS_DATE_NOTE = (
     "Set date_order to day_first or month_first when importing to read it as dates."
 )
 
-_LEADING_ZERO = re.compile(r"0[0-9]+")
-_GROUPED_INTEGER = r"\d+|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d?(?:,\d{2})*,\d{3}"
-_AMOUNT = re.compile(
-    rf"(?P<sign>-?)(?P<currency>(?:₹|rs\.?|inr)\s*)?(?P<inner_sign>-?)"
-    rf"(?P<integer>{_GROUPED_INTEGER})(?:\.(?P<fraction>\d+))?",
-    re.IGNORECASE,
-)
-_ACCOUNTING_NEGATIVE = re.compile(r"\((?P<body>[^()]*)\)")
-_DATE = re.compile(
-    r"(?:(?P<year>\d{4})-(?P<month>\d{2})-(?P<day>\d{2})"
-    r"|(?P<first>\d{1,2})(?P<sep>[/.-])(?P<second>\d{1,2})(?P=sep)(?P<loose_year>\d{4}))"
-    r"(?:[T ](?P<hour>\d{1,2}):(?P<minute>\d{2})(?::(?P<sec>\d{2})(?:\.(?P<micros>\d{1,6}))?)?)?"
-)
-
-
 class _Amount(NamedTuple):
     value: Decimal
     scale: int
@@ -60,25 +45,23 @@ class _Amount(NamedTuple):
 
 
 def _parse_amount(text: str) -> _Amount | None:
-    accounting = _ACCOUNTING_NEGATIVE.fullmatch(text)
-    match = _AMOUNT.fullmatch(accounting["body"].strip() if accounting else text)
-    if match is None or len(match["sign"] + match["inner_sign"]) + bool(accounting) > 1:
+    parts = amount_parts(text)
+    if parts is None or parts.signs + parts.accounting > 1:
         return None
-    fraction = match["fraction"] or ""
-    value = Decimal(match["integer"].replace(",", "") + "." + (fraction or "0"))
-    negative = bool(match["sign"] or match["inner_sign"] or accounting)
-    return _Amount(-value if negative else value, len(fraction), match["currency"] is not None, match["integer"].count(","))
+    value = Decimal(parts.integer.replace(",", "") + "." + (parts.fraction or "0"))
+    negative = bool(parts.signs or parts.accounting)
+    return _Amount(-value if negative else value, len(parts.fraction), parts.currency, parts.integer.count(","))
 
 
-def _moment(match: re.Match[str], month_first: bool) -> datetime:
-    if match["year"]:
-        year, month, day = int(match["year"]), int(match["month"]), int(match["day"])
+def _moment(parts: DateParts, month_first: bool) -> datetime:
+    if parts.year:
+        year, month, day = int(parts.year), int(parts.month), int(parts.day)
     else:
-        first, second = int(match["first"]), int(match["second"])
-        year = int(match["loose_year"])
+        first, second = int(parts.first), int(parts.second)
+        year = int(parts.loose_year)
         month, day = (first, second) if month_first else (second, first)
-    micros = int((match["micros"] or "").ljust(6, "0"))
-    clock = (int(match["hour"] or 0), int(match["minute"] or 0), int(match["sec"] or 0), micros)
+    micros = int(parts.micros.ljust(6, "0"))
+    clock = (int(parts.hour or 0), int(parts.minute or 0), int(parts.sec or 0), micros)
     return datetime(year, month, day, *clock)
 
 
@@ -159,12 +142,12 @@ def _infer_numeric(
 
 
 def _infer_temporal(name: str, texts: list[str | None], date_order: str | None) -> tuple[pa.Array, ColumnSchema] | str | None:
-    matches = _parse_each(_DATE.fullmatch, texts)
+    matches = _parse_each(date_parts, texts)
     if matches is None:
         return None
-    loose = [m for m in matches if m is not None and m["first"]]
-    day_first = any(int(m["first"]) > MAX_DAY_OR_MONTH_AMBIGUITY for m in loose)
-    month_first = any(int(m["second"]) > MAX_DAY_OR_MONTH_AMBIGUITY for m in loose)
+    loose = [m for m in matches if m is not None and m.first]
+    day_first = any(int(m.first) > MAX_DAY_OR_MONTH_AMBIGUITY for m in loose)
+    month_first = any(int(m.second) > MAX_DAY_OR_MONTH_AMBIGUITY for m in loose)
     if day_first and month_first:
         return None
     if loose and date_order in DATE_ORDERS:
@@ -181,16 +164,52 @@ def _infer_temporal(name: str, texts: list[str | None], date_order: str | None) 
 
 
 # Vectorised fast path. Plain numbers ("1234", "-0.5") and ISO dates ("2026-10-31") are most real columns, and
-# parsing them cell by cell in Python was ~75% of import time. Everything these patterns accept, the exact
+# parsing them cell by cell in Python was ~75% of import time. Everything these shape checks accept, the exact
 # per-cell rules below accept with the same result, so any column that isn't entirely in one of these shapes
 # (currency symbols, digit grouping, accounting negatives, leading-zero ids, loose dates, timestamps, odd
-# whitespace) simply goes through the exact path. RE2's \d is ASCII-only, a subset of Python's.
+# whitespace) simply goes through the exact path.
 _CLEAN_PAD = " \t"
-_PLAIN_NUMBER = r"^-?\d+(?:\.\d+)?$"
-# "1.500": 1-3 digits worth at least 1, a dot, 3 digits. The exact path decides whether the dot groups thousands.
-_MAYBE_DOT_GROUPED = r"^-?(?:[1-9]\d{0,2}|0[1-9]\d?|00[1-9])\.\d{3}$"
-_LEADING_ZERO_RE2 = r"^0[0-9]+$"
-_ISO_DATE = r"^\d{4}-\d{2}-\d{2}$"
+ISO_DAY_CHARS = 10
+DOT_GROUP_DIGITS = 3
+
+
+def _all_digits(column: pa.Array) -> pa.Array:
+    return pc.and_(pc.greater(pc.utf8_length(column), 0), pc.ascii_is_decimal(column))
+
+
+def _unsigned(column: pa.Array) -> pa.Array:
+    return pc.if_else(pc.starts_with(column, "-"), pc.utf8_slice_codeunits(column, 1), column)
+
+
+def _plain_numbers(column: pa.Array) -> pa.Array:
+    """-12 or 3.25: ASCII digits, an optional leading minus and at most one dot between digits."""
+    unsigned = _unsigned(column)
+    one_dot = pc.less_equal(pc.count_substring(unsigned, "."), 1)
+    inside = pc.invert(pc.or_(pc.starts_with(unsigned, "."), pc.ends_with(unsigned, ".")))
+    return pc.and_(pc.and_(one_dot, inside), _all_digits(pc.replace_substring(unsigned, ".", "")))
+
+
+def _leading_zero_ids(column: pa.Array) -> pa.Array:
+    return pc.and_(pc.and_(pc.starts_with(column, "0"), pc.greater_equal(pc.utf8_length(column), 2)), _all_digits(column))
+
+
+def _maybe_dot_grouped(plain: pa.Array) -> pa.Array:
+    """"1.500": 1-3 digits worth at least 1, a dot, 3 digits. The exact path decides whether the dot groups thousands."""
+    unsigned = _unsigned(plain)
+    point = pc.find_substring(unsigned, ".")
+    shaped = pc.and_(
+        pc.and_(pc.greater_equal(point, 1), pc.less_equal(point, DOT_GROUP_DIGITS)),
+        pc.equal(pc.subtract(pc.subtract(pc.utf8_length(unsigned), point), 1), DOT_GROUP_DIGITS),
+    )
+    whole = pc.list_element(pc.split_pattern(unsigned, pattern="."), 0)
+    whole = pc.if_else(shaped, whole, pa.scalar("0", pa.string()))
+    return pc.and_(shaped, pc.greater_equal(pc.cast(whole, pa.int64()), 1))
+
+
+def _iso_days(column: pa.Array) -> pa.Array:
+    shaped = pc.and_(pc.equal(pc.utf8_length(column), ISO_DAY_CHARS), pc.equal(pc.count_substring(column, "-"), 2))
+    dashes = pc.and_(pc.equal(pc.utf8_slice_codeunits(column, 4, 5), "-"), pc.equal(pc.utf8_slice_codeunits(column, 7, 8), "-"))
+    return pc.and_(pc.and_(shaped, dashes), _all_digits(pc.replace_substring(column, "-", "")))
 
 
 def _infer_clean_column(name: str, values: Sequence[str | None]) -> tuple[pa.Array, ColumnSchema] | None:
@@ -206,8 +225,8 @@ def _infer_clean_column(name: str, values: Sequence[str | None]) -> tuple[pa.Arr
         return None
     column = pc.if_else(filled, trimmed, pa.scalar(None, pa.string()))
 
-    if pc.all(pc.match_substring_regex(present, _PLAIN_NUMBER)).as_py():
-        if pc.any(pc.match_substring_regex(present, _LEADING_ZERO_RE2)).as_py():
+    if pc.all(_plain_numbers(present)).as_py():
+        if pc.any(_leading_zero_ids(present)).as_py():
             return None  # identifiers such as "00123": the exact path keeps them as flagged text
         points = pc.find_substring(present, ".")
         if not pc.any(pc.greater_equal(points, 0)).as_py():
@@ -215,7 +234,7 @@ def _infer_clean_column(name: str, values: Sequence[str | None]) -> tuple[pa.Arr
                 return pc.cast(column, pa.int64()), ColumnSchema(name=name, arrow_type="int64")
             except (pa.ArrowInvalid, OverflowError):
                 return None  # too big for int64: the exact path decides between decimal and text
-        if pc.any(pc.match_substring_regex(present, _MAYBE_DOT_GROUPED)).as_py():
+        if pc.any(_maybe_dot_grouped(present)).as_py():
             return None
         fraction = pc.if_else(pc.greater_equal(points, 0), pc.subtract(pc.subtract(pc.utf8_length(present), points), 1), 0)
         max_scale = pc.max(fraction).as_py()
@@ -230,7 +249,7 @@ def _infer_clean_column(name: str, values: Sequence[str | None]) -> tuple[pa.Arr
             name=name, arrow_type=f"decimal128(38,{scale})", decimal_precision=38, decimal_scale=scale
         )
 
-    if pc.all(pc.match_substring_regex(present, _ISO_DATE)).as_py():
+    if pc.all(_iso_days(present)).as_py():
         try:
             moments = pc.strptime(column, format="%Y-%m-%d", unit="s", error_is_null=False)
         except (pa.ArrowInvalid, ValueError):
@@ -262,9 +281,7 @@ def _infer_column_exact(
     present = [t for t in texts if t]
     # Same rule as _LEADING_ZERO.fullmatch on each stripped value ([0-9] is ASCII in both engines), run over the
     # column at once: on text columns this per-cell scan was most of what import time remained.
-    is_leading_zero_id = bool(present) and bool(
-        pc.any(pc.match_substring_regex(pa.array(present, type=pa.string()), _LEADING_ZERO_RE2)).as_py()
-    )
+    is_leading_zero_id = bool(present) and bool(pc.any(_leading_zero_ids(pa.array(present, type=pa.string()))).as_py())
     note: str | None = None
     if present and not is_leading_zero_id:
         numeric = _infer_numeric(name, texts, comma_may_be_decimal)

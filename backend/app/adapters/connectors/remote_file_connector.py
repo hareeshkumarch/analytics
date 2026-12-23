@@ -9,7 +9,6 @@ token is only ever sent to the original origin, and the download is capped while
 
 from collections import OrderedDict
 import hashlib
-import re
 import threading
 import time
 from dataclasses import dataclass
@@ -19,6 +18,7 @@ from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
 import httpx
 
+from app.domain.formats import ascii_word_char, replace_outside
 from app.adapters.connectors.destination_policy import DestinationPolicy, validate_http_url
 from app.adapters.connectors.rest_connector import _PinnedAddressTransport
 from app.adapters.parsers.registry import ParserRegistry
@@ -107,7 +107,7 @@ def detect_remote_format(url: str, content_type: str | None, explicit: str | Non
 
 def default_table_name(url: str) -> str:
     stem = PurePosixPath(unquote(urlparse(url).path)).stem
-    cleaned = re.sub(r"[^A-Za-z0-9_]+", "_", stem).strip("_").lower()
+    cleaned = replace_outside(stem, ascii_word_char, "_", collapse=True).strip("_").lower()
     if not cleaned or cleaned in ("export", "pub", "download", "file"):
         return "remote_file"
     return cleaned[:IDENTIFIER_CHARS]

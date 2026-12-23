@@ -20,6 +20,7 @@ from tests.test_tool_loop import QUERY, ToolCallingGateway, _publish_orders
 from tests.support import hold_runs_in_queue
 
 BAD = {"operation": "aggregate", "purpose": "broken"}
+TOTAL = {**QUERY, "purpose": "Total amount", "group_by": [], "order_by": []}
 
 
 class MixedGateway(ToolCallingGateway):
@@ -29,7 +30,7 @@ class MixedGateway(ToolCallingGateway):
         tool_msgs = [m for m in request.messages if m.get("role") == "tool"]
         if "run_query_ir" in names and not tool_msgs:
             calls = (
-                ToolCallResult("a", "inspect_schema", {}),
+                ToolCallResult("a", "run_query_ir", TOTAL),
                 ToolCallResult("b", "run_query_ir", QUERY),
                 ToolCallResult("c", "run_query_ir", BAD),
             )
@@ -55,7 +56,7 @@ class TestToolSpecs(unittest.TestCase):
         for name, spec in TOOL_SPECS.items():
             self.assertEqual(spec.definition.name, name)
             self.assertTrue(spec.version)
-            self.assertIn(spec.effect, (ToolEffect.READ, ToolEffect.COMPUTE))
+            self.assertEqual(spec.effect == ToolEffect.WRITE, name == "remember")
             self.assertGreater(spec.timeout_seconds, 0)
             self.assertGreater(spec.max_inline_bytes, 0)
 
@@ -71,14 +72,16 @@ class TestToolExecutionLedger(unittest.TestCase):
         self.assertEqual(
             got,
             sorted([
-                ("inspect_schema", "success", ""),
+                ("run_query_ir", "success", ""),
                 ("run_query_ir", "success", ""),
                 ("run_query_ir", "failed", "INVALID_ARGUMENT"),
                 ("run_query_ir", "denied", "DUPLICATE_FAILED_CALL"),
             ]),
         )
         by_status = {r.status: r for r in rows if r.tool == "run_query_ir"}
-        self.assertEqual(by_status["success"].args_fingerprint, args_fingerprint("run_query_ir", QUERY))
+        self.assertEqual(
+            {r.args_fingerprint for r in rows if r.status == "success"}, {args_fingerprint("run_query_ir", args) for args in (QUERY, TOTAL)}
+        )
         self.assertEqual(by_status["failed"].args_fingerprint, by_status["denied"].args_fingerprint)
         self.assertEqual(by_status["failed"].args_fingerprint, args_fingerprint("run_query_ir", BAD))
         self.assertTrue((by_status["success"].evidence_id or "").startswith("ev_"))
@@ -124,7 +127,7 @@ class TestToolExecutionLedger(unittest.TestCase):
             self.assertEqual(len(listed.json()["executions"]), 4)
             self.assertEqual(client.get(f"/api/v1/workspaces/ws2/runs/{run_id}/tool-executions").status_code, 404)
             tools = {t["tool"]: t for t in client.get("/api/v1/workspaces/ws1/usage").json()["tools"]}
-            self.assertEqual(tools["run_query_ir"]["calls"], 3)
+            self.assertEqual(tools["run_query_ir"]["calls"], 4)
             self.assertEqual((tools["run_query_ir"]["invalid_calls"], tools["run_query_ir"]["duplicate_calls"]), (1, 1))
             self.assertEqual(tools["run_query_ir"]["failed_calls"], 2)
 

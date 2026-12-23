@@ -1,6 +1,73 @@
 {
   "components": {
     "schemas": {
+      "AnswerCardRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "part": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Part",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part",
+          "title"
+        ],
+        "title": "AnswerCardRequest",
+        "type": "object"
+      },
+      "AnswerFigureOut": {
+        "additionalProperties": true,
+        "properties": {
+          "bold": {
+            "default": false,
+            "title": "Bold",
+            "type": "boolean"
+          },
+          "column": {
+            "title": "Column",
+            "type": "string"
+          },
+          "evidence_id": {
+            "title": "Evidence Id",
+            "type": "string"
+          },
+          "power": {
+            "default": 0,
+            "title": "Power",
+            "type": "integer"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "evidence_id",
+          "row",
+          "column",
+          "value"
+        ],
+        "title": "AnswerFigureOut",
+        "type": "object"
+      },
       "ApproveSemanticsRequest": {
         "additionalProperties": false,
         "properties": {
@@ -14,6 +81,794 @@
           "expected_version"
         ],
         "title": "ApproveSemanticsRequest",
+        "type": "object"
+      },
+      "CardCompareIn": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "mode": {
+            "enum": [
+              "answer",
+              "previous_period",
+              "previous_year",
+              "baseline",
+              "none"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "CardCompareIn",
+        "type": "object"
+      },
+      "CardCompareOut": {
+        "additionalProperties": true,
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "mode": {
+            "enum": [
+              "answer",
+              "previous_period",
+              "previous_year",
+              "baseline",
+              "none"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "CardCompareOut",
+        "type": "object"
+      },
+      "CardDatesOut": {
+        "additionalProperties": true,
+        "properties": {
+          "can_roll": {
+            "title": "Can Roll",
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "rolling",
+              "fixed",
+              "none"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "can_roll"
+        ],
+        "title": "CardDatesOut",
+        "type": "object"
+      },
+      "CardFigureOut": {
+        "additionalProperties": true,
+        "properties": {
+          "change": {
+            "title": "Change",
+            "type": "boolean"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "evidence_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Id"
+          },
+          "in_kpi": {
+            "default": false,
+            "title": "In Kpi",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "percent": {
+            "title": "Percent",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "label",
+          "detail",
+          "text",
+          "value",
+          "percent",
+          "change",
+          "evidence_id"
+        ],
+        "title": "CardFigureOut",
+        "type": "object"
+      },
+      "CardKpiChangeOut": {
+        "additionalProperties": true,
+        "properties": {
+          "difference": {
+            "title": "Difference",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "up",
+              "down",
+              "flat",
+              "new"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "tone": {
+            "enum": [
+              "good",
+              "bad",
+              "neutral"
+            ],
+            "title": "Tone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "direction",
+          "text",
+          "difference",
+          "tone"
+        ],
+        "title": "CardKpiChangeOut",
+        "type": "object"
+      },
+      "CardKpiOut": {
+        "additionalProperties": true,
+        "properties": {
+          "answer_compared": {
+            "title": "Answer Compared",
+            "type": "boolean"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardKpiChangeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "compare": {
+            "enum": [
+              "answer",
+              "previous_period",
+              "previous_year",
+              "baseline",
+              "none"
+            ],
+            "title": "Compare",
+            "type": "string"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "evidence_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Id"
+          },
+          "is_change": {
+            "title": "Is Change",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "polarity": {
+            "enum": [
+              "higher_is_better",
+              "lower_is_better",
+              "neutral"
+            ],
+            "title": "Polarity",
+            "type": "string"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardKpiPreviousOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "so_far": {
+            "title": "So Far",
+            "type": "boolean"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "trend": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardKpiTrendOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "text",
+          "start",
+          "end",
+          "period",
+          "so_far",
+          "evidence_id",
+          "is_change",
+          "polarity",
+          "compare",
+          "answer_compared",
+          "previous",
+          "change",
+          "note",
+          "summary",
+          "trend"
+        ],
+        "title": "CardKpiOut",
+        "type": "object"
+      },
+      "CardKpiPointOut": {
+        "additionalProperties": true,
+        "properties": {
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "partial": {
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "start",
+          "label",
+          "value",
+          "text",
+          "current",
+          "partial"
+        ],
+        "title": "CardKpiPointOut",
+        "type": "object"
+      },
+      "CardKpiPreviousOut": {
+        "additionalProperties": true,
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "evidence_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Id"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "start",
+          "end",
+          "period",
+          "evidence_id"
+        ],
+        "title": "CardKpiPreviousOut",
+        "type": "object"
+      },
+      "CardKpiTrendOut": {
+        "additionalProperties": true,
+        "properties": {
+          "evidence_id": {
+            "title": "Evidence Id",
+            "type": "string"
+          },
+          "grain": {
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "quarter",
+              "year"
+            ],
+            "title": "Grain",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/CardKpiPointOut"
+            },
+            "title": "Points",
+            "type": "array"
+          }
+        },
+        "required": [
+          "grain",
+          "points",
+          "evidence_id"
+        ],
+        "title": "CardKpiTrendOut",
+        "type": "object"
+      },
+      "CardOut": {
+        "additionalProperties": true,
+        "properties": {
+          "card_id": {
+            "title": "Card Id",
+            "type": "string"
+          },
+          "compare": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardCompareOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardDatesOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "repeatable": {
+            "title": "Repeatable",
+            "type": "boolean"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardResultOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "card_id",
+          "repeatable"
+        ],
+        "title": "CardOut",
+        "type": "object"
+      },
+      "CardPeriodOut": {
+        "additionalProperties": true,
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "current",
+              "previous"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "label",
+          "text",
+          "start",
+          "end"
+        ],
+        "title": "CardPeriodOut",
+        "type": "object"
+      },
+      "CardResultListOut": {
+        "additionalProperties": true,
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/CardResultOut"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "CardResultListOut",
+        "type": "object"
+      },
+      "CardResultOut": {
+        "additionalProperties": true,
+        "properties": {
+          "card_id": {
+            "title": "Card Id",
+            "type": "string"
+          },
+          "charts": {
+            "items": {
+              "$ref": "#/components/schemas/ChartOut"
+            },
+            "title": "Charts",
+            "type": "array"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "executed_at": {
+            "title": "Executed At",
+            "type": "string"
+          },
+          "figures": {
+            "items": {
+              "$ref": "#/components/schemas/CardFigureOut"
+            },
+            "title": "Figures",
+            "type": "array"
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardFigureOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kpi": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardKpiOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/CardPeriodOut"
+            },
+            "title": "Periods",
+            "type": "array"
+          },
+          "result_hash": {
+            "title": "Result Hash",
+            "type": "string"
+          },
+          "result_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Id"
+          },
+          "snapshot_id": {
+            "title": "Snapshot Id",
+            "type": "string"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/CardTableOut"
+            },
+            "title": "Tables",
+            "type": "array"
+          },
+          "trigger": {
+            "enum": [
+              "pin",
+              "manual",
+              "schedule",
+              "new_data",
+              "edit",
+              "preview"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          },
+          "unfiltered": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Unfiltered",
+            "type": "array"
+          }
+        },
+        "required": [
+          "card_id",
+          "snapshot_id",
+          "trigger",
+          "executed_at",
+          "duration_ms",
+          "result_hash",
+          "headline",
+          "figures",
+          "charts",
+          "tables",
+          "periods",
+          "notes"
+        ],
+        "title": "CardResultOut",
+        "type": "object"
+      },
+      "CardTableOut": {
+        "additionalProperties": true,
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "currencies": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Currencies",
+            "type": "object"
+          },
+          "evidence_id": {
+            "title": "Evidence Id",
+            "type": "string"
+          },
+          "row_count": {
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "items": {},
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "columns",
+          "rows",
+          "row_count",
+          "currencies",
+          "evidence_id"
+        ],
+        "title": "CardTableOut",
         "type": "object"
       },
       "ChartOut": {
@@ -242,7 +1097,6 @@
               {
                 "maxLength": 64,
                 "minLength": 5,
-                "pattern": "^src_[A-Za-z0-9_-]+$",
                 "type": "string"
               },
               {
@@ -299,6 +1153,51 @@
         "title": "ConnectorProbeRequest",
         "type": "object"
       },
+      "CreateDashboardRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "copy_of": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copy Of"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "from_answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DashboardFromAnswerRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CreateDashboardRequest",
+        "type": "object"
+      },
       "CreateDatasetNoteRequest": {
         "additionalProperties": false,
         "properties": {
@@ -318,6 +1217,11 @@
       "CreateExportRequest": {
         "additionalProperties": false,
         "properties": {
+          "card_id": {
+            "default": "",
+            "title": "Card Id",
+            "type": "string"
+          },
           "format": {
             "default": "html",
             "enum": [
@@ -357,6 +1261,32 @@
       "CreatePinRequest": {
         "additionalProperties": false,
         "properties": {
+          "dashboard_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dashboard Id"
+          },
+          "part": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part"
+          },
           "question_text": {
             "maxLength": 4000,
             "minLength": 1,
@@ -430,7 +1360,6 @@
             "anyOf": [
               {
                 "maxLength": 64,
-                "pattern": "^run_[A-Za-z0-9]+$",
                 "type": "string"
               },
               {
@@ -501,6 +1430,7 @@
           "status": {
             "enum": [
               "verified",
+              "unmet",
               "failed",
               "blocked",
               "unreviewed",
@@ -515,6 +1445,194 @@
           "status"
         ],
         "title": "CriterionOut",
+        "type": "object"
+      },
+      "DashboardFromAnswerRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/AnswerCardRequest"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Cards",
+            "type": "array"
+          },
+          "run_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "cards"
+        ],
+        "title": "DashboardFromAnswerRequest",
+        "type": "object"
+      },
+      "DashboardListOut": {
+        "additionalProperties": true,
+        "properties": {
+          "dashboards": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardSummaryOut"
+            },
+            "title": "Dashboards",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dashboards"
+        ],
+        "title": "DashboardListOut",
+        "type": "object"
+      },
+      "DashboardOut": {
+        "additionalProperties": true,
+        "properties": {
+          "card_count": {
+            "title": "Card Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "dashboard_id": {
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LayoutOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "layout_version": {
+            "title": "Layout Version",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "name",
+          "description",
+          "is_default",
+          "card_count",
+          "created_at",
+          "updated_at",
+          "layout",
+          "layout_version"
+        ],
+        "title": "DashboardOut",
+        "type": "object"
+      },
+      "DashboardSummaryOut": {
+        "additionalProperties": true,
+        "properties": {
+          "card_count": {
+            "title": "Card Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "dashboard_id": {
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "name",
+          "description",
+          "is_default",
+          "card_count",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "DashboardSummaryOut",
+        "type": "object"
+      },
+      "DashboardVersionListOut": {
+        "additionalProperties": true,
+        "properties": {
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardVersionOut"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "versions"
+        ],
+        "title": "DashboardVersionListOut",
+        "type": "object"
+      },
+      "DashboardVersionOut": {
+        "additionalProperties": true,
+        "properties": {
+          "card_count": {
+            "title": "Card Count",
+            "type": "integer"
+          },
+          "saved_at": {
+            "title": "Saved At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "saved_at",
+          "card_count"
+        ],
+        "title": "DashboardVersionOut",
         "type": "object"
       },
       "DatasetNoteListOut": {
@@ -563,6 +1681,59 @@
         "title": "DatasetNoteOut",
         "type": "object"
       },
+      "ExecuteCardRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "filters": {
+            "items": {
+              "$ref": "#/components/schemas/FilterPredicateSchema"
+            },
+            "maxItems": 10,
+            "title": "Filters",
+            "type": "array"
+          }
+        },
+        "title": "ExecuteCardRequest",
+        "type": "object"
+      },
+      "FilterOperator": {
+        "enum": [
+          "eq",
+          "neq",
+          "gt",
+          "gte",
+          "lt",
+          "lte",
+          "in",
+          "is_null",
+          "is_not_null"
+        ],
+        "title": "FilterOperator",
+        "type": "string"
+      },
+      "FilterPredicateSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "field_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Field Id",
+            "type": "string"
+          },
+          "op": {
+            "$ref": "#/components/schemas/FilterOperator"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "field_id",
+          "op"
+        ],
+        "title": "FilterPredicateSchema",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -582,7 +1753,6 @@
           "connector_id": {
             "maxLength": 64,
             "minLength": 1,
-            "pattern": "^[a-z0-9_-]+$",
             "title": "Connector Id",
             "type": "string"
           },
@@ -614,6 +1784,339 @@
         "title": "ImportForm",
         "type": "object"
       },
+      "ItemLayoutsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "lg": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "md": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "ItemLayoutsIn",
+        "type": "object"
+      },
+      "ItemLayoutsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "lg": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "md": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "ItemLayoutsOut",
+        "type": "object"
+      },
+      "LayoutIn": {
+        "additionalProperties": false,
+        "properties": {
+          "tabs": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutTabIn"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Tabs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tabs"
+        ],
+        "title": "LayoutIn",
+        "type": "object"
+      },
+      "LayoutItemIn": {
+        "additionalProperties": false,
+        "properties": {
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "card",
+              "text"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "layouts": {
+            "$ref": "#/components/schemas/ItemLayoutsIn"
+          },
+          "pin_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pin Id"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "item_id",
+          "kind"
+        ],
+        "title": "LayoutItemIn",
+        "type": "object"
+      },
+      "LayoutItemOut": {
+        "additionalProperties": true,
+        "properties": {
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "card",
+              "text"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "layouts": {
+            "$ref": "#/components/schemas/ItemLayoutsOut"
+          },
+          "pin_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pin Id"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "item_id",
+          "kind",
+          "layouts"
+        ],
+        "title": "LayoutItemOut",
+        "type": "object"
+      },
+      "LayoutOut": {
+        "additionalProperties": true,
+        "properties": {
+          "tabs": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutTabOut"
+            },
+            "title": "Tabs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tabs"
+        ],
+        "title": "LayoutOut",
+        "type": "object"
+      },
+      "LayoutSectionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "collapsed": {
+            "default": false,
+            "title": "Collapsed",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutItemIn"
+            },
+            "maxItems": 200,
+            "title": "Items",
+            "type": "array"
+          },
+          "section_id": {
+            "title": "Section Id",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "section_id"
+        ],
+        "title": "LayoutSectionIn",
+        "type": "object"
+      },
+      "LayoutSectionOut": {
+        "additionalProperties": true,
+        "properties": {
+          "collapsed": {
+            "title": "Collapsed",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "section_id": {
+            "title": "Section Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "section_id",
+          "title",
+          "collapsed",
+          "items"
+        ],
+        "title": "LayoutSectionOut",
+        "type": "object"
+      },
+      "LayoutTabIn": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "default": "",
+            "maxLength": 60,
+            "title": "Name",
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutSectionIn"
+            },
+            "maxItems": 60,
+            "minItems": 1,
+            "title": "Sections",
+            "type": "array"
+          },
+          "tab_id": {
+            "title": "Tab Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tab_id",
+          "sections"
+        ],
+        "title": "LayoutTabIn",
+        "type": "object"
+      },
+      "LayoutTabOut": {
+        "additionalProperties": true,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutSectionOut"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "tab_id": {
+            "title": "Tab Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tab_id",
+          "name",
+          "sections"
+        ],
+        "title": "LayoutTabOut",
+        "type": "object"
+      },
       "MetricDefinitionEdit": {
         "additionalProperties": false,
         "properties": {
@@ -640,6 +2143,22 @@
             "minLength": 1,
             "title": "Metric Id",
             "type": "string"
+          },
+          "polarity": {
+            "anyOf": [
+              {
+                "enum": [
+                  "higher_is_better",
+                  "lower_is_better",
+                  "neutral"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Polarity"
           },
           "unit": {
             "anyOf": [
@@ -1006,6 +2525,22 @@
             "title": "Func",
             "type": "string"
           },
+          "polarity": {
+            "anyOf": [
+              {
+                "enum": [
+                  "higher_is_better",
+                  "lower_is_better",
+                  "neutral"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Polarity"
+          },
           "table": {
             "maxLength": 128,
             "minLength": 1,
@@ -1188,9 +2723,30 @@
             "title": "Auto Refresh",
             "type": "boolean"
           },
+          "card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
+          },
+          "dashboard_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dashboard Id"
           },
           "headline_value": {
             "anyOf": [
@@ -1247,6 +2803,17 @@
             ],
             "title": "Next Run At"
           },
+          "part": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part"
+          },
           "pin_id": {
             "title": "Pin Id",
             "type": "string"
@@ -1268,6 +2835,17 @@
             ],
             "title": "Schedule",
             "type": "string"
+          },
+          "shown_part": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shown Part"
           },
           "shown_run": {
             "anyOf": [
@@ -1366,8 +2944,15 @@
             "type": "string"
           },
           "refresh_run_id": {
-            "title": "Refresh Run Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Run Id"
           },
           "status": {
             "title": "Status",
@@ -1380,6 +2965,72 @@
           "status"
         ],
         "title": "PinRefreshOut",
+        "type": "object"
+      },
+      "PlaceIn": {
+        "additionalProperties": false,
+        "properties": {
+          "h": {
+            "maximum": 60.0,
+            "minimum": 1.0,
+            "title": "H",
+            "type": "integer"
+          },
+          "w": {
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "W",
+            "type": "integer"
+          },
+          "x": {
+            "maximum": 11.0,
+            "minimum": 0.0,
+            "title": "X",
+            "type": "integer"
+          },
+          "y": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Y",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "title": "PlaceIn",
+        "type": "object"
+      },
+      "PlaceOut": {
+        "additionalProperties": true,
+        "properties": {
+          "h": {
+            "title": "H",
+            "type": "integer"
+          },
+          "w": {
+            "title": "W",
+            "type": "integer"
+          },
+          "x": {
+            "title": "X",
+            "type": "integer"
+          },
+          "y": {
+            "title": "Y",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "title": "PlaceOut",
         "type": "object"
       },
       "PromptTemplateListOut": {
@@ -1499,6 +3150,18 @@
         "title": "ProvidersOut",
         "type": "object"
       },
+      "RefreshPinRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "ask_again": {
+            "default": false,
+            "title": "Ask Again",
+            "type": "boolean"
+          }
+        },
+        "title": "RefreshPinRequest",
+        "type": "object"
+      },
       "RefreshPinsRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1569,6 +3232,21 @@
           "selected_tables"
         ],
         "title": "ReimportOut",
+        "type": "object"
+      },
+      "RestoreVersionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "layout_version": {
+            "minimum": 1.0,
+            "title": "Layout Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "layout_version"
+        ],
+        "title": "RestoreVersionRequest",
         "type": "object"
       },
       "RoutingPolicyOut": {
@@ -1674,6 +3352,20 @@
             ],
             "title": "Criteria"
           },
+          "figures": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AnswerFigureOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Figures"
+          },
           "follow_ups": {
             "anyOf": [
               {
@@ -1738,6 +3430,27 @@
         },
         "title": "RunAnswerOut",
         "type": "object"
+      },
+      "RunErrorCode": {
+        "enum": [
+          "no_provider",
+          "provider_paused",
+          "key_refused",
+          "out_of_credit",
+          "provider_unavailable",
+          "provider_timeout",
+          "unusable_reply",
+          "request_rejected",
+          "model_refused",
+          "time_limit",
+          "run_limit",
+          "spending_limit",
+          "interrupted",
+          "database_unavailable",
+          "unexpected"
+        ],
+        "title": "RunErrorCode",
+        "type": "string"
       },
       "RunMode": {
         "enum": [
@@ -1814,6 +3527,16 @@
               }
             ],
             "title": "Error"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunErrorCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "mode": {
             "anyOf": [
@@ -2005,6 +3728,33 @@
           "incomplete"
         ],
         "title": "RunUsageOut",
+        "type": "object"
+      },
+      "SaveLayoutRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "layout": {
+            "$ref": "#/components/schemas/LayoutIn"
+          },
+          "layout_version": {
+            "minimum": 1.0,
+            "title": "Layout Version",
+            "type": "integer"
+          },
+          "removed_pin_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Removed Pin Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "layout_version",
+          "layout"
+        ],
+        "title": "SaveLayoutRequest",
         "type": "object"
       },
       "SaveProviderKeyRequest": {
@@ -2574,6 +4324,82 @@
         "title": "ToolUsageOut",
         "type": "object"
       },
+      "UpdateCardRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "compare": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardCompareIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dates": {
+            "anyOf": [
+              {
+                "enum": [
+                  "rolling",
+                  "fixed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dates"
+          }
+        },
+        "title": "UpdateCardRequest",
+        "type": "object"
+      },
+      "UpdateDashboardRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "is_default": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Default"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "UpdateDashboardRequest",
+        "type": "object"
+      },
       "UpdatePinRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2602,6 +4428,19 @@
             "default": false,
             "title": "Clear Alert",
             "type": "boolean"
+          },
+          "dashboard_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dashboard Id"
           },
           "schedule": {
             "anyOf": [
@@ -3123,6 +4962,257 @@
         "summary": "Ready"
       }
     },
+    "/api/v1/workspaces/{workspace_id}/cards/{card_id}": {
+      "patch": {
+        "operationId": "update_card_api_v1_workspaces__workspace_id__cards__card_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Card"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/cards/{card_id}/execute": {
+      "post": {
+        "operationId": "execute_api_v1_workspaces__workspace_id__cards__card_id__execute_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ExecuteCardRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardResultOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execute"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/cards/{card_id}/results": {
+      "get": {
+        "operationId": "list_results_api_v1_workspaces__workspace_id__cards__card_id__results_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 400,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardResultListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Results"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/cards/{card_id}/results/{result_id}/evidence/{evidence_id}": {
+      "get": {
+        "operationId": "get_result_evidence_api_v1_workspaces__workspace_id__cards__card_id__results__result_id__evidence__evidence_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "result_id",
+            "required": true,
+            "schema": {
+              "title": "Result Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "evidence_id",
+            "required": true,
+            "schema": {
+              "title": "Evidence Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Result Evidence Api V1 Workspaces  Workspace Id  Cards  Card Id  Results  Result Id  Evidence  Evidence Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Result Evidence"
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/connectors/discover": {
       "post": {
         "operationId": "discover_connector_api_v1_workspaces__workspace_id__connectors_discover_post",
@@ -3276,6 +5366,417 @@
         "summary": "Probe Connector"
       }
     },
+    "/api/v1/workspaces/{workspace_id}/dashboards": {
+      "get": {
+        "operationId": "list_dashboards_api_v1_workspaces__workspace_id__dashboards_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Dashboards"
+      },
+      "post": {
+        "operationId": "create_dashboard_api_v1_workspaces__workspace_id__dashboards_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDashboardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Dashboard"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}": {
+      "delete": {
+        "operationId": "delete_dashboard_api_v1_workspaces__workspace_id__dashboards__dashboard_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Delete Dashboard Api V1 Workspaces  Workspace Id  Dashboards  Dashboard Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Dashboard"
+      },
+      "get": {
+        "operationId": "get_dashboard_api_v1_workspaces__workspace_id__dashboards__dashboard_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Dashboard"
+      },
+      "patch": {
+        "operationId": "update_dashboard_api_v1_workspaces__workspace_id__dashboards__dashboard_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDashboardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Dashboard"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/layout": {
+      "put": {
+        "operationId": "save_layout_api_v1_workspaces__workspace_id__dashboards__dashboard_id__layout_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveLayoutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Layout"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/versions": {
+      "get": {
+        "operationId": "list_versions_api_v1_workspaces__workspace_id__dashboards__dashboard_id__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardVersionListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Versions"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/versions/{version}/restore": {
+      "post": {
+        "operationId": "restore_version_api_v1_workspaces__workspace_id__dashboards__dashboard_id__versions__version__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Version"
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/exports": {
       "post": {
         "operationId": "create_export_api_v1_workspaces__workspace_id__exports_post",
@@ -3384,6 +5885,42 @@
             "schema": {
               "title": "Workspace Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Only this dashboard's cards; `default` is the workspace's default one.",
+            "in": "query",
+            "name": "dashboard_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this dashboard's cards; `default` is the workspace's default one.",
+              "title": "Dashboard Id"
+            }
+          },
+          {
+            "description": "Only the cards on this tab. The others aren't loaded or run.",
+            "in": "query",
+            "name": "tab_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the cards on this tab. The others aren't loaded or run.",
+              "title": "Tab Id"
             }
           }
         ],
@@ -3637,14 +6174,29 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RefreshPinRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Refresh Pin Api V1 Workspaces  Workspace Id  Pins  Pin Id  Refresh Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PinRefreshOut"
                 }
               }
             },

@@ -5,7 +5,7 @@ import sys
 import threading
 import uuid
 from collections.abc import Awaitable, Callable, Coroutine
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException
 from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
@@ -24,6 +24,9 @@ from app.domain.models import RunStatus
 from app.domain.providers import RoutingPolicy
 
 from app.api.support import MAX_RUNS_WITH_EVIDENCE
+
+if TYPE_CHECKING:
+    from app.api.card_service import CardService
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +53,8 @@ def persistence_error(action: str, exc: BaseException | None) -> DomainError:
 
 
 class ApiContext:
+    cards: "CardService"
+
     def __init__(self, app: FastAPI) -> None:
         self.app = app
         self.create_run: Callable[..., Awaitable[Any]] = _unregistered
@@ -326,6 +331,7 @@ class ApiContext:
         self.load_task_history = _load_task_history
         self.get_query_engine = _get_query_engine
         self.get_workspace_snapshot = _get_workspace_snapshot
+        self.semantics_for = _semantics_for
         self.run_lock = _run_lock
         self.publish_event = _publish_event
         self.publish_api_event = _publish_api_event

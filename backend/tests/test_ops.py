@@ -72,7 +72,9 @@ class TestMetricsSnapshot(unittest.TestCase):
     def test_render_quantiles_ratio_and_label_escaping(self) -> None:
         snap = {
             "runs": [{"status": "completed", "mode": "quick", "outcome": 'odd"one', "count": 3}],
-            "recent_finished": [{"mode": "quick", "outcome": "success"}] * 3 + [{"mode": "quick", "outcome": "needs_review"}],
+            "recent_finished": [
+                {"mode": "quick", "outcome": outcome} for outcome in ("success", "success", "success", "needs_review", "answered", "cancelled")
+            ],
             "durations": {"quick": [1.0, 2.0, 3.0, 40.0]},
             "queue_oldest_age_seconds": 0.0,
             "stuck_runs": 0,
@@ -118,7 +120,8 @@ class TestOpsApi(unittest.TestCase):
         run_id = self._ask().json()["run_id"]
         run = self.client.get(f"/api/v1/workspaces/ws1/runs/{run_id}").json()
         self.assertEqual(run["status"], "failed")
-        self.assertIn("paused providers: openai", str(run.get("error")))
+        self.assertIn("paused providers: OpenAI", str(run.get("error")))
+        self.assertEqual(run["error_code"], "provider_paused")
 
         listed = self.client.get("/api/v1/ops/switches").json()
         self.assertIn("provider:anthropic", listed["available"])

@@ -1,5 +1,4 @@
 import json
-import re
 import tempfile
 import unittest
 from decimal import Decimal
@@ -13,6 +12,8 @@ from app.application.services.verification import evidence_has_value, mentions_v
 from app.bootstrap.container import build_container
 from app.domain.providers import ModelProfile, ProviderId, ProviderProfile
 from app.evaluation.runner import CORPUS_DIR, DEFAULT_CORPUS, load_corpus, main, score
+from app.application.services.text_scan import evidence_ids_in
+from tests.support import played_check
 
 FEES = {
     "operation": "aggregate",
@@ -29,12 +30,15 @@ class FeesGateway:
         self.figure = figure
 
     def invoke(self, request: ModelRequest, provider_profile: ProviderProfile, model_profile: ModelProfile, api_key: str) -> ModelResponse:
+        if check := played_check(request, model_profile):
+            return check
         tool_msgs = [m for m in request.messages if m.get("role") == "tool"]
         names = {t.name for t in request.tools or ()}
         question = " ".join(str(m.get("content")) for m in request.messages if m.get("role") == "user").lower()
+        question = question.rpartition("<question>")[2]
         if "run_query_ir" in names and not tool_msgs and "fees" in question:
             return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text="", tool_calls=(ToolCallResult("q1", "run_query_ir", FEES),))
-        found = re.findall(r"ev_[0-9a-f]{12}", " ".join(str(m.get("content")) for m in request.messages))
+        found = evidence_ids_in(" ".join(str(m.get("content")) for m in tool_msgs))
         if found:
             text = f"Total fees were {self.figure.format(total='100.00')} INR [{found[-1]}]."
         else:
@@ -53,10 +57,12 @@ PAID = {
 
 class PaidRevenueGateway(FeesGateway):
     def invoke(self, request: ModelRequest, provider_profile: ProviderProfile, model_profile: ModelProfile, api_key: str) -> ModelResponse:
+        if check := played_check(request, model_profile):
+            return check
         tool_msgs = [m for m in request.messages if m.get("role") == "tool"]
         if "run_query_ir" in {t.name for t in request.tools or ()} and not tool_msgs:
             return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text="", tool_calls=(ToolCallResult("q1", "run_query_ir", PAID),))
-        found = re.findall(r"ev_[0-9a-f]{12}", " ".join(str(m.get("content")) for m in request.messages))
+        found = evidence_ids_in(" ".join(str(m.get("content")) for m in tool_msgs))
         text = f"Paid revenue was $3,950.00 [{found[-1]}]." if found else "No data."
         return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text=text, input_tokens=7, output_tokens=3)
 
@@ -74,6 +80,7 @@ class TestScoring(unittest.TestCase):
         self.assertEqual(score(corpus["q02_total_fees"], "completed", "success", "Fees were 100 [ev_0123456789ab].", ev), [])
         self.assertTrue(score(corpus["q02_total_fees"], "completed", "success", "Fees were 100.", []))
         self.assertTrue(score(corpus["q02_total_fees"], "completed", "needs_review", "Fees were 100.", ev))
+        self.assertTrue(score(corpus["q02_total_fees"], "completed", "unchecked", "Fees were 100.", ev))
         self.assertEqual(score(corpus["q12_profit"], "completed", "success", "There is no cost data.", []), [])
         self.assertTrue(score(corpus["q12_profit"], "completed", "success", "Profit was 500.", []))
         self.assertEqual(score(corpus["q13_ambiguous"], "awaiting_input", None, "", []), [])
@@ -136,7 +143,7 @@ class TestEvaluationRun(unittest.TestCase):
         self.assertIsNone(report["delta"])
         by_id = {r["question_id"]: r for r in report["results"]}
         self.assertTrue(by_id["q02_total_fees"]["passed"], by_id["q02_total_fees"])
-        self.assertEqual(by_id["q02_total_fees"]["route"], "standard")
+        self.assertEqual(by_id["q02_total_fees"]["route"], "direct_query")
         self.assertGreater(by_id["q02_total_fees"]["model_calls"], 0)
         self.assertGreater(by_id["q02_total_fees"]["tokens"], 0)
         self.assertTrue(by_id["q12_profit"]["passed"], by_id["q12_profit"])

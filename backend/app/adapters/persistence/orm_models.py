@@ -12,6 +12,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     JSON,
+    text,
 )
 from sqlalchemy import false as sa_false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -200,6 +201,13 @@ class ExportArtifactRow(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class InstallationRow(Base):
+    __tablename__ = "installation"
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
 class RunTaskRow(Base):
     __tablename__ = "run_tasks"
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.run_id"), primary_key=True)
@@ -261,20 +269,87 @@ class DatasetNoteRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
 
+class DashboardRow(Base):
+    __tablename__ = "dashboards"
+    __table_args__ = (
+        Index("ix_dashboards_workspace", "workspace_id", "created_at"),
+        Index(
+            "uq_dashboards_default", "workspace_id", unique=True, postgresql_where=text("is_default"), sqlite_where=text("is_default")
+        ),
+    )
+    dashboard_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.workspace_id"), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    layout_json: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    layout_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    layout_saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class DashboardVersionRow(Base):
+    __tablename__ = "dashboard_versions"
+    dashboard_id: Mapped[str] = mapped_column(ForeignKey("dashboards.dashboard_id"), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    layout_json: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    pin_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class PinRow(Base):
     __tablename__ = "pins"
     __table_args__ = (
-        UniqueConstraint("workspace_id", "run_id", name="uq_pins_ws_run"),
+        UniqueConstraint("dashboard_id", "run_id", "part", name="uq_pins_dashboard_run_part"),
         Index("ix_pins_ws_created", "workspace_id", "created_at"),
     )
     pin_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.workspace_id"), nullable=False)
+    # Empty once the card was taken off its dashboard, while the dashboard's history can still bring it back.
+    dashboard_id: Mapped[str | None] = mapped_column(ForeignKey("dashboards.dashboard_id"), nullable=True)
+    part: Mapped[str] = mapped_column(String(200), default="", server_default="", nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     question_text: Mapped[str] = mapped_column(Text, nullable=False)
     run_id: Mapped[str] = mapped_column(String(64), nullable=False)
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     artifact_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class DashboardCardRow(Base):
+    __tablename__ = "dashboard_cards"
+    __table_args__ = (
+        UniqueConstraint("pin_id", name="uq_dashboard_cards_pin"),
+        Index("ix_dashboard_cards_workspace", "workspace_id"),
+    )
+    card_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.workspace_id"), nullable=False)
+    pin_id: Mapped[str] = mapped_column(ForeignKey("pins.pin_id"), nullable=False)
+    run_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    spec_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    spec_json: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    result_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class CardResultRow(Base):
+    __tablename__ = "card_results"
+    __table_args__ = (Index("ix_card_results_card_executed", "card_id", "executed_at"),)
+    result_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    card_id: Mapped[str] = mapped_column(ForeignKey("dashboard_cards.card_id"), nullable=False)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.workspace_id"), nullable=False)
+    snapshot_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    spec_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    trigger: Mapped[str] = mapped_column(String(16), nullable=False)
+    result_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    evidence_json: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON(none_as_null=True), nullable=True, deferred=True)
+    result_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    executed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
 
 class RoutingPolicyRow(Base):

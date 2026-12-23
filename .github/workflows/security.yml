@@ -30,7 +30,7 @@ jobs:
       - name: Audit backend dependencies
         # Each accepted finding has its reason and review date in docs/operations.md, "Dependency security".
         env:
-          IGNORED: --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
+          IGNORED: --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406 --ignore-vuln GHSA-rr9w-vmjp-9cg9
         run: |
           pip-audit -r backend/requirements.lock --disable-pip --no-deps $IGNORED
           pip-audit -r backend/requirements-dev.lock --disable-pip --no-deps $IGNORED

@@ -3,7 +3,7 @@ from decimal import Decimal
 import threading
 import uuid
 
-from app.domain.errors import BudgetExhaustedError
+from app.domain.budget import ensure_within_budget
 from app.domain.limits import DEEP_BUDGET_LIMITS
 from app.domain.providers import AgentRole, BudgetReservation
 from app.domain.usage import summarize_model_usage
@@ -64,31 +64,22 @@ class AtomicBudgetLedger:
         prompt_version: str = "",
     ) -> BudgetReservation:
         with self._lock:
-            ceiling = hard_cost_ceiling_usd if hard_cost_ceiling_usd is not None else self._max_cost.get(run_id)
-            if ceiling is not None and cost_is_unknown:
-                raise BudgetExhaustedError(
-                    "Hard monetary ceiling excludes models with unknown pricing",
-                    remediation="Select a model with declared pricing or remove the monetary ceiling.",
-                )
-
             used_att = self._used_attempts.get(run_id, 0)
-            max_att = self._max_attempts.get(run_id, DEFAULT_MAX_ATTEMPTS)
-            if used_att + 1 > max_att:
-                raise BudgetExhaustedError(f"Run {run_id} exceeded max model attempts ({max_att})")
-
             cur_tok = self._reserved_tokens.get(run_id, 0)
             max_tok = self._max_tokens.get(run_id, DEFAULT_MAX_TOKENS)
             if role != FINALIZATION_ROLE:
                 max_tok -= self._finalization_reserve.get(run_id, 0)
-            if cur_tok + estimated_tokens > max_tok:
-                raise BudgetExhaustedError(f"Run {run_id} exceeded token budget ({max_tok})")
-
             cur_cost = self._reserved_cost.get(run_id, Decimal("0"))
             add_cost = estimated_cost_usd or Decimal("0")
-            if ceiling is not None and cur_cost + add_cost > ceiling:
-                raise BudgetExhaustedError(
-                    f"Run {run_id} exceeded monetary ceiling ({ceiling} USD)"
-                )
+            ensure_within_budget(
+                model_calls=used_att + 1,
+                max_model_calls=self._max_attempts.get(run_id, DEFAULT_MAX_ATTEMPTS),
+                tokens=cur_tok + estimated_tokens,
+                max_tokens=max_tok,
+                cost_usd=cur_cost + add_cost,
+                ceiling_usd=hard_cost_ceiling_usd if hard_cost_ceiling_usd is not None else self._max_cost.get(run_id),
+                cost_is_unknown=cost_is_unknown,
+            )
 
             self._used_attempts[run_id] = used_att + 1
             self._reserved_tokens[run_id] = cur_tok + estimated_tokens

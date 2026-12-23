@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 import httpx
 from langchain_core.messages import HumanMessage
 
+from app.adapters.orchestration.structured_schemas import ANSWER_CHECK_SCHEMA
 from app.adapters.providers.anthropic_adapter import AnthropicMessagesAdapter
 from app.adapters.providers.groq_adapter import GroqChatAdapter
 from app.adapters.providers.http_utils import read_anthropic_event, read_chat_completions_event, read_responses_event, stream_sse_text
@@ -29,6 +30,7 @@ from app.domain.errors import ProviderError, SecurityPolicyError
 from app.domain.models import RunMode
 from app.domain.providers import AgentRole, ApiProfile, ModelCapabilities, ModelProfile, ProviderId, ProviderProfile
 from app.domain.query_ir import QueryIRParseError, parse_query_ir
+from tests.support import played_check
 from tests.test_tool_loop import QUERY, ToolCallingGateway, _publish_orders
 
 CAPS = ModelCapabilities(True, True, True, True, True)
@@ -209,15 +211,18 @@ class TestTokenAccounting(unittest.TestCase):
             self.assertEqual((ctx.exception.code, ctx.exception.billed_tokens), ("provider_incomplete", (40, 1000)))
 
     def test_streams_record_cached_input_tokens(self) -> None:
-        state: dict = {}
         start = {"type": "message_start", "message": {"usage": {"input_tokens": 5, "cache_read_input_tokens": 95, "cache_creation_input_tokens": 20}}}
-        read_anthropic_event(start, state)
-        self.assertEqual((state["input_tokens"], state["cached_input_tokens"], state["cache_write_input_tokens"]), (120, 95, 20))
-        read_chat_completions_event({"usage": {"prompt_tokens": 50, "completion_tokens": 2, "prompt_tokens_details": {"cached_tokens": 30}}}, state)
-        self.assertEqual(state["cached_input_tokens"], 30)
+        stop = {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 3}}
+        chat = {"usage": {"prompt_tokens": 50, "completion_tokens": 2, "prompt_tokens_details": {"cached_tokens": 30}}}
         done = {"type": "response.completed", "response": {"usage": {"input_tokens": 60, "output_tokens": 3, "input_tokens_details": {"cached_tokens": 40}}}}
-        read_responses_event(done, state)
-        self.assertEqual(state["cached_input_tokens"], 40)
+        for cls, pid, api, events, expected in (
+            (AnthropicMessagesAdapter, ProviderId.ANTHROPIC, ApiProfile.ANTHROPIC_MESSAGES, [start, stop], (120, 95, 20)),
+            (GroqChatAdapter, ProviderId.GROQ, ApiProfile.GROQ_CHAT, [{"choices": [{"delta": {}, "finish_reason": "stop"}]}, chat], (50, 30, 0)),
+            (OpenAiResponsesAdapter, ProviderId.OPENAI, ApiProfile.OPENAI_RESPONSES, [done], (60, 40, 0)),
+        ):
+            with self.subTest(adapter=cls.__name__):
+                response = _streamed_reply(cls, pid, api, events)
+                self.assertEqual((response.input_tokens, response.cached_input_tokens, response.cache_write_input_tokens), expected)
 
     def test_openai_reasoning_tokens_are_not_counted_twice(self) -> None:
         body = {
@@ -250,9 +255,23 @@ class TestTokenAccounting(unittest.TestCase):
             self.assertEqual(int(c.budget_ledger.get_run_totals("run_cut")["total_tokens"]), 1040)
 
 
-def _stream(events: list[dict], reader) -> tuple[list[str], Exception | None]:
+def _event_stream(events: list[dict]) -> httpx.MockTransport:
     body = "".join(f"data: {json.dumps(e)}\n\n" for e in events).encode()
-    transport = httpx.MockTransport(lambda req: httpx.Response(200, content=body, headers={"content-type": "text/event-stream"}))
+    return httpx.MockTransport(lambda req: httpx.Response(200, content=body, headers={"content-type": "text/event-stream"}))
+
+
+def _streamed_reply(cls, pid: ProviderId, api: ApiProfile, events: list[dict]) -> ModelResponse:
+    request = ModelRequest("r", "run", AgentRole.DATA_SPECIALIST, "m", ({"role": "user", "content": "hi"},))
+    generator = cls(transport=_event_stream(events)).stream(request, ProviderProfile(pid, api, "p", "https://provider.example/v1"), _model(pid, api), "key")
+    try:
+        while True:
+            next(generator)
+    except StopIteration as done:
+        return done.value
+
+
+def _stream(events: list[dict], reader) -> tuple[list[str], Exception | None]:
+    transport = _event_stream(events)
     pieces: list[str] = []
     try:
         generator = stream_sse_text("https://provider.example/v1", {}, {}, 5, transport, "Provider", reader)
@@ -335,7 +354,7 @@ class TestPromptsAndRouting(unittest.TestCase):
 
     def test_specialist_and_reviewer_share_the_tool_rules_without_contradiction(self) -> None:
         for template in (prompts.SPECIALIST, prompts.EVIDENCE_REVIEWER):
-            self.assertIn("business_timezone", template.text)
+            self.assertIn("in the dataset's time zone", template.text)
             self.assertIn("failed_fields", template.text)
             self.assertIn("rows_withheld", template.text)
         self.assertNotIn("reply with the finding and no tool calls", prompts.EVIDENCE_REVIEWER.text)
@@ -372,13 +391,13 @@ QUESTION = "What is the total amount by region and how do the regions compare?"
 
 
 class _SuggestingGateway(ToolCallingGateway):
-    """Answers normally, and returns suggestions when asked for them with the follow-up schema."""
+    """Adds suggestions for the next question to its check of the answer."""
 
     def invoke(self, request, provider_profile, model_profile, api_key):
-        if request.role == AgentRole.SEMANTIC_ASSISTANT:
+        suggestions = ["How does that split by month?", "How does that split by month?", "  ", QUESTION.upper(), "Which region grew fastest?", "A", "B"]
+        if check := played_check(request, model_profile, follow_ups=suggestions):
             self.requests.append(request)
-            suggestions = ["How does that split by month?", "How does that split by month?", "  ", QUESTION.upper(), "Which region grew fastest?", "A", "B"]
-            return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text="", structured_output={"follow_ups": suggestions})
+            return check
         return super().invoke(request, provider_profile, model_profile, api_key)
 
 
@@ -395,10 +414,9 @@ class TestFollowUpSuggestions(unittest.TestCase):
         answer = self._run(gateway, RunMode.DEEP, QUESTION)
         # Duplicates, blanks and the question already asked are dropped; three at most are kept.
         self.assertEqual(answer.follow_ups, ("How does that split by month?", "Which region grew fastest?", "A"))
-        asked = [r for r in gateway.requests if r.role == AgentRole.SEMANTIC_ASSISTANT]
-        self.assertEqual(len(asked), 1)
-        payload = json.loads(str(asked[0].messages[-1]["content"]))
-        self.assertEqual(payload["tables"][0]["table"], "orders")
+        (check,) = [str(r.messages[-1]["content"]) for r in gateway.requests if r.structured_schema == ANSWER_CHECK_SCHEMA]
+        self.assertIn('Table "orders"', check)
+        self.assertIn("follow_ups: up to 3.", check)
 
     def test_a_gateway_that_cannot_suggest_still_answers(self) -> None:
         answer = self._run(ToolCallingGateway(), RunMode.DEEP, "What is the total amount by region and how do the regions compare?")
@@ -410,4 +428,5 @@ class TestFollowUpSuggestions(unittest.TestCase):
         with patch.dict("os.environ", {"FOLLOW_UP_SUGGESTIONS": "0"}):
             answer = self._run(gateway, RunMode.DEEP, "What is the total amount by region and how do the regions compare?")
         self.assertEqual(answer.follow_ups, ())
-        self.assertFalse([r for r in gateway.requests if r.role == AgentRole.SEMANTIC_ASSISTANT])
+        (check,) = [str(r.messages[-1]["content"]) for r in gateway.requests if r.structured_schema == ANSWER_CHECK_SCHEMA]
+        self.assertIn("follow_ups: leave it empty.", check)

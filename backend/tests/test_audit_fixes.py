@@ -10,11 +10,11 @@ from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 
 from app.api.bounded_store import BoundedRunStore
-from app.api.main import create_app, is_foreign_origin
+from app.api.main import create_app, is_foreign_origin, is_workspace_id, workspace_in_path
 from app.application.ports.clock import SystemClock
 from app.application.ports.providers import ModelRequest
 from app.application.services.budget_service import AtomicBudgetLedger
-from app.application.services.orchestration_service import context_turns_for
+from app.application.services.orchestration_service import PRIOR_TURNS, context_turns_for
 from app.application.services.routing_service import (
     BUSY_WAIT_MAX_SECONDS,
     BUSY_WAIT_SECONDS,
@@ -74,12 +74,19 @@ class TestCrossSiteWritesAreRefused(unittest.TestCase):
 
     def test_origin_matching(self) -> None:
         allowed = frozenset({"http://127.0.0.1:3000"})
-        self.assertFalse(is_foreign_origin(None, allowed, None))
-        self.assertFalse(is_foreign_origin("http://127.0.0.1:3000/", allowed, None))
-        self.assertTrue(is_foreign_origin("http://127.0.0.1:3001", allowed, None))
-        import re
+        self.assertFalse(is_foreign_origin(None, allowed))
+        self.assertFalse(is_foreign_origin("http://127.0.0.1:3000/", allowed))
+        self.assertTrue(is_foreign_origin("http://127.0.0.1:3001", allowed))
+        self.assertTrue(is_foreign_origin("https://app.internal", allowed))
 
-        self.assertFalse(is_foreign_origin("https://app.internal", allowed, re.compile(r"https://.*\.internal")))
+    def test_workspace_ids_in_paths(self) -> None:
+        self.assertEqual(workspace_in_path("/api/v1/workspaces/ws1/runs"), "ws1")
+        self.assertEqual(workspace_in_path("/api/v1/workspaces/"), "")
+        self.assertIsNone(workspace_in_path("/api/v1/health"))
+        for good in ("default", "a", "ws_1.b-2", "x" * 64):
+            self.assertTrue(is_workspace_id(good), good)
+        for bad in ("", "_ws", "-ws", "wé", "a b", "x" * 65, "ws/1"):
+            self.assertFalse(is_workspace_id(bad), bad)
 
 
 class TestRunCachesStayBounded(unittest.TestCase):
@@ -178,9 +185,9 @@ class TestPinnedFollowUpsKeepTheirContext(unittest.TestCase):
     def test_context_turns_are_read_defensively(self) -> None:
         self.assertEqual(context_turns_for({}), [])
         self.assertEqual(context_turns_for({"context_turns": "not a list"}), [])
-        turns = [{"question": f"q{i}", "answer": "a"} for i in range(5)] + [{"question": "  "}, "junk"]
-        # Blank and malformed entries are dropped first; then the newest three (PRIOR_TURNS) are kept.
-        self.assertEqual([t["question"] for t in context_turns_for({"context_turns": turns})], ["q2", "q3", "q4"])
+        turns = [{"question": f"q{i}", "answer": "a"} for i in range(PRIOR_TURNS + 2)] + [{"question": "  "}, "junk"]
+        # Blank and malformed entries are dropped first; then the newest PRIOR_TURNS are kept.
+        self.assertEqual([t["question"] for t in context_turns_for({"context_turns": turns})], [f"q{i}" for i in range(2, PRIOR_TURNS + 2)])
 
 
 class _RecordingPool:

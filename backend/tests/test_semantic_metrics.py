@@ -34,6 +34,7 @@ from app.domain.query_ir import (
     QueryIRParseError,
     TrendQueryIR,
     parse_query_ir,
+    query_ir_to_dict,
 )
 
 # Paid north 100 + paid south 250 = 350 paid; refunded 40; 4 orders.
@@ -135,6 +136,20 @@ class TestMetricParts:
         assert readable_expression(F.COUNT, "*") == "COUNT(*)"
 
 
+class TestPolarity:
+    def test_the_model_states_whether_a_rise_is_good_on_each_metric(self) -> None:
+        def metric(**changes: str) -> dict[str, str]:
+            return {"alias": "refunds", "func": "sum", "field_id": "amount", **changes}
+
+        ir = parse_query_ir({"operation": "aggregate", "table_id": "orders", "metrics": [metric(polarity="lower_is_better"), metric(alias="n")]})
+        assert isinstance(ir, AggregateQueryIR)
+        assert [m.polarity for m in ir.metrics] == ["lower_is_better", ""]
+        assert query_ir_to_dict(ir)["metrics"][0]["polarity"] == "lower_is_better"
+        assert "polarity" not in query_ir_to_dict(ir)["metrics"][1]
+        with pytest.raises(QueryIRParseError):
+            parse_query_ir({"operation": "aggregate", "table_id": "orders", "metrics": [metric(polarity="good")]})
+
+
 class TestResolve:
     def test_metric_id_becomes_the_approved_aggregate_and_filters(self) -> None:
         ir = parse_query_ir({"operation": "aggregate", "table_id": "orders", "metrics": [{"alias": "net", "metric_id": "net_sales"}], "group_by": ["region"]})
@@ -166,12 +181,14 @@ class TestResolve:
     )
     def test_refusals_name_the_fix(self, query: dict, semantics: dict, message: str) -> None:
         ir = parse_query_ir({"operation": "aggregate", "table_id": "orders", **query})
-        with pytest.raises(QueryIRParseError, match=message):
+        with pytest.raises(QueryIRParseError) as refused:
             resolve_metric_refs(ir, semantics)
+        assert message in str(refused.value)
 
     def test_metric_id_and_func_together_are_refused(self) -> None:
-        with pytest.raises(QueryIRParseError, match="not both"):
+        with pytest.raises(QueryIRParseError) as refused:
             parse_query_ir({"operation": "aggregate", "table_id": "orders", "metrics": [{"alias": "x", "metric_id": "net_sales", "func": "sum", "field_id": "amount"}]})
+        assert "not both" in str(refused.value)
 
     def test_plain_queries_are_untouched(self) -> None:
         ir = parse_query_ir({"operation": "aggregate", "table_id": "orders", "metrics": [{"alias": "x", "func": "sum", "field_id": "amount"}]})
@@ -195,10 +212,12 @@ class TestCompilerRowCount(unittest.TestCase):
         schemas = table_schemas(schemas_snapshot)
         compiled = SqlGlotQueryCompiler().compile(AggregateQueryIR(table_id="t", metrics=(AggregateMetricSpec("n", F.COUNT, "*"),)), schemas)
         self.assertIn("COUNT(1)", compiled.sql)
-        with self.assertRaisesRegex(QueryValidationError, "can only be counted"):
+        with self.assertRaises(QueryValidationError) as refused:
             SqlGlotQueryCompiler().compile(AggregateQueryIR(table_id="t", metrics=(AggregateMetricSpec("n", F.SUM, "*"),)), schemas)
-        with self.assertRaisesRegex(QueryValidationError, "not resolved"):
+        self.assertIn("can only be counted", str(refused.exception))
+        with self.assertRaises(QueryValidationError) as refused:
             SqlGlotQueryCompiler().compile(AggregateQueryIR(table_id="t", metrics=(AggregateMetricSpec("n", F.SUM, "", "m1"),)), schemas)
+        self.assertIn("not resolved", str(refused.exception))
 
 
 class TestToolRunsApprovedMetrics(unittest.TestCase):
@@ -294,8 +313,10 @@ class TestInFilters(unittest.TestCase):
             (["paid", ["refunded"]], "text, numbers or booleans"),
             (["paid", 1], "one kind"),
         ):
-            with self.subTest(value=value), self.assertRaisesRegex(QueryValidationError, message):
-                _compile_status_in(value)
+            with self.subTest(value=value):
+                with self.assertRaises(QueryValidationError) as refused:
+                    _compile_status_in(value)
+                self.assertIn(message, str(refused.exception))
 
 
 def _compile_status_in(value: object):
@@ -336,6 +357,9 @@ class TestCarryOver:
 
     def test_first_import_is_just_the_proposals(self) -> None:
         assert carry_over_definitions(self.PROPOSED, None, None, _tables(orders=["amount"])) == self.PROPOSED
+
+
+NEITHER = "neutral"
 
 
 class TestDefinitionsApi(unittest.TestCase):
@@ -379,6 +403,31 @@ class TestDefinitionsApi(unittest.TestCase):
             res = self._add(metric)
             self.assertEqual(res.status_code, 422, res.text)
             self.assertIn(reason, res.text)
+
+    def test_people_can_say_whether_a_rise_is_good(self) -> None:
+        def polarities() -> dict[str, str | None]:
+            return {m["display_name"]: m.get("polarity") for m in self.client.get(self.path).json()["metrics"]}
+
+        read = polarities()
+        self.assertEqual((read["Orders total amount (INR)"], read["Refunds total amount (INR)"]), (None, None))
+        res = self._add({"display_name": "Late orders", "table": "orders", "func": "count", "field_id": "*", "polarity": NEITHER})
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(polarities()["Late orders"], NEITHER)
+        sem = self.client.get(self.path).json()
+        orders = next(m for m in sem["metrics"] if m["display_name"] == "Orders total amount (INR)")
+        edit = {"metric_id": orders["metric_id"], "display_name": "Order cost", "polarity": NEITHER}
+        body = {"expected_version": sem["version"], "metrics": [edit]}
+        patched = self.client.patch(self.path, json=body).json()["metrics"]
+        self.assertEqual(next(m.get("polarity") for m in patched if m["metric_id"] == orders["metric_id"]), NEITHER)
+        self.assertEqual(polarities()["Order cost"], NEITHER)
+        renamed = {"expected_version": sem["version"] + 1, "metrics": [{**edit, "display_name": "Order value", "polarity": None}]}
+        self.assertEqual(self.client.patch(self.path, json=renamed).status_code, 200)
+        self.assertEqual(polarities()["Order value"], NEITHER)
+        again = self.client.post("/api/v1/workspaces/ws1/samples/inr_acceptance/import").json()["snapshot"]
+        carried = self.client.get(f"/api/v1/workspaces/ws1/semantics/{again['snapshot_id']}").json()["metrics"]
+        self.assertEqual(next(m["polarity"] for m in carried if m["display_name"] == "Late orders"), NEITHER)
+        wrong = {**renamed, "metrics": [{**edit, "polarity": "sideways"}]}
+        self.assertEqual(self.client.patch(self.path, json=wrong).status_code, 422)
 
     def test_reimport_carries_user_metrics_and_renames_over(self) -> None:
         self._add({"display_name": "Paid order value", "table": "orders", "func": "sum", "field_id": "amount_inr",

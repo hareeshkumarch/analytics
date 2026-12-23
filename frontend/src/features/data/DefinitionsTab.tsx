@@ -2,18 +2,21 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { Badge, EmptyState, Notice, SearchInput, Skeleton, Spinner, btn, btnSm, cx, inputSmCls, textBtnLgCls } from "@/components/ui";
+import { Badge, EmptyState, Notice, SearchInput, Segmented, Skeleton, Spinner, btn, btnSm, cx, inputSmCls, textBtnLgCls } from "@/components/ui";
 import { errorHint, errorMessage } from "@/lib/api/client";
-import { isVersionConflict, useApproveSemantics, useSemantics, useUpdateSemantics, type NewMetric } from "@/lib/api/semantics";
+import { isVersionConflict, useApproveSemantics, useSemantics, useUpdateSemantics, type NewMetric, type Polarity } from "@/lib/api/semantics";
 import { AddMetricForm, previewExpression, type TableDetail } from "@/features/data/AddMetricForm";
 import { DataTable, cellCls, rowCls } from "@/features/data/DataTable";
 import { describeMetric, needsFormula } from "@/features/data/describeMetric";
+import { RISE_OPTIONS, riseLabel } from "@/features/data/polarity";
 import { toast } from "@/lib/toast";
 
 interface DraftMetric {
   display_name: string;
   unit: string;
   currency: string;
+  /** Only when the user chose one: a metric keeps being read from its name until then. */
+  polarity?: Polarity;
 }
 
 export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string; tables?: TableDetail[] }) {
@@ -93,6 +96,7 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
           display_name: (d?.display_name ?? m.display_name).trim() || m.display_name,
           unit: d ? (d.unit.trim() || null) : (m.unit ?? null),
           currency: d ? (d.currency.trim() || null) : (m.currency ?? null),
+          polarity: d?.polarity,
         };
       });
     try {
@@ -236,8 +240,7 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
             "Name",
             "What it counts",
             ...(showFormulas ? ["Formula"] : []),
-            editing ? "Unit / Currency" : "Measured in",
-            ...(editing ? [{ label: "Actions", srOnly: true }] : []),
+            ...(editing ? ["Unit / Currency", { label: "Actions", srOnly: true }] : ["Measured in", "If it goes up"]),
           ]}
         >
           {visibleMetrics.map((m) => {
@@ -275,39 +278,50 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
                 {showFormulas && <td data-label="Formula" data-stack-wide="" className={cx(cellCls, "font-mono text-xs", removed ? "text-secondary" : "text-body")}>{m.expression}</td>}
                 <td data-label={editing ? "Unit / Currency" : "Measured in"} data-stack-wide={editing ? "" : undefined} className={cx(cellCls, "text-secondary")}>
                   {editing && !removed ? (
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        aria-label={`Unit for ${m.display_name}`}
-                        placeholder="Unit"
-                        value={draft.unit}
-                        maxLength={32}
-                        onChange={(ev) =>
-                          setDrafts((prev) => ({
-                            ...prev,
-                            [m.metric_id]: { ...draft, unit: ev.target.value },
-                          }))
-                        }
-                        className={cx(inputSmCls, "min-w-0 flex-1 font-mono sm:w-28 sm:flex-none")}
-                      />
-                      <input
-                        aria-label={`Currency for ${m.display_name}`}
-                        placeholder="Currency"
-                        value={draft.currency}
-                        maxLength={16}
-                        onChange={(ev) =>
-                          setDrafts((prev) => ({
-                            ...prev,
-                            [m.metric_id]: { ...draft, currency: ev.target.value },
-                          }))
-                        }
-                        className={cx(inputSmCls, "min-w-0 flex-1 font-mono uppercase sm:w-24 sm:flex-none")}
-                      />
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          aria-label={`Unit for ${m.display_name}`}
+                          placeholder="Unit"
+                          value={draft.unit}
+                          maxLength={32}
+                          onChange={(ev) =>
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [m.metric_id]: { ...draft, unit: ev.target.value },
+                            }))
+                          }
+                          className={cx(inputSmCls, "min-w-0 flex-1 font-mono sm:w-28 sm:flex-none")}
+                        />
+                        <input
+                          aria-label={`Currency for ${m.display_name}`}
+                          placeholder="Currency"
+                          value={draft.currency}
+                          maxLength={16}
+                          onChange={(ev) =>
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [m.metric_id]: { ...draft, currency: ev.target.value },
+                            }))
+                          }
+                          className={cx(inputSmCls, "min-w-0 flex-1 font-mono uppercase sm:w-24 sm:flex-none")}
+                        />
+                      </div>
+                      <div>
+                        <span className="mb-1 block text-xs">If it goes up</span>
+                        <Segmented
+                          label={`If ${m.display_name} goes up`}
+                          options={RISE_OPTIONS}
+                          value={draft.polarity ?? m.polarity}
+                          onChange={(polarity) => setDrafts((prev) => ({ ...prev, [m.metric_id]: { ...draft, polarity } }))}
+                        />
+                      </div>
                     </div>
                   ) : (
                     m.currency ?? m.unit
                   )}
                 </td>
-                {editing && (
+                {editing ? (
                   <td data-stack-wide="" className={cx(cellCls, "text-right")}>
                     <button
                       type="button"
@@ -324,6 +338,10 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
                       {removed ? "Restore" : "Remove"}
                     </button>
                   </td>
+                ) : (
+                  <td data-label="If it goes up" className={cx(cellCls, "text-secondary")}>
+                    {riseLabel(m.polarity)}
+                  </td>
                 )}
               </tr>
             );
@@ -338,7 +356,10 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
               </td>
               <td data-label="What it counts" data-stack-wide="" className={cx(cellCls, "text-body")}>{describeMetric(previewExpression(m), m.table)}</td>
               {showFormulas && <td data-label="Formula" data-stack-wide="" className={cx(cellCls, "font-mono text-xs text-body")}>{previewExpression(m)}</td>}
-              <td data-label="Unit / Currency" className={cx(cellCls, "text-secondary")}>{m.currency?.toUpperCase() ?? (m.func.startsWith("count") ? "count" : "")}</td>
+              <td data-label="Unit / Currency" className={cx(cellCls, "text-secondary")}>
+                {m.currency?.toUpperCase() ?? (m.func.startsWith("count") ? "count" : "")}
+                {m.polarity && <span className="mt-0.5 block text-xs">If it goes up: {riseLabel(m.polarity).toLowerCase()}</span>}
+              </td>
               <td data-stack-wide="" className={cx(cellCls, "text-right")}>
                 <button
                   type="button"

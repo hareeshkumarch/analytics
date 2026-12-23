@@ -1,5 +1,6 @@
 "use client";
 
+import { isSpace, trimEnd } from "@/lib/scan";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -59,7 +60,7 @@ const STATUS_OPTIONS: RichOption[] = [
 
 const MODE_OPTIONS: RichOption[] = [
   { value: "all", label: "All modes", sublabel: "Quick and Deep questions" },
-  { value: "quick", label: "Quick", sublabel: "One focused analysis step" },
+  { value: "quick", label: "Quick", sublabel: "One analyst" },
   { value: "deep", label: "Deep", sublabel: "Several steps with an evidence review" },
 ];
 
@@ -272,7 +273,7 @@ function shortQuestion(question: string | null | undefined): string {
   const text = question?.trim() || "Untitled question";
   if (text.length <= QUESTION_CHARS) return text;
   const cut = text.slice(0, QUESTION_CHARS - 1);
-  return `${cut.slice(0, cut.lastIndexOf(" ") > 100 ? cut.lastIndexOf(" ") : cut.length).replace(/[\s,;:.]+$/, "")}…`;
+  return `${trimEnd(cut.slice(0, cut.lastIndexOf(" ") > 100 ? cut.lastIndexOf(" ") : cut.length), (ch) => isSpace(ch) || ",;:.".includes(ch))}…`;
 }
 
 function sentenceCase(id: string): string {

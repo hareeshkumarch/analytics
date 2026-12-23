@@ -1,6 +1,6 @@
 import json
-import re
 from typing import Any
+from app.domain.formats import replace_outside
 from app.domain.limits import STORED_TEXT_CHARS
 
 Message = dict[str, Any]
@@ -109,7 +109,7 @@ def to_responses_input(messages: tuple[Message, ...] | list[Message], provider: 
 
 
 def _anthropic_id(call_id: str) -> str:
-    cleaned = re.sub(r"[^a-zA-Z0-9_-]", "_", str(call_id))
+    cleaned = replace_outside(str(call_id), lambda c: c.isascii() and (c.isalnum() or c in "_-"), "_")
     return cleaned or "call"
 
 

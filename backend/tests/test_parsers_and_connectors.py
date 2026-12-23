@@ -208,9 +208,10 @@ class TestParsersAndConnectors(unittest.TestCase):
         with (
             patch("socket.getaddrinfo", side_effect=resolver),
             patch("socket.create_connection", side_effect=ConnectionRefusedError(111, "Connection refused")),
-            self.assertRaisesRegex(pymysql.err.OperationalError, "Can't connect to MySQL server on 'db.example.com'"),
+            self.assertRaises(pymysql.err.OperationalError) as refused,
         ):
             MySqlConnector(SystemClock())._connect(config, {"username": "u", "password": "p"})
+        self.assertIn("Can't connect to MySQL server on 'db.example.com'", str(refused.exception))
 
     def test_ssrf_metadata_never_overridden_by_local_test_flag(self) -> None:
         with self.assertRaises(SecurityPolicyError):
@@ -250,8 +251,9 @@ class TestParsersAndConnectors(unittest.TestCase):
         for ip in ("100.64.0.1", "100.101.102.103", "::ffff:100.64.0.1", "::127.0.0.1", "64:ff9b::a9fe:a9fe"):
             with self.subTest(ip=ip), self.assertRaises(SecurityPolicyError):
                 validate_ip_address(ip, allow_private_local=False)
-        with self.assertRaisesRegex(SecurityPolicyError, "Non-public"):
+        with self.assertRaises(SecurityPolicyError) as refused:
             validate_http_url("https://100.101.102.103/orders.csv", DestinationPolicy())
+        self.assertIn("Non-public", str(refused.exception))
         self.assertEqual(str(validate_ip_address("8.8.8.8", allow_private_local=False)), "8.8.8.8")
 
     def test_ssrf_local_flag_allows_private_addresses_but_never_metadata(self) -> None:

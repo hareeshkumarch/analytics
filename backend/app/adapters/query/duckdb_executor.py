@@ -5,7 +5,8 @@ import time
 from typing import Any
 
 from app.application.ports.query import CompiledQuery, QueryResult
-from app.domain.errors import QueryTimeoutError
+from app.adapters.query.sqlglot_compiler import UNREADABLE_DATES_START
+from app.domain.errors import QueryTimeoutError, QueryValidationError
 from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE, normalize_timezone
 from app.domain.limits import DEFAULT_DATA_LIMITS
 
@@ -82,6 +83,11 @@ class DuckDbQueryExecutor:
                 fetched = cur.fetchmany(row_cap + 1)
             except duckdb.InterruptException as exc:
                 raise QueryTimeoutError("Query exceeded execution deadline") from exc
+            except duckdb.InvalidInputException as exc:
+                own = str(exc).partition(UNREADABLE_DATES_START)
+                if not own[1]:
+                    raise
+                raise QueryValidationError(own[1] + own[2], failed_fields=("date_field",)) from exc
             truncated = len(fetched) > row_cap
             rows = tuple(tuple(r) for r in fetched[:row_cap])
 
@@ -103,6 +109,7 @@ class DuckDbQueryExecutor:
                 execution_ms=elapsed_ms,
                 snapshot_id=snapshot_id,
                 semantic_version_id=semantic_version_id,
+                compiler_version=compiled.compiler_version,
             )
         finally:
             deadline.cancel()

@@ -1,9 +1,12 @@
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from app.domain.cards import CompareMode
 from app.domain.models import RunMode
+from app.domain.polarity import Polarity
 from app.domain.providers import ProviderId, RoutingPreset
+from app.domain.run_errors import RunErrorCode
 
 
 class ApiResponse(BaseModel):
@@ -107,14 +110,25 @@ class ChartOut(ApiResponse):
 
 class CriterionOut(ApiResponse):
     criterion: str
-    status: Literal["verified", "failed", "blocked", "unreviewed", "not_applicable"]
+    status: Literal["verified", "unmet", "failed", "blocked", "unreviewed", "not_applicable"]
     evidence_ids: list[str] = []
     detail: str = ""
+
+
+class AnswerFigureOut(ApiResponse):
+    text: str
+    evidence_id: str
+    row: int
+    column: str
+    value: str
+    power: int = 0
+    bold: bool = False
 
 
 class RunAnswerOut(ApiResponse):
     answer_id: str | None = None
     summary_markdown: str | None = None
+    figures: list[AnswerFigureOut] | None = None
     charts: list[ChartOut] | None = None
     outcome: str | None = None
     criteria: list[CriterionOut] | None = None
@@ -135,6 +149,7 @@ class RunOut(ApiResponse):
     semantic_version_id: str | None = None
     answer: RunAnswerOut | None = None
     error: str | None = None
+    error_code: RunErrorCode | None = None
     created_at: str | None = None
     clarification_prompt: str | None = None
     clarification_revision: int | None = None
@@ -206,11 +221,135 @@ class PinAlertOut(ApiResponse):
     value: float
 
 
+class CardFigureOut(ApiResponse):
+    label: str
+    detail: str
+    text: str
+    value: float | None
+    percent: bool
+    change: bool
+    evidence_id: str | None
+    in_kpi: bool = False
+
+
+class CardPeriodOut(ApiResponse):
+    role: Literal["current", "previous"]
+    label: str
+    text: str
+    start: str | None
+    end: str | None
+
+
+class CardTableOut(ApiResponse):
+    title: str
+    columns: list[str]
+    rows: list[list[Any]]
+    row_count: int
+    currencies: dict[str, str]
+    evidence_id: str
+
+
+class CardKpiPreviousOut(ApiResponse):
+    text: str
+    start: str
+    end: str
+    period: str
+    evidence_id: str | None
+
+
+class CardKpiChangeOut(ApiResponse):
+    direction: Literal["up", "down", "flat", "new"]
+    text: str
+    difference: str
+    tone: Literal["good", "bad", "neutral"]
+
+
+class CardKpiPointOut(ApiResponse):
+    start: str
+    label: str
+    value: float | None
+    text: str | None
+    current: bool
+    partial: bool
+
+
+class CardKpiTrendOut(ApiResponse):
+    grain: Literal["day", "week", "month", "quarter", "year"]
+    points: list[CardKpiPointOut]
+    evidence_id: str
+
+
+class CardKpiOut(ApiResponse):
+    label: str
+    text: str | None
+    start: str
+    end: str
+    period: str
+    so_far: bool
+    evidence_id: str | None
+    is_change: bool
+    polarity: Polarity
+    compare: CompareMode
+    answer_compared: bool
+    previous: CardKpiPreviousOut | None
+    change: CardKpiChangeOut | None
+    note: str | None
+    summary: str
+    trend: CardKpiTrendOut | None
+
+
+class CardResultOut(ApiResponse):
+    result_id: str | None = None
+    card_id: str
+    snapshot_id: str
+    trigger: Literal["pin", "manual", "schedule", "new_data", "edit", "preview"]
+    executed_at: str
+    duration_ms: int
+    result_hash: str
+    headline: CardFigureOut | None
+    kpi: CardKpiOut | None = None
+    figures: list[CardFigureOut]
+    charts: list[ChartOut]
+    tables: list[CardTableOut]
+    periods: list[CardPeriodOut]
+    notes: list[str]
+    unfiltered: list[str] = []
+
+
+class CardResultListOut(ApiResponse):
+    results: list[CardResultOut]
+
+
+class CardDatesOut(ApiResponse):
+    mode: Literal["rolling", "fixed", "none"]
+    can_roll: bool
+
+
+class CardCompareOut(ApiResponse):
+    mode: CompareMode
+    start: str | None = None
+    end: str | None = None
+
+
+class CardOut(ApiResponse):
+    card_id: str
+    repeatable: bool
+    dates: CardDatesOut | None = None
+    compare: CardCompareOut | None = None
+    result: CardResultOut | None = None
+    error: str | None = None
+
+
 class PinOut(ApiResponse):
     pin_id: str
+    dashboard_id: str | None = None
     title: str
     question_text: str
     run_id: str
+    # The evidence behind the one chart or figure that was pinned, when it wasn't the whole answer.
+    part: str | None = None
+    # The same for `shown_run`, whose evidence has other ids once the question was asked again.
+    shown_part: str | None = None
     version: int
     created_at: str
     auto_refresh: bool = False
@@ -226,6 +365,7 @@ class PinOut(ApiResponse):
     alert: PinAlertOut | None = None
     headline_value: float | None = None
     alert_triggered: bool | None = None
+    card: CardOut | None = None
 
 
 class PinListOut(ApiResponse):
@@ -234,7 +374,7 @@ class PinListOut(ApiResponse):
 
 class PinRefreshOut(ApiResponse):
     pin_id: str
-    refresh_run_id: str
+    refresh_run_id: str | None
     status: str
     already_running: bool = False
 
@@ -247,6 +387,74 @@ class PinRefreshFailureOut(ApiResponse):
 class PinRefreshBatchOut(ApiResponse):
     refreshed: list[PinRefreshOut]
     failed: list[PinRefreshFailureOut] = []
+
+
+class PlaceOut(ApiResponse):
+    x: int
+    y: int
+    w: int
+    h: int
+
+
+class ItemLayoutsOut(ApiResponse):
+    lg: PlaceOut | None = None
+    md: PlaceOut | None = None
+    sm: PlaceOut | None = None
+
+
+class LayoutItemOut(ApiResponse):
+    item_id: str
+    kind: Literal["card", "text"]
+    pin_id: str | None = None
+    text: str | None = None
+    layouts: ItemLayoutsOut
+
+
+class LayoutSectionOut(ApiResponse):
+    section_id: str
+    title: str
+    collapsed: bool
+    items: list[LayoutItemOut]
+
+
+class LayoutTabOut(ApiResponse):
+    tab_id: str
+    name: str
+    sections: list[LayoutSectionOut]
+
+
+class LayoutOut(ApiResponse):
+    tabs: list[LayoutTabOut]
+
+
+class DashboardSummaryOut(ApiResponse):
+    dashboard_id: str
+    name: str
+    description: str
+    is_default: bool
+    card_count: int
+    created_at: str
+    updated_at: str
+
+
+class DashboardListOut(ApiResponse):
+    dashboards: list[DashboardSummaryOut]
+
+
+class DashboardOut(DashboardSummaryOut):
+    # Null until someone arranges the dashboard: its cards are then laid out automatically.
+    layout: LayoutOut | None
+    layout_version: int
+
+
+class DashboardVersionOut(ApiResponse):
+    version: int
+    saved_at: str
+    card_count: int
+
+
+class DashboardVersionListOut(ApiResponse):
+    versions: list[DashboardVersionOut]
 
 
 class RunUsageOut(ApiResponse):

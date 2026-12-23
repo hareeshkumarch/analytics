@@ -63,16 +63,33 @@ MAX_TOOL_ROUNDS = 6
 WIND_DOWN_SECONDS = 45
 # Model calls a specialist must leave unspent so the final answer can still be composed.
 FINAL_ANSWER_ATTEMPT_RESERVE = 1
+# A finished answer is checked against its results, corrected once where that is needed, and checked again.
+CHECK_ATTEMPT_RESERVE = 3
+CORRECTION_MIN_SECONDS = 40
+RECHECK_SECONDS = 15
 # Rate limits and provider outages: wait and try the same model again when no other model can take over.
 RETRY_BACKOFF_BASE_SECONDS = 1.0
 RETRY_BACKOFF_MAX_SECONDS = 15.0
-# A grouping is treated as row-level data when it has at least this many values and fewer than two rows per value.
+# A grouping, or a combination of columns, is treated as row-level data when it has at least this many values and
+# most values stand for a single row.
 ROW_LEVEL_MIN_GROUPS = 10
+# A sheet built with one row per combination is told apart from records that happen to be alone: by chance a
+# table this size would have given about this many repeated combinations.
+ROW_LEVEL_SHEET_REPEATS = 5
+# Notes a person keeps about a data source: definitions and rules every question on it applies.
+MAX_DATASET_NOTES = 20
+DATASET_NOTE_CHARS = 300
+# A dashboard the analyst lays out from a chat answer, for the person to preview and create.
+MAX_PROPOSED_CARDS = 12
+CARD_TITLE_CHARS = 120
 CHARS_PER_TOKEN = 3
 TOKEN_HEADROOM_FACTOR = 2
 STEP_MAX_OUTPUT_TOKENS = 12_000
 STRUCTURED_MAX_OUTPUT_TOKENS = 4_096
+CHECK_MAX_OUTPUT_TOKENS = 12_000
 MODEL_CALL_TIMEOUT_SECONDS = 120
+# A call may use half of the time a run has left, and at least this much, so that another try fits in when it hangs.
+HUNG_CALL_SECONDS = 45
 MIN_CALL_TIMEOUT_SECONDS = 10
 
 LOG_EXCERPT_CHARS = 300
@@ -102,6 +119,8 @@ class RunBudgetLimits:
     max_tool_invocations: int
     total_tokens: int = 500_000
     finalization_reserve_tokens: int = 24_000
+    check_reserve_tokens: int = 45_000
+    check_seconds: int = 60
     warning_fraction: float = 0.8
 
     def __post_init__(self) -> None:
@@ -121,8 +140,8 @@ class RunBudgetLimits:
 QUICK_BUDGET_LIMITS = RunBudgetLimits(
     mode="quick",
     active_seconds=120,
-    total_model_attempts=6,
-    analytical_calls=4,
+    total_model_attempts=10,
+    analytical_calls=8,
     accepted_dag_tasks=4,
     concurrent_specialists=1,
     lifetime_specialist_instances=4,
@@ -132,10 +151,19 @@ QUICK_BUDGET_LIMITS = RunBudgetLimits(
     finalization_reserve_tokens=24_000,
 )
 
+# Quick can put a question to the person after it has started work, so their reply comes with a second full allowance.
+QUICK_CLARIFIED_BUDGET_LIMITS = replace(
+    QUICK_BUDGET_LIMITS,
+    total_model_attempts=2 * QUICK_BUDGET_LIMITS.total_model_attempts,
+    analytical_calls=2 * QUICK_BUDGET_LIMITS.analytical_calls,
+    max_tool_invocations=2 * QUICK_BUDGET_LIMITS.max_tool_invocations,
+    total_tokens=2 * QUICK_BUDGET_LIMITS.total_tokens,
+)
+
 DEEP_BUDGET_LIMITS = RunBudgetLimits(
     mode="deep",
     active_seconds=600,
-    total_model_attempts=24,
+    total_model_attempts=36,
     analytical_calls=16,
     accepted_dag_tasks=12,
     concurrent_specialists=2,
@@ -147,8 +175,10 @@ DEEP_BUDGET_LIMITS = RunBudgetLimits(
 )
 
 
-def limits_for(mode: RunMode | str) -> RunBudgetLimits:
-    return QUICK_BUDGET_LIMITS if RunMode(mode) == RunMode.QUICK else DEEP_BUDGET_LIMITS
+def limits_for(mode: RunMode | str, *, clarified: bool = False) -> RunBudgetLimits:
+    if RunMode(mode) == RunMode.DEEP:
+        return DEEP_BUDGET_LIMITS
+    return QUICK_CLARIFIED_BUDGET_LIMITS if clarified else QUICK_BUDGET_LIMITS
 
 
 @dataclass(frozen=True, slots=True)

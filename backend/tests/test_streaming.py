@@ -7,6 +7,7 @@ import httpx
 
 from app.adapters.providers.anthropic_adapter import AnthropicMessagesAdapter
 from app.adapters.providers.groq_adapter import GroqChatAdapter
+from app.adapters.providers.kimi_adapter import KimiChatAdapter
 from app.adapters.providers.openai_adapter import OpenAiResponsesAdapter
 from app.application.ports.providers import ModelRequest, ModelResponse
 from app.application.services.orchestration_service import InvestigationOrchestrator
@@ -14,6 +15,7 @@ from app.bootstrap.container import build_container
 from app.domain.errors import ProviderError
 from app.domain.models import RunMode
 from app.domain.providers import AgentRole, ApiProfile, ModelCapabilities, ModelProfile, ProviderId, ProviderProfile
+from tests.test_tool_loop import _publish_orders
 
 
 def _sse(events: list[dict]) -> bytes:
@@ -83,6 +85,74 @@ class TestAdapterStreams(unittest.TestCase):
         self.assertEqual(pieces, ["Fees ", "match."])
         self.assertEqual((resp.finish_reason, resp.input_tokens, resp.output_tokens), ("end_turn", 20, 3))
 
+    def test_streamed_tool_calls_equal_the_plain_reply(self) -> None:
+        query = {"operation": "aggregate", "table_id": "orders"}
+        raw = json.dumps(query)
+        call = {"type": "function_call", "id": "fc_1", "call_id": "c1", "name": "run_query_ir", "arguments": raw}
+        usage = {"input_tokens": 9, "output_tokens": 2}
+        thought = {"type": "thinking", "thinking": "Sum it.", "signature": "sig"}
+        tool_use = {"type": "tool_use", "id": "c1", "name": "run_query_ir", "input": query}
+        chat_call = {"id": "c1", "type": "function", "function": {"name": "run_query_ir", "arguments": raw}}
+        chat_usage = {"prompt_tokens": 9, "completion_tokens": 2}
+        cases = {
+            (GroqChatAdapter, ProviderId.GROQ, ApiProfile.GROQ_CHAT): (
+                [
+                    {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "run_query_ir", "arguments": raw[:9]}}]}}]},
+                    {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": raw[9:]}}]}}]},
+                    {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+                    {"choices": [], "usage": chat_usage},
+                ],
+                {"choices": [{"finish_reason": "tool_calls", "message": {"content": None, "tool_calls": [chat_call]}}], "usage": chat_usage},
+            ),
+            (KimiChatAdapter, ProviderId.KIMI, ApiProfile.KIMI_CHAT): (
+                [
+                    {"choices": [{"delta": {"reasoning_content": "Sum "}}]},
+                    {"choices": [{"delta": {"reasoning_content": "it."}}]},
+                    {"choices": [{"delta": {"tool_calls": [{"index": 0, **chat_call}]}, "finish_reason": "tool_calls"}]},
+                    {"choices": [], "usage": chat_usage},
+                ],
+                {
+                    "choices": [{"finish_reason": "tool_calls", "message": {"content": "", "reasoning_content": "Sum it.", "tool_calls": [chat_call]}}],
+                    "usage": chat_usage,
+                },
+            ),
+            (OpenAiResponsesAdapter, ProviderId.OPENAI, ApiProfile.OPENAI_RESPONSES): (
+                [
+                    {"type": "response.output_item.done", "output_index": 0, "item": call},
+                    {"type": "response.completed", "response": {"status": "completed", "output": [call], "usage": usage}},
+                ],
+                {"status": "completed", "output": [call], "usage": usage},
+            ),
+            (AnthropicMessagesAdapter, ProviderId.ANTHROPIC, ApiProfile.ANTHROPIC_MESSAGES): (
+                [
+                    {"type": "message_start", "message": {"usage": {"input_tokens": 9}}},
+                    {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}},
+                    {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "Sum it."}},
+                    {"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "sig"}},
+                    {"type": "content_block_start", "index": 1, "content_block": {**tool_use, "input": {}}},
+                    {"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": raw[:9]}},
+                    {"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": raw[9:]}},
+                    {"type": "message_delta", "delta": {"stop_reason": "tool_use"}, "usage": {"output_tokens": 2}},
+                ],
+                {"content": [thought, tool_use], "stop_reason": "tool_use", "usage": usage},
+            ),
+        }
+        for (cls, provider, api), (events, body) in cases.items():
+            with self.subTest(adapter=cls.__name__):
+                profile, model = ProviderProfile(provider, api, "p", "https://provider.example/v1"), _model(provider, api)
+                pieces, streamed = _drain(cls(transport=self._transport(_sse(events), [])).stream(REQUEST, profile, model, "k"))
+                plain = cls(transport=httpx.MockTransport(lambda r, b=body: httpx.Response(200, json=b))).invoke(REQUEST, profile, model, "k")
+                self.assertEqual(pieces, [])
+                self.assertEqual(streamed.tool_calls[0].arguments, query)
+                self.assertEqual(streamed, plain)
+
+    def test_a_stream_that_stops_before_its_end_is_a_failure(self) -> None:
+        body = f"data: {json.dumps({'choices': [{'delta': {'content': 'Sales were'}}]})}\n\n".encode()
+        profile = ProviderProfile(ProviderId.GROQ, ApiProfile.GROQ_CHAT, "g", "https://api.groq.com/openai/v1")
+        with self.assertRaises(ProviderError) as ctx:
+            _drain(GroqChatAdapter(transport=self._transport(body, [])).stream(REQUEST, profile, _model(ProviderId.GROQ, ApiProfile.GROQ_CHAT), "k"))
+        self.assertEqual((ctx.exception.code, ctx.exception.retryable), ("provider_stream_error", True))
+
     def test_non_streaming_reply_is_reported_as_unsupported(self) -> None:
         adapter = GroqChatAdapter(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"choices": []})))
         profile = ProviderProfile(ProviderId.GROQ, ApiProfile.GROQ_CHAT, "g", "https://api.groq.com/openai/v1")
@@ -119,29 +189,32 @@ class _StreamingGateway:
         return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text="".join(words), input_tokens=50, output_tokens=150)
 
 
-class TestComposerStreaming(unittest.TestCase):
-    def _run(self, gateway: _StreamingGateway):
+class TestAnswerStreaming(unittest.TestCase):
+    def _run(self, gateway: _StreamingGateway, mode: RunMode):
         with tempfile.TemporaryDirectory() as td:
             c = build_container(artifact_root=td)
             c.providers.register(gateway)
             c.routing_service._api_keys[ProviderId.OPENAI] = "test-key"
             events: list = []
             answer = InvestigationOrchestrator(c).execute_local(
-                run_id="run_stream", workspace_id="ws1", question="Total?", mode=RunMode.QUICK, emit_event=events.append,
+                run_id="run_stream", workspace_id="ws1", question="Total?", mode=mode, emit_event=events.append,
+                snapshot_id="snap1", snapshot=_publish_orders(c),
             )
         tail = [e for e in events if e.type.value in ("answer.reset", "answer.delta") and e.payload.get("draft_id", "final_answer") == "final_answer"]
         return answer, tail
 
-    def test_composer_answer_streams_in_batches(self) -> None:
-        answer, tail = self._run(_StreamingGateway())
-        deltas = [e.payload["text"] for e in tail if e.type.value == "answer.delta"]
-        self.assertEqual(tail[0].type.value, "answer.reset")
-        self.assertGreater(len(deltas), 2)
-        self.assertLess(len(deltas), 150)
-        self.assertEqual("".join(deltas).strip(), answer.summary_markdown)
+    def test_the_analysts_and_the_composers_answers_stream_in_batches(self) -> None:
+        for mode in (RunMode.QUICK, RunMode.DEEP):
+            with self.subTest(mode=mode.value):
+                answer, tail = self._run(_StreamingGateway(), mode)
+                deltas = [e.payload["text"] for e in tail if e.type.value == "answer.delta"]
+                self.assertEqual(tail[0].type.value, "answer.reset")
+                self.assertGreater(len(deltas), 2)
+                self.assertLess(len(deltas), 150)
+                self.assertEqual("".join(deltas).strip(), answer.summary_markdown)
 
     def test_failed_stream_resets_before_the_retry(self) -> None:
-        answer, tail = self._run(_StreamingGateway(fail_first=True))
+        answer, tail = self._run(_StreamingGateway(fail_first=True), RunMode.QUICK)
         kinds = [e.type.value for e in tail]
         last_reset = len(kinds) - 1 - kinds[::-1].index("answer.reset")
         final_text = "".join(e.payload["text"] for e in tail[last_reset + 1:])

@@ -8,7 +8,8 @@ REDELIVERY_MARGIN_SECONDS = 300
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379/0")
 REDELIVERY_SECONDS = int(
-    os.environ.get("RUN_REDELIVERY_SECONDS") or DEEP_BUDGET_LIMITS.active_seconds + REDELIVERY_MARGIN_SECONDS
+    os.environ.get("RUN_REDELIVERY_SECONDS")
+    or DEEP_BUDGET_LIMITS.active_seconds + DEEP_BUDGET_LIMITS.check_seconds + REDELIVERY_MARGIN_SECONDS
 )
 
 celery_app = Celery(

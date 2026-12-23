@@ -4,7 +4,7 @@ from typing import Any
 
 import httpx
 
-from app.adapters.providers.http_utils import classify_http_error, parse_strict_json, read_json_body
+from app.adapters.providers.http_utils import parse_strict_json, post_json
 from app.adapters.providers.message_format import parse_arguments, to_gemini_input
 from app.application.ports.providers import ModelRequest, ModelResponse, ToolCallResult
 from app.domain.errors import ProviderError, ValidationError
@@ -76,12 +76,7 @@ class GeminiInteractionsAdapter:
             "Content-Type": "application/json",
         }
         url = f"{provider_profile.base_url.rstrip('/')}/v1beta/interactions"
-        with httpx.Client(timeout=request.timeout_seconds, transport=self._transport) as client:
-            resp = client.post(url, json=payload, headers=headers)
-        if resp.status_code >= 400:
-            raise classify_http_error(resp.status_code, resp.text, "Gemini", resp.headers.get("retry-after"))
-
-        data = read_json_body(resp, "Gemini")
+        data = post_json(url, payload, headers, request.timeout_seconds, self._transport, "Gemini")
         text_parts: list[str] = []
         tool_calls: list[ToolCallResult] = []
         steps = copy.deepcopy(data.get("steps") or data.get("outputs") or [])

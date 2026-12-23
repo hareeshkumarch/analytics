@@ -1,5 +1,6 @@
+from datetime import date, datetime
 from functools import lru_cache
-from zoneinfo import available_timezones
+from zoneinfo import ZoneInfo, available_timezones
 
 from app.domain.errors import ValidationError
 
@@ -20,3 +21,7 @@ def normalize_timezone(value: str | None) -> str:
             failed_fields=("business_timezone",),
         )
     return name
+
+
+def business_date(moment: datetime, timezone_name: str | None) -> date:
+    return moment.astimezone(ZoneInfo(normalize_timezone(timezone_name))).date()

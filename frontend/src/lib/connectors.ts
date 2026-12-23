@@ -1,5 +1,6 @@
 import type { ConnectorFamily } from "@/lib/api/types";
 import type { RichOption } from "@/lib/types";
+import { allDigits, capitalized, isAsciiLetter, isDigit, isSpace, isWordChar, trimEnd } from "@/lib/scan";
 
 export type Family = ConnectorFamily;
 
@@ -92,10 +93,16 @@ export interface SourcePayload {
 
 const str = (v: FieldValue | undefined) => (typeof v === "string" ? v.trim() : "");
 
+const hasPort = (value: string) => value.includes(":") && allDigits(value.slice(value.lastIndexOf(":") + 1));
+
 const hostOnly = (value: string) =>
-  /^[a-z]+:\/\//i.test(value) || /[/\s]/.test(value) || /:\d+$/.test(value)
+  value.includes("://") || [...value].some((ch) => ch === "/" || isSpace(ch)) || hasPort(value)
     ? "Enter the host name only, without https://, a path or a port."
     : null;
+
+const isIdChar = (extra: string) => (ch: string) => isDigit(ch) || isAsciiLetter(ch) || extra.includes(ch);
+const idOf = (value: string, extra: string, min: number, max: number) =>
+  value.length >= min && value.length <= max && [...value].every(isIdChar(extra));
 
 const httpsUrl = (value: string) => {
   try {
@@ -106,14 +113,35 @@ const httpsUrl = (value: string) => {
   }
 };
 
-const DATASET_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+const MAX_DATASET_NAME = 64;
+const startsName = (ch: string | undefined) => isAsciiLetter(ch) || ch === "_";
+
 export const datasetName = (value: string) =>
-  DATASET_NAME_RE.test(value) ? null : "Use letters, numbers and underscores, starting with a letter (max 64).";
+  startsName(value[0]) && value.length <= MAX_DATASET_NAME && [...value].every(isWordChar)
+    ? null
+    : "Use letters, numbers and underscores, starting with a letter (max 64).";
+
+function withoutExtension(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot >= 0 && dot < name.length - 1 ? name.slice(0, dot) : name;
+}
 
 export function sanitizeDatasetName(raw: string): string {
-  const cleaned = raw.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 64);
+  let joined = "";
+  let gap = false;
+  for (const ch of withoutExtension(raw)) {
+    if (!isWordChar(ch)) gap = true;
+    else {
+      joined += gap ? `_${ch}` : ch;
+      gap = false;
+    }
+  }
+  const trimmed = trimEnd(joined, (ch) => ch === "_");
+  let start = 0;
+  while (trimmed[start] === "_") start += 1;
+  const cleaned = trimmed.slice(start, start + MAX_DATASET_NAME);
   if (!cleaned) return "dataset";
-  return /^[A-Za-z_]/.test(cleaned) ? cleaned : `t_${cleaned}`.slice(0, 64);
+  return startsName(cleaned[0]) ? cleaned : `t_${cleaned}`.slice(0, MAX_DATASET_NAME);
 }
 
 const SSL_OPTIONS: RichOption[] = [
@@ -239,8 +267,24 @@ function sheetsUrl(link: string): URL | null {
   }
 }
 
+function hashGid(hash: string): string | null {
+  for (let at = hash.indexOf("gid="); at >= 0; at = hash.indexOf("gid=", at + 1)) {
+    let end = at + 4;
+    while (isDigit(hash[end])) end += 1;
+    if (end > at + 4) return hash.slice(at + 4, end);
+  }
+  return null;
+}
+
+function sheetId(pathname: string, prefix: string): string | null {
+  if (!pathname.startsWith(prefix)) return null;
+  let end = prefix.length;
+  while (end < pathname.length && isIdChar("_-")(pathname[end])) end += 1;
+  return end > prefix.length ? pathname.slice(prefix.length, end) : null;
+}
+
 function sheetsGid(u: URL): string | null {
-  return u.searchParams.get("gid") ?? /gid=(\d+)/.exec(u.hash)?.[1] ?? null;
+  return u.searchParams.get("gid") ?? hashGid(u.hash);
 }
 
 /** True when a Google Sheets link doesn't say which tab to import, so the first tab is used. */
@@ -254,23 +298,23 @@ export function toSheetsCsvUrl(link: string): string | null {
   const u = sheetsUrl(link);
   if (!u) return null;
   const gid = sheetsGid(u);
-  const published = /^\/spreadsheets\/d\/e\/([A-Za-z0-9_-]+)/.exec(u.pathname);
+  const published = sheetId(u.pathname, "/spreadsheets/d/e/");
   if (published) {
-    const out = new URL(`https://docs.google.com/spreadsheets/d/e/${published[1]}/pub`);
+    const out = new URL(`https://docs.google.com/spreadsheets/d/e/${published}/pub`);
     out.searchParams.set("output", "csv");
     if (gid) out.searchParams.set("gid", gid);
     return out.toString();
   }
-  const sheet = /^\/spreadsheets\/d\/([A-Za-z0-9_-]+)/.exec(u.pathname);
+  const sheet = sheetId(u.pathname, "/spreadsheets/d/");
   if (!sheet) return null;
-  return `https://docs.google.com/spreadsheets/d/${sheet[1]}/export?format=csv&gid=${gid ?? "0"}`;
+  return `https://docs.google.com/spreadsheets/d/${sheet}/export?format=csv&gid=${gid ?? "0"}`;
 }
 
 const restDefaults = { safe_get_documented: true };
 
 const HUBSPOT_OBJECTS: RichOption[] = ["contacts", "companies", "deals", "tickets", "products", "line_items"].map((o) => ({
   value: o,
-  label: o.replace("_", " ").replace(/^\w/, (c) => c.toUpperCase()),
+  label: capitalized(o.replace("_", " ")),
 }));
 
 const STRIPE_RESOURCES: RichOption[] = [
@@ -282,7 +326,7 @@ const STRIPE_RESOURCES: RichOption[] = [
   "subscriptions",
   "payouts",
   "balance_transactions",
-].map((r) => ({ value: r, label: r.replaceAll("_", " ").replace(/^\w/, (c) => c.toUpperCase()) }));
+].map((r) => ({ value: r, label: capitalized(r.replaceAll("_", " ")) }));
 
 const GITHUB_RESOURCES: RichOption[] = [
   { value: "issues", label: "Issues", sublabel: "Open and closed, includes pull requests" },
@@ -409,7 +453,7 @@ export const CONNECTORS: ConnectorDef[] = [
         placeholder: "1AbC…xyz",
         required: true,
         help: "The long ID between /d/ and /edit in the sheet's URL.",
-        validate: (v) => (/^[A-Za-z0-9_-]{20,}$/.test(v) ? null : "That doesn't look like a spreadsheet ID."),
+        validate: (v) => (idOf(v, "_-", 20, Infinity) ? null : "That doesn't look like a spreadsheet ID."),
       },
       {
         key: "service_account_json",
@@ -445,7 +489,7 @@ export const CONNECTORS: ConnectorDef[] = [
         placeholder: "appXXXXXXXXXXXXXX",
         required: true,
         help: "Find the app… ID in the Airtable base URL.",
-        validate: (v) => (/^app[A-Za-z0-9]{14}$/.test(v) ? null : "Base IDs look like app followed by 14 characters."),
+        validate: (v) => (v.startsWith("app") && idOf(v.slice(3), "", 14, 14) ? null : "Base IDs look like app followed by 14 characters."),
       },
       {
         key: "personal_access_token",
@@ -740,7 +784,7 @@ export const CONNECTORS: ConnectorDef[] = [
         required: true,
         virtual: true,
         half: true,
-        validate: (v) => (/^[A-Za-z0-9-]{1,39}$/.test(v) ? null : "Enter the user or organization name only."),
+        validate: (v) => (idOf(v, "-", 1, 39) ? null : "Enter the user or organization name only."),
       },
       {
         key: "repo",
@@ -749,7 +793,7 @@ export const CONNECTORS: ConnectorDef[] = [
         required: true,
         virtual: true,
         half: true,
-        validate: (v) => (/^[A-Za-z0-9._-]{1,100}$/.test(v) ? null : "Enter the repository name only."),
+        validate: (v) => (idOf(v, "._-", 1, 100) ? null : "Enter the repository name only."),
       },
       { key: "resource", label: "Records", type: "select", virtual: true, defaultValue: "issues", options: GITHUB_RESOURCES },
       {

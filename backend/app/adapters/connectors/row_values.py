@@ -1,6 +1,5 @@
 import ipaddress
 import json
-import re
 import uuid
 from collections.abc import Sequence
 from datetime import date
@@ -9,6 +8,7 @@ from typing import Any
 
 import pyarrow as pa
 
+from app.domain.formats import is_zero_date
 from app.adapters.parsers.inference import clean_column_names
 from app.domain.models import ColumnSchema
 
@@ -24,7 +24,6 @@ _ADDRESS_TYPES = (
     ipaddress.IPv4Interface,
     ipaddress.IPv6Interface,
 )
-_ZERO_DATE = re.compile(r"0000-00-00(?:[ T]00:00:00(?:\.0+)?)?")
 
 
 def _json_text(value: Any) -> str:
@@ -55,8 +54,8 @@ def database_column(values: Sequence[Any]) -> tuple[pa.Array, str | None]:
                 notes.append(NOT_FINITE_NOTE)
         cleaned.append(value)
     present = [v for v in cleaned if v is not None]
-    zero_dates = [v for v in present if isinstance(v, str) and _ZERO_DATE.fullmatch(v)]
-    if zero_dates and all(isinstance(v, date) or (isinstance(v, str) and _ZERO_DATE.fullmatch(v)) for v in present):
+    zero_dates = [v for v in present if isinstance(v, str) and is_zero_date(v)]
+    if zero_dates and all(isinstance(v, date) or (isinstance(v, str) and is_zero_date(v)) for v in present):
         cleaned = [None if isinstance(v, str) else v for v in cleaned]
         notes.append(ZERO_DATE_NOTE)
     try:
