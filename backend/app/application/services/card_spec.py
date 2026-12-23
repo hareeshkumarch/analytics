@@ -179,7 +179,7 @@ class _SpecBuilder:
 
     def _inputs(self, item: dict[str, Any]) -> list[CellRef]:
         refs = [(str(i["evidence_id"]), int(i["row"]), str(i["column"])) for i in item.get("inputs") or []]
-        if not refs or any(evidence_id not in self.items for evidence_id, _, _ in refs):
+        if not refs or item.get("constants") or any(evidence_id not in self.items for evidence_id, _, _ in refs):
             raise NotRepeatableError(item.get("evidence_id"))
         span = self._summed_rows(refs) if str(item["operation"]) == f"{CALCULATED_PREFIX}sum" else None
         if span is not None:

@@ -15,7 +15,7 @@ from app.domain.errors import NotFoundError, QueryValidationError
 from app.domain.models import ColumnSchema, TableSchema
 from app.domain.limits import DEFAULT_GLOBAL_LIMITS
 from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE
-from app.domain.query_ir import QueryIR
+from app.domain.query_ir import Lookup, QueryIR
 
 from app.adapters.query.duckdb_executor import EXECUTOR_VERSION, DuckDbQueryExecutor
 from app.adapters.query.result_cache import SingleFlightCache
@@ -118,13 +118,30 @@ class SnapshotQueryEngine:
         key = (str(snapshot["snapshot_id"]), table_name)
         return SHARED_FACTS_CACHE.get_or_compute(key, lambda: column_facts(self.load_table(snapshot, table_name)))[0]
 
-    def record_counts(self, snapshot: dict[str, Any], table_name: str, columns: tuple[str, ...]) -> RecordCounts:
-        known = {c.name for c in table_schemas(snapshot).get(table_name, TableSchema(table_name, (), 0, 0)).columns}
+    def record_counts(
+        self, snapshot: dict[str, Any], table_name: str, columns: tuple[str, ...], lookups: tuple[Lookup, ...] = ()
+    ) -> RecordCounts:
+        schemas = table_schemas(snapshot)
+        known = {c.name for c in schemas.get(table_name, TableSchema(table_name, (), 0, 0)).columns}
+        known |= {f"{lookup.table_id}.{c.name}" for lookup in lookups for c in schemas.get(lookup.table_id, TableSchema("", (), 0, 0)).columns}
         unknown = [c for c in columns if c not in known]
         if not columns or unknown:
             raise QueryValidationError(f"Unknown column(s) on table {table_name!r}: {unknown!r}")
-        key = (str(snapshot["snapshot_id"]), "record_counts", table_name, tuple(sorted(set(columns))))
-        return SHARED_COUNTS_CACHE.get_or_compute(key, lambda: record_counts(self.load_table(snapshot, table_name), key[3]))[0]
+        key = (str(snapshot["snapshot_id"]), "record_counts", table_name, tuple(sorted(set(columns))), lookups)
+        return SHARED_COUNTS_CACHE.get_or_compute(key, lambda: record_counts(self._looked_up(snapshot, table_name, key[3], lookups), key[3]))[0]
+
+    def _looked_up(self, snapshot: dict[str, Any], table_name: str, columns: tuple[str, ...], lookups: tuple[Lookup, ...]) -> pa.Table:
+        table = self.load_table(snapshot, table_name)
+        for lookup in lookups:
+            wanted = [c.partition(".")[2] for c in columns if c.startswith(f"{lookup.table_id}.")]
+            if not wanted:
+                continue
+            on = f"{lookup.table_id}.{lookup.key}"
+            dim = self.load_table(snapshot, lookup.table_id).select([lookup.key, *(c for c in dict.fromkeys(wanted) if c != lookup.key)])
+            dim = dim.rename_columns([on, *(f"{lookup.table_id}.{c}" for c in dim.column_names[1:])])
+            dim = dim.set_column(0, on, pc.cast(dim[on], table.schema.field(lookup.on).type))
+            table = table.join(dim, keys=lookup.on, right_keys=on, join_type="left outer", coalesce_keys=False, use_threads=False)
+        return table
 
     def preview(self, snapshot: dict[str, Any], table_name: str, limit: int) -> dict[str, Any]:
         schemas = table_schemas(snapshot)

@@ -10,6 +10,8 @@ ALLOWED_ANALYTICAL_TOOLS = frozenset({
     "propose_dashboard",
     "read_dashboard",
     "edit_dashboard",
+    "state_assumptions",
+    "explain_change",
 })
 
 FORBIDDEN_DEFAULT_TOOLS = frozenset({

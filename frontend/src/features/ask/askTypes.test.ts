@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isLetter, words } from "@/lib/scan";
 import type { RunOut } from "@/lib/api/types";
 import type { SseEnvelope } from "@/lib/sse";
-import { FAILURES, applyEvents, dashboardEdits, failureOf, fromStored, keptNotes, proposedDashboard, stepLabel } from "./askTypes";
+import { FAILURES, addedMessages, applyEvents, dashboardEdits, failureOf, fromStored, keptNotes, proposedDashboard, stepLabel } from "./askTypes";
 
 const RUN = { run_id: "run_1", workspace_id: "default", conversation_id: null, question: "Total?", status: "running" } as unknown as RunOut;
 
@@ -108,5 +108,34 @@ describe("dashboard edits", () => {
       { dashboardId: "dash_1", dashboardName: "Sales", change: "Region chart as a line" },
       { dashboardId: "dash_2", dashboardName: "", change: "Renamed the card" },
     ]);
+  });
+});
+
+describe("messages added while an answer is written", () => {
+  const event = (sequence: number, type: string, payload: Record<string, unknown>) =>
+    ({ event_id: `e${sequence}`, sequence, type, payload }) as unknown as SseEnvelope;
+
+  it("are shown as soon as they are sent and marked once the analyst has them", () => {
+    const sent = { ...fromStored(RUN), ...applyEvents(fromStored(RUN), [event(2, "message.added", { message_id: "msg_1", text: "Only India" })]) };
+    expect(addedMessages(sent)).toEqual([{ id: "msg_1", text: "Only India", applied: false }]);
+    const taken = { ...sent, ...applyEvents(sent, [event(3, "message.applied", { message_ids: ["msg_1"] })]) };
+    expect(addedMessages(taken)).toEqual([{ id: "msg_1", text: "Only India", applied: true }]);
+  });
+
+  it("come back with a saved run, with its assumptions and what was on screen", () => {
+    const saved = fromStored({
+      ...RUN,
+      status: "completed",
+      context: {
+        added_messages: [{ message_id: "msg_2", text: "Leave out refunds" }],
+        on_screen: { kind: "answer_result", title: "Sales by region", source_id: "run_0" },
+        changed_assumption: null,
+      },
+      answer: { assumptions: [{ assumption_id: "asm_1", about: "period", assumed: "all dates", alternatives: ["this year"], evidence_ids: [] }] },
+    } as unknown as RunOut);
+    expect(addedMessages(saved)).toEqual([{ id: "msg_2", text: "Leave out refunds", applied: true }]);
+    expect(saved.assumptions[0].alternatives).toEqual(["this year"]);
+    expect(saved.context?.on_screen?.title).toBe("Sales by region");
+    expect(stepLabel("added_messages", null)).toBe("Adding what you sent while it worked");
   });
 });

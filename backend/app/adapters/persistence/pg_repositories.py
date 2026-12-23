@@ -115,6 +115,27 @@ def _stored_error(answer: dict[str, Any]) -> dict[str, str | None]:
     return {**error.payload()} if error else {"error": None, "error_code": None}
 
 
+def _asked(answer: dict[str, Any], state: dict[str, Any]) -> str:
+    parts = [str(answer.get("question", ""))]
+    change = state.get("changed_assumption") or {}
+    if change:
+        parts.append(f"(asked again with {change.get('instead')!r} instead of {change.get('assumed')!r})")
+    shown = state.get("on_screen") or {}
+    if shown:
+        parts.append(f"(asked about {shown.get('title')!r} [{shown.get('evidence_id')}])")
+    parts += [f"(added while answered: {text!r})" for text in answer.get("added_messages") or ()]
+    return " ".join(parts)
+
+
+def _conversation_context(state: dict[str, Any]) -> dict[str, Any]:
+    shown = state.get("on_screen") or {}
+    return {
+        "added_messages": [{"message_id": m["message_id"], "text": m["text"]} for m in state.get("added_messages") or ()],
+        "on_screen": {key: shown[key] for key in ("kind", "title", "source_id", "evidence_id") if key in shown} or None,
+        "changed_assumption": state.get("changed_assumption"),
+    }
+
+
 def _add_run_job(db: Session, run_id: str) -> None:
     db.add(OutboxJobRow(job_id=f"job_{uuid.uuid4().hex[:12]}", job_type=RUN_JOB, payload_json={"run_id": run_id}, status="pending"))
 
@@ -254,12 +275,13 @@ class PgRunRepository:
         policy_hash: str = "default",
         enqueue: bool = False,
         context_turns: list[dict[str, str]] | None = None,
+        context: dict[str, Any] | None = None,
         idempotency_key: str | None = None,
         payload_hash: str = "",
         response: dict[str, Any] | None = None,
         idempotency_max_age_hours: int = 24,
     ) -> dict[str, Any]:
-        orchestration: dict[str, Any] = {"clarification_revision": 0}
+        orchestration: dict[str, Any] = {"clarification_revision": 0, **(context or {})}
         if context_turns:
             # Earlier turns a re-run must see although it has a conversation of its own (a pinned follow-up).
             orchestration["context_turns"] = [
@@ -374,6 +396,7 @@ class PgRunRepository:
                 "clarification_prompt": state.get("clarification_prompt"),
                 "clarification_answer": state.get("clarification_answer"),
                 "answer_id": ans.get("answer_id"),
+                "context": _conversation_context(state),
                 **_stored_error(ans),
                 "created_at": row.created_at.isoformat(),
             }
@@ -421,6 +444,7 @@ class PgRunRepository:
                         "clarification_prompt": state.get("clarification_prompt"),
                         "clarification_answer": state.get("clarification_answer"),
                         "answer_id": ans.get("answer_id"),
+                        "context": _conversation_context(state),
                         **_stored_error(ans),
                         "created_at": r.created_at.isoformat(),
                     }
@@ -473,7 +497,7 @@ class PgRunRepository:
             turns = [row for row in rows if (row.answer_json or {}).get("route") != ExecutionRoute.SMALL_TALK.value][:limit]
             return [
                 {
-                    "question": str((row.answer_json or {}).get("question", "")),
+                    "question": _asked(row.answer_json or {}, row.orchestration_json or {}),
                     "answer": str((row.answer_json or {}).get("sealed_markdown") or (row.answer_json or {}).get("summary_markdown", "")),
                 }
                 for row in reversed(turns)
@@ -619,6 +643,37 @@ class PgRunRepository:
                 if enqueue:
                     _add_run_job(db, run_id)
         return self.get_run(run_id), event
+
+    def add_run_message(self, run_id: str, message_id: str, text: str, limit: int) -> RunEvent | None:
+        with self._sf() as db:
+            with db.begin():
+                row = db.get(RunRow, run_id, with_for_update=True)
+                if not row or row.status not in (RunStatus.QUEUED.value, RunStatus.RUNNING.value):
+                    return None
+                state = dict(row.orchestration_json or {})
+                added = list(state.get("added_messages") or [])
+                if state.get("inbox_closed") or len(added) >= limit:
+                    return None
+                state["added_messages"] = [*added, {"message_id": message_id, "text": text}]
+                row.orchestration_json = state
+                return _append_run_event(db, row, EventType.MESSAGE_ADDED, {"message_id": message_id, "text": text})
+
+    def take_run_messages(self, run_id: str, *, close: bool = False) -> list[dict[str, str]]:
+        with self._sf() as db:
+            with db.begin():
+                row = db.get(RunRow, run_id, with_for_update=True)
+                if not row:
+                    return []
+                state = dict(row.orchestration_json or {})
+                delivered = set(state.get("delivered_messages") or ())
+                new = [dict(m) for m in state.get("added_messages") or () if m.get("message_id") not in delivered]
+                if not new and not close:
+                    return []
+                state["delivered_messages"] = [*delivered, *(m["message_id"] for m in new)]
+                if close:
+                    state["inbox_closed"] = True
+                row.orchestration_json = state
+                return new
 
     def window_runs(self, workspace_id: str, since: datetime | None = None) -> list[tuple[str, str, str]]:
         with self._sf() as db:
@@ -800,6 +855,8 @@ class PgRunRepository:
                         ],
                         "charts": [asdict(chart) for chart in answer.charts],
                         "follow_ups": list(answer.follow_ups),
+                        "assumptions": [asdict(assumption) for assumption in answer.assumptions],
+                        "added_messages": list(answer.added_messages),
                         "outcome": answer.outcome,
                         "route": answer.route,
                         "criteria": [

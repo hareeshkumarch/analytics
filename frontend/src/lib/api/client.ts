@@ -1,5 +1,5 @@
 import { dropPrefix } from "@/lib/scan";
-import type { ClarifyRunRequest, CreateRunOut, CreateRunRequest } from "@/lib/api/types";
+import type { AddRunMessageRequest, AddedRunMessageOut, ClarifyRunRequest, CreateRunOut, CreateRunRequest } from "@/lib/api/types";
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/api/v1";
 
@@ -119,6 +119,13 @@ export function createRun(
     method: "POST",
     headers: { "Idempotency-Key": idempotencyKey },
     body: JSON.stringify({ ...payload, background_async: true } satisfies CreateRunRequest),
+  });
+}
+
+export function addRunMessage(workspaceId: string, runId: string, text: string): Promise<AddedRunMessageOut> {
+  return apiFetch<AddedRunMessageOut>(`/workspaces/${encodeURIComponent(workspaceId)}/runs/${encodeURIComponent(runId)}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ text } satisfies AddRunMessageRequest),
   });
 }
 

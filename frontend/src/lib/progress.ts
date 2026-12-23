@@ -4,7 +4,7 @@ import type { TaskRecordOut } from "@/lib/api/types";
 /** A step of a running answer; `objective` is the planner's own description of it, once the task records arrive. */
 export type StepProgress = { taskId: string; status: string; queries: number; objective: string | null };
 
-const NOT_SOURCES = new Set(["inspect_schema", "remember", "propose_dashboard", "read_dashboard", "edit_dashboard"]);
+const NOT_SOURCES = new Set(["inspect_schema", "remember", "propose_dashboard", "state_assumptions", "read_dashboard", "edit_dashboard"]);
 
 /** Whether a tool result is a query or calculation the answer can cite, rather than a look at the schema or a kept note. */
 export function isSourceTool(tool: unknown): boolean {

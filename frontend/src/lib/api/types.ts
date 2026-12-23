@@ -2,7 +2,14 @@ import type { components } from "@/lib/api/schema";
 
 type Schemas = components["schemas"];
 
+export type AddRunMessageRequest = Schemas["AddRunMessageRequest"];
+export type AddedRunMessageOut = Schemas["AddedRunMessageOut"];
+export type AnswerResultOnScreen = Schemas["AnswerResultOnScreen"];
 export type ApproveSemanticsRequest = Schemas["ApproveSemanticsRequest"];
+export type AssumptionFlip = Schemas["AssumptionFlip"];
+export type AssumptionOut = Schemas["AssumptionOut"];
+export type DashboardCardOnScreen = Schemas["DashboardCardOnScreen"];
+export type RunContextOut = Schemas["RunContextOut"];
 export type ClarifyRunRequest = Schemas["ClarifyRunRequest"];
 export type ConnectorExtractRequest = Schemas["ConnectorExtractRequest"];
 export type ConnectorFamily = Schemas["ConnectorFamily"];

@@ -100,6 +100,10 @@ class QueryValidationError(DomainError):
     http_status = 400
 
 
+class JoinFanoutError(QueryValidationError):
+    code = "join_fanout"
+
+
 class QueryTimeoutError(DomainError):
     code = "query_timeout"
 

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiFetch, errorMessage } from "@/lib/api/client";
 import { DEFAULT_DASHBOARD, cardPath, useDashboardEdits, useDashboards } from "@/lib/api/dashboards";
@@ -68,6 +69,7 @@ export function PinCard({
 }) {
   const ws = useWorkspace();
   const qc = useQueryClient();
+  const router = useRouter();
   const maxPinTitleChars = useHealth().data?.input_limits?.max_pin_title_chars;
   const elsewhere = useDashboards().filter((dashboard) => dashboard.dashboard_id !== pin.dashboard_id);
   const edits = useDashboardEdits(pin.dashboard_id ?? DEFAULT_DASHBOARD);
@@ -237,6 +239,15 @@ export function PinCard({
     setForm(next);
   };
   const menuActions = [
+    ...(card
+      ? [
+          {
+            label: "Ask about this card",
+            hint: "The analyst sees the card's query and figures",
+            onSelect: () => router.push(`/ask?about_card=${encodeURIComponent(card.card_id)}&about_title=${encodeURIComponent(pin.title)}`),
+          },
+        ]
+      : []),
     { label: "Rename title…", onSelect: openForm("rename") },
     ...(charts.length > 0 ? [{ label: "Chart type…", onSelect: openForm("look") }] : []),
     ...(elsewhere.length > 0 ? [{ label: "Move to another dashboard…", onSelect: openForm("move") }] : []),

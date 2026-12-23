@@ -15,6 +15,7 @@ from app.domain.limits import (
     IDENTIFIER_CHARS,
     MAX_CONNECTOR_FIELDS,
     MAX_CONNECTOR_VALUE_CHARS,
+    MAX_ASSUMPTION_CHOICES,
     MAX_PROPOSED_CARDS,
 )
 from app.domain.models import ConnectorFamily, RunMode
@@ -322,6 +323,25 @@ class UpdateRoutingRequest(StrictApiModel):
     hard_cost_ceiling_usd: Decimal | None = Field(default=None, gt=0)
 
 
+class AnswerResultOnScreen(StrictApiModel):
+    kind: Literal["answer_result"]
+    run_id: RunReference = Field(..., max_length=64)
+    evidence_id: str = Field(..., min_length=1, max_length=IDENTIFIER_CHARS)
+
+
+class DashboardCardOnScreen(StrictApiModel):
+    kind: Literal["dashboard_card"]
+    card_id: str = Field(..., min_length=1, max_length=IDENTIFIER_CHARS)
+
+
+OnScreen = Annotated[Union[AnswerResultOnScreen, DashboardCardOnScreen], Field(discriminator="kind")]
+
+
+class AssumptionFlip(StrictApiModel):
+    assumption_id: str = Field(..., min_length=1, max_length=IDENTIFIER_CHARS)
+    choice: int = Field(..., ge=0, lt=MAX_ASSUMPTION_CHOICES)
+
+
 class CreateRunRequest(StrictApiModel):
     question: str = Field(..., min_length=1, max_length=DEFAULT_GLOBAL_LIMITS.max_question_chars)
     mode: RunMode = RunMode.QUICK
@@ -330,12 +350,22 @@ class CreateRunRequest(StrictApiModel):
     execute_inline: bool = False
     background_async: bool = True
     follow_up_of: RunReference | None = Field(default=None, max_length=64)
+    # The chart, table or dashboard card the person is asking about, so the analyst sees exactly what they see.
+    about: OnScreen | None = None
+    # Answer the question the run being followed up asked again, with one of its assumptions read another way.
+    flip: AssumptionFlip | None = None
 
     @model_validator(mode="after")
     def _runs_somewhere(self) -> "CreateRunRequest":
         if not self.background_async and not self.execute_inline:
             raise ValueError("background_async can only be false when execute_inline is true; otherwise the run would never start")
+        if self.flip is not None and self.follow_up_of is None:
+            raise ValueError("flip changes an earlier answer, so follow_up_of must name it")
         return self
+
+
+class AddRunMessageRequest(StrictApiModel):
+    text: str = Field(..., min_length=1, max_length=DEFAULT_GLOBAL_LIMITS.max_question_chars)
 
 
 class ClarifyRunRequest(StrictApiModel):

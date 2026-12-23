@@ -46,7 +46,7 @@ class TestSpecialistToolManifest(unittest.TestCase):
         self.assertIn("run_query_ir", gateway.tools_by_role.get("data_specialist", set()))
         offered = set().union(*gateway.tools_by_role.values())
         self.assertNotIn("task", offered, gateway.tools_by_role)
-        self.assertEqual(offered, {"run_query_ir", "calculate", "propose_dashboard"})
+        self.assertEqual(offered, {"run_query_ir", "calculate", "explain_change", "propose_dashboard", "state_assumptions"})
 
 
 class _NoFiguresGateway:

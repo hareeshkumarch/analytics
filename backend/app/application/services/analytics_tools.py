@@ -6,7 +6,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal, DivisionByZero, InvalidOperation
 from enum import Enum
 from typing import Any
@@ -20,6 +20,7 @@ from app.application.services.dashboard_desk import DASHBOARD_TOOLS, EDIT_DASHBO
 from app.application.services.profiling import detect_currency
 from app.application.services.sealed_values import shown_value
 from app.application.services.text_utils import sealed_reference
+from app.application.services.why_changed import ALL_SEGMENTS, BLANK_SEGMENT, DimensionVerdict, Kind, Segment, decompose, drivers
 from app.application.services.semantic_metrics import (
     MetricDefinitionError,
     definition_filters,
@@ -30,6 +31,7 @@ from app.domain.cards import PART_SEPARATOR
 from app.domain.errors import (
     BudgetExhaustedError,
     DomainError,
+    JoinFanoutError,
     LimitExceededError,
     NotFoundError,
     QueryTimeoutError,
@@ -39,6 +41,13 @@ from app.domain.errors import (
     public_message,
 )
 from app.domain.limits import (
+    ASSUMPTION_CHARS,
+    ASSUMPTION_TOPICS,
+    MAX_ASSUMPTION_CHOICES,
+    MAX_ASSUMPTIONS,
+    MAX_EXPLAIN_DIMENSIONS,
+    DEFAULT_MIN_SHARE,
+    MAX_MIN_SHARE,
     CARD_TITLE_CHARS,
     DATASET_NOTE_CHARS,
     MAX_PROPOSED_CARDS,
@@ -54,8 +63,10 @@ from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE, business_date
 from app.domain.periods import TIME_FRAME_KINDS, TIME_FRAME_UNITS
 from app.domain.polarity import POLARITIES
 from app.domain.query_ir import (
+    MAX_LOOKUPS,
     AggregateQueryIR,
     ComparePeriodsQueryIR,
+    Lookup,
     MAX_BUCKETS,
     MAX_PERIOD_COUNT,
     MAX_QUERY_ROWS,
@@ -80,11 +91,20 @@ _RANGES = frozenset({FilterOperator.GT, FilterOperator.GTE, FilterOperator.LT, F
 _PICKS = frozenset({FilterOperator.EQ, FilterOperator.IN})
 _COUNTING = frozenset({AggregateFunction.COUNT, AggregateFunction.COUNT_DISTINCT})
 _ADDING = frozenset({AggregateFunction.SUM, AggregateFunction.COUNT})
+_ADDING_OPERATIONS = frozenset({"sum", "difference"})
+
+
+def _column_details(snapshot: dict[str, Any], table_id: str) -> dict[str, dict[str, Any]]:
+    details: dict[str, dict[str, Any]] = {}
+    for table in snapshot.get("table_details") or []:
+        own = table.get("name") == table_id
+        for column in table.get("columns") or []:
+            details[str(column.get("name")) if own else f"{table.get('name')}.{column.get('name')}"] = column
+    return details
 
 
 def _metric_currencies(ir: QueryIR, snapshot: dict[str, Any]) -> dict[str, str]:
-    table = next((t for t in snapshot.get("table_details") or [] if t.get("name") == getattr(ir, "table_id", "")), None)
-    currency_of = {c.get("name"): c.get("currency") for c in (table or {}).get("columns") or []}
+    currency_of = {name: column.get("currency") for name, column in _column_details(snapshot, getattr(ir, "table_id", "")).items()}
     metric = getattr(ir, "metric", None)
     specs = [*getattr(ir, "metrics", ()), *([metric] if isinstance(metric, AggregateMetricSpec) else [])]
     found = {m.alias: detect_currency(m.field_id, currency_of[m.field_id]) for m in specs if m.func not in _COUNTING and m.field_id in currency_of}
@@ -116,6 +136,8 @@ class ToolErrorCode(str, Enum):
     DUPLICATE_FAILED_CALL = "DUPLICATE_FAILED_CALL"
     CANCELLED = "CANCELLED"
     INTERNAL = "INTERNAL"
+    JOIN_FANOUT = "JOIN_FANOUT"
+    NON_ADDITIVE_ROLLUP = "NON_ADDITIVE_ROLLUP"
 
 
 _DENIED_CODES = frozenset(
@@ -130,6 +152,8 @@ _DENIED_CODES = frozenset(
 
 
 def _code_for(exc: DomainError) -> ToolErrorCode:
+    if isinstance(exc, JoinFanoutError):
+        return ToolErrorCode.JOIN_FANOUT
     if isinstance(exc, QueryValidationError):
         return ToolErrorCode.INVALID_ARGUMENT
     if isinstance(exc, QueryTimeoutError):
@@ -232,6 +256,21 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
             "required": ["kind"],
         },
         "table_id": {"type": "string", "description": "Table name, as the dataset lists it."},
+        "lookups": {
+            "type": "array",
+            "maxItems": MAX_LOOKUPS,
+            "description": (
+                "Bring in columns of other tables, matched row by row: on is a column of table_id, key the matching column "
+                "of the other table, whose values must be unique. Name a looked-up column as table.column anywhere a column "
+                "goes (group_by, filters, metrics). Every row of table_id is kept once, so totals stay the same; rows with no "
+                "match group under null. Not for reconciliation_lookup."
+            ),
+            "items": {
+                "type": "object",
+                "properties": {"table_id": {"type": "string"}, "on": {"type": "string"}, "key": {"type": "string"}},
+                "required": ["table_id", "on", "key"],
+            },
+        },
         "metrics": {"type": "array", "items": _METRIC, "description": "aggregate only."},
         "metric": {**_METRIC, "description": "compare_periods, contribution_breakdown and trend."},
         "group_by": {**_STRING_LIST, "description": "aggregate, compare_periods, percentiles and outliers (one column for outliers)."},
@@ -346,7 +385,11 @@ RUN_QUERY_TOOL = ToolDefinition(
         "compare_periods start and end dates are both inclusive: a date-only end covers that whole day.\n"
         "Example, monthly revenue with a 3-month moving average and month-on-month growth: "
         '{"operation": "trend", "purpose": "Monthly revenue trend", "table_id": "orders", "date_field": "order_date", '
-        '"metric": {"alias": "revenue", "func": "sum", "field_id": "amount"}, "grain": "month", "window": 3}'
+        '"metric": {"alias": "revenue", "func": "sum", "field_id": "amount"}, "grain": "month", "window": 3}\n'
+        "Example, revenue by customer segment when segment lives in another table: "
+        '{"operation": "aggregate", "purpose": "Revenue by customer segment", "table_id": "orders", '
+        '"lookups": [{"table_id": "customers", "on": "customer_id", "key": "customer_id"}], '
+        '"metrics": [{"alias": "revenue", "func": "sum", "field_id": "amount"}], "group_by": ["customers.segment"]}'
     ),
     parameters_schema=RUN_QUERY_SCHEMA,
     strict=False,
@@ -358,8 +401,10 @@ CALCULATE_TOOL = ToolDefinition(
     description=(
         "Compute a figure from values already returned by run_query_ir, so derived numbers are traceable. "
         "operation is sum, difference (a - b), ratio (a / b) or percent_change ((a - b) / |b| * 100, a = current, "
-        "b = baseline, so a loss shrinking from -100 to -50 is +50). Each value names an evidence_id, a 0-based row in that result and a column. Returns a new "
-        "evidence_id to cite. Never do arithmetic in text instead."
+        "b = baseline, so a loss shrinking from -100 to -50 is +50). Each value names an evidence_id, a 0-based row in that result and a column, "
+        "or is a fixed number: {\"days\": {\"start\", \"end\"}} counts the calendar days from start to end inclusive (February 2026 is 28), "
+        "and {\"number\", \"label\"} is any other fixed number with what it is, such as 7 days in a week. Average per day in February: "
+        "ratio of February's total and its days. Returns a new evidence_id to cite. Never do arithmetic in text instead."
     ),
     parameters_schema={
         "type": "object",
@@ -376,8 +421,15 @@ CALCULATE_TOOL = ToolDefinition(
                         "evidence_id": {"type": "string"},
                         "row": {"type": "integer", "minimum": 0},
                         "column": {"type": "string"},
+                        "days": {
+                            "type": "object",
+                            "properties": {"start": {"type": "string"}, "end": {"type": "string"}},
+                            "required": ["start", "end"],
+                        },
+                        "number": {"type": "number"},
+                        "label": {"type": "string"},
                     },
-                    "required": ["evidence_id", "row", "column"],
+                    "description": "A result cell (evidence_id, row, column), or a fixed number (days, or number with label).",
                 },
             },
         },
@@ -458,10 +510,86 @@ PROPOSE_DASHBOARD_TOOL = ToolDefinition(
     },
     strict=False,
 )
-QUERY_TOOLS = (RUN_QUERY_TOOL, CALCULATE_TOOL)
+_EXPLAIN_KEYS = frozenset({"table_id", "date_field", "metric", "current_start", "current_end", "previous_start", "previous_end", "filters", "period", "purpose"})
+EXPLAIN_CHANGE_TOOL = ToolDefinition(
+    name="explain_change",
+    description=(
+        "Explain why a figure changed between two periods, computed in code. For each column in dimensions the change is "
+        "split across its values: a ratio or average into mix (values gaining or losing share) and rate (the figure moving "
+        "inside each value); a sum or count into volume (more or fewer rows) and rate (more or less per row). Values that "
+        "moved more than their size explains are ranked as drivers, each column is marked as explaining the change or "
+        "ruled out, and values too small to judge are pooled. metric: sum, count, avg or metric_id. For a rate built from "
+        "two columns set per to what it is divided by (metric sum of converted, per count of visits). Dates are inclusive "
+        "ISO dates; filters and period as in run_query_ir. Returns an evidence_id to cite."
+    ),
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "purpose": {"type": "string"},
+            "table_id": {"type": "string"},
+            "date_field": {"type": "string"},
+            "metric": {"type": "object", "description": "As in run_query_ir: alias with func and field_id, or metric_id."},
+            "per": {"type": "object", "properties": {"func": {"type": "string", "enum": ["sum", "count"]}, "field_id": {"type": "string"}}},
+            "dimensions": {"type": "array", "minItems": 1, "maxItems": MAX_EXPLAIN_DIMENSIONS, "items": {"type": "string"}},
+            "current_start": {"type": "string"},
+            "current_end": {"type": "string"},
+            "previous_start": {"type": "string"},
+            "previous_end": {"type": "string"},
+            "filters": {"type": "array", "items": {"type": "object"}},
+            "period": {"type": "object"},
+            "min_share": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": MAX_MIN_SHARE,
+                "description": f"Values below this share of the rows in both periods are pooled; default {DEFAULT_MIN_SHARE}.",
+            },
+        },
+        "required": ["purpose", "table_id", "date_field", "metric", "dimensions", "current_start", "current_end", "previous_start", "previous_end"],
+    },
+    strict=False,
+)
+STATE_ASSUMPTIONS_TOOL = ToolDefinition(
+    name="state_assumptions",
+    description=(
+        "Show the person the readings you chose where the question left room, so they can flip one and get the answer "
+        "again: about is period (which dates), rows (which rows count), definition (what a measure means) or grain (level "
+        "of detail). Only readings that change the figures. Call it once your results are in; a new call replaces the list."
+    ),
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "assumptions": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MAX_ASSUMPTIONS,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "about": {"type": "string", "enum": list(ASSUMPTION_TOPICS)},
+                        "assumed": {"type": "string", "description": "The reading you took, a short phrase in the person's language."},
+                        "alternatives": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": MAX_ASSUMPTION_CHOICES,
+                            "items": {"type": "string"},
+                            "description": "Other readings the person may have meant, each a short phrase to tap.",
+                        },
+                        "evidence_ids": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "Results that rest on it."},
+                    },
+                    "required": ["about", "assumed", "alternatives", "evidence_ids"],
+                },
+            }
+        },
+        "required": ["assumptions"],
+    },
+    strict=False,
+)
+QUERY_TOOLS = (RUN_QUERY_TOOL, CALCULATE_TOOL, EXPLAIN_CHANGE_TOOL)
 _PAIRWISE_OPERATIONS = ("difference", "ratio", "percent_change")
 CALCULATED_PREFIX = "calculate_"
 MAX_CALCULATE_REFS = 50
+MAX_CONSTANT_DAYS = 3660
+MAX_CONSTANT_LABEL = 80
 PAIRWISE_REFS = 2
 
 
@@ -490,10 +618,14 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         ToolSpec(INSPECT_SCHEMA_TOOL, "1", ToolEffect.READ, 5, 0, _INLINE_BYTES, "idempotent"),
         ToolSpec(RUN_QUERY_TOOL, "1", ToolEffect.READ, DEFAULT_GLOBAL_LIMITS.query_timeout_seconds, MAX_ROWS_TO_MODEL, _INLINE_BYTES, "idempotent"),
         ToolSpec(CALCULATE_TOOL, "1", ToolEffect.COMPUTE, 5, 1, _INLINE_BYTES, "idempotent"),
+        ToolSpec(
+            EXPLAIN_CHANGE_TOOL, "1", ToolEffect.READ, DEFAULT_GLOBAL_LIMITS.query_timeout_seconds, MAX_ROWS_TO_MODEL, _INLINE_BYTES, "idempotent"
+        ),
         ToolSpec(PROPOSE_DASHBOARD_TOOL, "1", ToolEffect.COMPUTE, 5, 0, _INLINE_BYTES, "idempotent", max_argument_bytes=8_192),
         ToolSpec(REMEMBER_TOOL, "1", ToolEffect.WRITE, 5, 0, _INLINE_BYTES, "deduplicated", max_argument_bytes=2_048),
         ToolSpec(READ_DASHBOARD_TOOL, "1", ToolEffect.READ, 5, 0, _INLINE_BYTES, "idempotent", max_argument_bytes=512),
         ToolSpec(EDIT_DASHBOARD_TOOL, "1", ToolEffect.WRITE, 5, 0, _INLINE_BYTES, "versioned", max_argument_bytes=16_384),
+        ToolSpec(STATE_ASSUMPTIONS_TOOL, "1", ToolEffect.COMPUTE, 5, 0, _INLINE_BYTES, "idempotent", max_argument_bytes=4_096),
     )
 }
 
@@ -631,15 +763,17 @@ def query_evidence(
 
 
 def calculated_evidence(
-    operation: str, inputs: list[dict[str, Any]], *, purpose: str, snapshot_id: Any, sealed: bool = False
+    operation: str, operands: list[dict[str, Any]], *, purpose: str, snapshot_id: Any, sealed: bool = False
 ) -> dict[str, Any]:
-    result_text = _plain(arithmetic(operation, [Decimal(item["value"]) for item in inputs]))
-    formula = f"{operation}(" + ", ".join(f"{i['evidence_id']}[{i['row']}].{i['column']}" for i in inputs) + ")"
+    result_text = _plain(arithmetic(operation, [Decimal(item["value"]) for item in operands]))
+    formula = f"{operation}(" + ", ".join(_operand_text(item) for item in operands) + ")"
+    inputs = [item for item in operands if "evidence_id" in item]
+    constants = [{"position": at, "value": item["value"], "label": item["label"]} for at, item in enumerate(operands) if "evidence_id" not in item]
     return {
         "evidence_id": "ev_" + hashlib.sha256(f"{formula}:{result_text}".encode("utf-8")).hexdigest()[:12],
         "operation": f"{CALCULATED_PREFIX}{operation}",
         "purpose": purpose,
-        "query_ir_hash": hashlib.sha256(json.dumps(inputs, sort_keys=True).encode("utf-8")).hexdigest(),
+        "query_ir_hash": hashlib.sha256(json.dumps(operands, sort_keys=True).encode("utf-8")).hexdigest(),
         "result_hash": hashlib.sha256(result_text.encode("utf-8")).hexdigest(),
         "sql": formula,
         "row_count": 1,
@@ -650,7 +784,35 @@ def calculated_evidence(
         "rows": [[result_text]],
         "rows_withheld": sealed,
         "inputs": inputs,
+        **({"constants": constants} if constants else {}),
+        "additive_columns": ["result"] if operation in _ADDING_OPERATIONS else [],
     }
+
+
+def _operand_text(item: dict[str, Any]) -> str:
+    return f"{item['evidence_id']}[{item['row']}].{item['column']}" if "evidence_id" in item else f"{item['value']} ({item['label']})"
+
+
+def constant_operand(ref: dict[str, Any]) -> dict[str, str]:
+    if "days" in ref:
+        span = ref["days"] if isinstance(ref["days"], dict) else {}
+        try:
+            start, end = date.fromisoformat(str(span.get("start"))), date.fromisoformat(str(span.get("end")))
+        except ValueError as exc:
+            raise ValueError("days needs start and end as dates such as 2026-02-01.") from exc
+        if not start <= end or (end - start).days >= MAX_CONSTANT_DAYS:
+            raise ValueError(f"days needs a start on or before its end, at most {MAX_CONSTANT_DAYS} days apart.")
+        return {"value": str((end - start).days + 1), "label": f"days from {start.isoformat()} to {end.isoformat()}"}
+    number, label = ref.get("number"), ref.get("label")
+    if isinstance(number, bool) or not isinstance(number, (int, float, str)) or not isinstance(label, str) or not label.strip():
+        raise ValueError("A fixed number needs number and a label that says what it is.")
+    try:
+        value = Decimal(str(number))
+    except InvalidOperation as exc:
+        raise ValueError(f"{number!r} is not a number.") from exc
+    if not value.is_finite():
+        raise ValueError(f"{number!r} is not a finite number.")
+    return {"value": _plain(value), "label": label.strip()[:MAX_CONSTANT_LABEL]}
 
 
 class ToolBudget:
@@ -737,6 +899,89 @@ def _cap(payload: dict[str, Any], limit: int) -> str:
     )
 
 
+def _with_added_messages(content: str, added: list[str]) -> str:
+    try:
+        payload = json.loads(content)
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        payload = {"result": content}
+    payload["person_added_while_you_worked"] = added
+    payload["added_note"] = "The person sent this while you worked. Take it into account in what you run next and in your reply."
+    return json.dumps(payload, default=str)
+
+
+def _segment_key(value: Any) -> Any:
+    return None if value is None or value == "" else value
+
+
+def _cell(row: tuple[Any, ...] | None, index: int) -> Decimal:
+    return (cell_number(row[index]) if row is not None else None) or Decimal(0)
+
+
+CHANGE_READING = {
+    "ratio": (
+        "Rows are the values of each column. previous and current are the figure in that value; previous_weight and "
+        "current_weight its share of what the figure is divided by. shift_effect is the mix effect, rate_effect the rate "
+        "effect; they add up to effect, and the effects of a column add up to its (all) row. beyond_size is how much more "
+        "the value moved the figure than its share explains: the drivers are the largest of these."
+    ),
+    "total": (
+        "Rows are the values of each column. previous and current are the figure in that value; previous_weight and "
+        "current_weight its rows. shift_effect is the volume effect (more or fewer rows), rate_effect the change per row; "
+        "they add up to effect, and the effects of a column add up to its (all) row. beyond_size is how much more the value "
+        "changed than an even change across all values would give it: the drivers are the largest of these."
+    ),
+}
+_CHANGE_COLUMNS = ["dimension", "segment", "previous", "current", "previous_weight", "current_weight", "shift_effect", "rate_effect", "effect", "beyond_size", "finding"]
+
+
+def _number_or_none(value: Decimal | None) -> str | None:
+    return None if value is None else _plain(value)
+
+
+def change_evidence(
+    kind: Kind, arguments: dict[str, Any], base: ComparePeriodsQueryIR, verdicts: list[DimensionVerdict], sqls: list[str], *, snapshot_id: Any
+) -> dict[str, Any]:
+    rows: list[list[Any]] = []
+    for v in verdicts:
+        rows.append([v.dimension, ALL_SEGMENTS, _plain(v.previous), _plain(v.current), None, None, _plain(v.shift_effect), _plain(v.rate_effect), _plain(v.change), None, v.finding])
+    for dimension, e in drivers(verdicts):
+        rows.append(
+            [
+                dimension,
+                e.label,
+                _number_or_none(e.previous),
+                _number_or_none(e.current),
+                _plain(e.previous_weight),
+                _plain(e.current_weight),
+                _plain(e.shift_effect),
+                _plain(e.rate_effect),
+                _plain(e.effect),
+                _plain(e.beyond_size),
+                "driver",
+            ]
+        )
+    query = {key: value for key, value in arguments.items() if key in _EXPLAIN_KEYS | {"per", "dimensions", "min_share"}}
+    body = json.dumps({"query": query, "rows": rows}, sort_keys=True, default=str)
+    return {
+        "evidence_id": "ev_" + hashlib.sha256(body.encode("utf-8")).hexdigest()[:12],
+        "operation": EXPLAIN_CHANGE_TOOL.name,
+        "purpose": base.purpose,
+        "change_kind": kind,
+        "query_ir": query,
+        "query_ir_hash": hashlib.sha256(json.dumps(query, sort_keys=True, default=str).encode("utf-8")).hexdigest(),
+        "result_hash": hashlib.sha256(body.encode("utf-8")).hexdigest(),
+        "sql": ";\n".join(sqls),
+        "row_count": len(rows),
+        "truncated": False,
+        "snapshot_id": snapshot_id,
+        "execution_ms": 0,
+        "columns": list(_CHANGE_COLUMNS),
+        "rows": rows,
+    }
+
+
 def _cap_schema(payload: dict[str, Any], limit: int) -> str:
     raw = json.dumps(payload, default=str)
     if _fits(raw, limit):
@@ -779,6 +1024,7 @@ class AnalyticsToolbox:
     definitions: tuple[ToolDefinition, ...] = field(default=(INSPECT_SCHEMA_TOOL, *QUERY_TOOLS))
     keep_note: Callable[[str], dict[str, Any] | None] | None = None
     dashboards: DashboardDesk | None = None
+    inbox: Callable[[], list[str]] | None = None
     _results: dict[str, dict[str, Any]] = field(default_factory=dict, init=False, repr=False)
     _failed_calls: dict[str, str] = field(default_factory=dict, init=False, repr=False)
 
@@ -825,6 +1071,9 @@ class AnalyticsToolbox:
         started = time.monotonic()
         arguments = call.arguments if isinstance(call.arguments, dict) else {}
         outcome = self._dispatch(call.tool_name, arguments)
+        added = self.inbox() if self.inbox is not None else []
+        if added:
+            outcome = replace(outcome, content=_with_added_messages(outcome.content, added))
         spec = TOOL_SPECS.get(call.tool_name)
         summary = {
             **outcome.summary,
@@ -856,7 +1105,7 @@ class AnalyticsToolbox:
                 f"This exact call already failed ({earlier[:ERROR_DETAIL_CHARS]}). It was not run again; change the arguments or answer with the evidence you have.",
                 ToolErrorCode.DUPLICATE_FAILED_CALL,
             )
-        if not self.budget.take(analytical=name == RUN_QUERY_TOOL.name):
+        if not self.budget.take(analytical=name in (RUN_QUERY_TOOL.name, EXPLAIN_CHANGE_TOOL.name)):
             return self._error(
                 name, "Tool budget for this run is used up. Answer with the results you already have.", ToolErrorCode.BUDGET_EXHAUSTED
             )
@@ -870,6 +1119,10 @@ class AnalyticsToolbox:
             outcome = self._propose_dashboard(arguments)
         elif name in (READ_DASHBOARD_TOOL.name, EDIT_DASHBOARD_TOOL.name):
             outcome = self._dashboard(name, arguments)
+        elif name == STATE_ASSUMPTIONS_TOOL.name:
+            outcome = self._state_assumptions(arguments)
+        elif name == EXPLAIN_CHANGE_TOOL.name:
+            outcome = self._explain_change(arguments)
         else:
             outcome = self._run_query(arguments)
         if outcome.is_error:
@@ -1007,6 +1260,60 @@ class AnalyticsToolbox:
         value = rows[0][columns.index(column)]
         return {"part": f"{evidence_id}{PART_SEPARATOR}{column}", "title": title, "shows": "figure", "value": shown_value(json_number(value))}
 
+    def _state_assumptions(self, arguments: dict[str, Any]) -> ToolOutcome:
+        assert self.snapshot is not None
+        tool = STATE_ASSUMPTIONS_TOOL.name
+        items = arguments.get("assumptions")
+        if not isinstance(items, list) or not 1 <= len(items) <= MAX_ASSUMPTIONS:
+            return self._invalid(tool, f"Give 1 to {MAX_ASSUMPTIONS} assumptions.", failed_fields=("assumptions",))
+        stated: list[dict[str, Any]] = []
+        for position, item in enumerate(items, start=1):
+            read = self._assumption(item)
+            if isinstance(read, str):
+                return self._invalid(tool, f"Assumption {position}: {read}", failed_fields=("assumptions",))
+            if read["assumption_id"] in {a["assumption_id"] for a in stated}:
+                return self._invalid(tool, f"Assumption {position} repeats an earlier one.", failed_fields=("assumptions",))
+            stated.append(read)
+        return ToolOutcome(
+            content=json.dumps(
+                _success(
+                    f"{len(stated)} assumption(s) shown to the person, who can flip each one.",
+                    self.snapshot.get("snapshot_id"),
+                    list(dict.fromkeys(e for a in stated for e in a["evidence_ids"])),
+                    {},
+                )
+            ),
+            is_error=False,
+            summary={"tool": tool, "ok": True, "assumptions": stated},
+        )
+
+    def _assumption(self, item: Any) -> dict[str, Any] | str:
+        if not isinstance(item, dict):
+            return "each assumption is an object with about, assumed, alternatives and evidence_ids."
+        about = item.get("about")
+        assumed = " ".join(str(item.get("assumed") or "").split())
+        choices = item.get("alternatives")
+        evidence_ids = item.get("evidence_ids")
+        if about not in ASSUMPTION_TOPICS:
+            return f"about is one of {', '.join(ASSUMPTION_TOPICS)}."
+        if not 1 <= len(assumed) <= ASSUMPTION_CHARS:
+            return f"assumed is a phrase of 1 to {ASSUMPTION_CHARS} characters."
+        if not isinstance(choices, list) or not 1 <= len(choices) <= MAX_ASSUMPTION_CHOICES:
+            return f"give 1 to {MAX_ASSUMPTION_CHOICES} alternatives."
+        alternatives = [" ".join(str(choice).split()) for choice in choices]
+        folded = [a.casefold() for a in alternatives]
+        if any(not 1 <= len(a) <= ASSUMPTION_CHARS for a in alternatives) or len(set(folded)) < len(folded) or assumed.casefold() in folded:
+            return f"alternatives are distinct phrases of 1 to {ASSUMPTION_CHARS} characters, each different from what you assumed."
+        if not isinstance(evidence_ids, list) or not evidence_ids or any(str(e) not in self._results for e in evidence_ids):
+            return "evidence_ids must name results of run_query_ir or calculate in this run."
+        return {
+            "assumption_id": "asm_" + hashlib.sha256(f"{about}:{assumed.casefold()}".encode("utf-8")).hexdigest()[:10],
+            "about": about,
+            "assumed": assumed,
+            "alternatives": alternatives,
+            "evidence_ids": list(dict.fromkeys(map(str, evidence_ids))),
+        }
+
     def _remember(self, arguments: dict[str, Any]) -> ToolOutcome:
         assert self.snapshot is not None
         text = " ".join(str(arguments.get("note") or "").split())
@@ -1058,6 +1365,12 @@ class AnalyticsToolbox:
         inputs: list[dict[str, Any]] = []
         sealed = False
         for ref in refs:
+            if isinstance(ref, dict) and "evidence_id" not in ref and ("days" in ref or "number" in ref):
+                try:
+                    inputs.append(constant_operand(ref))
+                except ValueError as exc:
+                    return self._invalid(CALCULATE_TOOL.name, str(exc), failed_fields=("values",))
+                continue
             source = self._results.get(str(ref.get("evidence_id"))) if isinstance(ref, dict) else None
             if source is None:
                 return self._error(
@@ -1076,6 +1389,15 @@ class AnalyticsToolbox:
                 return self._invalid(
                     CALCULATE_TOOL.name,
                     f"{ref['evidence_id']} row {row} column {column!r} is not a number.",
+                    failed_fields=("values",),
+                )
+            if operation == "sum" and len(refs) > 1 and column not in source.get("additive_columns", ()):
+                return self._error(
+                    CALCULATE_TOOL.name,
+                    f"{column!r} in {ref['evidence_id']} is an average, a distinct count, a smallest or largest value or a ratio, "
+                    "so adding its values gives a wrong total. Run the query again without the grouping, or sum the underlying "
+                    "column, to get the overall figure.",
+                    ToolErrorCode.NON_ADDITIVE_ROLLUP,
                     failed_fields=("values",),
                 )
             inputs.append({"evidence_id": ref["evidence_id"], "row": row, "column": column, "value": str(number)})
@@ -1110,7 +1432,7 @@ class AnalyticsToolbox:
                 _success(
                     f"{operation} worked out" if sealed else f"{operation} = {result_text}",
                     self.snapshot.get("snapshot_id"),
-                    [evidence_id, *dict.fromkeys(i["evidence_id"] for i in inputs)],
+                    [evidence_id, *dict.fromkeys(i["evidence_id"] for i in inputs if "evidence_id" in i)],
                     shown,
                 )
             ),
@@ -1119,11 +1441,116 @@ class AnalyticsToolbox:
             evidence=evidence,
         )
 
+    def _explain_change(self, arguments: dict[str, Any]) -> ToolOutcome:
+        assert self.snapshot is not None
+        tool = EXPLAIN_CHANGE_TOOL.name
+        spec = TOOL_SPECS[tool]
+        dimensions = arguments.get("dimensions")
+        if not isinstance(dimensions, list) or not 1 <= len(dimensions) <= MAX_EXPLAIN_DIMENSIONS or not all(isinstance(d, str) and d for d in dimensions):
+            self.budget.refund(analytical=True)
+            return self._invalid(tool, f"Give 1 to {MAX_EXPLAIN_DIMENSIONS} column names in dimensions.", failed_fields=("dimensions",))
+        min_share = arguments.get("min_share", DEFAULT_MIN_SHARE)
+        if isinstance(min_share, bool) or not isinstance(min_share, (int, float)) or not 0 <= min_share <= MAX_MIN_SHARE:
+            self.budget.refund(analytical=True)
+            return self._invalid(tool, f"min_share is a number from 0 to {MAX_MIN_SHARE}.", failed_fields=("min_share",))
+        try:
+            base, kind, weight = self._change_query(arguments)
+        except QueryIRParseError as exc:
+            self.budget.refund(analytical=True)
+            return self._invalid(tool, f"Invalid request (not counted against the budget): {exc}", failed_fields=exc.failed_fields)
+        semantic_version_id = str((self.semantics or {}).get("semantic_version_id") or "")
+        verdicts: list[DimensionVerdict] = []
+        sqls: list[str] = []
+        withheld_reason = ""
+        for dimension in dict.fromkeys(dimensions):
+            parts: list[QueryResult] = []
+            for metric in (base.metric, weight):
+                ir = replace(base, group_by=(dimension,), metric=metric, limit=MAX_QUERY_ROWS)
+                try:
+                    result, sql = self.engine.run(
+                        self.snapshot, ir, semantic_version_id, MAX_QUERY_ROWS, timeout_seconds=spec.timeout_seconds, business_timezone=self.business_timezone
+                    )
+                except QueryValidationError as exc:
+                    self.budget.refund(analytical=True)
+                    return self._invalid(tool, f"Invalid request (not counted against the budget): {exc}", failed_fields=exc.failed_fields)
+                except DomainError as exc:
+                    return self._error(tool, f"{exc}", _code_for(exc), retryable=exc.retryable)
+                except Exception:  # noqa: BLE001
+                    logger.warning("explain_change could not run its query for %s", dimension, exc_info=True)
+                    return self._error(tool, "The query engine could not run this breakdown; the details are in the server log.", ToolErrorCode.INTERNAL)
+                if result.truncated:
+                    return self._invalid(tool, f"{dimension!r} has more than {MAX_QUERY_ROWS} values; choose a coarser column.", failed_fields=("dimensions",))
+                if not self.raw_record_egress and not withheld_reason:
+                    withheld_reason = self._row_level_reason(ir, semantic_version_id, spec.timeout_seconds)
+                parts.append(result)
+                sqls.append(sql)
+            numerators, weights = ({_segment_key(row[0]): row for row in part.rows} for part in parts)
+            segments = [
+                Segment(
+                    BLANK_SEGMENT if key is None else str(key),
+                    _cell(numerators.get(key), 2),
+                    _cell(numerators.get(key), 1),
+                    _cell(weights.get(key), 2),
+                    _cell(weights.get(key), 1),
+                )
+                for key in dict.fromkeys([*numerators, *weights])
+            ]
+            if kind == "ratio" and not (sum((s.previous_weight for s in segments), Decimal(0)) and sum((s.current_weight for s in segments), Decimal(0))):
+                return self._invalid(tool, "One of the periods has nothing to divide by, so the rate can't be compared.", failed_fields=("per",))
+            verdicts.append(decompose(kind, dimension, segments, Decimal(str(min_share))))
+        evidence = change_evidence(kind, arguments, base, verdicts, sqls, snapshot_id=self.snapshot.get("snapshot_id"))
+        evidence["rows_withheld"] = bool(withheld_reason)
+        self._results[evidence["evidence_id"]] = evidence
+        shown: dict[str, Any] = {
+            "evidence_id": evidence["evidence_id"],
+            "kind": kind,
+            "reads": CHANGE_READING[kind],
+            "columns": evidence["columns"],
+        }
+        if withheld_reason:
+            shown |= {
+                "rows_withheld": True,
+                "note": f"The data policy keeps row-level values out of the model: {withheld_reason} The person sees the "
+                f"breakdown: write {sealed_reference(evidence['evidence_id'], 0, 'effect')} with the row and column where a "
+                "value belongs, and never guess or describe the values yourself.",
+            }
+        else:
+            shown |= {
+                "rows": evidence["rows"],
+                "hypotheses": [
+                    {"dimension": v.dimension, "finding": v.finding, "shift_share": _plain(v.shift_share), "concentration": _plain(v.concentration)}
+                    for v in verdicts
+                ],
+            }
+        return ToolOutcome(
+            content=_cap(_success(f"Change explained across {len(verdicts)} column(s)", self.snapshot.get("snapshot_id"), [evidence["evidence_id"]], shown), spec.max_inline_bytes),
+            is_error=False,
+            summary={"tool": tool, "ok": True, "operation": tool, "purpose": evidence["purpose"], "row_count": evidence["row_count"], "evidence_id": evidence["evidence_id"]},
+            evidence=evidence,
+        )
+
+    def _change_query(self, arguments: dict[str, Any]) -> tuple[ComparePeriodsQueryIR, Kind, AggregateMetricSpec]:
+        payload = {key: value for key, value in arguments.items() if key in _EXPLAIN_KEYS}
+        parsed, _ = resolve_metric_refs(parse_query_ir({**payload, "operation": "compare_periods"}), self.semantics)
+        assert isinstance(parsed, ComparePeriodsQueryIR)
+        metric, per = parsed.metric, arguments.get("per")
+        if per is not None:
+            if not isinstance(per, dict) or per.get("func") not in ("sum", "count") or not isinstance(per.get("field_id"), str) or not per["field_id"]:
+                raise QueryIRParseError("per is an object with func sum or count and a field_id", failed_fields=("per",))
+            if metric.func not in (AggregateFunction.SUM, AggregateFunction.COUNT):
+                raise QueryIRParseError("with per, the metric is a sum or count", failed_fields=("metric",))
+            return parsed, "ratio", AggregateMetricSpec("weight", AggregateFunction(per["func"]), per["field_id"])
+        if metric.func == AggregateFunction.AVG:
+            numerator = replace(metric, func=AggregateFunction.SUM)
+            return replace(parsed, metric=numerator), "ratio", AggregateMetricSpec("weight", AggregateFunction.COUNT, metric.field_id)
+        if metric.func in (AggregateFunction.SUM, AggregateFunction.COUNT):
+            return parsed, "total", AggregateMetricSpec("weight", AggregateFunction.COUNT, "*")
+        raise QueryIRParseError(
+            f"explain_change takes a sum, count or average, not {metric.func.value}; for a rate set per", failed_fields=("metric",)
+        )
+
     def _column_type(self, table_id: str, column: str) -> str:
-        for table in (self.snapshot or {}).get("table_details", []):
-            if table.get("name") == table_id:
-                return next((str(c.get("type") or "") for c in table.get("columns", []) if c.get("name") == column), "")
-        return ""
+        return _column_details(self.snapshot or {}, table_id).get(column, {}).get("type") or ""
 
     def _row_level_reason(self, ir: Any, semantic_version_id: str, timeout_seconds: int) -> str:
         """Why this query's rows count as individual records under the data policy, or "" when they are real aggregates.
@@ -1150,11 +1577,11 @@ class AnalyticsToolbox:
             logger.warning("The data policy check for a %s query could not run", ir.operation, exc_info=True)
             return "the query could not be checked against the data policy."
 
-    def _counts(self, table_id: str, columns: tuple[str, ...]) -> RecordCounts:
-        return self.engine.record_counts(self.snapshot or {}, table_id, columns)
+    def _counts(self, table_id: str, columns: tuple[str, ...], lookups: tuple[Lookup, ...] = ()) -> RecordCounts:
+        return self.engine.record_counts(self.snapshot or {}, table_id, columns, lookups)
 
-    def _names_one(self, table_id: str, column: str) -> bool:
-        counts = self._counts(table_id, (column,))
+    def _names_one(self, table_id: str, column: str, lookups: tuple[Lookup, ...] = ()) -> bool:
+        counts = self._counts(table_id, (column,), lookups)
         return counts.distinct[column] >= ROW_LEVEL_MIN_GROUPS and counts.distinct[column] * 2 > counts.filled[column]
 
     def _records(self, ir: AggregateQueryIR, semantic_version_id: str, timeout_seconds: int) -> list[int]:
@@ -1166,27 +1593,29 @@ class AnalyticsToolbox:
     def _record_reason(
         self, ir: Any, table_id: str, metrics: tuple[AggregateMetricSpec, ...], semantic_version_id: str, timeout_seconds: int
     ) -> str:
+        lookups: tuple[Lookup, ...] = ir.lookups
         groups = [*(getattr(ir, "group_by", ()) or ()), *([ir.dimension_field] if getattr(ir, "dimension_field", "") else [])]
         for column in groups:
-            if self._names_one(table_id, column):
+            if self._names_one(table_id, column, lookups):
                 return f"grouping by {column!r} gives about one row per value, so each group is an individual record."
         measured = {m.field_id for m in metrics} | ({ir.field_id} if isinstance(ir, (DistributionQueryIR, PercentilesQueryIR, OutliersQueryIR)) else set())
-        named = [f.field_id for f in ir.filters if f.op in _PICKS and self._names_one(table_id, f.field_id)]
+        named = [f.field_id for f in ir.filters if f.op in _PICKS and self._names_one(table_id, f.field_id, lookups)]
         ranged = dict.fromkeys(f.field_id for f in ir.filters if f.op in _RANGES and f.field_id not in measured)
         for column in ranged:
-            if self._names_one(table_id, column):
+            if self._names_one(table_id, column, lookups):
                 probe = AggregateQueryIR(
                     table_id=table_id,
                     metrics=(AggregateMetricSpec("records", AggregateFunction.COUNT, "*"),),
                     filters=tuple(f for f in ir.filters if f.field_id == column and f.op in _RANGES),
                     purpose="data policy check",
+                    lookups=lookups,
                 )
                 if sum(self._records(probe, semantic_version_id, timeout_seconds)) <= 1:
                     named.append(column)
         key = tuple(dict.fromkeys([*groups, *(f.field_id for f in ir.filters if f.op in _PICKS), *named]))
         if named:
             reason = f"the filter on {named[0]!r} picks out individual records."
-        elif len(key) > 1 and self._names_together(self._counts(table_id, key), key):
+        elif len(key) > 1 and self._names_together(self._counts(table_id, key, lookups), key):
             reason = f"together, {', '.join(map(repr, key))} pick out individual records."
         else:
             return ""
@@ -1202,6 +1631,7 @@ class AnalyticsToolbox:
             group_by=key,
             filters=filters,
             purpose="data policy check",
+            lookups=lookups,
         )
         records = self._records(probe, semantic_version_id, timeout_seconds)
         if not records:
@@ -1270,9 +1700,10 @@ class AnalyticsToolbox:
                 span.set_attribute("query.truncated", result.truncated)
         except QueryValidationError as exc:
             self.budget.refund(analytical=True)
-            return self._invalid(
+            return self._error(
                 RUN_QUERY_TOOL.name,
                 f"Invalid query (not counted against the budget): {exc}",
+                _code_for(exc),
                 failed_fields=exc.failed_fields,
             )
         except DomainError as exc:

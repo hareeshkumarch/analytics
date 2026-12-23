@@ -68,6 +68,7 @@ from app.application.services.analytics_tools import (
     INSPECT_SCHEMA_TOOL,
     PROPOSE_DASHBOARD_TOOL,
     QUERY_TOOLS,
+    STATE_ASSUMPTIONS_TOOL,
     AnalyticsToolbox,
     ToolBudget,
     ToolErrorCode,
@@ -75,6 +76,15 @@ from app.application.services.analytics_tools import (
 from app.application.services.answer_check import NOT_CHECKED, AnswerCheck, CheckedAnswer, CheckNotPossible, Draft, conclude, correction_request
 from app.application.services.answer_stream import AnswerStream
 from app.application.services.dashboard_desk import DashboardDesk
+from app.application.services.conversation import (
+    NO_CONVERSATION,
+    SCREEN_TASK_ID,
+    RunConversation,
+    added_block,
+    changed_block,
+    screen_block,
+    screen_evidence,
+)
 from app.application.services.sealed_values import fill_sealed
 from app.application.services.charts import build_answer_charts
 from app.application.services.dataset_card import dataset_card
@@ -106,7 +116,7 @@ from app.domain.limits import (
     STEP_MAX_OUTPUT_TOKENS,
     TOKEN_HEADROOM_FACTOR,
 )
-from app.domain.models import Answer, Claim, ExecutionRoute, PlanDAG, RunMode, RunStatus, TaskBudget, TaskKind, TaskNode, TaskStatus
+from app.domain.models import Answer, AnswerAssumption, Claim, ExecutionRoute, PlanDAG, RunMode, RunStatus, TaskBudget, TaskKind, TaskNode, TaskStatus
 from app.domain.providers import AgentRole, RoutingPolicy, role_for_kind
 from app.domain.run_errors import RunError, RunErrorCode
 
@@ -438,6 +448,7 @@ def _analyst_message(
     *,
     dataset: str,
     question: str,
+    around: str = "",
     turns: list[dict[str, str]],
     queries: int,
     asked: str,
@@ -448,10 +459,27 @@ def _analyst_message(
         parts.append(f"You can run up to {queries} queries for this reply. Ask for independent ones in the same turn.")
     if turns:
         parts.append("\n".join(["<conversation>", *(as_data(turn) for turn in turns), "</conversation>"]))
+    if around:
+        parts.append(around)
     parts.append(f"<question>\n{question}\n</question>")
     if reply is not None:
         parts.append(f"<your_question>\n{asked}\n</your_question>\n\n<reply>\n{reply}\n</reply>")
     return "\n\n".join(parts)
+
+
+def _kept_assumptions(stated: list[dict[str, Any]], evidence: list[dict[str, Any]]) -> tuple[AnswerAssumption, ...]:
+    known = {str(item.get("evidence_id")) for item in evidence}
+    return tuple(
+        AnswerAssumption(
+            assumption_id=str(item["assumption_id"]),
+            about=str(item["about"]),
+            assumed=str(item["assumed"]),
+            alternatives=tuple(map(str, item["alternatives"])),
+            evidence_ids=tuple(e for e in item["evidence_ids"] if e in known),
+        )
+        for item in stated
+        if known & set(item["evidence_ids"])
+    )
 
 
 def _remediation_from_draft(draft: dict[str, Any]) -> tuple[str, str] | str | None:
@@ -898,6 +926,7 @@ class InvestigationOrchestrator:
         business_timezone: str = DEFAULT_BUSINESS_TIMEZONE,
         keep_note: Callable[[str], dict[str, Any] | None] | None = None,
         dashboards: DashboardDesk | None = None,
+        conversation: RunConversation = NO_CONVERSATION,
     ) -> Answer:
         seq = 1
         emit_lock = threading.Lock()
@@ -938,8 +967,29 @@ class InvestigationOrchestrator:
                 if emit_event is not None:
                     emit_event(evt)
 
+        stated_assumptions: list[dict[str, Any]] = []
+        added_messages: list[str] = []
+
+        def _take_messages(close: bool) -> list[dict[str, str]]:
+            if conversation.take_messages is None:
+                return []
+            try:
+                return conversation.take_messages(close)
+            except Exception:  # noqa: BLE001
+                logger.warning("Run %s: messages added while it worked could not be read", run_id, exc_info=True)
+                return []
+
+        def _applied(taken: list[dict[str, str]]) -> list[str]:
+            texts = [str(m["text"]) for m in taken]
+            if taken:
+                added_messages.extend(texts)
+                _emit(EventType.MESSAGE_APPLIED, {"message_ids": [m["message_id"] for m in taken]})
+            return texts
+
         def _tool_callback(task_id: str) -> Callable[[dict[str, Any], dict[str, Any] | None], None]:
             def _on_tool(entry: dict[str, Any], evidence: dict[str, Any] | None) -> None:
+                if entry.get("tool") == STATE_ASSUMPTIONS_TOOL.name and entry.get("ok"):
+                    stated_assumptions[:] = entry["assumptions"]
                 self._record_tool_execution(run_id, task_id, entry, evidence)
                 if evidence is not None:
                     _keep_evidence([evidence])
@@ -970,6 +1020,14 @@ class InvestigationOrchestrator:
         if recent_turns:
             turns = "\n".join(as_data(turn) for turn in recent_turns)
             question_for_agents += f"\n\n<previous_turns>\n{turns}\n</previous_turns>"
+        around = "\n\n".join(
+            [
+                *([screen_block(conversation.on_screen)] if conversation.on_screen is not None else []),
+                *([changed_block(conversation.changed_assumption)] if conversation.changed_assumption is not None else []),
+            ]
+        )
+        if around:
+            question_for_agents += f"\n\n{around}"
 
         _emit(EventType.RUN_STATUS, {"status": RunStatus.RUNNING.value, "mode": mode.value})
 
@@ -984,7 +1042,12 @@ class InvestigationOrchestrator:
             engine=self._engine(),
             snapshot=snapshot,
             semantics=semantics,
-            definitions=(*(() if card.lists_every_column else (INSPECT_SCHEMA_TOOL,)), *QUERY_TOOLS, PROPOSE_DASHBOARD_TOOL),
+            definitions=(
+                *(() if card.lists_every_column else (INSPECT_SCHEMA_TOOL,)),
+                *QUERY_TOOLS,
+                PROPOSE_DASHBOARD_TOOL,
+                STATE_ASSUMPTIONS_TOOL,
+            ),
             budget=ToolBudget(
                 limits.max_tool_invocations,
                 limits.analytical_calls,
@@ -995,7 +1058,14 @@ class InvestigationOrchestrator:
             business_timezone=business_timezone,
             keep_note=keep_note,
             dashboards=dashboards,
+            inbox=lambda: _applied(_take_messages(False)),
         )
+        if conversation.on_screen is not None:
+            shown = screen_evidence(conversation.on_screen)
+            _keep_evidence([shown])
+            toolbox.restore([shown])
+            if on_evidence is not None:
+                on_evidence({**shown, "task_id": SCREEN_TASK_ID})
 
         self._container.budget_ledger.configure_run(
             run_id,
@@ -1014,7 +1084,9 @@ class InvestigationOrchestrator:
         stream = AnswerStream(_emit, _filled)
         answer_check = AnswerCheck(
             dataset=card.text,
-            question=clean_question + (f"\nThe app asked back: {asked}\nThey replied: {clean_clarification}" if clean_clarification else ""),
+            question=clean_question
+            + (f"\nThe app asked back: {asked}\nThey replied: {clean_clarification}" if clean_clarification else "")
+            + (f"\n{around}" if around else ""),
             turns=recent_turns,
             today=business_date(datetime.now(timezone.utc), business_timezone),
             suggest_follow_ups=follow_up_suggestions(),
@@ -1046,6 +1118,7 @@ class InvestigationOrchestrator:
                     "clarification_question": asked if clean_clarification else None,
                     "clarification_answer": clean_clarification,
                     "previous_turns": recent_turns,
+                    "around_the_question": around or None,
                     "max_tasks": planner_task_limit,
                 }
                 planner_failed = False
@@ -1189,6 +1262,7 @@ class InvestigationOrchestrator:
                 message=_analyst_message(
                     dataset=card.text,
                     question=clean_question,
+                    around=around,
                     turns=recent_turns,
                     queries=max(0, limits.analytical_calls - initial_analytical_calls) if toolbox.available else 0,
                     asked=asked,
@@ -1624,8 +1698,10 @@ class InvestigationOrchestrator:
                 logger.info("Run %s composer findings trimmed %s, dropped %s", run_id, composer_context.trimmed, composer_context.dropped)
                 answer_limitations.append(TRIMMED_FINDINGS_LIMITATION)
             unsettled = final_review_verdict if final_review_verdict is not None and not final_review_verdict.approved else None
+            _applied(_take_messages(True))
             composer_input = {
                 "question": question_for_agents,
+                "added_while_working": list(added_messages),
                 "findings": [section.text for section in composer_context.sections],
                 "claims": [
                     {
@@ -1696,7 +1772,7 @@ class InvestigationOrchestrator:
             answer_markdown = answer_markdown.strip()
             stream.finish(answer_markdown)
 
-            def _continue_analysis(checked: CheckedAnswer) -> str:
+            def _continue_with(correction: str) -> str:
                 task = plan.tasks[0]
                 with _saved_conversations():
                     outcome = self._run_specialist_task(
@@ -1715,7 +1791,7 @@ class InvestigationOrchestrator:
                         evidence_lookup=_known_evidence,
                         task_history_loader=task_history_loader,
                         dataset=card.text,
-                        direct=replace(direct_answer, correction=correction_request(checked)) if direct_answer is not None else None,
+                        direct=replace(direct_answer, correction=correction) if direct_answer is not None else None,
                     )
                 _keep_evidence(outcome.attempt.payload["evidence"])
                 if outcome.claim is None or outcome.attempt.payload["stopped_early"]:
@@ -1723,6 +1799,29 @@ class InvestigationOrchestrator:
                 collected_claims[:] = [outcome.claim]
                 return str(outcome.attempt.payload["text"]).strip()
 
+            def _continue_analysis(checked: CheckedAnswer) -> str:
+                return _continue_with(correction_request(checked))
+
+            late = _take_messages(True)
+            steered = ""
+            if late and use_deep_agents and _remaining_attempts() > 1 and finish_by - time.monotonic() > CORRECTION_MIN_SECONDS:
+                _emit(EventType.TASK_STATUS, {"task_id": "added_messages", "status": "running"})
+                stream.rewrite()
+                try:
+                    steered = _continue_with(added_block(late))
+                except Exception:  # noqa: BLE001
+                    logger.warning("Run %s: the messages added while it worked could not be taken in", run_id, exc_info=True)
+                _emit(EventType.TASK_STATUS, {"task_id": "added_messages", "status": "completed" if steered else "failed"})
+                answer_markdown = steered or answer_markdown
+                stream.finish(answer_markdown)
+            if steered:
+                _applied(late)
+            elif late:
+                answer_limitations.append(
+                    "Sent while the answer was being written, too late to be used: "
+                    + "; ".join(f"“{m['text']}”" for m in late)
+                    + ". Ask it again as a new question."
+                )
             if use_deep_agents and not budget_limitations:
                 correct = _continue_analysis
 
@@ -1775,6 +1874,8 @@ class InvestigationOrchestrator:
             route=route.value,
             follow_ups=checked.follow_ups if checked is not None else (),
             figures=checked.figures if checked is not None else (),
+            assumptions=_kept_assumptions(stated_assumptions, run_evidence) if failure is None and not cancelled else (),
+            added_messages=tuple(added_messages),
         )
         finished: dict[str, Any] = {"answer_id": answer.answer_id, "tool_calls": toolbox.budget.used, "route": route.value}
         if cancelled:
