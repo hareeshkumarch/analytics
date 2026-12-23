@@ -4,7 +4,8 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { toast } from "@/lib/toast";
 import { Icon } from "@/components/Icon";
-import { Notice, btn, cx, sectionTitleCls } from "@/components/ui";
+import { SectionRule } from "@/components/Rule";
+import { Notice, btn, cardCls, cx } from "@/components/ui";
 import { setUrlParam } from "@/lib/url";
 import { CONNECTOR_BY_ID, ConnectorId } from "@/lib/connectors";
 import { isSampleDataset } from "@/lib/sample";
@@ -114,22 +115,14 @@ export function DataView() {
 
       {!serverDown && (hasData || snapshotsQuery.isLoading || snapshotsQuery.error) && (
         <section aria-labelledby="datasets-title" className="min-w-0 space-y-4">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h2 id="datasets-title" className={sectionTitleCls}>
-              Datasets
-            </h2>
-            {hasData && (
-              <span className="text-xs text-secondary">
-                {approvedCount} of {snapshots.length} approved
-              </span>
-            )}
-          </div>
+          <SectionRule id="datasets-title" label="Datasets" meta={hasData ? `${approvedCount} of ${snapshots.length} approved` : undefined} />
           {missing && (
             <Notice tone="warn" title="That dataset wasn't found">
               It may have been deleted. Showing the newest dataset instead.
             </Notice>
           )}
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(240px,280px)_minmax(0,1fr)] lg:items-start lg:gap-6">
+          <div className={cx(cardCls, "grid grid-cols-1 overflow-hidden lg:grid-cols-[minmax(240px,280px)_minmax(0,1fr)]")}>
+            <div className={cx("min-w-0 bg-sidebar/60 p-3 dark:bg-canvas/40", selected && "border-b border-border lg:border-b-0 lg:border-r")}>
             <DatasetList
               snapshots={snapshots}
               loading={snapshotsQuery.isLoading}
@@ -143,6 +136,7 @@ export function DataView() {
                 select(id);
               }}
             />
+            </div>
             {selected && (
               <DatasetPanel
                 key={selected.snapshot_id}

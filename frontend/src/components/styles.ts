@@ -107,7 +107,7 @@ export const segmentTrackCls = "rounded-md bg-ink/[0.05] p-0.5 dark:bg-ink/[0.08
  * selected segment, with a heavier label added at the call site. A darker tint would be easier to miss, and the
  * secondary text in history rows falls under 4.5:1 on any wash stronger than 7%. No accent bar or coloured edge.
  */
-export const navActiveCls = "bg-surface text-ink shadow-segment dark:bg-ink/[0.14] dark:shadow-none";
+export const navActiveCls = "bg-surface text-ink ring-1 ring-inset ring-border dark:bg-ink/[0.1] dark:ring-ink/[0.12]";
 /** Hover of a navigation row that isn't current: about half the strength of the current row. */
 export const navIdleCls = "hover:bg-ink/[0.04] dark:hover:bg-ink/[0.07]";
 /** A row in a menu (More, Add model): 14px, a faint tint on hover and focus, 44px tall on touch screens. */
@@ -175,7 +175,8 @@ export const cardCls = "rounded-xl border border-border bg-surface";
 /** Heading for a card or page section. */
 export const sectionTitleCls = "text-md font-semibold leading-snug text-ink";
 /** A page's title (PageHeader, the Ask start screen, the 404 and error pages): the display face at 28px, 32px from `sm`. */
-export const pageTitleCls = "font-display text-title font-[360] leading-[1.2] text-ink sm:text-title-lg";
+export const pageTitleCls = "text-title font-[650] leading-[1.08] tracking-[-0.032em] text-ink [text-wrap:balance] sm:text-title-lg";
+export const monoLabelCls = "font-mono text-2xs uppercase tracking-[0.16em] text-secondary";
 /** A large figure read at a glance: a Dashboard card's headline number, a Usage total. */
 export const figureCls = "text-figure font-semibold leading-tight tracking-tight text-ink tabular-nums";
 /** A small uppercase label over a block ("Limitations", "Evidence", "Query"). */

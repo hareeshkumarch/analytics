@@ -31,6 +31,7 @@ export function ActionMenu({
   disabled = false,
   notice,
   triggerClassName = btn.secondary,
+  chevron = true,
 }: {
   menuLabel: string;
   triggerText?: React.ReactNode;
@@ -38,6 +39,7 @@ export function ActionMenu({
   /** Button style of the trigger. Outlined by default so it reads as a control next to other buttons. */
   triggerClassName?: string;
   actions: MenuAction[];
+  chevron?: boolean;
   disabled?: boolean;
   notice?: React.ReactNode;
 }) {
@@ -133,7 +135,7 @@ export function ActionMenu({
           className={triggerClassName}
         >
           {triggerText}
-          <Icon name="chevron-down" className="h-3.5 w-3.5" />
+          {chevron && <Icon name="chevron-down" className="h-3.5 w-3.5" />}
         </button>
       )}
       {open && (

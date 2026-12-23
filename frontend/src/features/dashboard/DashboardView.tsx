@@ -51,7 +51,7 @@ function DashboardEmpty({ named }: { named: string | null }) {
   return (
     <div className={cx(cardCls, "grid gap-8 p-6 sm:p-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-center")}>
       <div>
-        <h2 className="font-display text-2xl font-[360] leading-tight text-ink">Nothing pinned yet</h2>
+        <h2 className="text-2xl font-[650] leading-tight tracking-[-0.02em] text-ink">Nothing pinned yet</h2>
         <p className="mt-2 max-w-prose text-base leading-relaxed text-body">
           {named
             ? `Under an answer in Ask, choose “Pin to…” and pick “${named}”. The card stays here, ready to read at a glance.`

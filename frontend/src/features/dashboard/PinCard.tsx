@@ -15,7 +15,8 @@ import { AnswerCharts } from "@/components/AnswerCharts";
 import type { ChartLook } from "@/components/ChartPlot";
 import { DatasetSource } from "@/components/DatasetSource";
 import { EvidenceContext } from "@/components/SafeMarkdown";
-import { Badge, Notice, Skeleton, Spinner, btn, cardCls, cx, dangerConfirmBtnCls, figureCls, inputCls } from "@/components/ui";
+import { Icon } from "@/components/Icon";
+import { Badge, Notice, Skeleton, Spinner, btn, btnSm, cardCls, cx, dangerConfirmBtnCls, figureCls, iconBtnLgCls, inputCls } from "@/components/ui";
 import { AlertForm } from "@/features/dashboard/AlertForm";
 import { CardTables, FigureButton, RerunFigures, RerunNotes } from "@/features/dashboard/CardFigures";
 import { CardKpi } from "@/features/dashboard/CardKpi";
@@ -306,8 +307,8 @@ export function PinCard({
   ];
 
   return (
-    <div ref={root} className={cx(cardCls, "flex h-full w-full min-w-0 flex-col gap-3 p-5")}>
-      <div className="flex flex-wrap items-start justify-between gap-2 group-data-[editing]/card:pr-14">
+    <div ref={root} className={cx(cardCls, "flex h-full w-full min-w-0 flex-col gap-3 p-4 transition-colors hover:border-border-strong/60 sm:p-5")}>
+      <div className="flex items-start justify-between gap-2 group-data-[editing]/card:pr-14">
         {form === "rename" ? (
           <form
             className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
@@ -349,6 +350,30 @@ export function PinCard({
             <Badge tone={status.tone} dot pulse={updating}>
               {status.label}
             </Badge>
+          </span>
+        )}
+        {form !== "rename" && (
+          <span className="-mr-1.5 -mt-1 flex shrink-0 items-center gap-0.5 group-data-[editing]/card:hidden [@media(pointer:coarse)]:-mr-3 [@media(pointer:coarse)]:-mt-2.5">
+            <button
+              type="button"
+              className={newer ? cx(btnSm.secondary, "mr-1") : iconBtnLgCls}
+              onClick={() => void rerun()}
+              disabled={busy || updating || !canRefresh}
+              aria-label={`${newer ? "Re-run on new data" : "Re-run"} ${pin.title}`}
+              title={rerunTitle}
+            >
+              {busy || updating ? <Spinner /> : <Icon name="refresh" className="h-4 w-4" />}
+              {newer && "Re-run on new data"}
+            </button>
+            <ActionMenu
+              menuLabel={`More actions for ${pin.title}`}
+              triggerText={exporting ? <Spinner /> : <Icon name="dots" className="h-4 w-4" strokeWidth={2.5} />}
+              triggerLabel={`More actions for ${pin.title}`}
+              triggerClassName={iconBtnLgCls}
+              chevron={false}
+              disabled={busy || saving || exporting}
+              actions={menuActions}
+            />
           </span>
         )}
       </div>
@@ -441,18 +466,16 @@ export function PinCard({
           {asksAgain && <Badge tone="neutral">Re-runs by asking the AI</Badge>}
         </div>
       )}
-      {/* One footer row: where the figures came from on the left, the two actions on the right. */}
       <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border pt-3">
-        {/* In a tile, and on phones, the source line takes its own row, so every card wraps the same way. */}
-        <p className={cx("flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1 text-xs text-secondary", compact ? "basis-full" : "max-sm:basis-full")}>
+        <p className="flex min-w-0 flex-1 items-center gap-x-1 overflow-hidden whitespace-nowrap text-xs text-secondary [&>*:first-child]:min-w-0">
           {snap ? <DatasetSource snapshot={snap} /> : run ? <span>Removed dataset</span> : null}
-          {(snap || run) && <span>·</span>}
+          {(snap || run) && <span aria-hidden="true">·</span>}
           <span>
             {updatedAt ? `updated ${relativeTime(updatedAt)} · ` : ""}
             pinned {relativeTime(pin.created_at)}
           </span>
         </p>
-        {form === "unpin" ? (
+        {form === "unpin" && (
           <span className="ml-auto flex flex-wrap items-center gap-2">
             <span className="text-sm text-body">Unpin this answer?</span>
             <button type="button" className={dangerConfirmBtnCls} onClick={() => void unpin()} disabled={busy} aria-label={`Confirm unpin ${pin.title}`}>
@@ -462,28 +485,6 @@ export function PinCard({
             <button ref={cancelUnpin} type="button" className={btn.secondary} onClick={keepPinned} disabled={busy}>
               Cancel
             </button>
-          </span>
-        ) : (
-          <span className="ml-auto flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className={btn.secondary}
-              onClick={() => void rerun()}
-              disabled={busy || updating || !canRefresh}
-              aria-label={`${newer ? "Re-run on new data" : "Re-run"} ${pin.title}`}
-              title={rerunTitle}
-            >
-              {(busy || updating) && <Spinner />}
-              {/* The card's "Updating" badge names the state; the button only shows it is busy. */}
-              {newer ? "Re-run on new data" : "Re-run"}
-            </button>
-            <ActionMenu
-              menuLabel={`More actions for ${pin.title}`}
-              triggerText={exporting ? "Exporting…" : "More"}
-              triggerLabel={`More actions for ${pin.title}`}
-              disabled={busy || saving || exporting}
-              actions={menuActions}
-            />
           </span>
         )}
       </div>
