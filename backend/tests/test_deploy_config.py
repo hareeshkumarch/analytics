@@ -1,5 +1,4 @@
 import os
-import re
 import subprocess
 import sys
 import unittest
@@ -18,9 +17,22 @@ def _services() -> dict:
     return yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
 
 
+def _setting_name(line: str) -> str:
+    name, equals, _ = line.removeprefix("#").lstrip().partition("=")
+    plain = name[:1].isascii() and name[:1].isupper() and len(name) > 1
+    return name if equals and plain and all(ch.isascii() and (ch.isupper() or ch.isdigit() or ch == "_") for ch in name) else ""
+
+
+def _sample_copy(line: str) -> tuple[str, str] | None:
+    parts = line.split(" ")
+    if len(parts) != 3 or parts[0] != "COPY" or not parts[2].startswith("/app/samples") or not all(parts):
+        return None
+    return parts[1], parts[2].removeprefix("/app/samples")
+
+
 class TestComposeMatchesTheDocumentedSettings(unittest.TestCase):
     def test_every_documented_backend_setting_reaches_a_container(self) -> None:
-        documented = set(re.findall(r"^#?\s*([A-Z][A-Z0-9_]+)=", (ROOT / ".env.example").read_text(encoding="utf-8"), re.M))
+        documented = {name for line in (ROOT / ".env.example").read_text(encoding="utf-8").splitlines() if (name := _setting_name(line))}
         services = _services()
         passed = set(services["api"]["environment"]) | set(services["worker"]["environment"])
         self.assertEqual(sorted(documented - SET_ELSEWHERE - passed), [])
@@ -54,7 +66,7 @@ class TestComposeMatchesTheDocumentedSettings(unittest.TestCase):
 class TestImages(unittest.TestCase):
     def test_every_sample_dataset_is_copied_into_the_backend_image(self) -> None:
         dockerfile = (ROOT / "infra/compose/Dockerfile.backend").read_text(encoding="utf-8")
-        copies = re.findall(r"^COPY (\S+) /app/samples(\S*)$", dockerfile, re.M)
+        copies = [copy for line in dockerfile.splitlines() if (copy := _sample_copy(line))]
         shipped = {name for name in SAMPLE_DATASETS for source, target in copies if source == "fixtures" and target in ("", "/")}
         shipped |= {name for name in SAMPLE_DATASETS for source, _ in copies if source == f"fixtures/{name}"}
         self.assertEqual(shipped, set(SAMPLE_DATASETS))
@@ -64,7 +76,7 @@ class TestImages(unittest.TestCase):
     def test_next_can_write_its_cache_as_the_node_user(self) -> None:
         dockerfile = (ROOT / "infra/compose/Dockerfile.frontend").read_text(encoding="utf-8")
         build, user = dockerfile.index("npm run build"), dockerfile.index("USER node")
-        self.assertRegex(dockerfile[build:user], r"chown -R node:node /app/\.next")
+        self.assertIn("chown -R node:node /app/.next", dockerfile[build:user])
 
 
 if __name__ == "__main__":

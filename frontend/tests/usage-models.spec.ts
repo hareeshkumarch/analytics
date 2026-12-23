@@ -29,12 +29,12 @@ test("usage breaks model calls down by model and filters by provider", async ({ 
   await page.goto("/usage");
   const section = page.getByRole("region", { name: "By model" });
   await expect(section.getByRole("row")).toHaveCount(3);
-  await expect(section.getByRole("cell", { name: /gpt-x/ })).toBeVisible();
+  await expect(section.getByRole("cell", { name: "gpt-x" })).toBeVisible();
   await expect(section.getByText("1.2 s").first()).toBeVisible();
   await section.getByRole("combobox", { name: "Provider" }).click();
-  await page.getByRole("option", { name: /Anthropic/ }).click();
+  await page.getByRole("option", { name: "Anthropic" }).click();
   await expect(section.getByRole("row")).toHaveCount(2);
-  await expect(page).toHaveURL(/provider=anthropic/);
+  await expect(page).toHaveURL((url) => url.searchParams.get("provider") === "anthropic");
 });
 
 test("on a phone, the stacked questions table sorts from a visible select and leaves no invisible Tab stops", async ({ page }) => {
@@ -73,6 +73,6 @@ test("on a phone, the stacked questions table sorts from a visible select and le
   await page.getByRole("combobox", { name: "Sort questions asked by" }).click();
   await page.getByRole("option", { name: "Cost" }).click();
   await expect.poll(() => sorts.at(-1)).toBe("cost desc");
-  await page.getByRole("button", { name: /switch to ascending/ }).click();
+  await page.getByRole("button", { name: "switch to ascending" }).click();
   await expect.poll(() => sorts.at(-1)).toBe("cost asc");
 });

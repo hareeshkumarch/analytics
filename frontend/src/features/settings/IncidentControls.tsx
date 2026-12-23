@@ -1,5 +1,6 @@
 "use client";
 
+import { dropPrefix } from "@/lib/scan";
 import React, { useEffect, useId, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,7 +17,7 @@ const RESUME_REASON = "Resumed in Settings";
 export const providerSwitchId = (providerId: string) => `provider:${providerId}`;
 
 function switchLabel(id: string): string {
-  return id === RUNS_SWITCH ? "New questions" : providerLabel(id.replace(/^provider:/, ""));
+  return id === RUNS_SWITCH ? "New questions" : providerLabel(dropPrefix(id, "provider:"));
 }
 
 export function useOpsSwitches() {

@@ -69,11 +69,11 @@ test("a dashboard the answer laid out is previewed, trimmed, named and created",
   const proposal = page.getByRole("region", { name: "Proposed dashboard" });
   await expect(proposal.getByText("Total sales")).toBeVisible();
   await expect(proposal.getByText("17.50")).toBeVisible();
-  await expect(proposal.getByRole("img", { name: /total by region, 2 points/ })).toBeVisible();
+  await expect(proposal.getByRole("img", { name: "total by region, 2 points" })).toBeVisible();
   await expect(proposal.getByText("Table of 40 rows")).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Sources/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sources" })).toHaveCount(0);
 
-  await proposal.getByRole("checkbox", { name: /Every order/ }).uncheck();
+  await proposal.getByRole("checkbox", { name: "Every order" }).uncheck();
   await proposal.getByLabel("Name").fill("Weekly sales");
   await proposal.getByRole("button", { name: "Create dashboard with 2 cards" }).click();
 

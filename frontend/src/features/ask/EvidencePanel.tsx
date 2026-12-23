@@ -8,6 +8,7 @@ import { HScroll } from "@/components/HScroll";
 import { Details, Notice, Skeleton, btn, btnSm, eyebrowCls, overlayCls, tableHeadCls, textBtnCls } from "@/components/ui";
 import { OPERATION_LABELS } from "@/features/ask/askTypes";
 import { columnCurrency, columnTitle, dateFormats, dateUnit } from "@/lib/chart";
+import { isNumberText, isWholeNumberText } from "@/lib/scan";
 import { useReturnFocus } from "@/lib/focus";
 import { workspacePath } from "@/lib/workspace";
 import { zoneName } from "@/lib/workspaceSettings";
@@ -30,24 +31,22 @@ export interface EvidenceRecord {
   columns: string[];
   rows: unknown[][];
   currencies?: Record<string, string>;
+  additive_columns?: string[];
   /** The cells a calculated figure was worked out from. */
   inputs?: { evidence_id: string; row: number; column: string; value: string }[];
 }
 
-const NUMERIC_TEXT = /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i;
-
 function asNumber(value: unknown): number | null {
   if (typeof value === "number") return value;
-  if (typeof value !== "string" || !NUMERIC_TEXT.test(value)) return null;
+  if (typeof value !== "string" || !isNumberText(value)) return null;
   const number = Number(value);
-  return /^-?\d+$/.test(value) && !Number.isSafeInteger(number) ? null : number;
+  return isWholeNumberText(value) && !Number.isSafeInteger(number) ? null : number;
 }
 
 function formatInput(value: string): string {
   return asNumber(value)?.toLocaleString(undefined, { maximumFractionDigits: 4 }) ?? value;
 }
 
-const NOT_SUMMED = /(?:^|_)(?:avg|average|mean|median|min|max|rate|pct|percent|share|ratio|cumulative|running|balance)(?:_|$)/i;
 /** Results whose rows add up to the figure: a breakdown, a trend or a list of rows. Comparisons and distributions don't. */
 const SUMMED_OPERATIONS = new Set(["aggregate", "contribution_breakdown", "trend", "detail"]);
 
@@ -60,7 +59,8 @@ interface Column {
 }
 
 /** How each result column reads: a heading, figures in their currency, dates as dates, and whether it can be totalled. */
-export function describeColumns(ev: Pick<EvidenceRecord, "columns" | "rows" | "currencies">): Column[] {
+export function describeColumns(ev: Pick<EvidenceRecord, "columns" | "rows" | "currencies" | "additive_columns">): Column[] {
+  const additive = new Set(ev.additive_columns ?? []);
   return ev.columns.map((name, c) => {
     const values = ev.rows.map((row) => row[c]).filter((v) => v !== null && v !== undefined);
     const numbers = values.map(asNumber);
@@ -78,7 +78,7 @@ export function describeColumns(ev: Pick<EvidenceRecord, "columns" | "rows" | "c
       if (number !== null) return money ? money.format(number) : number.toLocaleString(undefined, { maximumFractionDigits: 4 });
       return dates ? dates.medium(String(value)) : String(value);
     };
-    return { title: columnTitle(name, currency), numeric, format, summable: Boolean(currency) && !NOT_SUMMED.test(name) };
+    return { title: columnTitle(name, currency), numeric, format, summable: Boolean(currency) && additive.has(name) };
   });
 }
 

@@ -3,6 +3,24 @@
 import React, { createContext, memo, useContext, useMemo, useState } from "react";
 import { HScroll } from "@/components/HScroll";
 import { textBtnCls } from "@/components/ui";
+import {
+  endsParagraph,
+  fenceOf,
+  headingOf,
+  isDateCell,
+  isEmptyCell,
+  isNumericCell,
+  isOrderedMarker,
+  isRule,
+  listLine,
+  normalizeLineBreaks,
+  plainCell,
+  splitRow,
+  startsIndented,
+  startsTableRule,
+  withoutQuoteMark,
+} from "@/lib/markdownBlocks";
+import { isWordChar } from "@/lib/scan";
 import { citationNumbers, parseEvidenceCitation, splitLeadSentence } from "@/lib/text";
 
 const SAFE_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
@@ -50,7 +68,6 @@ function EvidenceChip({ id, suffix }: { id: string; suffix?: string }) {
 const MAX_INLINE_DEPTH = 6;
 
 const isSpace = (ch: string | undefined): boolean => ch === " " || ch === "\t" || ch === "\n" || ch === "\r";
-const isWordChar = (ch: string | undefined): boolean => ch !== undefined && /\w/.test(ch);
 
 function findClosingDelimiter(
   text: string,
@@ -273,14 +290,6 @@ type Block =
 type Align = "left" | "right" | "center" | null;
 type CellKind = "figure" | "date" | "text";
 
-const splitRow = (line: string) =>
-  line
-    .trim()
-    .replace(/^\|/, "")
-    .replace(/\|$/, "")
-    .split("|")
-    .map((c) => c.trim());
-
 /** `:---` left, `---:` right, `:---:` centre, `---` unset. */
 function alignOf(cell: string): Align {
   const left = cell.startsWith(":");
@@ -288,20 +297,14 @@ function alignOf(cell: string): Align {
   return left && right ? "center" : right ? "right" : left ? "left" : null;
 }
 
-/** Figures such as "2,900.00", "₹1,220", "-4.5%", "INR 12K" or "(300)": text with citations and emphasis removed. */
-const NUMERIC_CELL = /^[-+−]?\(?(?:[\p{Sc}]|[A-Z]{3})?\s?[-+−]?\d[\d,.\s]*\)?\s?(?:%|[kKmMbB]|[\p{Sc}])?$/u;
-/** Dates such as "2026-10-01", "2026-10", "2026-10-01 14:00", "1 Oct 2026", "Oct 1, 2026" or "October 2026". */
-const DATE_CELL = /^(?:\d{4}-\d{2}(?:-\d{2})?(?:[T ]\d{2}:\d{2}(?::\d{2})?)?|\d{1,2} \p{L}{3,9}\.?,? \d{4}|\p{L}{3,9}\.? \d{1,2},? \d{4}|\p{L}{3,9} \d{4})$/u;
-const EMPTY_CELL = /^(?:|—|–|-|n\/a|N\/A)$/;
-const plainCell = (cell: string) => cell.replace(/\[ev_[^\]]*\]/g, "").replace(/[*_`]/g, "").trim();
 
 /** A column is a figure or a date column when every filled cell is one; those never wrap. */
 function columnKinds(rows: string[][], columns: number): CellKind[] {
   return Array.from({ length: columns }, (_, c) => {
-    const filled = rows.map((row) => plainCell(row[c] ?? "")).filter((cell) => !EMPTY_CELL.test(cell));
+    const filled = rows.map((row) => plainCell(row[c] ?? "")).filter((cell) => !isEmptyCell(cell));
     if (filled.length === 0) return "text";
-    if (filled.every((cell) => NUMERIC_CELL.test(cell))) return "figure";
-    return filled.every((cell) => DATE_CELL.test(cell)) ? "date" : "text";
+    if (filled.every(isNumericCell)) return "figure";
+    return filled.every(isDateCell) ? "date" : "text";
   });
 }
 
@@ -311,7 +314,7 @@ const columnAlign = (explicit: Align[], kinds: CellKind[]): Align[] => kinds.map
 const ALIGN_CLS: Record<Exclude<Align, null>, string> = { left: "text-left", right: "text-right", center: "text-center" };
 
 function parse(src: string): Block[] {
-  const lines = src.replace(/\r\n?/g, "\n").split("\n");
+  const lines = normalizeLineBreaks(src).split("\n");
   const blocks: Block[] = [];
   let i = 0;
   while (i < lines.length) {
@@ -323,30 +326,30 @@ function parse(src: string): Block[] {
       continue;
     }
 
-    const fence = /^(```|~~~)\s*([\w+-]*)/.exec(trimmed);
+    const fence = fenceOf(trimmed);
     if (fence) {
       const body: string[] = [];
       i++;
-      while (i < lines.length && !lines[i].trim().startsWith(fence[1])) body.push(lines[i++]);
+      while (i < lines.length && !lines[i].trim().startsWith(fence.marker)) body.push(lines[i++]);
       i++;
-      blocks.push({ kind: "code", lang: fence[2], text: body.join("\n") });
+      blocks.push({ kind: "code", lang: fence.lang, text: body.join("\n") });
       continue;
     }
 
-    const heading = /^(#{1,6})\s+(.*)$/.exec(trimmed);
+    const heading = headingOf(trimmed);
     if (heading) {
-      blocks.push({ kind: "heading", level: heading[1].length, text: stripTrailingHeadingHashes(heading[2]) });
+      blocks.push({ kind: "heading", level: heading.level, text: stripTrailingHeadingHashes(heading.text) });
       i++;
       continue;
     }
 
-    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+    if (isRule(trimmed)) {
       blocks.push({ kind: "rule" });
       i++;
       continue;
     }
 
-    if (trimmed.startsWith("|") && i + 1 < lines.length && /^\|?\s*:?-{2,}/.test(lines[i + 1].trim())) {
+    if (trimmed.startsWith("|") && i + 1 < lines.length && startsTableRule(lines[i + 1].trim())) {
       const head = splitRow(trimmed);
       const explicit = splitRow(lines[i + 1]).map(alignOf);
       const rows: string[][] = [];
@@ -359,40 +362,39 @@ function parse(src: string): Block[] {
 
     if (trimmed.startsWith(">")) {
       const body: string[] = [];
-      while (i < lines.length && lines[i].trim().startsWith(">")) body.push(lines[i++].trim().replace(/^>\s?/, ""));
+      while (i < lines.length && lines[i].trim().startsWith(">")) body.push(withoutQuoteMark(lines[i++].trim()));
       blocks.push({ kind: "quote", text: body.join(" ") });
       continue;
     }
 
-    const listItem = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
-    const first = listItem.exec(line);
+    const first = listLine(line);
     if (first) {
-      const ordered = /\d/.test(first[2]);
-      const baseIndent = first[1].length;
+      const ordered = isOrderedMarker(first.marker);
+      const baseIndent = first.indent.length;
       const items: { text: string; children: string[] }[] = [];
       while (i < lines.length) {
-        const m = listItem.exec(lines[i]);
+        const m = listLine(lines[i]);
         if (!m) {
-          if (lines[i].trim() && /^\s{2,}/.test(lines[i]) && items.length) {
+          if (lines[i].trim() && startsIndented(lines[i]) && items.length) {
             items[items.length - 1].text += ` ${lines[i].trim()}`;
             i++;
             continue;
           }
           let next = i;
           while (next < lines.length && !lines[next].trim()) next++;
-          const resumed = next > i && next < lines.length ? listItem.exec(lines[next]) : null;
-          if (resumed && items.length && (resumed[1].length > baseIndent || /\d/.test(resumed[2]) === ordered)) {
+          const resumed = next > i && next < lines.length ? listLine(lines[next]) : null;
+          if (resumed && items.length && (resumed.indent.length > baseIndent || isOrderedMarker(resumed.marker) === ordered)) {
             i = next;
             continue;
           }
           break;
         }
-        if (m[1].length > baseIndent && items.length) items[items.length - 1].children.push(m[3]);
-        else if (/\d/.test(m[2]) === ordered) items.push({ text: m[3], children: [] });
+        if (m.indent.length > baseIndent && items.length) items[items.length - 1].children.push(m.text);
+        else if (isOrderedMarker(m.marker) === ordered) items.push({ text: m.text, children: [] });
         else break;
         i++;
       }
-      blocks.push({ kind: "list", ordered, start: ordered ? parseInt(first[2], 10) : 1, items });
+      blocks.push({ kind: "list", ordered, start: ordered ? parseInt(first.marker, 10) : 1, items });
       continue;
     }
 
@@ -401,8 +403,8 @@ function parse(src: string): Block[] {
     while (
       i < lines.length &&
       lines[i].trim() &&
-      !/^(#{1,6}\s|```|~~~|>|\||(-{3,}|\*{3,})$)/.test(lines[i].trim()) &&
-      !listItem.test(lines[i])
+      !endsParagraph(lines[i].trim()) &&
+      !listLine(lines[i])
     ) {
       para.push(lines[i++].trim());
     }

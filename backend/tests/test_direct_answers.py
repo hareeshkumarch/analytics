@@ -1,5 +1,4 @@
 import json
-import re
 import tempfile
 import unittest
 from collections import Counter
@@ -16,6 +15,8 @@ from app.bootstrap.container import build_container
 from app.domain.errors import ClarificationRequired
 from app.domain.models import RunMode
 from app.domain.providers import ModelProfile, ProviderId, ProviderProfile
+from app.application.services.text_scan import evidence_ids_in
+from app.application.services.text_scan import without_citations
 from tests.support import publish_tables
 from tests.test_tool_loop import QUERY, _publish_orders
 
@@ -34,7 +35,7 @@ class RoleCountingGateway:
         names = {t.name for t in request.tools or ()}
         if "run_query_ir" in names and not tool_msgs:
             return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text="", tool_calls=(ToolCallResult("q1", "run_query_ir", QUERY),))
-        found = re.findall(r"ev_[0-9a-f]{12}", " ".join(str(m.get("content")) for m in request.messages))
+        found = evidence_ids_in(" ".join(str(m.get("content")) for m in request.messages))
         text = f"North leads with 12.5 [{found[-1]}]." if found else "No data."
         return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text=text, input_tokens=5, output_tokens=5)
 
@@ -124,7 +125,7 @@ class TestDirectAnswers(unittest.TestCase):
             return "", (("calculate", {"operation": "percent_change", "purpose": "November against October", "values": values}),)
 
         answer = self._ask(ScriptedAnalyst(turn), "Compare last month's sales with the month before, in percent")
-        self.assertRegex(answer.summary_markdown, r"^Sales were \*\*250\*\* \[ev_\w+\], 25% \[ev_\w+\] against October\.$")
+        self.assertEqual(without_citations(answer.summary_markdown, "[ev]"), "Sales were **250** [ev], 25% [ev] against October.")
 
     def test_the_first_message_describes_the_dataset_and_the_conversation(self) -> None:
         analyst = ScriptedAnalyst(lambda results, can_query: ("Noted.", ()))

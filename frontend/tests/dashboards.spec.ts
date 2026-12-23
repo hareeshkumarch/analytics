@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { afterWorkspace } from "./text";
 
 const now = new Date().toISOString();
 const CHART = {
@@ -37,10 +38,10 @@ async function mockApi(page: Page, changes: { layout?: Layout | null; pins?: Ret
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    const path = url.pathname.replace(/^.*\/workspaces\/[^/]+/, "");
+    const path = afterWorkspace(url.pathname);
     const body = JSON.parse(request.postData() || "null");
     if (request.method() !== "GET") sent.push({ method: request.method(), path, body });
-    const [, id, action] = /^\/dashboards\/([^/]+)(?:\/(\w+))?$/.exec(path) ?? [];
+    const [id, action] = dashboardRoute(path);
     const dashboard = dashboards.find((d) => (id === "default" ? d.is_default : d.dashboard_id === id));
     if (action === "layout" && dashboard) {
       if (stale) {
@@ -85,13 +86,22 @@ async function mockApi(page: Page, changes: { layout?: Layout | null; pins?: Ret
   return { sent, asked, saved: () => sent.filter((s) => s.path.endsWith("/layout")).map((s) => s.body as { layout_version: number; layout: Layout; removed_pin_ids: string[] }) };
 }
 
+const SAID = ["moved", "resized", "wide", "tall", "can't", "off the dashboard", "tab", "section"];
+
+function dashboardRoute(path: string): [string?, string?] {
+  const prefix = "/dashboards/";
+  if (!path.startsWith(prefix)) return [];
+  const [id, action, ...rest] = path.slice(prefix.length).split("/");
+  return id && !rest.length && action !== "" ? [id, action] : [];
+}
+
 async function edit(page: Page, path = "/dashboard"): Promise<{ grip: (title: string) => Locator; said: Locator; titles: () => Promise<string[]> }> {
   await page.goto(path);
   await page.getByRole("button", { name: "Edit layout" }).click();
   await expect(page.locator("[data-grip]").first()).toBeFocused();
   return {
     grip: (title) => page.getByRole("button", { name: `Move ${title}`, exact: true }),
-    said: page.getByRole("status").filter({ hasText: /moved|resized|wide|tall|can't|off the dashboard|tab|section/ }),
+    said: SAID.map((words) => page.getByRole("status").filter({ hasText: words })).reduce((either, next) => either.or(next)),
     titles: () => page.locator("[data-grip]").evaluateAll((grips) => grips.map((el) => el.getAttribute("aria-label")!.slice(5))),
   };
 }
@@ -110,7 +120,8 @@ test("the keyboard moves, resizes and removes cards, and saving keeps it", async
   await grip("Refunds").press("ArrowLeft");
   await expect(said).toHaveText("Refunds can't move further left.");
   await grip("Net sales").press("Shift+ArrowRight");
-  await expect(said).toHaveText(/^Net sales is now 4 columns wide and \d+ rows tall\.$/);
+  await expect(said).toContainText("Net sales is now 4 columns wide and ");
+  await expect(said).toContainText(" rows tall.");
   await grip("Orders by region").press("Delete");
   await expect(said).toHaveText("Orders by region is off the dashboard. Undo brings it back.");
   await expect(page.getByRole("button", { name: "Undo" })).toBeFocused();
@@ -120,7 +131,9 @@ test("the keyboard moves, resizes and removes cards, and saving keeps it", async
 
   await page.getByRole("button", { name: "Save layout" }).click();
   await expect(page.getByRole("button", { name: "Edit layout" })).toBeFocused();
-  await expect(page.getByRole("listitem").filter({ hasText: "₹5,100" })).toHaveText([/Refunds/, /Net sales/]);
+  const sameFigure = page.getByRole("listitem").filter({ hasText: "₹5,100" });
+  await expect(sameFigure).toHaveCount(2);
+  await expect(sameFigure).toContainText(["Refunds", "Net sales"]);
   expect(saved()).toHaveLength(1);
   expect(saved()[0]).toMatchObject({ layout_version: 1, removed_pin_ids: ["c"] });
   expect(placesOf(saved()[0].layout)).toMatchObject({ b: { x: 0, y: 0, w: 3 }, a: { x: 3, y: 0, w: 4 } });
@@ -145,7 +158,8 @@ test("the mouse drags a card by its surface and pulls its corner", async ({ page
   await page.mouse.down();
   await page.mouse.move(box.x + 60, under.y + under.height, { steps: 6 });
   await page.mouse.up();
-  await expect(said).toHaveText(/^Net sales moved to row \d+, column 1\.$/);
+  await expect(said).toContainText("Net sales moved to row ");
+  await expect(said).toContainText(", column 1.");
   expect(await titles()).toEqual(["Refunds", "Orders by region", "Net sales"]);
 
   const corner = (await page.locator("[data-card]").first().boundingBox())!;
@@ -153,7 +167,7 @@ test("the mouse drags a card by its surface and pulls its corner", async ({ page
   await page.mouse.down();
   await page.mouse.move(corner.x + corner.width + 160, corner.y + corner.height - 8, { steps: 6 });
   await page.mouse.up();
-  await expect(said).toHaveText(/^Refunds is now 5 columns wide/);
+  await expect(said).toContainText("Refunds is now 5 columns wide");
   await page.getByRole("button", { name: "Save layout" }).click();
   await expect(page.getByRole("button", { name: "Edit layout" })).toBeVisible();
   expect(placesOf(saved()[0].layout).b).toMatchObject({ x: 3, w: 5 });
@@ -164,7 +178,8 @@ test("a phone stacks the cards in reading order and keeps an order of its own", 
   const { saved } = await mockApi(page, { layout: ARRANGED });
   await page.goto("/dashboard");
   const cards = page.getByRole("listitem").filter({ hasText: "₹5,100" });
-  await expect(cards).toHaveText([/Net sales/, /Refunds/, /Orders by region/]);
+  await expect(cards).toHaveCount(3);
+  await expect(cards).toContainText(["Net sales", "Refunds", "Orders by region"]);
   const lefts = await cards.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().left));
   expect(new Set(lefts).size).toBe(1);
 
@@ -174,7 +189,8 @@ test("a phone stacks the cards in reading order and keeps an order of its own", 
   await expect(said).toHaveText("Refunds moved to place 1 of 3.");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   await page.getByRole("button", { name: "Save layout" }).click();
-  await expect(cards).toHaveText([/Refunds/, /Net sales/, /Orders by region/]);
+  await expect(cards).toHaveCount(3);
+  await expect(cards).toContainText(["Refunds", "Net sales", "Orders by region"]);
   const { layout } = saved()[0];
   expect(placesOf(layout, "sm").b).toMatchObject({ x: 0, y: 0, w: 1 });
   expect(placesOf(layout, "lg")).toEqual(placesOf(ARRANGED, "lg"));
@@ -212,15 +228,15 @@ test("cards behind another tab load once it is opened", async ({ page }) => {
 test("sections, text cards and moves between them are undone step by step", async ({ page }) => {
   await mockApi(page, { layout: ARRANGED });
   const { grip, said } = await edit(page);
-  const add = async (what: RegExp) => {
+  const add = async (what: string) => {
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await page.getByRole("menuitem", { name: what }).click();
   };
-  await add(/^Section/);
+  await add("Section");
   await expect(page.getByLabel("Heading of section 2")).toBeFocused();
   await page.keyboard.type("Detail");
   await page.keyboard.press("Enter");
-  await add(/^Text card/);
+  await add("Text card");
   await page.getByLabel("Text", { exact: true }).fill("## How to read this\n\nNet of refunds.");
   await page.getByRole("button", { name: "Add text card" }).click();
   await expect(grip("text “How to read this”")).toBeFocused();
@@ -229,9 +245,9 @@ test("sections, text cards and moves between them are undone step by step", asyn
   await expect(said).toHaveText("Orders by region moved to row 1, column 1 in “Detail”.");
   await page.keyboard.press("Control+z");
   await page.keyboard.press("Control+z");
-  await expect(page.getByRole("button", { name: /^Move text/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Move text" })).toHaveCount(0);
   await page.keyboard.press("Control+Shift+z");
-  await expect(page.getByRole("button", { name: /^Move text/ })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Move text" })).toHaveCount(1);
 
   await page.getByRole("button", { name: "Discard" }).click();
   await expect(page.getByText("Discard your changes?")).toBeVisible();
@@ -250,7 +266,7 @@ test("the sidebar and the page switch between dashboards", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Net sales" })).toHaveCount(0);
   await page.getByRole("button", { name: "Dashboards" }).click();
   await page.getByRole("menuitemcheckbox", { name: "Dashboard" }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL((url) => url.pathname.endsWith("/dashboard"));
   await page.goto("/dashboard/dash_gone");
   await expect(page.getByRole("heading", { level: 1, name: "Dashboard not found" })).toBeVisible();
 });
@@ -260,9 +276,9 @@ test("one chart of an answer is pinned on its own, to a dashboard made for it", 
   await page.goto("/ask?run=run_ask");
   await page.getByRole("button", { name: "Pin chart Orders by status" }).click();
   const dialog = page.getByRole("dialog", { name: "Pin chart" });
-  await expect(dialog.getByRole("combobox", { name: /What to pin/ })).toHaveText("Orders by status");
-  await dialog.getByRole("combobox", { name: /^Dashboard/ }).click();
-  await page.getByRole("option", { name: /New dashboard/ }).click();
+  await expect(dialog.getByRole("combobox", { name: "What to pin" })).toHaveText("Orders by status");
+  await dialog.getByRole("combobox", { name: "Dashboard" }).click();
+  await page.getByRole("option", { name: "New dashboard" }).click();
   await dialog.getByLabel("Name").fill("Refund watch");
   await dialog.getByRole("button", { name: "Create and pin" }).click();
   await expect(dialog).toHaveCount(0);
@@ -273,9 +289,9 @@ test("one chart of an answer is pinned on its own, to a dashboard made for it", 
   ]);
 
   await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: /^Pin to…/ }).click();
-  await page.getByRole("combobox", { name: /What to pin/ }).click();
-  await page.getByRole("option", { name: /Each chart/ }).click();
+  await page.getByRole("menuitem", { name: "Pin to…" }).click();
+  await page.getByRole("combobox", { name: "What to pin" }).click();
+  await page.getByRole("option", { name: "Each chart" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Pin", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(sent[2].body).toMatchObject({ title: "Net sales by region", dashboard_id: "dash_2", part: "ev_aaaaaaaaaaaa" });

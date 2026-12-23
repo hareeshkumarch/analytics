@@ -76,6 +76,7 @@ _tracer = trace.get_tracer("stitch.query")
 _RANGES = frozenset({FilterOperator.GT, FilterOperator.GTE, FilterOperator.LT, FilterOperator.LTE})
 _PICKS = frozenset({FilterOperator.EQ, FilterOperator.IN})
 _COUNTING = frozenset({AggregateFunction.COUNT, AggregateFunction.COUNT_DISTINCT})
+_ADDING = frozenset({AggregateFunction.SUM, AggregateFunction.COUNT})
 
 
 def _metric_currencies(ir: QueryIR, snapshot: dict[str, Any]) -> dict[str, str]:
@@ -89,6 +90,15 @@ def _metric_currencies(ir: QueryIR, snapshot: dict[str, Any]) -> dict[str, str]:
     elif isinstance(ir, TrendQueryIR):
         found |= {column: found.get(ir.metric.alias) for column in ("moving_average", "change")}
     return {column: currency for column, currency in found.items() if currency}
+
+
+def _additive_columns(ir: QueryIR) -> list[str]:
+    metric = getattr(ir, "metric", None)
+    specs = [*getattr(ir, "metrics", ()), *([metric] if isinstance(metric, AggregateMetricSpec) else [])]
+    additive = [m.alias for m in specs if m.func in _ADDING]
+    if isinstance(ir, ComparePeriodsQueryIR):
+        return ["current_value", "previous_value"] if additive else []
+    return additive
 
 
 class ToolErrorCode(str, Enum):
@@ -596,6 +606,7 @@ def query_evidence(
         "operation": ir.operation,
         "purpose": ir.purpose,
         "currencies": _metric_currencies(ir, snapshot),
+        "additive_columns": _additive_columns(ir),
         "query_ir": query,
         "query_ir_hash": result.query_ir_hash,
         "compiler_version": result.compiler_version,

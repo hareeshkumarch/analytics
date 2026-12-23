@@ -1,5 +1,6 @@
 "use client";
 
+import { words } from "@/lib/scan";
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiFetch, errorMessage, newId } from "@/lib/api/client";
 import { dashboardPath, useReloadDashboards } from "@/lib/api/dashboards";
@@ -99,7 +100,7 @@ function InlineName({
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   const keep = () => {
-    const clean = text.trim().replace(/\s+/g, " ");
+    const clean = words(text).join(" ");
     if (clean === value || (required && !clean)) setText(value);
     else onChange(clean);
   };

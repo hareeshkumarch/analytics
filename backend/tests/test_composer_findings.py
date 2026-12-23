@@ -1,5 +1,4 @@
 import json
-import re
 import tempfile
 import unittest
 
@@ -8,6 +7,7 @@ from app.application.services.orchestration_service import TRIMMED_FINDINGS_LIMI
 from app.bootstrap.container import build_container
 from app.domain.models import RunMode
 from app.domain.providers import ModelProfile, ProviderId, ProviderProfile
+from app.application.services.text_scan import evidence_ids_in
 from tests.test_tool_loop import QUERY, _publish_orders
 
 APPROVE = json.dumps({"approved": True, "gaps": [], "contradictions": [], "summary": "Supported."})
@@ -32,7 +32,7 @@ class LongFindingsGateway:
             user = next(m for m in request.messages if m.get("role") == "user")
             self.composer_inputs.append(json.loads(str(user["content"])))
             return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text="North leads.")
-        found = re.findall(r"ev_[0-9a-f]{12}", content)
+        found = evidence_ids_in(content)
         marker = f"{role} finding [{found[-1]}] " if found else f"{role} finding "
         return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text=marker + "x" * self.finding_chars, input_tokens=5, output_tokens=5)
 
@@ -78,7 +78,7 @@ class ReviewerQueryGateway:
     def invoke(self, request: ModelRequest, provider_profile: ProviderProfile, model_profile: ModelProfile, api_key: str) -> ModelResponse:
         role = request.role.value
         tool_msgs = [m for m in request.messages if m.get("role") == "tool"]
-        found = re.findall(r"ev_[0-9a-f]{12}", " ".join(str(m.get("content")) for m in tool_msgs))
+        found = evidence_ids_in(" ".join(str(m.get("content")) for m in tool_msgs))
 
         def reply(text: str, *calls: ToolCallResult) -> ModelResponse:
             return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text=text, tool_calls=calls)

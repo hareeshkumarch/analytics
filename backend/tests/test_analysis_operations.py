@@ -1,7 +1,6 @@
 """The trend, percentiles and outliers query operations, run against real data in DuckDB."""
 
 import json
-import re
 import tempfile
 import unittest
 import uuid
@@ -204,9 +203,9 @@ class TestTrend(unittest.TestCase):
 
 class TestComparePeriods(unittest.TestCase):
     def test_the_prompt_example_covers_march_without_the_first_of_april(self) -> None:
-        match = re.search(r"Example, this March against last March: (\{.*?\})\n", RUN_QUERY_TOOL.description)
-        assert match is not None
-        example = json.loads(match.group(1))
+        _, found, rest = RUN_QUERY_TOOL.description.partition("Example, this March against last March: ")
+        self.assertTrue(found and rest.startswith("{"))
+        example = json.loads(rest[: rest.index("}\n") + 1])
         query = {
             **{k: v for k, v in example.items() if k.endswith(("_start", "_end"))},
             "operation": "compare_periods",

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isLetter, words } from "@/lib/scan";
 import type { RunOut } from "@/lib/api/types";
 import type { SseEnvelope } from "@/lib/sse";
 import { FAILURES, applyEvents, failureOf, fromStored, keptNotes, proposedDashboard, stepLabel } from "./askTypes";
@@ -34,7 +35,7 @@ describe("a failed run", () => {
 
   it("is never blamed on the data, and always has a way forward", () => {
     for (const [code, failure] of Object.entries(FAILURES)) {
-      expect(failure.title, code).not.toMatch(/\bdata\b/i);
+      expect(words([...failure.title.toLowerCase()].map((ch) => (isLetter(ch) ? ch : " ")).join("")), code).not.toContain("data");
       if (failure.next === "settings") expect(failure.settings, code).toBeTruthy();
     }
   });

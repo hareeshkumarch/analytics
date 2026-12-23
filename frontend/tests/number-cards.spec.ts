@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { idAfter } from "./text";
 
 const now = new Date().toISOString();
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -46,7 +47,7 @@ async function mockApi(page: Page, kpi: object = KPI) {
       Object.assign(card, { compare: body.compare, result: { ...result, result_id: "cres_2", trigger: "edit", kpi: LAST_YEAR } });
       return route.fulfill({ json: card });
     }
-    const evidence = /\/evidence\/(ev_\w+)$/.exec(path)?.[1];
+    const evidence = idAfter(path, "/evidence/");
     if (evidence) {
       const purpose = evidence === TREND.evidence_id ? "Net sales by month" : "Net sales, 1–20 Nov 2026";
       return route.fulfill({
@@ -63,7 +64,7 @@ async function mockApi(page: Page, kpi: object = KPI) {
 
 test("a number card shows its change, both ranges and its trend", async ({ page }) => {
   const { card } = await mockApi(page);
-  const change = card.getByText(/12\.1%/).locator("..");
+  const change = card.getByText("12.1%").locator("..");
   await expect(change).toHaveText("Up 12.1% better than ₹4,550");
   await expect(change).toHaveAttribute("title", KPI.summary);
   await expect(card.getByText("Net sales · 1–20 Dec 2026 so far, compared with 1–20 Nov 2026")).toBeVisible();
@@ -78,7 +79,7 @@ test("a number card shows its change, both ranges and its trend", async ({ page 
 
 test("the earlier figure and the trend open their queries", async ({ page }) => {
   const { card } = await mockApi(page);
-  await card.getByRole("button", { name: /^₹4,550, Net sales · 1–20 Nov 2026/ }).click();
+  await card.getByRole("button", { name: "₹4,550, Net sales · 1–20 Nov 2026" }).click();
   await expect(page.getByRole("dialog").getByText("Net sales · 1–20 Nov 2026: ₹4,550")).toBeVisible();
   await page.keyboard.press("Escape");
   await card.getByRole("button", { name: "By month, Jan 2026 – Dec 2026" }).click();
@@ -91,17 +92,17 @@ test("a card can be compared with another period", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Compare with…" }).click();
   const form = card.getByRole("form", { name: "Comparison for Sales this month" });
   await form.getByRole("combobox").click();
-  await expect(page.getByRole("option", { name: /The dates in the answer/ })).toHaveCount(0);
-  await page.getByRole("option", { name: /Dates I choose/ }).click();
+  await expect(page.getByRole("option", { name: "The dates in the answer" })).toHaveCount(0);
+  await page.getByRole("option", { name: "Dates I choose" }).click();
   await form.getByLabel("First day").fill("2026-11-25");
   await form.getByRole("button", { name: "Save" }).click();
   await expect(form.getByRole("alert")).toHaveText("The first day comes after the last.");
   expect(sent).toEqual([]);
 
   await form.getByRole("combobox").click();
-  await page.getByRole("option", { name: /A year earlier/ }).click();
+  await page.getByRole("option", { name: "A year earlier" }).click();
   await form.getByRole("button", { name: "Save" }).click();
-  await expect(card.getByText(/15%/).locator("..")).toHaveText("Down 15% worse than ₹6,000");
+  await expect(card.getByText("15%").locator("..")).toHaveText("Down 15% worse than ₹6,000");
   await expect(form).toHaveCount(0);
   expect(sent.map((s) => s.body)).toEqual([{ compare: { mode: "previous_year" } }]);
 });
@@ -116,5 +117,6 @@ test("a figure with nothing before it, or no fair comparison, says so", async ({
   const late = { ...KPI, previous: null, change: null, trend: null, note: "The data starts on 10 Nov 2026, too late to compare with 1–20 Nov 2026." };
   const { card: without } = await mockApi(page, late);
   await expect(without.getByText(late.note)).toBeVisible();
-  await expect(without.getByText(/better than|worse than/)).toHaveCount(0);
+  await expect(without.getByText("better than")).toHaveCount(0);
+  await expect(without.getByText("worse than")).toHaveCount(0);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { citationNumbers, citedSentence, excerptMarkdown, headlineFigure, parseEvidenceCitation, splitLeadSentence, stripEvidenceIds } from "./text";
+import { citationNumbers, citedSentence, excerptMarkdown, parseEvidenceCitation, splitLeadSentence, stripEvidenceIds } from "./text";
 
 describe("stripEvidenceIds", () => {
   it("removes single and grouped evidence citations", () => {
@@ -33,45 +33,6 @@ describe("citationNumbers", () => {
       ["ev_0123456789ab", 1],
       ["ev_ba9876543210", 2],
     ]);
-  });
-});
-
-describe("headlineFigure", () => {
-  it("takes the first bold figure", () => {
-    expect(headlineFigure("Orders grew. Net sales were **₹3,000.00** in March. Fees were **₹90**.")).toBe("₹3,000.00");
-  });
-
-  it("pulls the figure out of a bold sentence", () => {
-    expect(headlineFigure("**Paid orders lead at ₹8,500.00** [ev_0123456789ab].")).toBe("₹8,500.00");
-    expect(headlineFigure("Churn rose to **4.2%** this quarter.")).toBe("4.2%");
-  });
-
-  it("keeps written currencies with their number", () => {
-    expect(headlineFigure("**Rs.1,000** in fees")).toBe("Rs.1,000");
-    expect(headlineFigure("**INR 2.5 crore** booked")).toBe("INR 2.5 crore");
-    expect(headlineFigure("**-Rs 300** net")).toBe("-Rs 300");
-  });
-
-  it("keeps the scale word the alert value is read with, in any case", () => {
-    expect(headlineFigure("**₹1.2 Cr**")).toBe("₹1.2 Cr");
-    expect(headlineFigure("**₹3.4 Lakh**")).toBe("₹3.4 Lakh");
-    expect(headlineFigure("**₹4.5 lacs**")).toBe("₹4.5 lacs");
-    expect(headlineFigure("**1.5 mn**")).toBe("1.5 mn");
-    expect(headlineFigure("**₹2 Crores** in Q1")).toBe("₹2 Crores");
-    expect(headlineFigure("**RS. 7 LAKHS**")).toBe("RS. 7 LAKHS");
-    expect(headlineFigure("**3 mnemonics**")).toBe("3");
-  });
-
-  it("ignores bold text without a number", () => {
-    expect(headlineFigure("**Note:** no figures here.")).toBeNull();
-  });
-
-  it("ignores dates, years, ordinals, leading-zero IDs, and structural counts", () => {
-    expect(headlineFigure("**Top 5** products made **$12,400**.")).toBe("$12,400");
-    expect(headlineFigure("**In 2026**, net sales were **₹9,000**.")).toBe("₹9,000");
-    expect(headlineFigure("**Q3 2025** revenue hit **4.5%**.")).toBe("4.5%");
-    expect(headlineFigure("**Order #0042** on **2026-11-27** totaled **1st** place **₹500**.")).toBe("₹500");
-    expect(headlineFigure("**Top 5** items only.")).toBeNull();
   });
 });
 

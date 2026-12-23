@@ -1,5 +1,7 @@
+import { titleWords } from "@/lib/scan";
+
 export function humanize(id: string): string {
-  return id.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  return titleWords(id.replaceAll("_", " "));
 }
 
 const PROVIDER_LABELS: Record<string, string> = {

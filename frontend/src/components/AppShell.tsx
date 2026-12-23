@@ -16,6 +16,8 @@ import { useUnsavedDraftWarning } from "@/features/dashboard/draft";
 import { dashboardHref, useDashboards } from "@/lib/api/dashboards";
 import { useHealth, useReady, useServerDown } from "@/lib/workspace";
 
+const APPLE_DEVICES = ["mac", "iphone", "ipad"];
+
 // Order follows the user journey: ask, bring in data, keep answers, watch spend, configure.
 const NAV = [
   { href: "/ask", label: "Ask", icon: "chat" },
@@ -159,7 +161,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const labelFade = fadeLabels ? "animate-fade-in [animation-delay:80ms]" : "";
 
   useEffect(() => {
-    setIsMac(/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent));
+    setIsMac(APPLE_DEVICES.some((device) => (navigator.platform || navigator.userAgent).toLowerCase().includes(device)));
     let saved: string | null = null;
     try {
       saved = window.localStorage.getItem(COLLAPSE_KEY);

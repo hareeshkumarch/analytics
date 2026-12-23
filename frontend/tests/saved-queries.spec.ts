@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { idAfter } from "./text";
 
 const now = new Date().toISOString();
 const SNAPSHOT = { snapshot_id: "snap_1", source_id: "src_1", version: 1, total_rows: 240, tables: ["orders"], approved: true, created_at: now };
@@ -64,7 +65,7 @@ async function mockApi(page: Page, options: { refuses?: boolean } = {}) {
         return route.fulfill({ json: card });
       }
     }
-    const evidence = /\/cards\/card_1\/results\/cres_2\/evidence\/(ev_\w+)$/.exec(path)?.[1];
+    const evidence = idAfter(path, "/cards/card_1/results/cres_2/evidence/");
     if (evidence) return route.fulfill({ json: { evidence_id: evidence, row_count: 1, truncated: false, snapshot_id: "snap_2", query_ir_hash: "q", result_hash: "r", ...EVIDENCE[evidence] } });
     if (path.endsWith("/pins")) return route.fulfill({ json: { pins: [pin] } });
     if (path.endsWith("/health")) return route.fulfill({ json: { status: "ok" } });
@@ -77,9 +78,9 @@ async function mockApi(page: Page, options: { refuses?: boolean } = {}) {
 test("Re-run replaces a card's figures at once, without asking the AI", async ({ page }) => {
   const { sent, card } = await mockApi(page);
   await expect(card.getByText("Net sales were ₹2,400 in the pinned answer.")).toBeVisible();
-  await card.getByRole("button", { name: /^Re-run on new data/ }).click();
+  await card.getByRole("button", { name: "Re-run on new data" }).click();
 
-  await expect(card.getByRole("button", { name: /^₹4,800, Net sales · Nov 2026/ })).toBeVisible();
+  await expect(card.getByRole("button", { name: "₹4,800, Net sales · Nov 2026" })).toBeVisible();
   await expect(card.getByText("Change vs the month before")).toBeVisible();
   await expect(card.getByText("Updating")).toHaveCount(0);
   await expect(card.getByText("Newer data available")).toHaveCount(0);
@@ -88,14 +89,14 @@ test("Re-run replaces a card's figures at once, without asking the AI", async ({
   // The older sentence stays, dated and folded away, so it can't be read as current.
   const written = card.getByText("Net sales were ₹2,400 in the pinned answer.");
   await expect(written).toBeHidden();
-  await card.getByText(/^What the answer said on/).click();
+  await card.getByText("What the answer said on").click();
   await expect(written).toBeVisible();
 });
 
 test("every figure on a re-run card opens its query and rows", async ({ page }) => {
   const { card } = await mockApi(page);
-  await card.getByRole("button", { name: /^Re-run on new data/ }).click();
-  await card.getByRole("button", { name: /^\+100\.0%/ }).click();
+  await card.getByRole("button", { name: "Re-run on new data" }).click();
+  await card.getByRole("button", { name: "+100.0%" }).click();
   const drawer = page.getByRole("dialog");
   await expect(drawer.getByText("Change vs the month before: +100.0%")).toBeVisible();
   await expect(drawer.getByText("Previous value 2,400")).toBeVisible();
@@ -103,12 +104,12 @@ test("every figure on a re-run card opens its query and rows", async ({ page }) 
   await drawer.getByText("How it was calculated (SQL)").click();
   await expect(drawer.getByText("SELECT SUM(amount) FROM orders")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(card.getByRole("button", { name: /^\+100\.0%/ })).toBeFocused();
+  await expect(card.getByRole("button", { name: "+100.0%" })).toBeFocused();
 });
 
 test("a card that can't re-run says why and offers to ask again", async ({ page }) => {
   const { sent, card } = await mockApi(page, { refuses: true });
-  await card.getByRole("button", { name: /^Re-run on new data/ }).click();
+  await card.getByRole("button", { name: "Re-run on new data" }).click();
   await expect(card.getByText(REFUSED)).toBeVisible();
   await expect(page.getByText(REFUSED)).toHaveCount(1);
   await expect(card.getByText("₹2,400", { exact: true })).toBeVisible();
@@ -120,7 +121,7 @@ test("a card that can't re-run says why and offers to ask again", async ({ page 
 test("a card's dates can be held or follow the calendar", async ({ page }) => {
   const { sent, card } = await mockApi(page);
   await card.getByRole("button", { name: "More actions" }).click();
-  const follow = page.getByRole("menuitemcheckbox", { name: /Dates follow the calendar/ });
+  const follow = page.getByRole("menuitemcheckbox", { name: "Dates follow the calendar" });
   await expect(follow).toHaveAttribute("aria-checked", "true");
   await follow.click();
   await expect(card.getByText("Fixed dates")).toBeVisible();

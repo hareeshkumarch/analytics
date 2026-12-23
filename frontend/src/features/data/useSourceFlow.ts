@@ -1,5 +1,6 @@
 "use client";
 
+import { dropPrefix } from "@/lib/scan";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, errorHint, errorMessage } from "@/lib/api/client";
@@ -24,7 +25,7 @@ function flowError(title: string, hint: string | null = null): FlowError {
 
 function toFlowError(err: unknown, fallback: string): FlowError {
   if (!(err instanceof ApiError)) return flowError(errorMessage(err, fallback), errorHint(err));
-  const fields = Object.fromEntries(Object.entries(err.fieldErrors).map(([key, msg]) => [key.replace(/^credentials\./, ""), msg]));
+  const fields = Object.fromEntries(Object.entries(err.fieldErrors).map(([key, msg]) => [dropPrefix(key, "credentials."), msg]));
   return { title: errorMessage(err, fallback), hint: errorHint(err), fields, code: err.code, requestId: err.requestId };
 }
 

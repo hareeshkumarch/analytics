@@ -1,5 +1,4 @@
 import json
-import re
 import tempfile
 import unittest
 from collections import Counter
@@ -17,6 +16,7 @@ from app.bootstrap.container import build_container
 from app.domain.errors import ValidationError, VersionConflictError
 from app.domain.models import RunMode, TaskBudget, TaskRecord
 from app.domain.providers import ModelProfile, ProviderId, ProviderProfile
+from app.application.services.text_scan import evidence_ids_in
 from tests.support import played_check
 from tests.test_tool_loop import QUERY, _publish_orders
 
@@ -53,7 +53,7 @@ class DeepGateway:
         if role == "evidence_reviewer":
             text = APPROVE
         else:
-            found = re.findall(r"ev_[0-9a-f]{12}", text_in)
+            found = evidence_ids_in(text_in)
             text = f"North leads with 12.5 [{found[-1]}]." if found else "No data."
         return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text=text, input_tokens=5, output_tokens=5)
 

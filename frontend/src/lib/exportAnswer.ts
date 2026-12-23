@@ -1,3 +1,4 @@
+import { slug } from "@/lib/scan";
 import { API_BASE, apiFetch } from "@/lib/api/client";
 import type { CreateExportRequest } from "@/lib/api/types";
 import { workspacePath } from "@/lib/workspace";
@@ -33,8 +34,7 @@ export async function downloadAnswerExport({
   const url = URL.createObjectURL(await res.blob());
   const link = document.createElement("a");
   link.href = url;
-  const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "answer";
-  link.download = `${slug}.${format.ext}`;
+  link.download = `${slug(title, 60) || "answer"}.${format.ext}`;
   document.body.appendChild(link);
   link.click();
   link.remove();

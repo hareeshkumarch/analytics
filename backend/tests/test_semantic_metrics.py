@@ -181,12 +181,14 @@ class TestResolve:
     )
     def test_refusals_name_the_fix(self, query: dict, semantics: dict, message: str) -> None:
         ir = parse_query_ir({"operation": "aggregate", "table_id": "orders", **query})
-        with pytest.raises(QueryIRParseError, match=message):
+        with pytest.raises(QueryIRParseError) as refused:
             resolve_metric_refs(ir, semantics)
+        assert message in str(refused.value)
 
     def test_metric_id_and_func_together_are_refused(self) -> None:
-        with pytest.raises(QueryIRParseError, match="not both"):
+        with pytest.raises(QueryIRParseError) as refused:
             parse_query_ir({"operation": "aggregate", "table_id": "orders", "metrics": [{"alias": "x", "metric_id": "net_sales", "func": "sum", "field_id": "amount"}]})
+        assert "not both" in str(refused.value)
 
     def test_plain_queries_are_untouched(self) -> None:
         ir = parse_query_ir({"operation": "aggregate", "table_id": "orders", "metrics": [{"alias": "x", "func": "sum", "field_id": "amount"}]})
@@ -210,10 +212,12 @@ class TestCompilerRowCount(unittest.TestCase):
         schemas = table_schemas(schemas_snapshot)
         compiled = SqlGlotQueryCompiler().compile(AggregateQueryIR(table_id="t", metrics=(AggregateMetricSpec("n", F.COUNT, "*"),)), schemas)
         self.assertIn("COUNT(1)", compiled.sql)
-        with self.assertRaisesRegex(QueryValidationError, "can only be counted"):
+        with self.assertRaises(QueryValidationError) as refused:
             SqlGlotQueryCompiler().compile(AggregateQueryIR(table_id="t", metrics=(AggregateMetricSpec("n", F.SUM, "*"),)), schemas)
-        with self.assertRaisesRegex(QueryValidationError, "not resolved"):
+        self.assertIn("can only be counted", str(refused.exception))
+        with self.assertRaises(QueryValidationError) as refused:
             SqlGlotQueryCompiler().compile(AggregateQueryIR(table_id="t", metrics=(AggregateMetricSpec("n", F.SUM, "", "m1"),)), schemas)
+        self.assertIn("not resolved", str(refused.exception))
 
 
 class TestToolRunsApprovedMetrics(unittest.TestCase):
@@ -309,8 +313,10 @@ class TestInFilters(unittest.TestCase):
             (["paid", ["refunded"]], "text, numbers or booleans"),
             (["paid", 1], "one kind"),
         ):
-            with self.subTest(value=value), self.assertRaisesRegex(QueryValidationError, message):
-                _compile_status_in(value)
+            with self.subTest(value=value):
+                with self.assertRaises(QueryValidationError) as refused:
+                    _compile_status_in(value)
+                self.assertIn(message, str(refused.exception))
 
 
 def _compile_status_in(value: object):

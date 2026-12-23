@@ -1,5 +1,6 @@
 "use client";
 
+import { dropSuffix } from "@/lib/scan";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -566,7 +567,7 @@ export function AskThreadTurn({
             {sources.map((evt) => {
               const p = evt.payload;
               const evId = typeof p.evidence_id === "string" ? p.evidence_id : null;
-              const purpose = typeof p.purpose === "string" ? p.purpose.trim().replace(/\.$/, "") : "";
+              const purpose = typeof p.purpose === "string" ? dropSuffix(p.purpose.trim(), ".") : "";
               const cited = evId ? sourceNumbers.get(evId) : undefined;
               const rows = p.row_count !== undefined ? Number(p.row_count) : null;
               const label = `${cited ? `${cited}. ` : ""}${purpose || (OPERATION_LABELS[String(p.operation ?? "")] ?? "Query")}${

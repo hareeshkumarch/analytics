@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { describeColumns, type EvidenceRecord } from "./EvidencePanel";
 
-function evidence(rows: unknown[][], currencies?: Record<string, string>): EvidenceRecord {
+function evidence(rows: unknown[][], currencies?: Record<string, string>, additive = ["revenue"]): EvidenceRecord {
   return {
     evidence_id: "ev_1",
     operation: "aggregate",
@@ -15,6 +15,7 @@ function evidence(rows: unknown[][], currencies?: Record<string, string>): Evide
     columns: ["region", "revenue"],
     rows,
     currencies,
+    additive_columns: additive,
   };
 }
 
@@ -25,6 +26,12 @@ describe("describeColumns", () => {
     expect(revenue.numeric).toBe(true);
     expect(revenue.summable).toBe(true);
     expect(revenue.format(1234567.5)).toBe(inr.format(1234567.5));
+  });
+
+  it("totals only the columns the query says add up", () => {
+    const [, average] = describeColumns(evidence([["North", 120], ["South", 80]], { revenue: "INR" }, []));
+    expect(average.summable).toBe(false);
+    expect(describeColumns({ ...evidence([["North", 1]], { revenue: "INR" }), additive_columns: undefined })[1].summable).toBe(false);
   });
 
   it("reads amounts saved as text by older runs as numbers", () => {

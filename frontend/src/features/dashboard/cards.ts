@@ -1,6 +1,7 @@
 import type { CardFigureOut, CardKpiOut, CardKpiTrendOut, CardResultOut, ChartOut, PinOut } from "@/lib/api/types";
 import { periodUnit } from "@/lib/chart";
-import { excerptMarkdown, headlineFigure } from "@/lib/text";
+import { isDigit, isLetter, words } from "@/lib/scan";
+import { excerptMarkdown } from "@/lib/text";
 
 /** The figures a card works out itself, or null while it shows the answer as it was written. One chart of an answer never shows its text. */
 export function rerunResult(pin: PinOut): CardResultOut | null {
@@ -11,8 +12,8 @@ export function rerunResult(pin: PinOut): CardResultOut | null {
 export function shownHeadline(pin: PinOut): string | null {
   const rerun = rerunResult(pin);
   if (rerun) return rerun.headline?.text ?? null;
-  const markdown = pin.shown_part ? null : pin.shown_run?.answer?.summary_markdown;
-  return markdown ? headlineFigure(markdown) : null;
+  if (pin.shown_part) return null;
+  return pin.shown_run?.answer?.figures?.find((figure) => figure.bold)?.text ?? pin.card?.result?.headline?.text ?? null;
 }
 
 export function answerText(pin: PinOut): string {
@@ -78,7 +79,10 @@ export const formatNumber = (value: number): string => new Intl.NumberFormat(und
 /** The sign in front of a figure ("₹", "$", "INR "), and "%" when it ends with one, so a threshold reads like its figure. */
 export function figureAffixes(figure: string | null): { prefix: string; suffix: string } {
   if (!figure) return { prefix: "", suffix: "" };
-  return { prefix: /^[−-]?([^\d−-]*)/.exec(figure)?.[1] ?? "", suffix: figure.trim().endsWith("%") ? "%" : "" };
+  const start = "−-".includes(figure[0] ?? "x") ? 1 : 0;
+  let end = start;
+  while (end < figure.length && !isDigit(figure[end]) && !"−-".includes(figure[end])) end += 1;
+  return { prefix: figure.slice(start, end), suffix: figure.trim().endsWith("%") ? "%" : "" };
 }
 
 /** A threshold in its figure's currency: "₹2,000", not "2,000" beside "₹2,600". */
@@ -90,8 +94,8 @@ export function formatLike(figure: string | null, value: number): string {
 /** True when a sentence says little besides its figure ("Confirmed payouts total ₹2,600."): the card's title labels it then. */
 export function onlyRestates(sentence: string, figure: string): boolean {
   if (!sentence.includes(figure)) return false;
-  const rest = sentence.replace(figure, " ").replace(/[^\p{L}\p{N}\s]/gu, " ").trim().split(/\s+/).filter(Boolean);
-  return rest.length <= 3;
+  const kept = [...sentence.replace(figure, " ")].map((ch) => (isLetter(ch) || isDigit(ch) ? ch : " ")).join("");
+  return words(kept).length <= 3;
 }
 
 const joined = (parts: string[], separator: string): string => parts.filter(Boolean).join(separator);

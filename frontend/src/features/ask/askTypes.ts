@@ -1,3 +1,4 @@
+import { allDigits, dropSuffix } from "@/lib/scan";
 import type { AnswerChart } from "@/components/AnswerCharts";
 import type { Criterion } from "@/components/AnswerVerification";
 import type { RunErrorCode, RunOut, RunPageOut } from "@/lib/api/types";
@@ -293,8 +294,13 @@ export function eventSummary(payload: Record<string, unknown>): string {
     .join(" ");
 }
 
+function withoutStepNumber(taskId: string): string {
+  const mark = taskId.indexOf("_");
+  return taskId.startsWith("t") && mark > 1 && allDigits(taskId.slice(1, mark)) ? taskId.slice(mark + 1) : taskId;
+}
+
 export function taskName(taskId: string): string {
-  return humanize(taskId.replace(/^t\d+_/, ""));
+  return humanize(withoutStepNumber(taskId));
 }
 
 const STEP_WORDS: Record<string, string> = {
@@ -312,10 +318,10 @@ const STEP_WORDS: Record<string, string> = {
 
 /** A step as a person would say it: the planner's own objective when it is known, otherwise plain words for its kind. */
 export function stepLabel(taskId: string, objective: string | null): string {
-  const text = objective?.trim().replace(/\.$/, "");
+  const text = objective ? dropSuffix(objective.trim(), ".") : "";
   if (text) return text.charAt(0).toUpperCase() + text.slice(1);
-  const kind = taskId.replace(/^t\d+_/, "").toLowerCase();
-  const words = kind.replace(/_/g, " ");
+  const kind = withoutStepNumber(taskId).toLowerCase();
+  const words = kind.replaceAll("_", " ");
   return STEP_WORDS[kind] ?? words.charAt(0).toUpperCase() + words.slice(1);
 }
 

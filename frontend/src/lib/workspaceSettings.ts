@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api/client";
+import { allDigits } from "@/lib/scan";
 import { workspacePath } from "@/lib/workspace";
 import type { UpdateWorkspaceSettingsRequest, WorkspaceSettingsOut } from "@/lib/api/types";
 
@@ -36,13 +37,20 @@ export function deviceTimeZone(): string | undefined {
   }
 }
 
+function gmtOffset(name: string): number | null {
+  const sign = name[3];
+  if (!name.startsWith("GMT") || (sign !== "+" && sign !== "-")) return null;
+  const [hours, minutes = "00", ...rest] = name.slice(4).split(":");
+  if (rest.length || !allDigits(hours) || hours.length > 2 || !allDigits(minutes) || minutes.length !== 2) return null;
+  return (sign === "-" ? -1 : 1) * (Number(hours) * 60 + Number(minutes));
+}
+
 /** Minutes to add to UTC to get the zone's clock at a moment ("Asia/Kolkata" → 330), or null for an unknown zone. */
 export function zoneOffsetMinutes(zone: string, at = new Date()): number | null {
   try {
     const name = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" }).formatToParts(at).find((p) => p.type === "timeZoneName")?.value ?? "";
     if (name === "GMT") return 0;
-    const m = /^GMT([+-])(\d{1,2})(?::(\d{2}))?$/.exec(name);
-    return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] ?? 0)) : null;
+    return gmtOffset(name);
   } catch {
     return null;
   }
