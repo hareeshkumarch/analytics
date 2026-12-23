@@ -8,6 +8,8 @@ from app.domain.query_ir import (
     COHORT_GRAINS,
     MAX_BUCKETS,
     MAX_COHORT_PERIODS,
+    MAX_FUNNEL_STEPS,
+    MAX_FUNNEL_WINDOW_DAYS,
     MAX_PERCENTILES,
     MAX_QUERY_ROWS,
     MAX_FORECAST_HORIZON,
@@ -116,6 +118,15 @@ QUERIES = {
         periods=st.integers(1, MAX_COHORT_PERIODS),
         cohorts_from=DATES,
         cohorts_to=DATES,
+    ),
+    "funnel": query(
+        "funnel",
+        table_id=NAMES,
+        entity_field=NAMES,
+        step_field=NAMES,
+        steps=st.lists(NAMES, min_size=2, max_size=MAX_FUNNEL_STEPS, unique=True),
+        date_field=NAMES,
+        within_days=st.integers(0, MAX_FUNNEL_WINDOW_DAYS),
     ),
 }
 

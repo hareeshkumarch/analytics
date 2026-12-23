@@ -273,6 +273,28 @@ class CohortRetentionQueryIR:
     distinct_rows: bool = False
 
 
+MAX_FUNNEL_STEPS = 8
+MAX_FUNNEL_WINDOW_DAYS = 366
+MAX_STEP_CHARS = 200
+
+
+@dataclass(frozen=True, slots=True)
+class FunnelQueryIR:
+    operation: Literal["funnel"] = "funnel"
+    table_id: str = ""
+    entity_field: str = ""
+    step_field: str = ""
+    steps: tuple[str, ...] = ()
+    date_field: str = ""
+    within_days: int = 0
+    filters: tuple[FilterPredicate, ...] = ()
+    limit: int = MAX_QUERY_ROWS
+    purpose: str = ""
+    period: TimeFrame | None = None
+    lookups: tuple[Lookup, ...] = ()
+    distinct_rows: bool = False
+
+
 SeriesQueryIR = Union[ForecastQueryIR, AnomaliesQueryIR]
 SERIES_IRS = (TrendQueryIR, ForecastQueryIR, AnomaliesQueryIR)
 
@@ -289,6 +311,7 @@ QueryIR = Union[
     ForecastQueryIR,
     AnomaliesQueryIR,
     CohortRetentionQueryIR,
+    FunnelQueryIR,
 ]
 
 
@@ -474,6 +497,26 @@ def _lookups(payload: dict[str, Any]) -> tuple[Lookup, ...]:
     return tuple(found)
 
 
+def _funnel_steps(payload: dict[str, Any]) -> tuple[str, ...]:
+    steps = payload.get("steps")
+    if (
+        not isinstance(steps, list)
+        or not 2 <= len(steps) <= MAX_FUNNEL_STEPS
+        or any(not isinstance(step, str) or not step.strip() or len(step) > MAX_STEP_CHARS for step in steps)
+    ):
+        raise QueryIRParseError(f"'steps' must list 2 to {MAX_FUNNEL_STEPS} values of step_field, in the order they happen", failed_fields=("steps",))
+    if len(set(steps)) < len(steps):
+        raise QueryIRParseError("Each value in 'steps' can appear once", failed_fields=("steps",))
+    return tuple(steps)
+
+
+def _within_days(payload: dict[str, Any]) -> int:
+    days = payload.get("within_days") or 0
+    if not isinstance(days, int) or isinstance(days, bool) or not 0 <= days <= MAX_FUNNEL_WINDOW_DAYS:
+        raise QueryIRParseError(f"'within_days' must be an integer between 0 and {MAX_FUNNEL_WINDOW_DAYS}", failed_fields=("within_days",))
+    return days
+
+
 _COMMON_KEYS = frozenset({"operation", "purpose", "filters", "limit", "period"})
 SUPPORTED_KEYS: dict[str, frozenset[str]] = {
     "aggregate": frozenset({"table_id", "metrics", "group_by", "order_by", "lookups", "distinct_rows"}),
@@ -494,6 +537,7 @@ SUPPORTED_KEYS: dict[str, frozenset[str]] = {
     "cohort_retention": frozenset(
         {"table_id", "entity_field", "date_field", "grain", "periods", "cohorts_from", "cohorts_to", "lookups", "distinct_rows"}
     ),
+    "funnel": frozenset({"table_id", "entity_field", "step_field", "steps", "date_field", "within_days", "lookups", "distinct_rows"}),
 }
 
 
@@ -697,9 +741,24 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             lookups=_lookups(payload),
             distinct_rows=_distinct_rows(payload),
         )
+    if operation == "funnel":
+        return FunnelQueryIR(
+            table_id=_ident(payload, "table_id"),
+            entity_field=_ident(payload, "entity_field"),
+            step_field=_ident(payload, "step_field"),
+            steps=_funnel_steps(payload),
+            date_field=_ident(payload, "date_field"),
+            within_days=_within_days(payload),
+            filters=_filters(payload),
+            limit=_limit(payload, MAX_QUERY_ROWS),
+            purpose=_purpose(payload),
+            period=_period(payload),
+            lookups=_lookups(payload),
+            distinct_rows=_distinct_rows(payload),
+        )
     raise QueryIRParseError(
         "'operation' must be one of: aggregate, detail, compare_periods, contribution_breakdown, "
-        "distribution, reconciliation_lookup, trend, percentiles, outliers, forecast, anomalies, cohort_retention",
+        "distribution, reconciliation_lookup, trend, percentiles, outliers, forecast, anomalies, cohort_retention, funnel",
         failed_fields=("operation",),
     )
 
