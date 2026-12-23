@@ -264,6 +264,12 @@ class TestReportsThatCannotBeUsed(_Evidence):
                 self.assertIn("in a passage about East, but the values named for it belong to North", self._refused(text, entry))
                 self.assertEqual(self.problems(text, entry, final=True), [])
 
+    def test_a_number_called_unsupported_although_the_cited_result_shows_it_is_looked_at_again_once(self) -> None:
+        with self.assertRaisesRegex(CheckNotPossible, "#1 is given as nothing. .* name the value its words are about"):
+            self.problems("North sold 203,281 {regions}.", said("nothing"), final=False)
+        self.assertEqual(self.problems("North sold 203,281 {regions}.", said("nothing")), ["No result shows 203,281 for this."])
+        self.assertEqual(self.problems("We lost 4 customers {regions}.", said("nothing"), final=False), ["No result shows 4 for this."])
+
     def test_a_period_no_query_covers_is_sent_back_once(self) -> None:
         self.assertIn("no query and no question covers 2024", self._refused("In 2024 it was 589,671.", said("period"), said("cell", CURRENT)))
         self.assertEqual(self.problems("The data starts in 2024.", said("dataset"), final=False), [])

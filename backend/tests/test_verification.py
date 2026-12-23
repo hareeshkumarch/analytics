@@ -66,7 +66,7 @@ class TestRunOutcome(unittest.TestCase):
         answer, finished = self._run("99.75")
         self.assertEqual((answer.outcome, finished["outcome"]), ("needs_review", "needs_review"))
         self.assertEqual(answer.criteria[0].status, "failed")
-        self.assertIn("“North leads with 99.75.”: No result shows 99.75.", answer.limitations)
+        self.assertIn("“North leads with 99.75.”: No result shows 99.75 for this.", answer.limitations)
         self.assertIn("North leads with 99.75", answer.summary_markdown)
 
 

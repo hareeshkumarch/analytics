@@ -73,7 +73,7 @@ class Problem:
         return f"“{self.quote}”: {self.finding}"
 
     def for_reader(self) -> str:
-        return re.sub(r"\s+(?=[\s.,:;])", "", CITATION_GROUP_RE.sub("", self.for_writer())).strip()
+        return _without_citations(self.for_writer())
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +93,10 @@ class CheckedAnswer:
 
 
 NOT_CHECKED = CheckedAnswer(complete=False)
+
+
+def _without_citations(text: str) -> str:
+    return re.sub(r"\s+(?=[\s.,:;!?])", "", CITATION_GROUP_RE.sub("", text)).strip()
 
 
 def _calculation(item: dict[str, Any]) -> str:
@@ -151,7 +155,7 @@ class Draft:
         return Passage(
             text=text,
             shown="".join(shown).replace("</", "\\u003c/"),
-            quote=clean_single_line(" ".join(CITATION_GROUP_RE.sub("", text).replace("*", "").split()), QUOTE_CHARS),
+            quote=clean_single_line(_without_citations(text.replace("*", "")), QUOTE_CHARS),
             cited=frozenset(EVIDENCE_ID_RE.findall(text)),
             figures=tuple(numbers),
         )
@@ -317,6 +321,7 @@ class AnswerCheck:
             found = " ".join(dict.fromkeys(finding for finding in findings if finding))
             if found:
                 problems.append(Problem(passage.quote, found))
+                doubts += [_overlooked(draft, passage, n, entries[n]) for n in passage.figures]
             else:
                 doubts += [_doubt(draft, passage, n, entries[n], in_context) for n in passage.figures]
         if any(doubts) and not final:
@@ -349,7 +354,7 @@ class AnswerCheck:
                 return ""
             return f"No result of this reply shows {figure.text}; it comes from an earlier answer."
         if source == "nothing":
-            return f"No result shows {figure.text}."
+            return f"No result shows {figure.text} for this."
         if figure.is_among(known) or (source == "name" and figure.in_word and not entry["power_of_ten"]):
             return ""
         return f"Neither the results nor the question mention {figure.text}."
@@ -363,6 +368,12 @@ def _doubt(draft: Draft, passage: Passage, number: int, entry: dict[str, Any], i
     if source in ("period", "question") and draft.results and not figure.is_among(in_context):
         return f"#{number} is given as {source}, but no query and no question covers {figure.text}"
     return ""
+
+
+def _overlooked(draft: Draft, passage: Passage, number: int, entry: dict[str, Any]) -> str:
+    if entry["source"] != "nothing" or not draft.shows(passage.cited, draft.figures[number - 1], int(entry["power_of_ten"])):
+        return ""
+    return f"#{number} is given as nothing. Look at the result cited next to it and name the value its words are about, even if that value is another one"
 
 
 @dataclass(frozen=True, slots=True)

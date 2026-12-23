@@ -191,7 +191,7 @@ def _default_plan(
         TaskNode(
             task_id="t1_analyze",
             kind="data_specialist",
-            objective="Answer the question with figures from the data.",
+            objective="Work out the answer from the data.",
             dependencies=(),
             snapshot_id=snapshot_id,
             semantic_version_id=semantic_version_id,
@@ -1155,7 +1155,7 @@ class InvestigationOrchestrator:
                     dataset=card.text,
                     question=clean_question,
                     turns=recent_turns,
-                    queries=limits.analytical_calls if toolbox.available else 0,
+                    queries=max(0, limits.analytical_calls - initial_analytical_calls) if toolbox.available else 0,
                     asked=asked,
                     reply=clean_clarification,
                 ),

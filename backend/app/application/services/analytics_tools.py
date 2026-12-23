@@ -119,7 +119,7 @@ MAX_ROWS_TO_MODEL = 50
 _STRING_LIST = {"type": "array", "items": {"type": "string"}}
 _METRIC = {
     "type": "object",
-    "description": "Either metric_id (an approved metric from inspect_schema) or func and field_id.",
+    "description": "Either metric_id (an approved metric) or func and field_id.",
     "properties": {
         "alias": {"type": "string", "description": "Output column name for the result, e.g. total_amount."},
         "metric_id": {
@@ -164,7 +164,7 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
             ),
         },
         "purpose": {"type": "string", "description": "One sentence: what this query is for."},
-        "table_id": {"type": "string", "description": "Table name from inspect_schema."},
+        "table_id": {"type": "string", "description": "Table name, as the dataset lists it."},
         "metrics": {"type": "array", "items": _METRIC, "description": "aggregate only."},
         "metric": {**_METRIC, "description": "compare_periods, contribution_breakdown and trend."},
         "group_by": {**_STRING_LIST, "description": "aggregate, compare_periods, percentiles and outliers (one column for outliers)."},
@@ -250,7 +250,7 @@ RUN_QUERY_TOOL = ToolDefinition(
     name="run_query_ir",
     description=(
         "Run a read-only, typed query against the bound dataset snapshot and get the result rows plus an "
-        "evidence_id. Use only table and column names returned by inspect_schema. Raw SQL is not accepted. "
+        "evidence_id. Use only the table and column names the dataset lists. Raw SQL is not accepted. "
         "Row-level values (detail queries, or grouping by an identifier such as an email) may be withheld by the "
         "data policy; use aggregates over categories or periods for figures.\n"
         "Each operation accepts only its own parameters, plus filters, limit and purpose; anything else is rejected:\n"
@@ -264,7 +264,7 @@ RUN_QUERY_TOOL = ToolDefinition(
         "- percentiles: table_id, field_id, percentiles, group_by\n"
         "- outliers: table_id, field_id, group_by\n"
         "sum and avg need a numeric column. count counts the rows where field_id is not null; field_id '*' counts all rows.\n"
-        "When inspect_schema lists an approved metric that fits, use it instead of func and field_id: "
+        "When an approved metric fits, use it instead of func and field_id: "
         '{"alias": "net_sales", "metric_id": "<metric_id>"}. It is computed exactly as approved, including its filters; '
         "set table_id to the metric's table, and put metrics with different filters in separate queries.\n"
         "Example, revenue by region, largest first: "

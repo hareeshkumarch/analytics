@@ -129,7 +129,7 @@ class TestQuickAnswersAreChecked(CheckedRunCase):
         models = PlayedModels("North leads with 15 {ev}.", "North leads with 16 {ev}.")
         answer = self.ask(models)
         self.assertEqual((answer.outcome, answer.criteria[0].status), ("needs_review", "failed"))
-        self.assertEqual(answer.limitations, ("“North leads with 16.”: No result shows 16.",))
+        self.assertEqual(answer.limitations, ("“North leads with 16.”: No result shows 16 for this.",))
         self.assertEqual((len(models.asked["data_specialist"]), len(models.asked["check"])), (3, 2))
 
     def test_a_correction_that_fails_keeps_the_first_answer(self) -> None:
