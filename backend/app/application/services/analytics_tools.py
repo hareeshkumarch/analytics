@@ -16,6 +16,7 @@ from opentelemetry import trace
 from app.application.ports.providers import ToolCallResult, ToolDefinition
 from app.application.ports.query import QueryResult, RecordCounts, SnapshotQueryPort
 from app.application.services.charts import build_answer_charts
+from app.application.services.dashboard_desk import DASHBOARD_TOOLS, EDIT_DASHBOARD_TOOL, READ_DASHBOARD_TOOL, DashboardDesk
 from app.application.services.profiling import detect_currency
 from app.application.services.sealed_values import shown_value
 from app.application.services.text_utils import sealed_reference
@@ -34,6 +35,8 @@ from app.domain.errors import (
     QueryTimeoutError,
     QueryValidationError,
     SecurityPolicyError,
+    VersionConflictError,
+    public_message,
 )
 from app.domain.limits import (
     CARD_TITLE_CHARS,
@@ -489,6 +492,8 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         ToolSpec(CALCULATE_TOOL, "1", ToolEffect.COMPUTE, 5, 1, _INLINE_BYTES, "idempotent"),
         ToolSpec(PROPOSE_DASHBOARD_TOOL, "1", ToolEffect.COMPUTE, 5, 0, _INLINE_BYTES, "idempotent", max_argument_bytes=8_192),
         ToolSpec(REMEMBER_TOOL, "1", ToolEffect.WRITE, 5, 0, _INLINE_BYTES, "deduplicated", max_argument_bytes=2_048),
+        ToolSpec(READ_DASHBOARD_TOOL, "1", ToolEffect.READ, 5, 0, _INLINE_BYTES, "idempotent", max_argument_bytes=512),
+        ToolSpec(EDIT_DASHBOARD_TOOL, "1", ToolEffect.WRITE, 5, 0, _INLINE_BYTES, "versioned", max_argument_bytes=16_384),
     )
 }
 
@@ -773,12 +778,15 @@ class AnalyticsToolbox:
     business_timezone: str = DEFAULT_BUSINESS_TIMEZONE
     definitions: tuple[ToolDefinition, ...] = field(default=(INSPECT_SCHEMA_TOOL, *QUERY_TOOLS))
     keep_note: Callable[[str], dict[str, Any] | None] | None = None
+    dashboards: DashboardDesk | None = None
     _results: dict[str, dict[str, Any]] = field(default_factory=dict, init=False, repr=False)
     _failed_calls: dict[str, str] = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.keep_note is not None and REMEMBER_TOOL not in self.definitions:
             self.definitions = (*self.definitions, REMEMBER_TOOL)
+        if self.dashboards is not None:
+            self.definitions = (*self.definitions, *(tool for tool in DASHBOARD_TOOLS if tool not in self.definitions))
 
     @property
     def available(self) -> bool:
@@ -860,11 +868,27 @@ class AnalyticsToolbox:
             outcome = self._remember(arguments)
         elif name == PROPOSE_DASHBOARD_TOOL.name:
             outcome = self._propose_dashboard(arguments)
+        elif name in (READ_DASHBOARD_TOOL.name, EDIT_DASHBOARD_TOOL.name):
+            outcome = self._dashboard(name, arguments)
         else:
             outcome = self._run_query(arguments)
         if outcome.is_error:
             self._failed_calls[fingerprint] = str(outcome.summary.get("error") or "")
         return outcome
+
+    def _dashboard(self, name: str, arguments: dict[str, Any]) -> ToolOutcome:
+        assert self.dashboards is not None and self.snapshot is not None
+        try:
+            payload, told = self.dashboards.handle(name, arguments)
+        except DomainError as exc:
+            code = ToolErrorCode.NOT_FOUND if isinstance(exc, NotFoundError) else ToolErrorCode.INVALID_ARGUMENT
+            return self._error(name, public_message(exc), code, retryable=isinstance(exc, VersionConflictError), failed_fields=exc.failed_fields)
+        done = "Changed; the person sees it now and can undo it." if name == EDIT_DASHBOARD_TOOL.name else "Read."
+        return ToolOutcome(
+            content=json.dumps(_success(done, self.snapshot.get("snapshot_id"), [], payload), default=str),
+            is_error=False,
+            summary={"tool": name, "ok": True, **told},
+        )
 
     def _inspect_schema(self, table_id: Any = None) -> ToolOutcome:
         assert self.snapshot is not None

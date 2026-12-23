@@ -74,6 +74,7 @@ from app.application.services.analytics_tools import (
 )
 from app.application.services.answer_check import NOT_CHECKED, AnswerCheck, CheckedAnswer, CheckNotPossible, Draft, conclude, correction_request
 from app.application.services.answer_stream import AnswerStream
+from app.application.services.dashboard_desk import DashboardDesk
 from app.application.services.sealed_values import fill_sealed
 from app.application.services.charts import build_answer_charts
 from app.application.services.dataset_card import dataset_card
@@ -896,6 +897,7 @@ class InvestigationOrchestrator:
         on_plan: Callable[[dict[str, Any]], None] | None = None,
         business_timezone: str = DEFAULT_BUSINESS_TIMEZONE,
         keep_note: Callable[[str], dict[str, Any] | None] | None = None,
+        dashboards: DashboardDesk | None = None,
     ) -> Answer:
         seq = 1
         emit_lock = threading.Lock()
@@ -992,6 +994,7 @@ class InvestigationOrchestrator:
             raw_record_egress=self._raw_record_egress_allowed(policy),
             business_timezone=business_timezone,
             keep_note=keep_note,
+            dashboards=dashboards,
         )
 
         self._container.budget_ledger.configure_run(

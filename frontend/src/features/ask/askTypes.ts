@@ -338,6 +338,20 @@ export function keptNotes(events: SseEnvelope[]): KeptNote[] {
   return [...kept].map(([noteId, text]) => ({ noteId, text }));
 }
 
+export type DashboardEdit = { dashboardId: string; dashboardName: string; change: string };
+
+export function dashboardEdits(events: SseEnvelope[]): DashboardEdit[] {
+  return events.flatMap((e) =>
+    e.type === "tool.result" &&
+    e.payload.tool === "edit_dashboard" &&
+    e.payload.ok === true &&
+    typeof e.payload.dashboard_id === "string" &&
+    typeof e.payload.change === "string"
+      ? [{ dashboardId: e.payload.dashboard_id, dashboardName: String(e.payload.dashboard_name ?? ""), change: e.payload.change }]
+      : [],
+  );
+}
+
 export type ProposedCard = {
   part: string;
   title: string;

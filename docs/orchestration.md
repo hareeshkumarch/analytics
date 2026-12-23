@@ -35,6 +35,11 @@ kept and saves it as a dataset note (`dataset_notes.py`, at most 20 per source).
 so the rule reaches new conversations and every version of the source. The answer shows "Kept for later
 questions" with an Undo, and the Data page lists the notes.
 
+A change the person asks for on a dashboard they already have ("make that a bar chart") goes through
+`read_dashboard` and `edit_dashboard` (Quick analyst and Deep data specialist): RFC 6902 operations on the
+dashboard document, checked like any other edit and undoable from the answer or the dashboard. See
+[dashboards](dashboards.md#editing-with-json-patch-and-undo).
+
 ### Deep: a plan, specialists and a review
 
 The planner returns a validated, bounded `PlanDAG`; the supervisor owns DAG readiness, task limits and tool
