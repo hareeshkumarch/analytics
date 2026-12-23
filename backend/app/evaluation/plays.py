@@ -204,7 +204,7 @@ def scripted_plays() -> dict[str, Play]:
                     )
                 ],
             ),
-            listing("In 2025,", "segment", "revenue"),
+            listing("In 2025,", "customers.segment", "revenue"),
         ),
         "Compare the first-contact resolution rate of chat and email tickets, broken down by severity.": Play(
             (

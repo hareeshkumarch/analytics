@@ -312,6 +312,7 @@ class SqlGlotQueryCompiler:
         picks: list[str] = []
         joins: list[str] = []
         guards: list[str] = []
+        distinct: list[str] = []
         for number, lookup in enumerate(lookups, 1):
             if lookup.table_id == table_id or lookup.table_id not in schemas:
                 raise QueryValidationError(f"Unknown lookup table {lookup.table_id!r}: name another table of this dataset", failed_fields=("lookups",))
@@ -325,20 +326,20 @@ class SqlGlotQueryCompiler:
                     failed_fields=("lookups",),
                 )
             alias = f"__d{number}"
-            dim_sql = _quote_ident(lookup.table_id)
-            joins.append(f" LEFT JOIN {dim_sql} AS {alias} ON __f.{on_sql} = {alias}.{key_sql}")
+            distinct.append(f"{alias} AS (SELECT DISTINCT * FROM {_quote_ident(lookup.table_id)})")
+            joins.append(f" LEFT JOIN {alias} ON __f.{on_sql} = {alias}.{key_sql}")
             message = (
-                f"{JOIN_FANOUT_START}{lookup.table_id}.{lookup.key} repeats some values, so joining on it would count {table_id} rows "
-                f"more than once. Look up a column whose values are unique, or summarise {lookup.table_id} in its own query."
+                f"{JOIN_FANOUT_START}{lookup.table_id}.{lookup.key} has values whose rows differ, so joining on it would count {table_id} "
+                f"rows more than once. Look up a column whose values are unique, or summarise {lookup.table_id} in its own query."
             )
-            guards.append(f"WHEN (SELECT COUNT({key_sql}) - COUNT(DISTINCT {key_sql}) FROM {dim_sql}) > 0 THEN error({_sql_text(message)})")
+            guards.append(f"WHEN (SELECT COUNT({key_sql}) - COUNT(DISTINCT {key_sql}) FROM {alias}) > 0 THEN error({_sql_text(message)})")
             for column in dim.columns:
                 name = f"{lookup.table_id}.{column.name}"
                 if any(c.name == name for c in columns):
                     raise QueryValidationError(f"{table_id} already has a column named {name!r}", failed_fields=("lookups",))
                 picks.append(f"{alias}.{_quote_ident(column.name)} AS {_quote_ident(name)}")
                 columns.append(replace(column, name=name))
-        cte = (
+        cte = ", ".join(distinct) + ", " + (
             f"{JOINED_SOURCE} AS (SELECT __f.*, {', '.join(picks)} FROM {_quote_ident(table_id)} AS __f{''.join(joins)} "
             f"WHERE CASE {' '.join(guards)} ELSE TRUE END)"
         )
