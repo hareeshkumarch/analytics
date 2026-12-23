@@ -1,9 +1,9 @@
 # Evaluation & Verification Matrix
 
 ## Trap-warehouse evaluation (`backend/app/evaluation/`)
-The evaluation asks 28 questions of a seeded, frozen warehouse and grades every answer by code. Nothing is scored by spotting words.
+The evaluation asks 29 questions of a seeded, frozen warehouse and grades every answer by code. Nothing is scored by spotting words.
 
-**The warehouse** (`warehouse.py`, seed 20261223, about 291,000 rows, fingerprint checked by a test) is imported through the app's own DuckDB upload:
+**The warehouse** (`warehouse.py`, seed 20261223, about 293,000 rows, fingerprint checked by a test) is imported through the app's own DuckDB upload:
 
 | Table | Rows | Traps |
 |---|---|---|
@@ -14,6 +14,7 @@ The evaluation asks 28 questions of a seeded, frozen warehouse and grades every 
 | `inventory_daily` | 43,800 | daily stock balances that can't be added up over days |
 | `region_monthly` | 72 | an average order value and unique customers per month that can't be added up |
 | `support_tickets` | 12,000 | Simpson's paradox: email wins overall, chat wins at every severity |
+| `partner_payouts` | 1,290 | 90 payouts exported twice as exact copies; the reference counts each payout once (`distinct_rows`) |
 
 **The cases** (`cases.py`) cover every trap, single-step and multi-step, two of them over two turns, plus filters that match nothing and questions the data can't answer. Each reference answer is computed in Python from the generated rows, independently of the query engine.
 

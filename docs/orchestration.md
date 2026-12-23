@@ -169,6 +169,11 @@ key still has rows that differ, the query stops with `JOIN_FANOUT` and names the
 the query runs. The single-record rule counts records over the joined columns, so a looked-up column with one value
 per row is withheld like any other.
 
+A table's exact copies of a row are counted when the data is described: the dataset description says how many rows
+of each table are copies, a sum, count or average taken from such a table carries `copied_rows` and a note to the
+model, and `distinct_rows: true` on a query counts each row once (`SELECT DISTINCT *` as its source). An answer that
+cites a figure built from a table with copies keeps a line under it saying so, through any `calculate` steps in between.
+
 `calculate` refuses to add up values that don't add (averages, distinct counts, smallest or largest values, ratios)
 with `NON_ADDITIVE_ROLLUP`; each result lists its `additive_columns` (sums and counts, and sums or differences worked
 out from them), and only those can be summed. A value in `calculate` can also be a fixed number: `days` counts the

@@ -83,6 +83,7 @@ class AggregateQueryIR:
     purpose: str = ""
     period: TimeFrame | None = None
     lookups: tuple[Lookup, ...] = ()
+    distinct_rows: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +97,7 @@ class DetailQueryIR:
     purpose: str = ""
     period: TimeFrame | None = None
     lookups: tuple[Lookup, ...] = ()
+    distinct_rows: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +118,7 @@ class ComparePeriodsQueryIR:
     purpose: str = ""
     period: TimeFrame | None = None
     lookups: tuple[Lookup, ...] = ()
+    distinct_rows: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +134,7 @@ class ContributionBreakdownQueryIR:
     purpose: str = ""
     period: TimeFrame | None = None
     lookups: tuple[Lookup, ...] = ()
+    distinct_rows: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +148,7 @@ class DistributionQueryIR:
     purpose: str = ""
     period: TimeFrame | None = None
     lookups: tuple[Lookup, ...] = ()
+    distinct_rows: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +190,7 @@ class TrendQueryIR:
     purpose: str = ""
     period: TimeFrame | None = None
     lookups: tuple[Lookup, ...] = ()
+    distinct_rows: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,6 +207,7 @@ class PercentilesQueryIR:
     purpose: str = ""
     period: TimeFrame | None = None
     lookups: tuple[Lookup, ...] = ()
+    distinct_rows: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,6 +223,7 @@ class OutliersQueryIR:
     purpose: str = ""
     period: TimeFrame | None = None
     lookups: tuple[Lookup, ...] = ()
+    distinct_rows: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,6 +239,7 @@ class ForecastQueryIR:
     purpose: str = ""
     period: TimeFrame | None = None
     lookups: tuple[Lookup, ...] = ()
+    distinct_rows: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,6 +254,7 @@ class AnomaliesQueryIR:
     purpose: str = ""
     period: TimeFrame | None = None
     lookups: tuple[Lookup, ...] = ()
+    distinct_rows: bool = False
 
 
 SeriesQueryIR = Union[ForecastQueryIR, AnomaliesQueryIR]
@@ -277,6 +287,7 @@ def series_trend(ir: SeriesQueryIR) -> TrendQueryIR:
         purpose=ir.purpose,
         period=ir.period,
         lookups=ir.lookups,
+        distinct_rows=ir.distinct_rows,
     )
 
 
@@ -425,6 +436,13 @@ def _period(payload: dict[str, Any]) -> TimeFrame | None:
     return TimeFrame(raw["kind"], unit, count, column)
 
 
+def _distinct_rows(payload: dict[str, Any]) -> bool:
+    raw = payload.get("distinct_rows", False)
+    if not isinstance(raw, bool):
+        raise QueryIRParseError("'distinct_rows' must be true or false", failed_fields=("distinct_rows",))
+    return raw
+
+
 def _lookups(payload: dict[str, Any]) -> tuple[Lookup, ...]:
     raw = payload.get("lookups") or []
     if not isinstance(raw, list) or len(raw) > MAX_LOOKUPS:
@@ -441,21 +459,21 @@ def _lookups(payload: dict[str, Any]) -> tuple[Lookup, ...]:
 
 _COMMON_KEYS = frozenset({"operation", "purpose", "filters", "limit", "period"})
 SUPPORTED_KEYS: dict[str, frozenset[str]] = {
-    "aggregate": frozenset({"table_id", "metrics", "group_by", "order_by", "lookups"}),
-    "detail": frozenset({"table_id", "select_fields", "order_by", "lookups"}),
+    "aggregate": frozenset({"table_id", "metrics", "group_by", "order_by", "lookups", "distinct_rows"}),
+    "detail": frozenset({"table_id", "select_fields", "order_by", "lookups", "distinct_rows"}),
     "compare_periods": frozenset(
-        {"table_id", "date_field", "metric", "current_start", "current_end", "previous_start", "previous_end", "group_by", "lookups"}
+        {"table_id", "date_field", "metric", "current_start", "current_end", "previous_start", "previous_end", "group_by", "lookups", "distinct_rows"}
     ),
-    "contribution_breakdown": frozenset({"table_id", "metric", "dimension_field", "lookups"}),
-    "distribution": frozenset({"table_id", "field_id", "buckets", "lookups"}),
+    "contribution_breakdown": frozenset({"table_id", "metric", "dimension_field", "lookups", "distinct_rows"}),
+    "distribution": frozenset({"table_id", "field_id", "buckets", "lookups", "distinct_rows"}),
     "reconciliation_lookup": frozenset(
         {"left_table_id", "right_table_id", "left_key", "right_key", "left_amount_field", "right_amount_field"}
     ),
-    "trend": frozenset({"table_id", "date_field", "metric", "grain", "window", "lookups"}),
-    "forecast": frozenset({"table_id", "date_field", "metric", "grain", "horizon", "lookups"}),
-    "anomalies": frozenset({"table_id", "date_field", "metric", "grain", "lookups"}),
-    "percentiles": frozenset({"table_id", "field_id", "percentiles", "group_by", "lookups"}),
-    "outliers": frozenset({"table_id", "field_id", "group_by", "lookups"}),
+    "trend": frozenset({"table_id", "date_field", "metric", "grain", "window", "lookups", "distinct_rows"}),
+    "forecast": frozenset({"table_id", "date_field", "metric", "grain", "horizon", "lookups", "distinct_rows"}),
+    "anomalies": frozenset({"table_id", "date_field", "metric", "grain", "lookups", "distinct_rows"}),
+    "percentiles": frozenset({"table_id", "field_id", "percentiles", "group_by", "lookups", "distinct_rows"}),
+    "outliers": frozenset({"table_id", "field_id", "group_by", "lookups", "distinct_rows"}),
 }
 
 
@@ -494,6 +512,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             purpose=_purpose(payload),
             period=_period(payload),
             lookups=_lookups(payload),
+            distinct_rows=_distinct_rows(payload),
         )
     if operation == "detail":
         return DetailQueryIR(
@@ -505,6 +524,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             purpose=_purpose(payload),
             period=_period(payload),
             lookups=_lookups(payload),
+            distinct_rows=_distinct_rows(payload),
         )
     if operation == "compare_periods":
         return ComparePeriodsQueryIR(
@@ -521,6 +541,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             purpose=_purpose(payload),
             period=_period(payload),
             lookups=_lookups(payload),
+            distinct_rows=_distinct_rows(payload),
         )
     if operation == "contribution_breakdown":
         return ContributionBreakdownQueryIR(
@@ -532,6 +553,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             purpose=_purpose(payload),
             period=_period(payload),
             lookups=_lookups(payload),
+            distinct_rows=_distinct_rows(payload),
         )
     if operation == "distribution":
         buckets = payload.get("buckets", DEFAULT_BUCKETS)
@@ -546,6 +568,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             purpose=_purpose(payload),
             period=_period(payload),
             lookups=_lookups(payload),
+            distinct_rows=_distinct_rows(payload),
         )
     if operation == "reconciliation_lookup":
         return ReconciliationLookupQueryIR(
@@ -574,6 +597,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             "purpose": _purpose(payload),
             "period": _period(payload),
             "lookups": _lookups(payload),
+            "distinct_rows": _distinct_rows(payload),
         }
         if operation == "anomalies":
             return AnomaliesQueryIR(**series)
@@ -599,6 +623,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             purpose=_purpose(payload),
             period=_period(payload),
             lookups=_lookups(payload),
+            distinct_rows=_distinct_rows(payload),
         )
     if operation == "percentiles":
         raw = payload.get("percentiles") or list(DEFAULT_PERCENTILES)
@@ -620,6 +645,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             purpose=_purpose(payload),
             period=_period(payload),
             lookups=_lookups(payload),
+            distinct_rows=_distinct_rows(payload),
         )
     if operation == "outliers":
         return OutliersQueryIR(
@@ -631,6 +657,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             purpose=_purpose(payload),
             period=_period(payload),
             lookups=_lookups(payload),
+            distinct_rows=_distinct_rows(payload),
         )
     raise QueryIRParseError(
         "'operation' must be one of: aggregate, detail, compare_periods, contribution_breakdown, "
@@ -657,4 +684,4 @@ def _json_value(value: Any) -> Any:
 
 
 def query_ir_to_dict(ir: QueryIR) -> dict[str, Any]:
-    return {f.name: _json_value(getattr(ir, f.name)) for f in fields(ir)}
+    return {f.name: _json_value(getattr(ir, f.name)) for f in fields(ir) if f.name != "distinct_rows" or getattr(ir, f.name)}

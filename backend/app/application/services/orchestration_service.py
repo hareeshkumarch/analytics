@@ -70,6 +70,7 @@ from app.application.services.analytics_tools import (
     QUERY_TOOLS,
     STATE_ASSUMPTIONS_TOOL,
     AnalyticsToolbox,
+    copied_rows_notes,
     ToolBudget,
     ToolErrorCode,
 )
@@ -1839,6 +1840,7 @@ class InvestigationOrchestrator:
             cancelled = _cancelled()
         if checked is not None:
             answer_limitations.extend(problem.for_reader() for problem in checked.problems[:MAX_PROBLEMS_SHOWN])
+        answer_limitations.extend(copied_rows_notes(run_evidence, evidence_ids_in(answer_markdown)))
 
         review: str | None = None
         if mode == RunMode.DEEP:

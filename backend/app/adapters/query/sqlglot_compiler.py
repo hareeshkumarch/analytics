@@ -32,7 +32,7 @@ from app.domain.query_ir import (
     series_trend,
 )
 
-COMPILER_VERSION = "1.2.0"
+COMPILER_VERSION = "1.3.0"
 
 _FORBIDDEN_FUNCTIONS = {
     "read_csv",
@@ -204,6 +204,7 @@ _EMPTY_PERIOD_IS_ZERO = (AggregateFunction.SUM, AggregateFunction.COUNT, Aggrega
 UNREADABLE_DATES_START = "None of the "
 JOIN_FANOUT_START = "Join fan-out: "
 JOINED_SOURCE = "__joined"
+DISTINCT_SOURCE = "__once"
 _NO_READABLE_DATES = (
     f"CASE WHEN __dates.present > 0 AND __dates.readable = 0 THEN error('{UNREADABLE_DATES_START}' || __dates.present || "
     "' values of date_field could be read as a date (ISO, such as 2026-01-31 or 2026-01-31T10:00:00+05:30): "
@@ -303,8 +304,13 @@ class SqlGlotQueryCompiler:
     def _source(self, ir: QueryIR, schemas: dict[str, TableSchema]) -> tuple[str, dict[str, TableSchema], str]:
         table_id = str(getattr(ir, "table_id", "") or "")
         lookups: tuple[Lookup, ...] = getattr(ir, "lookups", ())
+        once = bool(getattr(ir, "distinct_rows", False))
+        if once and table_id not in schemas:
+            raise QueryValidationError(f"Unknown table_id: {table_id!r}", failed_fields=("table_id",))
+        fact_cte = f"{DISTINCT_SOURCE} AS (SELECT DISTINCT * FROM {_quote_ident(table_id)})" if once else ""
+        fact_sql = DISTINCT_SOURCE if once else _quote_ident(table_id)
         if not lookups:
-            return _quote_ident(table_id), schemas, ""
+            return fact_sql, schemas, fact_cte
         if table_id not in schemas:
             raise QueryValidationError(f"Unknown table_id: {table_id!r}", failed_fields=("table_id",))
         fact = schemas[table_id]
@@ -339,8 +345,8 @@ class SqlGlotQueryCompiler:
                     raise QueryValidationError(f"{table_id} already has a column named {name!r}", failed_fields=("lookups",))
                 picks.append(f"{alias}.{_quote_ident(column.name)} AS {_quote_ident(name)}")
                 columns.append(replace(column, name=name))
-        cte = ", ".join(distinct) + ", " + (
-            f"{JOINED_SOURCE} AS (SELECT __f.*, {', '.join(picks)} FROM {_quote_ident(table_id)} AS __f{''.join(joins)} "
+        cte = ", ".join([*([fact_cte] if fact_cte else []), *distinct]) + ", " + (
+            f"{JOINED_SOURCE} AS (SELECT __f.*, {', '.join(picks)} FROM {fact_sql} AS __f{''.join(joins)} "
             f"WHERE CASE {' '.join(guards)} ELSE TRUE END)"
         )
         return JOINED_SOURCE, {**schemas, table_id: replace(fact, columns=tuple(columns))}, cte

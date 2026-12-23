@@ -4,7 +4,7 @@ import logging
 import math
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timezone
 from decimal import Decimal, DivisionByZero, InvalidOperation
@@ -94,6 +94,7 @@ _PICKS = frozenset({FilterOperator.EQ, FilterOperator.IN})
 _COUNTING = frozenset({AggregateFunction.COUNT, AggregateFunction.COUNT_DISTINCT})
 _ADDING = frozenset({AggregateFunction.SUM, AggregateFunction.COUNT})
 _ADDING_OPERATIONS = frozenset({"sum", "difference"})
+_COPY_SENSITIVE = frozenset({AggregateFunction.SUM, AggregateFunction.COUNT, AggregateFunction.AVG})
 
 
 def _column_details(snapshot: dict[str, Any], table_id: str) -> dict[str, dict[str, Any]]:
@@ -115,6 +116,34 @@ def _metric_currencies(ir: QueryIR, snapshot: dict[str, Any]) -> dict[str, str]:
     elif isinstance(ir, SERIES_IRS):
         found |= {column: found.get(ir.metric.alias) for column in ("moving_average", "change", "forecast", "lower", "upper", "expected")}
     return {column: currency for column, currency in found.items() if currency}
+
+
+def _counts_every_row(ir: QueryIR) -> bool:
+    metric = getattr(ir, "metric", None)
+    specs = [*getattr(ir, "metrics", ()), *([metric] if isinstance(metric, AggregateMetricSpec) else [])]
+    return any(m.func in _COPY_SENSITIVE for m in specs)
+
+
+def copied_rows_notes(evidence: list[dict[str, Any]], cited: Iterable[str]) -> list[str]:
+    by_id = {str(item.get("evidence_id")): item for item in evidence}
+    tables: dict[str, int] = {}
+    seen: set[str] = set()
+    waiting = list(cited)
+    while waiting:
+        evidence_id = waiting.pop()
+        item = by_id.get(evidence_id)
+        if item is None or evidence_id in seen:
+            continue
+        seen.add(evidence_id)
+        copied = item.get("copied_rows") or {}
+        if copied.get("rows"):
+            tables[str(copied["table"])] = int(copied["rows"])
+        waiting += [str(source["evidence_id"]) for source in item.get("inputs") or ()]
+    return [
+        f"Table {name} has {rows:,} {'row that is an exact copy' if rows == 1 else 'rows that are exact copies'} of another row; "
+        f"a sum, count or average taken straight from it counts each copy again."
+        for name, rows in sorted(tables.items())
+    ]
 
 
 def _additive_columns(ir: QueryIR) -> list[str]:
@@ -266,6 +295,13 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
             "required": ["kind"],
         },
         "table_id": {"type": "string", "description": "Table name, as the dataset lists it."},
+        "distinct_rows": {
+            "type": "boolean",
+            "description": (
+                "Count each row of table_id once when the table holds exact copies of a row (the dataset says how many): "
+                "set it when a copy is the same record twice, as from a double export. Not for reconciliation_lookup."
+            ),
+        },
         "lookups": {
             "type": "array",
             "maxItems": MAX_LOOKUPS,
@@ -1563,6 +1599,16 @@ class AnalyticsToolbox:
     def _column_type(self, table_id: str, column: str) -> str:
         return _column_details(self.snapshot or {}, table_id).get(column, {}).get("type") or ""
 
+    def _copied_rows(self, ir: QueryIR) -> dict[str, Any]:
+        table_id = str(getattr(ir, "table_id", ""))
+        if not table_id or not self.snapshot or getattr(ir, "distinct_rows", False) or not _counts_every_row(ir):
+            return {}
+        try:
+            rows = self.engine.copied_rows(self.snapshot, table_id)
+        except Exception:  # noqa: BLE001
+            return {}
+        return {"table": table_id, "rows": rows} if rows else {}
+
     def _row_level_reason(self, ir: Any, semantic_version_id: str, timeout_seconds: int) -> str:
         """Why this query's rows count as individual records under the data policy, or "" when they are real aggregates.
 
@@ -1740,6 +1786,9 @@ class AnalyticsToolbox:
             max_rows=cap,
             limit_requested=limit_requested,
         )
+        copies = self._copied_rows(ir)
+        if copies:
+            evidence["copied_rows"] = copies
         evidence_id = evidence["evidence_id"]
         is_trend = isinstance(ir, SERIES_IRS)
         requested_cut = _is_requested_cut(ir, result, limit_requested)
@@ -1775,6 +1824,12 @@ class AnalyticsToolbox:
                 f"with the row (from r0, in the query's order, up to r{max(len(shown) - 1, 0)}) and the column as listed, "
                 "and the app fills it in. You can't see, compare or compute with these values yourself, so never guess "
                 "them or describe them as large or small; calculate takes them and returns a withheld result."
+            )
+        if copies:
+            notes.append(
+                f"Table {copies['table']} has {copies['rows']:,} {'row that is an exact copy' if copies['rows'] == 1 else 'rows that are exact copies'} "
+                "of another row, and this result counts each copy. If a copy is the same record twice, run the query again "
+                "with distinct_rows set to true."
             )
         if is_trend and truncated:
             notes.append(
