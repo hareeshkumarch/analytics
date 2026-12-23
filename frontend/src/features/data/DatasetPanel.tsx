@@ -8,7 +8,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { HScroll } from "@/components/HScroll";
 import { RichSelect } from "@/components/RichSelect";
 import { Icon } from "@/components/Icon";
-import { Notice, Spinner, btn, cardCls, coarseTallCls, cx, dangerConfirmBtnCls } from "@/components/ui";
+import { Notice, Spinner, btn, coarseTallCls, cx, dangerConfirmBtnCls } from "@/components/ui";
 import { ApiError, errorMessage } from "@/lib/api/client";
 import { useSemantics } from "@/lib/api/semantics";
 import { deleteSnapshot } from "@/lib/api/snapshots";
@@ -170,7 +170,7 @@ export function DatasetPanel({
   }
 
   return (
-    <div className={cx(cardCls, "min-w-0 space-y-4 p-5 sm:p-6")}>
+    <div className="min-w-0 space-y-4 p-4 sm:p-6">
       {/* From 640px a long name wraps beside the actions instead of pushing them onto a line of their own. */}
       <div className="flex items-start justify-between gap-3 max-sm:flex-wrap">
         <div className="flex min-w-0 grow basis-60 items-start gap-3">

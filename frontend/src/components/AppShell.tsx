@@ -11,7 +11,7 @@ import { HScroll } from "@/components/HScroll";
 import { LogoMark, Wordmark } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Toaster } from "@/components/Toaster";
-import { Notice, Spinner, btn, coarseTallCls, cx, navActiveCls, navIdleCls, pageWidthCls, shellPadCls } from "@/components/ui";
+import { Notice, Spinner, btn, coarseTallCls, cx, monoLabelCls, navActiveCls, navIdleCls, pageWidthCls, shellPadCls } from "@/components/ui";
 import { useUnsavedDraftWarning } from "@/features/dashboard/draft";
 import { dashboardHref, useDashboards } from "@/lib/api/dashboards";
 import { useHealth, useReady, useServerDown } from "@/lib/workspace";
@@ -262,7 +262,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Link
             href="/ask"
             aria-label="Stitch home"
-            className={`group relative mb-3 flex h-10 items-center gap-2 ${collapsed ? "justify-center" : "px-2"}`}
+            className={`group relative flex h-10 items-center gap-2 ${collapsed ? "justify-center" : "px-2"}`}
           >
             <LogoMark className="h-6 w-6" />
             {!collapsed && (
@@ -272,7 +272,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </Link>
 
-          <nav aria-label="Primary Navigation" className="flex flex-col gap-0.5">
+          {!collapsed && (
+            <p aria-hidden="true" className={cx(monoLabelCls, "mb-2 mt-3 px-2", labelFade)}>
+              Workspace
+            </p>
+          )}
+          <nav aria-label="Primary Navigation" className={cx("flex flex-col gap-0.5", collapsed && "mt-3")}>
             {NAV.map((item) => {
               const active = isActive(item.href);
               return (

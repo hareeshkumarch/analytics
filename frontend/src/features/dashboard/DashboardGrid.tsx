@@ -4,6 +4,7 @@ import React, { useId, useLayoutEffect, useRef, useState } from "react";
 import type { PinOut } from "@/lib/api/types";
 import { HScroll } from "@/components/HScroll";
 import { Icon } from "@/components/Icon";
+import { RuleLabel } from "@/components/Rule";
 import { SafeMarkdown } from "@/components/SafeMarkdown";
 import { cardCls, coarseTallCls, cx } from "@/components/ui";
 import { cardKind } from "@/features/dashboard/cards";
@@ -31,8 +32,6 @@ export const kindIn =
   };
 
 export const isCompact = (kind: CardKind, width: number): boolean => kind === "figure" || width < COMPACT_PX;
-
-export const sectionHeadingCls = "text-lg font-semibold leading-snug text-ink";
 
 export function useElementWidth<T extends HTMLElement>() {
   const [element, ref] = useState<T | null>(null);
@@ -125,17 +124,20 @@ export function DashboardSection({
   }
   return (
     <section aria-labelledby={titleId} className="space-y-3">
-      <h2 id={titleId} className={sectionHeadingCls}>
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen((now) => !now)}
-          className={cx("inline-flex min-h-[32px] items-center gap-1.5 rounded-sm text-left", coarseTallCls)}
-        >
-          {section.title}
-          <Icon name="chevron-down" className={cx("h-3.5 w-3.5 shrink-0 text-secondary transition-transform", open && "rotate-180")} />
-        </button>
-      </h2>
+      <div className="flex items-center gap-3">
+        <h2 id={titleId} className="min-w-0">
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((now) => !now)}
+            className={cx("group inline-flex min-h-[32px] max-w-full items-center gap-2 rounded-sm text-left", coarseTallCls)}
+          >
+            <RuleLabel className="min-w-0 transition-colors group-hover:text-ink">{section.title}</RuleLabel>
+            <Icon name="chevron-down" className={cx("h-3.5 w-3.5 shrink-0 text-secondary transition-transform", open && "rotate-180")} />
+          </button>
+        </h2>
+        <span aria-hidden="true" className="h-px min-w-6 flex-1 bg-border" />
+      </div>
       {open &&
         (section.items.length > 0 ? (
           <CardGrid items={section.items} label={section.title} heading="h3" {...grid} />

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { AnswerCharts } from "@/components/AnswerCharts";
 import { AnswerVerification, OutcomeBadge } from "@/components/AnswerVerification";
+import { RuleLabel } from "@/components/Rule";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Icon } from "@/components/Icon";
 import { EvidenceContext, SafeMarkdown } from "@/components/SafeMarkdown";
@@ -358,18 +359,19 @@ export function AskThreadTurn({
         aria-busy={isWorking}
         className="space-y-4"
       >
-        <div className="flex min-h-[32px] flex-wrap items-center justify-between gap-2.5">
+        <div className="flex min-h-[32px] flex-wrap items-center gap-x-3 gap-y-2">
           <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-secondary">
-            <span>{s.mode === "deep" ? "Deep investigation" : "Quick answer"}</span>
-            {dataset && <span>· {datasetLabel(dataset)} v{dataset.version}</span>}
+            <RuleLabel className="mr-1.5">{s.mode === "deep" ? "Deep investigation" : "Quick answer"}</RuleLabel>
+            {dataset && <span className="max-sm:hidden">{datasetLabel(dataset)} v{dataset.version} ·</span>}
             {datasetRemoved && (
               <>
-                <span aria-hidden="true">·</span>
                 <Badge tone="neutral">Removed dataset</Badge>
+                <span aria-hidden="true">·</span>
               </>
             )}
-            {s.createdAt && <span>· {relativeTime(s.createdAt)}</span>}
+            {s.createdAt && <span>{relativeTime(s.createdAt)}</span>}
           </span>
+          <span aria-hidden="true" className="h-px min-w-6 flex-1 bg-border max-sm:hidden" />
           {s.status === "completed" ? (
             <OutcomeBadge outcome={s.outcome} />
           ) : (
