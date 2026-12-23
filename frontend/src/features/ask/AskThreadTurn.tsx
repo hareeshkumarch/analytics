@@ -12,6 +12,7 @@ import { EvidenceContext, SafeMarkdown } from "@/components/SafeMarkdown";
 import { Badge, Notice, Skeleton, Spinner, btn, btnSm, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls, textBtnCls, textBtnLgCls } from "@/components/ui";
 import { AnswerMenu } from "@/features/ask/AnswerMenu";
 import { DashboardProposal } from "@/features/ask/DashboardProposal";
+import { DashboardEdits } from "@/features/ask/DashboardEdits";
 import { KeptNotes } from "@/features/ask/KeptNotes";
 import {
   BUDGET_RESOURCES,
@@ -22,6 +23,7 @@ import {
   eventSummary,
   failureOf,
   isTerminal,
+  dashboardEdits,
   keptNotes,
   proposedDashboard,
   statusLabel,
@@ -282,6 +284,7 @@ export function AskThreadTurn({
   const citedNumber = (e: SseEnvelope) => (typeof e.payload.evidence_id === "string" ? sourceNumbers.get(e.payload.evidence_id) : undefined) ?? Infinity;
   const sources = [...sourceEvents].sort((a, b) => citedNumber(a) - citedNumber(b));
   const kept = keptNotes(s.events);
+  const edits = dashboardEdits(s.events);
   const added = addedMessages(s);
   const onScreen = s.context?.on_screen ?? null;
   const changed = s.context?.changed_assumption ?? null;
@@ -517,6 +520,8 @@ export function AskThreadTurn({
         )}
 
         {proposal && s.runId && <DashboardProposal key={s.runId} proposal={proposal} runId={s.runId} />}
+
+        {edits.length > 0 && <DashboardEdits edits={edits} />}
 
         {/* One row ends every answer: its actions on the left, the technical-details toggle on the right. */}
         {(canPin || canCopy || canDelete || hasTechDetails) && (

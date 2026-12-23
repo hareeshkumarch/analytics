@@ -343,7 +343,7 @@ class CardResultOut(ApiResponse):
     result_id: str | None = None
     card_id: str
     snapshot_id: str
-    trigger: Literal["pin", "manual", "schedule", "new_data", "edit", "preview"]
+    trigger: Literal["pin", "manual", "schedule", "new_data", "edit", "preview", "open"]
     executed_at: str
     duration_ms: int
     result_hash: str
@@ -407,6 +407,9 @@ class PinOut(ApiResponse):
     headline_value: float | None = None
     alert_triggered: bool | None = None
     card: CardOut | None = None
+    # The card is being worked out after the list was sent: built from its answer, or re-run because the calendar moved on.
+    card_building: bool = False
+    chart: Literal["auto", "bar", "line", "area"] = "auto"
 
 
 class PinListOut(ApiResponse):
@@ -486,6 +489,33 @@ class DashboardOut(DashboardSummaryOut):
     # Null until someone arranges the dashboard: its cards are then laid out automatically.
     layout: LayoutOut | None
     layout_version: int
+
+
+class CardLookOut(ApiResponse):
+    title: str
+    chart: Literal["auto", "bar", "line", "area"]
+
+
+class DashboardDocumentOut(ApiResponse):
+    name: str
+    description: str
+    layout: LayoutOut | None
+    cards: dict[str, CardLookOut]
+
+
+class DashboardEditOut(ApiResponse):
+    summary: str
+    source: Literal["person", "assistant", "layout", "restore"]
+    made_at: str
+
+
+class DashboardDocumentStateOut(ApiResponse):
+    dashboard_id: str
+    version: int
+    document: DashboardDocumentOut
+    # What Undo and Redo would change, or null when there is nothing to undo or redo.
+    undo: DashboardEditOut | None
+    redo: DashboardEditOut | None
 
 
 class DashboardVersionOut(ApiResponse):

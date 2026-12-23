@@ -75,6 +75,7 @@ from app.application.services.analytics_tools import (
 )
 from app.application.services.answer_check import NOT_CHECKED, AnswerCheck, CheckedAnswer, CheckNotPossible, Draft, conclude, correction_request
 from app.application.services.answer_stream import AnswerStream
+from app.application.services.dashboard_desk import DashboardDesk
 from app.application.services.conversation import (
     NO_CONVERSATION,
     SCREEN_TASK_ID,
@@ -924,6 +925,7 @@ class InvestigationOrchestrator:
         on_plan: Callable[[dict[str, Any]], None] | None = None,
         business_timezone: str = DEFAULT_BUSINESS_TIMEZONE,
         keep_note: Callable[[str], dict[str, Any] | None] | None = None,
+        dashboards: DashboardDesk | None = None,
         conversation: RunConversation = NO_CONVERSATION,
     ) -> Answer:
         seq = 1
@@ -1055,6 +1057,7 @@ class InvestigationOrchestrator:
             raw_record_egress=self._raw_record_egress_allowed(policy),
             business_timezone=business_timezone,
             keep_note=keep_note,
+            dashboards=dashboards,
             inbox=lambda: _applied(_take_messages(False)),
         )
         if conversation.on_screen is not None:

@@ -56,7 +56,7 @@ class TestToolSpecs(unittest.TestCase):
         for name, spec in TOOL_SPECS.items():
             self.assertEqual(spec.definition.name, name)
             self.assertTrue(spec.version)
-            self.assertEqual(spec.effect == ToolEffect.WRITE, name == "remember")
+            self.assertEqual(spec.effect == ToolEffect.WRITE, name in ("remember", "edit_dashboard"))
             self.assertGreater(spec.timeout_seconds, 0)
             self.assertGreater(spec.max_inline_bytes, 0)
 

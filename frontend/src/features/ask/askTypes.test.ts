@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isLetter, words } from "@/lib/scan";
 import type { RunOut } from "@/lib/api/types";
 import type { SseEnvelope } from "@/lib/sse";
-import { FAILURES, addedMessages, applyEvents, failureOf, fromStored, keptNotes, proposedDashboard, stepLabel } from "./askTypes";
+import { FAILURES, addedMessages, applyEvents, dashboardEdits, failureOf, fromStored, keptNotes, proposedDashboard, stepLabel } from "./askTypes";
 
 const RUN = { run_id: "run_1", workspace_id: "default", conversation_id: null, question: "Total?", status: "running" } as unknown as RunOut;
 
@@ -91,6 +91,23 @@ describe("a proposed dashboard", () => {
     expect(proposedDashboard(events)).toEqual({ name: "Sales", cards: [card("ev_000000000001/total", "Total")] });
     expect(proposedDashboard([tool({ tool: "run_query_ir" })])).toBeNull();
     expect(proposedDashboard([tool({ tool: "propose_dashboard", dashboard: { name: "Empty", cards: [] } })])).toBeNull();
+  });
+});
+
+describe("dashboard edits", () => {
+  const tool = (payload: Record<string, unknown>) => ({ type: "tool.result", payload }) as unknown as SseEnvelope;
+
+  it("lists each change that was saved, in order, and leaves out reads and refusals", () => {
+    const events = [
+      tool({ tool: "read_dashboard", ok: true, dashboard_id: "dash_1" }),
+      tool({ tool: "edit_dashboard", ok: false, dashboard_id: "dash_1", change: "Refused" }),
+      tool({ tool: "edit_dashboard", ok: true, dashboard_id: "dash_1", dashboard_name: "Sales", change: "Region chart as a line" }),
+      tool({ tool: "edit_dashboard", ok: true, dashboard_id: "dash_2", change: "Renamed the card" }),
+    ];
+    expect(dashboardEdits(events)).toEqual([
+      { dashboardId: "dash_1", dashboardName: "Sales", change: "Region chart as a line" },
+      { dashboardId: "dash_2", dashboardName: "", change: "Renamed the card" },
+    ]);
   });
 });
 

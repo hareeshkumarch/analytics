@@ -1,6 +1,9 @@
+import asyncio
 import logging
-from collections.abc import Mapping, Sequence
+import threading
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
@@ -53,16 +56,42 @@ class CardService:
 
     def cards_for(self, workspace_id: str, shown: Mapping[str, ShownAnswer]) -> dict[str, dict[str, Any]]:
         """The card of each pin, rebuilt first where the pin shows a newer answer."""
-        cards: dict[str, dict[str, Any]] = self._state.repo_cards.cards_by_pin(workspace_id, list(shown))
-        for pin_id, answer in shown.items():
-            run, card = answer.run, cards.get(pin_id)
-            if run is None or run["status"] != RunStatus.COMPLETED.value or (card and card["run_id"] == run["run_id"]):
-                continue
-            try:
-                cards[pin_id] = self._build(workspace_id, pin_id, run["run_id"], answer.part)
-            except Exception:  # noqa: BLE001
-                logger.exception("Could not build the card of pin %s", pin_id)
+        cards, unbuilt = self.cached(workspace_id, shown)
+        for pin_id in unbuilt:
+            built = self.build(workspace_id, pin_id, shown[pin_id])
+            if built is not None:
+                cards[pin_id] = built
         return cards
+
+    def cached(self, workspace_id: str, shown: Mapping[str, ShownAnswer]) -> tuple[dict[str, dict[str, Any]], list[str]]:
+        cards: dict[str, dict[str, Any]] = self._state.repo_cards.cards_by_pin(workspace_id, list(shown))
+        unbuilt = [
+            pin_id
+            for pin_id, answer in shown.items()
+            if answer.run is not None
+            and answer.run["status"] == RunStatus.COMPLETED.value
+            and (pin_id not in cards or cards[pin_id]["run_id"] != answer.run["run_id"])
+        ]
+        return cards, unbuilt
+
+    def build(self, workspace_id: str, pin_id: str, answer: ShownAnswer) -> dict[str, Any] | None:
+        try:
+            return self._build(workspace_id, pin_id, str((answer.run or {})["run_id"]), answer.part)
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not build the card of pin %s", pin_id)
+            return None
+
+    def behind_the_calendar(self, workspace_id: str, cards: Mapping[str, dict[str, Any]]) -> list[str]:
+        today = business_date(datetime.now(timezone.utc), self._zone(workspace_id))
+        return [
+            pin_id
+            for pin_id, card in cards.items()
+            if card["spec"] is not None
+            and card["spec"]["dates"]["mode"] == "rolling"
+            and card["result"] is not None
+            and not card["error"]
+            and date.fromisoformat(card["result"]["as_of"]) < today
+        ]
 
     def _build(self, workspace_id: str, pin_id: str, run_id: str, part: str) -> dict[str, Any]:
         run = self._state.repo_runs.get_run(run_id)
@@ -186,6 +215,46 @@ class CardService:
             duration_ms=run.duration_ms,
         )
         return stored
+
+
+class CardWarmer:
+    def __init__(self, cards: CardService, at_once: int, changed: Callable[[str], None]) -> None:
+        self._cards = cards
+        self._at_once = at_once
+        self._changed = changed
+        self._lock = threading.Lock()
+        self._working: set[str] = set()
+
+    def working(self) -> frozenset[str]:
+        with self._lock:
+            return frozenset(self._working)
+
+    def claim(self, pin_ids: Iterable[str]) -> set[str]:
+        with self._lock:
+            free = {pin_id for pin_id in pin_ids if pin_id not in self._working}
+            self._working |= free
+            return free
+
+    async def warm(self, workspace_id: str, builds: Mapping[str, ShownAnswer], reruns: Mapping[str, dict[str, Any]]) -> None:
+        slots = asyncio.Semaphore(self._at_once)
+
+        async def one(pin_id: str, work: Callable[[], object]) -> None:
+            async with slots:
+                try:
+                    await asyncio.to_thread(work)
+                except DomainError as exc:
+                    logger.info("Card of pin %s was not brought up to date: %s", pin_id, public_message(exc))
+                except Exception:  # noqa: BLE001
+                    logger.exception("Card of pin %s was not brought up to date", pin_id)
+                finally:
+                    with self._lock:
+                        self._working.discard(pin_id)
+                    self._changed(workspace_id)
+
+        await asyncio.gather(
+            *(one(pin_id, partial(self._cards.build, workspace_id, pin_id, answer)) for pin_id, answer in builds.items()),
+            *(one(pin_id, partial(self._cards.rerun, card, "open")) for pin_id, card in reruns.items()),
+        )
 
 
 def _changed_meanwhile() -> WriteConflictError:
