@@ -200,6 +200,7 @@ test("dashboard supports rename, in-place rerun, and export; usage decouples mod
   ];
   let configured = true;
   let exportPosted = false;
+  let renamedWith: unknown = null;
 
   await page.route("**/api/v1/**", async (route) => {
     const req = route.request();
@@ -211,6 +212,15 @@ test("dashboard supports rename, in-place rerun, and export; usage decouples mod
       const body = JSON.parse(req.postData() ?? "{}");
       pins = pins.map((p) => ({ ...p, ...body }));
       return route.fulfill({ json: pins[0] });
+    }
+    if (path.endsWith("/dashboards/default/document")) {
+      if (req.method() === "PATCH") {
+        const body = JSON.parse(req.postData() ?? "{}");
+        renamedWith = body.operations;
+        for (const op of body.operations) if (op.op === "replace" && op.path === "/cards/pin_1/title") pins = pins.map((p) => ({ ...p, title: op.value }));
+      }
+      const document = { name: "Dashboard", description: "", layout: null, cards: { pin_1: { title: pins[0].title, chart: "auto" } } };
+      return route.fulfill({ json: { dashboard_id: "dash_1", version: renamedWith ? 2 : 1, undo: null, redo: null, document } });
     }
     if (path.endsWith("/pins/pin_1/refresh") && req.method() === "POST") {
       pins = pins.map((p) => ({ ...p, latest_run_status: "running" }));
@@ -255,6 +265,7 @@ test("dashboard supports rename, in-place rerun, and export; usage decouples mod
   await page.getByLabel("Rename Daily Sales").fill("Weekly Sales");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("heading", { name: "Weekly Sales" })).toBeVisible();
+  expect(renamedWith).toEqual([{ op: "replace", path: "/cards/pin_1/title", value: "Weekly Sales" }]);
 
   const weeklyCard = page.getByRole("listitem").filter({ hasText: "Weekly Sales" });
   await weeklyCard.getByRole("button", { name: "Re-run Weekly Sales" }).click();
