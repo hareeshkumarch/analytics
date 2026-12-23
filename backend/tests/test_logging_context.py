@@ -29,7 +29,8 @@ class TestRequestIds(unittest.TestCase):
 
     def test_unsafe_request_ids_are_replaced(self) -> None:
         res = self.client.get("/api/v1/health", headers={"X-Request-ID": "bad id\nwith newline"})
-        self.assertRegex(res.headers["x-request-id"], r"^[0-9a-f]{12}$")
+        request_id = res.headers["x-request-id"]
+        self.assertEqual((len(request_id), set(request_id) <= set("0123456789abcdef")), (12, True))
         self.assertIsNone(clean_request_id("x" * 65))
         self.assertIsNone(clean_request_id("req-123\n"))
         self.assertEqual(clean_request_id("req-123"), "req-123")

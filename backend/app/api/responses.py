@@ -115,9 +115,20 @@ class CriterionOut(ApiResponse):
     detail: str = ""
 
 
+class AnswerFigureOut(ApiResponse):
+    text: str
+    evidence_id: str
+    row: int
+    column: str
+    value: str
+    power: int = 0
+    bold: bool = False
+
+
 class RunAnswerOut(ApiResponse):
     answer_id: str | None = None
     summary_markdown: str | None = None
+    figures: list[AnswerFigureOut] | None = None
     charts: list[ChartOut] | None = None
     outcome: str | None = None
     criteria: list[CriterionOut] | None = None

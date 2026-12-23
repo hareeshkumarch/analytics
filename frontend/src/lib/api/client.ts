@@ -1,3 +1,4 @@
+import { dropPrefix } from "@/lib/scan";
 import type { ClarifyRunRequest, CreateRunOut, CreateRunRequest } from "@/lib/api/types";
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/api/v1";
@@ -54,7 +55,7 @@ function toApiError(body: unknown, status: number, statusText: string): ApiError
   const fieldErrors: Record<string, string> = {};
   if (b.field_errors && typeof b.field_errors === "object") {
     for (const [k, v] of Object.entries(b.field_errors as Record<string, unknown>)) {
-      if (typeof v === "string") fieldErrors[k.replace(/^body\./, "").replace(/^config\./, "")] = v;
+      if (typeof v === "string") fieldErrors[dropPrefix(dropPrefix(k, "body."), "config.")] = v;
     }
   }
   return new ApiError(message || statusText || `Request failed (HTTP ${status})`, {

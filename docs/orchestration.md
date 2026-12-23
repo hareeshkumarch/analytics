@@ -84,7 +84,10 @@ together with the power of ten the model read, so a card or an alert later start
 from the text.
 
 Reading the text needs no patterns: `text_scan.py` is a small hand-written scanner for evidence ids,
-citations, placeholders, ISO dates, numbers, Markdown list markers, bold and sentence ends.
+citations, placeholders, ISO dates, numbers, Markdown list markers, bold and sentence ends. The frontend reads
+Markdown the same way (`lib/scan.ts`, `lib/markdownBlocks.ts`), and both sides have a test that fails on any
+regular expression, tests included. Meaning comes from typed fields rather than names: each query result lists its
+`additive_columns` (sums and counts), so an evidence table totals only those, never a column whose name sounds summable.
 
 An answer with a problem, or one that leaves out part of the question, goes back to its writer once with the
 findings. In Quick that is the same conversation, still with its query tools; in Deep the composer writes

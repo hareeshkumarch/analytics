@@ -910,6 +910,31 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** AnswerFigureOut */
+        AnswerFigureOut: {
+            /**
+             * Bold
+             * @default false
+             */
+            bold?: boolean;
+            /** Column */
+            column: string;
+            /** Evidence Id */
+            evidence_id: string;
+            /**
+             * Power
+             * @default 0
+             */
+            power?: number;
+            /** Row */
+            row: number;
+            /** Text */
+            text: string;
+            /** Value */
+            value: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** ApproveSemanticsRequest */
         ApproveSemanticsRequest: {
             /** Expected Version */
@@ -2038,6 +2063,8 @@ export interface components {
             charts?: components["schemas"]["ChartOut"][] | null;
             /** Criteria */
             criteria?: components["schemas"]["CriterionOut"][] | null;
+            /** Figures */
+            figures?: components["schemas"]["AnswerFigureOut"][] | null;
             /** Follow Ups */
             follow_ups?: string[] | null;
             /** Limitations */

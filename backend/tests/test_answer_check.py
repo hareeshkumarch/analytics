@@ -277,8 +277,10 @@ class TestReportsThatCannotBeUsed(_Evidence):
                 self.assertEqual(self.problems(text, entry, final=True), [])
 
     def test_a_number_called_unsupported_although_the_cited_result_shows_it_is_looked_at_again_once(self) -> None:
-        with self.assertRaisesRegex(CheckNotPossible, "#1 is given as nothing. .* name the value its words are about"):
+        with self.assertRaises(CheckNotPossible) as refused:
             self.problems("North sold 203,281 {regions}.", said("nothing"), final=False)
+        self.assertIn("#1 is given as nothing.", str(refused.exception))
+        self.assertIn("name the value its words are about", str(refused.exception))
         self.assertEqual(self.problems("North sold 203,281 {regions}.", said("nothing")), ["No result shows 203,281 for this."])
         self.assertEqual(self.problems("We lost 4 customers {regions}.", said("nothing"), final=False), ["No result shows 4 for this."])
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { words } from "@/lib/scan";
 
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
@@ -68,7 +69,7 @@ export function useThemeColor(token: string, fallback: string): string {
   useIsomorphicLayoutEffect(() => {
     const read = () => {
       const raw = getComputedStyle(document.documentElement).getPropertyValue(`--${token}`).trim();
-      if (raw) setColor(`rgb(${raw.split(/\s+/).join(", ")})`);
+      if (raw) setColor(`rgb(${words(raw).join(", ")})`);
     };
     read();
     const mq = window.matchMedia("(prefers-color-scheme: dark)");

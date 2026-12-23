@@ -1,16 +1,19 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { wordsOf } from "./text";
 
 test("the landing page explains the product without the app shell and leads into the app", async ({ page }) => {
   // Reduced motion shows the page settled straight away, so the test doesn't wait on an animation.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: /Ask your data\.\s*Check every number\./ })).toBeVisible();
+  const heading = page.getByRole("heading", { level: 1, name: "Ask your data." });
+  await expect(heading).toBeVisible();
+  await expect(heading).toContainText("Check every number.");
   // It stands on its own: the app's sidebar is not drawn around it.
   await expect(page.getByRole("complementary", { name: "Sidebar" })).toHaveCount(0);
 
   // The page explains figures in plain words and never shows a query.
-  await expect(page.getByText(/\bSELECT\b/)).toHaveCount(0);
+  expect(wordsOf(await page.locator("body").innerText())).not.toContain("SELECT");
 
   // What a first answer needs is said under the box, before anyone asks.
   await expect(page.getByRole("link", { name: "Add your key" })).toHaveAttribute("href", "/settings#providers");
@@ -19,7 +22,7 @@ test("the landing page explains the product without the app shell and leads into
   const box = page.getByRole("textbox", { name: "Ask a question about your data" });
   await box.fill("Which customers refunded the most?");
   await box.press("Enter");
-  await expect(page).toHaveURL(/\/ask$/);
+  await expect(page).toHaveURL((url) => url.pathname.endsWith("/ask"));
   await expect(page.getByRole("textbox", { name: "Your question" })).toHaveValue("Which customers refunded the most?");
 });
 
@@ -31,7 +34,7 @@ test("the answer preview traces a line of the working to its source rows", async
   await expect(preview.getByText("₹3,000").first()).toBeVisible();
   await expect(preview.getByText("Verified")).toBeVisible();
 
-  const refunds = preview.getByRole("button", { name: /Refunds/ });
+  const refunds = preview.getByRole("button", { name: "Refunds" });
   await refunds.click();
   await expect(refunds).toHaveAttribute("aria-pressed", "true");
   await expect(preview.getByRole("status")).toHaveText("2 rows make up Refunds.");
@@ -54,12 +57,12 @@ test("the landing top bar lists the page's sections and leads to the first steps
   // A section link scrolls to its section and is then marked as the place being read.
   const faq = bar.getByRole("link", { name: "FAQ" });
   await faq.click();
-  await expect(page).toHaveURL(/#faq$/);
+  await expect(page).toHaveURL((url) => url.hash === "#faq");
   await expect(page.getByRole("heading", { name: "Asked before the first question" })).toBeInViewport();
   await expect(faq).toHaveAttribute("aria-current", "location");
 
   await bar.getByRole("link", { name: "Get started" }).click();
-  await expect(page).toHaveURL(/#start$/);
+  await expect(page).toHaveURL((url) => url.hash === "#start");
   await expect(page.getByRole("heading", { name: "Your first answer in three steps" })).toBeInViewport();
   await expect(page.getByRole("link", { name: "Add a key" })).toHaveAttribute("href", "/settings#providers");
 });
@@ -77,7 +80,7 @@ test("on a phone the landing top bar folds its links into a menu", async ({ page
   await expect(menu.getByRole("link", { name: "Settings" })).toBeVisible();
   await menu.getByRole("link", { name: "How it works" }).click();
   await expect(menu).toHaveCount(0);
-  await expect(page).toHaveURL(/#how$/);
+  await expect(page).toHaveURL((url) => url.hash === "#how");
   await expect(page.getByRole("heading", { name: "From raw tables to an answer you can check" })).toBeInViewport();
 
   // Nothing on the page is wider than the phone.

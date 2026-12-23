@@ -1,6 +1,5 @@
 import base64
 import os
-import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -99,7 +98,7 @@ class TestEveryObjectRouteIsScoped(unittest.TestCase):
         paths = self.client.get("/api/openapi.json").json()["paths"]
         checked = []
         for path, operations in paths.items():
-            params = set(re.findall(r"{(\w+)}", path))
+            params = {piece.partition("}")[0] for piece in path.split("{")[1:]}
             if "workspace_id" not in params or not params & ids.keys():
                 continue
             for method in operations:

@@ -1,5 +1,4 @@
 import json
-import re
 import tempfile
 import unittest
 from collections import defaultdict
@@ -16,6 +15,8 @@ from app.bootstrap.container import build_container
 from app.domain.errors import ProviderError
 from app.domain.models import RunMode
 from app.domain.providers import AgentRole, ModelProfile, ProviderId, ProviderProfile
+from app.application.services.text_scan import evidence_ids_in
+from app.application.services.text_scan import without_citations
 from tests.support import played_check
 from tests.test_tool_loop import QUERY, _publish_orders
 
@@ -60,7 +61,7 @@ class PlayedModels:
         if isinstance(answer, Exception):
             raise answer
         if isinstance(answer, str):
-            found = re.findall(r"ev_[0-9a-f]{12}", " ".join(str(message.get("content")) for message in request.messages))
+            found = evidence_ids_in(" ".join(str(message.get("content")) for message in request.messages))
             answer = answer.replace("{ev}", f"[{found[-1]}]" if found else "")
         return self._reply(model_profile, answer)
 
@@ -106,7 +107,7 @@ class TestQuickAnswersAreChecked(CheckedRunCase):
     def test_a_wrong_figure_is_corrected_in_the_same_conversation_and_checked_again(self) -> None:
         models = PlayedModels("North leads with 15 {ev}.", "North leads with 12.5 {ev}.")
         answer = self.ask(models)
-        self.assertRegex(answer.summary_markdown, r"^North leads with 12\.5 \[ev_\w+\]\.$")
+        self.assertEqual(without_citations(answer.summary_markdown, "[ev]"), "North leads with 12.5 [ev].")
         self.assertEqual((answer.outcome, answer.limitations, {c.status for c in answer.criteria}), ("success", (), {"verified"}))
         self.assertEqual((len(models.asked["data_specialist"]), len(models.asked["check"])), (3, 2))
         correction = models.asked["data_specialist"][-1]
@@ -121,7 +122,7 @@ class TestQuickAnswersAreChecked(CheckedRunCase):
     def test_a_correction_may_look_up_what_was_missing(self) -> None:
         models = PlayedModels("Everything together is 18 {ev}.", TOTAL, "Everything together is 17.5 {ev}.")
         answer = self.ask(models)
-        self.assertRegex(answer.summary_markdown, r"^Everything together is 17\.5 \[ev_\w+\]\.$")
+        self.assertEqual(without_citations(answer.summary_markdown, "[ev]"), "Everything together is 17.5 [ev].")
         self.assertEqual(answer.outcome, "success")
         self.assertIn('<result id="E2">', str(models.asked["check"][-1].messages[-1]["content"]))
 
@@ -135,7 +136,7 @@ class TestQuickAnswersAreChecked(CheckedRunCase):
     def test_a_correction_that_fails_keeps_the_first_answer(self) -> None:
         models = PlayedModels("North leads with 15 {ev}.", *[ProviderError("refused", code="model_refused", retryable=False)] * 3)
         answer = self.ask(models)
-        self.assertRegex(answer.summary_markdown, r"^North leads with 15 \[ev_\w+\]\.$")
+        self.assertEqual(without_citations(answer.summary_markdown, "[ev]"), "North leads with 15 [ev].")
         self.assertEqual((answer.outcome, self.page()), ("needs_review", answer.summary_markdown))
         self.assertEqual(self.steps("correct"), [("correct", "running"), ("correct", "failed")])
         self.assertEqual(len(models.asked["check"]), 1)

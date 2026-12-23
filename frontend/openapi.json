@@ -24,6 +24,50 @@
         "title": "AnswerCardRequest",
         "type": "object"
       },
+      "AnswerFigureOut": {
+        "additionalProperties": true,
+        "properties": {
+          "bold": {
+            "default": false,
+            "title": "Bold",
+            "type": "boolean"
+          },
+          "column": {
+            "title": "Column",
+            "type": "string"
+          },
+          "evidence_id": {
+            "title": "Evidence Id",
+            "type": "string"
+          },
+          "power": {
+            "default": 0,
+            "title": "Power",
+            "type": "integer"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "evidence_id",
+          "row",
+          "column",
+          "value"
+        ],
+        "title": "AnswerFigureOut",
+        "type": "object"
+      },
       "ApproveSemanticsRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3307,6 +3351,20 @@
               }
             ],
             "title": "Criteria"
+          },
+          "figures": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AnswerFigureOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Figures"
           },
           "follow_ups": {
             "anyOf": [

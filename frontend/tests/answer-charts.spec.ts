@@ -65,7 +65,7 @@ test("a finished answer shows its chart, data table and export menu", async ({ p
   await expect(answer.getByText("North leads with 12.5.")).toBeVisible();
   const chart = answer.getByRole("figure");
   await expect(chart.getByText("Total amount by region")).toBeVisible();
-  await expect(chart.getByRole("img", { name: /total by region, 2 points/ })).toBeVisible();
+  await expect(chart.getByRole("img", { name: "total by region, 2 points" })).toBeVisible();
   await chart.getByText("Show data").click();
   await expect(chart.getByRole("cell", { name: "north" })).toBeVisible();
 
@@ -121,6 +121,6 @@ test("a weekly trend is drawn with one point per week", async ({ page }) => {
   await mockApi(page, [], { ...RUN, answer: { ...RUN.answer, charts: [chart] } });
   await page.goto(`/ask?run=${RUN.run_id}`);
   const figure = page.getByRole("region", { name: "Answer" }).getByRole("figure");
-  await expect(figure.getByRole("img", { name: /12 points/ })).toBeVisible();
+  await expect(figure.getByRole("img", { name: "12 points" })).toBeVisible();
   await expect(figure.locator(".recharts-line-dots circle")).toHaveCount(24);
 });

@@ -5,6 +5,7 @@ import { Details, Notice, Skeleton, btn } from "@/components/ui";
 import { errorMessage } from "@/lib/api/client";
 import { useSnapshotDiagnostics } from "@/lib/api/snapshots";
 import { SnapshotSummary, formatBytes } from "@/lib/workspace";
+import { capitalized } from "@/lib/scan";
 
 const CONSISTENCY: Record<string, string> = {
   static_export: "Static export: a fixed copy of the file",
@@ -29,8 +30,7 @@ const SEPARATORS: Record<string, string> = { ",": "Comma", ";": "Semicolon", "\t
 
 /** One fact the source reported about itself, as words: "point_in_time" → "Point in time", "," → "Comma". */
 function sentence(id: string): string {
-  const words = id.replace(/_/g, " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return capitalized(id.replaceAll("_", " "));
 }
 
 function sourceFact(key: string, value: unknown): [string, string] {

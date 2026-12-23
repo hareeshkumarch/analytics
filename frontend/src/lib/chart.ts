@@ -1,3 +1,5 @@
+import { isoDayParts, isoMonthParts, nameWords } from "@/lib/scan";
+
 /** Round axis steps (1, 2 or 5 × 10ⁿ) covering zero and every value, about `count` steps from bottom to top. */
 export function niceTicks(values: number[], count = 4): number[] {
   const finite = values.filter((v) => Number.isFinite(v));
@@ -27,25 +29,22 @@ export function sparklineDomain(values: number[]): [number, number] {
   return [lo - spare, hi + spare];
 }
 
-const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
-const ISO_MONTH = /^(\d{4})-(\d{2})$/;
-
 export type DateUnit = "day" | "month";
 
 /** "day" when every label is an ISO date such as 2026-10-01, "month" for 2026-10, otherwise null. */
 export function dateUnit(labels: string[]): DateUnit | null {
   if (labels.length === 0) return null;
-  if (labels.every((l) => ISO_DAY.test(l))) return "day";
-  if (labels.every((l) => ISO_MONTH.test(l))) return "month";
+  if (labels.every((l) => isoDayParts(l))) return "day";
+  if (labels.every((l) => isoMonthParts(l))) return "month";
   return null;
 }
 
 /** An ISO day or month as a local date, so "2026-10-01" never shifts to 30 September west of UTC. */
 export function parseIsoDate(label: string): Date {
-  const day = ISO_DAY.exec(label);
-  if (day) return new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]));
-  const month = ISO_MONTH.exec(label);
-  return month ? new Date(Number(month[1]), Number(month[2]) - 1, 1) : new Date(NaN);
+  const day = isoDayParts(label);
+  if (day) return new Date(day[0], day[1] - 1, day[2]);
+  const month = isoMonthParts(label);
+  return month ? new Date(month[0], month[1] - 1, 1) : new Date(NaN);
 }
 
 const sameYear = (labels: string[]) => new Set(labels.map((l) => l.slice(0, 4))).size === 1;
@@ -105,7 +104,7 @@ const CURRENCIES = new Set(["inr", "usd", "eur", "gbp", "jpy", "cny", "aud", "ca
 
 /** The currency a column is named in, such as INR for "amount_inr", or null. */
 export function columnCurrency(field: string): string | null {
-  const last = field.split(/[_\s]+/).pop()?.toLowerCase() ?? "";
+  const last = nameWords(field).pop()?.toLowerCase() ?? "";
   return CURRENCIES.has(last) ? last.toUpperCase() : null;
 }
 
@@ -114,7 +113,7 @@ export function columnCurrency(field: string): string | null {
  * dropped ("amount_inr" → "Amount"), since the values carry their currency sign.
  */
 export function columnTitle(field: string, currency: string | null = columnCurrency(field)): string {
-  const words = field.split(/[_\s]+/).filter(Boolean);
+  const words = nameWords(field);
   if (words.length > 1 && currency && words[words.length - 1].toLowerCase() === currency.toLowerCase()) words.pop();
   return words
     .map((word, i) => (word.toLowerCase() === "id" ? "ID" : i === 0 ? word.charAt(0).toUpperCase() + word.slice(1) : word))

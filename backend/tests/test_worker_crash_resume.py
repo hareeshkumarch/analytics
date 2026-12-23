@@ -20,6 +20,7 @@ from app.bootstrap.container import build_container
 from app.domain.events import EventType
 from app.domain.providers import AgentRole, ModelProfile, ProviderId, ProviderProfile
 from app.jobs import runner
+from app.application.services.text_scan import without_citations
 from tests.support import played_check
 from tests.test_direct_answers import ScriptedAnalyst, month
 
@@ -140,7 +141,7 @@ class TestAReplyContinuesTheSameConversation(unittest.TestCase):
                 while (run := client.get(f"{base}/runs/{run_id}").json())["status"] in ("queued", "running") and time.monotonic() < deadline:
                     time.sleep(0.05)
         self.assertEqual(run["status"], "completed", run)
-        self.assertRegex(run["answer"]["summary_markdown"], r"^You said sales: \*\*250\*\* \[ev_\w+\]\.$")
+        self.assertEqual(without_citations(run["answer"]["summary_markdown"], "[ev]"), "You said sales: **250** [ev].")
         self.assertEqual(len(analyst.requests), 3)
 
 

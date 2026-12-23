@@ -78,6 +78,8 @@ const chart = (changes: Partial<ChartOut> = {}): ChartOut => ({
   ...changes,
 });
 
+const LEAD = { text: "₹2,400", evidence_id: "ev_0123456789ab", row: 0, column: "net_sales", value: "2400", power: 0, bold: true };
+
 const pin = (cardResult: CardResultOut | null): PinOut => ({
   pin_id: "pin_1",
   title: "Net sales",
@@ -85,7 +87,7 @@ const pin = (cardResult: CardResultOut | null): PinOut => ({
   run_id: "run_1",
   version: 1,
   created_at: "2026-11-02T06:00:00Z",
-  shown_run: { run_id: "run_1", workspace_id: "default", status: "completed", snapshot_id: "snap_1", answer: { summary_markdown: "Net sales were **₹2,400**." } },
+  shown_run: { run_id: "run_1", workspace_id: "default", status: "completed", snapshot_id: "snap_1", answer: { summary_markdown: "Net sales were **₹2,400**.", figures: [LEAD] } },
   card: { card_id: "card_1", repeatable: true, result: cardResult },
 });
 
@@ -95,6 +97,9 @@ describe("what a card shows", () => {
     expect(rerunResult(asWritten)).toBeNull();
     expect(shownHeadline(asWritten)).toBe("₹2,400");
     expect(shownHeadline(pin(null))).toBe("₹2,400");
+    const unchecked = pin(result({ trigger: "pin", snapshot_id: "snap_1" }));
+    unchecked.shown_run!.answer = { summary_markdown: "Net sales were **₹2,400**." };
+    expect(shownHeadline(unchecked)).toBe("₹4,800");
     expect(shownSnapshotId(pin(null))).toBe("snap_1");
   });
 
@@ -119,7 +124,7 @@ describe("one chart of an answer", () => {
   const months = chart({ title: "By month", evidence_id: "ev_months" });
   const part = (cardResult: CardResultOut | null): PinOut => {
     const card = { ...pin(cardResult), part: "ev_regions", shown_part: "ev_regions" };
-    card.shown_run!.answer = { summary_markdown: "Net sales were **₹2,400**.", charts: [months, regions] };
+    card.shown_run!.answer = { summary_markdown: "Net sales were **₹2,400**.", figures: [LEAD], charts: [months, regions] };
     return card;
   };
 

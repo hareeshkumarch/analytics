@@ -1,76 +1,67 @@
-const EVIDENCE_ID_PATTERN = "ev_[0-9a-f]{12}";
-const EVIDENCE_GROUP_STRIP_RE = new RegExp(`\\s*\\[${EVIDENCE_ID_PATTERN}(?:\\s*,\\s*${EVIDENCE_ID_PATTERN})*\\]`, "g");
-const EVIDENCE_ID_EXACT_RE = new RegExp(`^${EVIDENCE_ID_PATTERN}$`);
+import { citationAt, collapseSpaces, evidenceIdsIn, isCurrencySign, isDigit, isSpace, isUpper, isWordChar, withoutCitations } from "@/lib/scan";
 
-const EVIDENCE_ID_ANY_RE = new RegExp(EVIDENCE_ID_PATTERN, "g");
-const BOLD_SPAN_RE = /\*\*([^*\n]{1,120}?)\*\*/g;
-const DATE_RE = /\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?)?\b/g;
-// Same currencies and scale words as the backend's alert figure (verification.py), so the card shows the number alerts compare.
-const anyCase = (pattern: string) => pattern.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`);
-const CURRENCY = `[₹$€£¥]|${anyCase("rs")}\\.?|INR|USD|EUR|GBP`;
-const SCALE_WORDS = ["lakhs?", "lacs?", "crores?", "cr", "million", "mn", "billion", "bn"].map(anyCase).join("|");
-const AMOUNT = "(\\d[\\d,]*(?:\\.\\d+)?)";
-const SCALE = `(?:\\s?(%|[KMB]\\b|k\\b|(?:${SCALE_WORDS})\\b))?`;
-const FIGURE_SCAN_RE = new RegExp(
-  `(?<![\\w.])(?:[-−]?(?:${CURRENCY})\\s?|(?:${CURRENCY})\\s?[-−]|[-−])${AMOUNT}${SCALE}|(?<![\\w.])${AMOUNT}${SCALE}`,
-  "g",
-);
-const ORDINAL_AFTER_RE = /^(?:st|nd|rd|th)\b/i;
-const YEAR_BEFORE_RE =
-  /\b(?:in|since|during|from|to|until|till|by|of|for|year|years|fy|cy|before|after|through|between|and|early|late|mid|calendar|fiscal)\s*$/i;
-const MONTH_OR_QUARTER_BEFORE_RE =
-  /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|q[1-4]|h[12])[\s,.-]*$/i;
-const MONTH_AFTER_RE =
-  /^\s*(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i;
-const YEAR_RANGE_AFTER_RE = /^\s*[-–/]\s*\d{2,4}\b/;
-const YEAR_RANGE_BEFORE_RE = /\b(?:19|20)\d{2}\s*[-–/]\s*$/;
-const STRUCTURAL_BEFORE_RE =
-  /(?:\b(?:top|bottom|first|last|step|steps|stage|phase|rank|ranked|no\.|number|version|v|page|part|tier|level|quarter|week|day|days|month|months)\s*#?|#)\s*$/i;
-
-function isExcludedPlainInteger(full: string, digits: string, before: string, after: string): boolean {
-  if (full.trim() !== digits || digits.includes(",") || digits.includes(".")) return false;
-  if (digits.length > 1 && digits.startsWith("0")) return true;
-  if (STRUCTURAL_BEFORE_RE.test(before) || YEAR_RANGE_BEFORE_RE.test(before)) return true;
-  const n = Number(digits);
-  if (n >= 1900 && n <= 2100) {
-    return (
-      YEAR_BEFORE_RE.test(before) ||
-      MONTH_OR_QUARTER_BEFORE_RE.test(before) ||
-      YEAR_RANGE_AFTER_RE.test(after) ||
-      MONTH_AFTER_RE.test(after)
-    );
-  }
-  return false;
-}
-
-export function headlineFigure(markdown: string): string | null {
-  const cleaned = stripEvidenceIds(markdown).replace(DATE_RE, " ");
-  for (const boldMatch of cleaned.matchAll(BOLD_SPAN_RE)) {
-    const bold = boldMatch[1];
-    for (const match of bold.matchAll(FIGURE_SCAN_RE)) {
-      const full = match[0].trim();
-      const digits = match[1] ?? match[3] ?? "";
-      const start = match.index ?? 0;
-      const before = bold.slice(0, start);
-      const after = bold.slice(start + match[0].length);
-      if (ORDINAL_AFTER_RE.test(after)) continue;
-      if (isExcludedPlainInteger(full, digits, before, after)) continue;
-      return full;
-    }
-  }
-  return null;
-}
+const MAX_HEADING_LEVEL = 6;
+const ABBREVIATIONS = ["e.g", "i.e", "vs", "approx", "incl", "Inc", "Ltd", "Co", "No", "Mr", "Mrs", "Ms", "Dr", "St"];
+const SENTENCE_ENDS = ".!?";
+const OPENING_MARKS = "\"“(";
 
 export function citationNumbers(markdown: string): Map<string, number> {
   const numbers = new Map<string, number>();
-  for (const match of markdown.matchAll(EVIDENCE_ID_ANY_RE)) {
-    if (!numbers.has(match[0])) numbers.set(match[0], numbers.size + 1);
+  for (const id of evidenceIdsIn(markdown)) {
+    if (!numbers.has(id)) numbers.set(id, numbers.size + 1);
   }
   return numbers;
 }
 
 export function stripEvidenceIds(markdown: string): string {
-  return markdown.replace(EVIDENCE_GROUP_STRIP_RE, "");
+  return withoutCitations(markdown);
+}
+
+function headingBody(line: string): string | null {
+  const trimmed = line.trimStart();
+  let level = 0;
+  while (trimmed[level] === "#") level += 1;
+  return level >= 1 && level <= MAX_HEADING_LEVEL && isSpace(trimmed[level]) ? trimmed.slice(level).trimStart() : null;
+}
+
+function bulletBody(line: string): string | null {
+  const trimmed = line.trimStart();
+  return "-*+".includes(trimmed[0] ?? "x") && isSpace(trimmed[1]) ? trimmed.slice(1).trimStart() : null;
+}
+
+function numberedBody(line: string): string | null {
+  const trimmed = line.trimStart();
+  let digits = 0;
+  while (isDigit(trimmed[digits])) digits += 1;
+  return digits > 0 && ".)".includes(trimmed[digits] ?? "x") && isSpace(trimmed[digits + 1]) ? trimmed.slice(digits + 1).trimStart() : null;
+}
+
+function withoutMarks(text: string, marks: string): string {
+  return [...text].filter((ch) => !marks.includes(ch)).join("");
+}
+
+function withoutRules(text: string): string {
+  let out = "";
+  let at = 0;
+  while (at < text.length) {
+    let end = at;
+    while (text[end] === "-") end += 1;
+    if (end - at >= 3) {
+      out += " ";
+      at = end;
+    } else {
+      out += text[at];
+      at += 1;
+    }
+  }
+  return out;
+}
+
+function firstSentence(text: string): string {
+  for (let at = 0; at < text.length; at += 1) {
+    if (SENTENCE_ENDS.includes(text[at]) && isSpace(text[at + 1])) return text.slice(0, at + 1);
+  }
+  return text;
 }
 
 /**
@@ -79,77 +70,88 @@ export function stripEvidenceIds(markdown: string): string {
  */
 export function excerptMarkdown(markdown: string | undefined, max = 240): string {
   if (!markdown) return "";
-  const lines = stripEvidenceIds(markdown).split(/\r?\n/);
-  const isHeading = (line: string) => /^\s*#{1,6}\s/.test(line);
-  const body = lines.filter((line) => !isHeading(line));
+  const lines = stripEvidenceIds(markdown).split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+  const body = lines.filter((line) => headingBody(line) === null);
   const source = body.some((line) => line.trim()) ? body : lines;
-  const text = source
-    .join("\n")
-    .replace(/^\s*#{1,6}\s+/gm, "")
-    .replace(/^\s*[-*+]\s+/gm, "")
-    .replace(/[*_`>|]/g, "")
-    .replace(/-{3,}/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .split(/(?<=[.!?])\s/)[0];
+  const plain = source.map((line) => headingBody(line) ?? bulletBody(line) ?? line.trimStart()).join("\n");
+  const text = firstSentence(collapseSpaces(withoutRules(withoutMarks(plain, "*_`>|"))).trim());
   return text.length > max ? `${text.slice(0, max).trimEnd()}…` : text;
 }
 
 /** Parse a `[ev_..., ev_...]` citation group starting at `start`, returning the IDs and end index. */
 export function parseEvidenceCitation(text: string, start: number): { ids: string[]; end: number } | null {
-  if (text[start] !== "[" || !text.startsWith("ev_", start + 1)) return null;
-  const close = text.indexOf("]", start + 1);
-  if (close === -1 || close === start + 1) return null;
-  const parts = text.slice(start + 1, close).split(",");
-  const ids: string[] = [];
-  for (const part of parts) {
-    const trimmed = part.trim();
-    if (!EVIDENCE_ID_EXACT_RE.test(trimmed)) return null;
-    ids.push(trimmed);
-  }
-  return { ids, end: close + 1 };
+  return citationAt(text, start);
 }
 
-const LEAD_END = /[.!?](?=\s+[\p{Lu}\p{Sc}\d"“(])/gu;
-const ABBREVIATION = /(?:\b(?:e\.g|i\.e|vs|approx|incl|Inc|Ltd|Co|No|Mr|Mrs|Ms|Dr|St)|\b\p{Lu})$/u;
-const balanced = (text: string) => (text.match(/\*\*/g) ?? []).length % 2 === 0 && (text.match(/`/g) ?? []).length % 2 === 0;
+function endsWithAbbreviation(text: string): boolean {
+  const last = text[text.length - 1];
+  if (isUpper(last) && !isWordChar(text[text.length - 2])) return true;
+  return ABBREVIATIONS.some((word) => text.endsWith(word) && !isWordChar(text[text.length - word.length - 1]));
+}
+
+function count(text: string, mark: string): number {
+  return text.split(mark).length - 1;
+}
+
+const balanced = (text: string) => count(text, "**") % 2 === 0 && count(text, "`") % 2 === 0;
+
+function startsSentence(ch: string | undefined): boolean {
+  return ch !== undefined && (isUpper(ch) || isCurrencySign(ch) || isDigit(ch) || OPENING_MARKS.includes(ch));
+}
 
 /** Split a markdown paragraph after its first sentence, never inside bold or code, nor at "e.g." or an initial. */
 export function splitLeadSentence(text: string): [string, string] {
-  for (const match of text.matchAll(LEAD_END)) {
-    const end = match.index + 1;
-    const head = text.slice(0, end);
-    if (match[0] === "." && ABBREVIATION.test(text.slice(0, match.index))) continue;
+  for (let at = 0; at < text.length; at += 1) {
+    if (!SENTENCE_ENDS.includes(text[at]) || !isSpace(text[at + 1])) continue;
+    let next = at + 1;
+    while (isSpace(text[next])) next += 1;
+    if (!startsSentence(text[next])) continue;
+    const head = text.slice(0, at + 1);
+    if (text[at] === "." && endsWithAbbreviation(text.slice(0, at))) continue;
     if (!balanced(head)) continue;
-    return [head, text.slice(end).trim()];
+    return [head, text.slice(at + 1).trim()];
   }
   return [text, ""];
 }
 
-const CITATION_GROUP = /\[(ev_[^\]]+)\]/g;
+function tightPunctuation(text: string): string {
+  let out = "";
+  for (let at = 0; at < text.length; at += 1) {
+    if (isSpace(text[at])) {
+      let end = at;
+      while (isSpace(text[end])) end += 1;
+      if (".,;:!?".includes(text[end] ?? "x")) {
+        at = end - 1;
+        continue;
+      }
+    }
+    out += text[at];
+  }
+  return out;
+}
 
 /**
  * The sentence of an answer that cites `evidenceId`, without citations or markdown, so the evidence sheet can quote
  * what was clicked. Null when the citation sits in a table or isn't found.
  */
 export function citedSentence(markdown: string, evidenceId: string): string | null {
-  for (const match of markdown.matchAll(CITATION_GROUP)) {
-    if (!match[1].split(",").some((id) => id.trim() === evidenceId)) continue;
-    const lineStart = markdown.lastIndexOf("\n", match.index) + 1;
-    const lineEnd = markdown.indexOf("\n", match.index);
+  for (let index = markdown.indexOf("[ev_"); index >= 0; index = markdown.indexOf("[ev_", index + 1)) {
+    const close = markdown.indexOf("]", index);
+    if (close < 0) break;
+    if (!markdown.slice(index + 1, close).split(",").some((id) => id.trim() === evidenceId)) continue;
+    const lineStart = markdown.lastIndexOf("\n", index) + 1;
+    const lineEnd = markdown.indexOf("\n", index);
     const line = markdown.slice(lineStart, lineEnd === -1 ? undefined : lineEnd);
     if (line.trimStart().startsWith("|")) return null;
-    let at = match.index - lineStart;
+    let at = index - lineStart;
     let rest = line;
     for (;;) {
       const [head, tail] = splitLeadSentence(rest);
       const used = rest.indexOf(tail, head.length);
       if (!tail || at < head.length || used === -1) {
-        const text = stripEvidenceIds(head)
-          .replace(/^\s*(?:#{1,6}|[-*+]|\d+[.)])\s+/, "")
-          .replace(/[*_`]/g, "")
-          .replace(/\s+([.,;:!?])/g, "$1")
-          .trim();
+        const stripped = stripEvidenceIds(head);
+        const body = headingBody(stripped) ?? bulletBody(stripped) ?? numberedBody(stripped) ?? stripped;
+        const text = tightPunctuation(withoutMarks(body, "*_`")).trim();
         return text || null;
       }
       at -= used;

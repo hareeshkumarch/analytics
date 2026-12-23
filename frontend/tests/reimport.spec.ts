@@ -36,7 +36,7 @@ test("a dataset can be imported again with its saved settings", async ({ page })
   await expect(page.getByRole("region", { name: "Add data" })).toHaveCount(0);
   await page.getByRole("button", { name: "Import new version" }).click();
   const add = page.getByRole("region", { name: "Add data" });
-  await expect(add.getByText(/New version of/)).toBeVisible();
+  await expect(add.getByText("New version of")).toBeVisible();
   await expect(add.getByLabel("Host")).toHaveValue("db.example.com");
   await expect(add.getByLabel("Database")).toHaveValue("shop");
   await expect(add.getByLabel("Password", { exact: true })).toHaveValue("");

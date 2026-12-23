@@ -1,5 +1,6 @@
 "use client";
 
+import { words } from "@/lib/scan";
 import React, { useId, useMemo, useState } from "react";
 import { RichSelect } from "@/components/RichSelect";
 import { btn, cx, inputCls } from "@/components/ui";
@@ -35,9 +36,10 @@ const OPERATORS: { value: FilterOp; label: string }[] = [
 ];
 const NO_VALUE: FilterOp[] = ["is_null", "is_not_null"];
 const MAX_CONDITIONS = 3;
-const FROM_NAME = { value: "", label: "Decide from the name", sublabel: "More sales are good, more refunds are bad" };
+const JUDGED_EACH_TIME = { value: "", label: "Judge it each time", sublabel: "Decided from what each question asks" };
+const NUMERIC_TYPES = ["int", "decimal", "float", "double", "numeric", "real"];
 
-const isNumericType = (type: string | undefined) => /int|decimal|float|double|numeric|real/i.test(type ?? "");
+const isNumericType = (type: string | undefined) => NUMERIC_TYPES.some((kind) => (type ?? "").toLowerCase().includes(kind));
 
 interface Condition {
   field_id: string;
@@ -104,7 +106,7 @@ export function AddMetricForm({ tables, onAdd }: { tables: TableDetail[]; onAdd:
   }
 
   function add() {
-    const displayName = name.trim().replace(/\s+/g, " ");
+    const displayName = words(name).join(" ");
     if (!displayName) return setError("Give the metric a name.");
     if (calculation !== "count_rows" && !field) return setError("Choose the column to calculate from.");
     const filters: MetricFilter[] = [];
@@ -194,7 +196,7 @@ export function AddMetricForm({ tables, onAdd }: { tables: TableDetail[]; onAdd:
             className={cx(inputCls, "font-mono uppercase")}
           />
         </label>
-        <RichSelect label="If it goes up" value={polarity} options={[FROM_NAME, ...RISE_OPTIONS]} onChange={setPolarity} />
+        <RichSelect label="If it goes up" value={polarity} options={[JUDGED_EACH_TIME, ...RISE_OPTIONS]} onChange={setPolarity} />
       </div>
 
       {conditions.length > 0 && (

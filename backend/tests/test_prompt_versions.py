@@ -84,7 +84,7 @@ class TestEveryModelCallRecordsItsTemplate(unittest.TestCase):
                 self.assertTrue(specialist_systems)
                 for system in specialist_systems:
                     task_line, snapshot_line = system.splitlines()[-2:]
-                    self.assertRegex(task_line, r"^Task \S+$")
+                    self.assertEqual(task_line.split(), ["Task", task_line.removeprefix("Task ")])
                     self.assertTrue(snapshot_line.startswith("Dataset snapshot: "))
                     self.assertNotIn("Answer the question with figures", system)
 

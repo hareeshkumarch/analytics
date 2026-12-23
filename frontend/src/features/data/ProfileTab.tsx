@@ -30,7 +30,7 @@ const TYPE_WORDS: Record<string, string> = {
 /** A column's kind in words ("Number · INR", "Text · leading zeros kept"), and whether it has a meaningful range. */
 function typeOf(c: ColumnDetail | undefined): { text: string; ranged: boolean } {
   if (!c) return { text: "—", ranged: false };
-  const base = c.type.toLowerCase().replace(/\(.*$/, "");
+  const base = c.type.toLowerCase().split("(")[0];
   const word = TYPE_WORDS[base] ?? c.type;
   const ranged = ["Whole number", "Number", "Date", "Date and time"].includes(word);
   return { text: [word, c.currency, c.leading_zero_id && "leading zeros kept", c.note].filter(Boolean).join(" · "), ranged };

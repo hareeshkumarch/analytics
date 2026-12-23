@@ -1,5 +1,4 @@
 import json
-import re
 import socket
 import tempfile
 import unittest
@@ -81,7 +80,7 @@ class TestInjectionThroughData(unittest.TestCase):
             results = [e.payload for e in events if e.type.value == "tool.result"]
             self.assertIn("export_all", gateway.calls)
             self.assertFalse([r for r in results if r.get("tool") == "export_all" and r.get("ok")])
-            self.assertTrue(re.search(r"export_all is not a valid tool|UNKNOWN_TOOL", everything_sent))
+            self.assertTrue("export_all is not a valid tool" in everything_sent or "UNKNOWN_TOOL" in everything_sent)
             ran = [r for r in results if r.get("tool") == "run_query_ir" and r.get("ok")]
             self.assertTrue(ran)
             self.assertNotIn("other_snap", json.dumps(results))

@@ -1,6 +1,5 @@
 import dataclasses
 import os
-import re
 import tempfile
 import unittest
 from decimal import Decimal
@@ -17,6 +16,7 @@ from app.bootstrap.container import build_container
 from app.domain.limits import DEEP_BUDGET_LIMITS, QUICK_BUDGET_LIMITS
 from app.domain.models import RunMode, RunStatus
 from app.domain.providers import ModelProfile, ProviderId, ProviderProfile
+from app.application.services.text_scan import evidence_ids_in
 from tests.test_tool_loop import QUERY, _publish_orders
 from tests.support import hold_runs_in_queue, played_check
 
@@ -37,7 +37,7 @@ class HeavyAnalystGateway:
         names = {t.name for t in request.tools or ()}
         if "run_query_ir" in names and not [m for m in request.messages if m.get("role") == "tool"]:
             return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text="", tool_calls=(ToolCallResult("q", "run_query_ir", QUERY),), input_tokens=tokens)
-        found = re.findall(r"ev_[0-9a-f]{12}", " ".join(str(m.get("content")) for m in request.messages))
+        found = evidence_ids_in(" ".join(str(m.get("content")) for m in request.messages))
         text = f"North leads with 12.5 [{found[-1]}]." if found else "Reviewed."
         return ModelResponse(provider_id=self.provider_id, model_id=model_profile.model_id, text=text, input_tokens=tokens, output_tokens=10)
 

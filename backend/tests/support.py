@@ -1,5 +1,4 @@
 import json
-import re
 import uuid
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -17,9 +16,38 @@ from app.domain.models import Answer
 from app.domain.providers import ModelProfile
 
 
+def _result_blocks(prompt: str) -> list[tuple[str, str]]:
+    blocks = []
+    for piece in prompt.split('<result id="')[1:]:
+        name, _, rest = piece.partition('">\n')
+        body, closed, _ = rest.partition("\n</result>")
+        if closed and name[:1] == "E" and name[1:].isdecimal():
+            blocks.append((name, body))
+    return blocks
+
+
+def _number_marks(prompt: str) -> list[tuple[str, str]]:
+    marks = []
+    for piece in prompt.split("[#")[1:]:
+        position, colon, rest = piece.partition(": ")
+        text, closed, _ = rest.partition("]")
+        if colon and closed and text and position.isdecimal():
+            marks.append((position, text))
+    return marks
+
+
+def _numbered_lines(text: str, lead: str, after: str) -> list[str]:
+    numbers = []
+    for line in text.splitlines():
+        number, found, _ = line[len(lead) :].partition(after) if line.startswith(lead) else ("", "", "")
+        if found and number.isdecimal():
+            numbers.append(number)
+    return numbers
+
+
 def _listed_cells(prompt: str) -> dict[Decimal, str]:
     cells: dict[Decimal, str] = {}
-    for name, block in re.findall(r'<result id="(E\d+)">\n(.*?)\n</result>', prompt, re.S):
+    for name, block in _result_blocks(prompt):
         lines = dict(line.split(" ", 1) for line in block.splitlines())
         for row in (key for key in lines if key[1:].isdecimal()):
             for column, value in zip(json.loads(lines["columns:"]), json.loads(lines[row])):
@@ -31,7 +59,7 @@ def _listed_cells(prompt: str) -> dict[Decimal, str]:
 def check_report(prompt: str, **changes: Any) -> dict[str, Any]:
     cells = _listed_cells(prompt)
     numbers = []
-    for position, text in re.findall(r"\[#(\d+): ([^\]]+)\]", prompt):
+    for position, text in _number_marks(prompt):
         try:
             cell = cells.get(Decimal(text.replace(",", "")))
         except InvalidOperation:
@@ -40,10 +68,10 @@ def check_report(prompt: str, **changes: Any) -> dict[str, Any]:
         numbers.append({"number": int(position), **found, "baseline": [], "power_of_ten": 0, "percent": False, "reads": "value"})
     return {
         "numbers": numbers,
-        "passages": [{"passage": int(n), "verdict": "right", "problem": ""} for n in re.findall(r"^S(\d+): ", prompt, re.M)],
+        "passages": [{"passage": int(n), "verdict": "right", "problem": ""} for n in _numbered_lines(prompt, "S", ": ")],
         "answered": "fully",
         "missing": "",
-        "criteria": [{"criterion": int(n), "met": True} for n in re.findall(r"^(\d+)\. ", prompt.partition("<criteria>")[2], re.M)],
+        "criteria": [{"criterion": int(n), "met": True} for n in _numbered_lines(prompt.partition("<criteria>")[2], "", ". ")],
         "follow_ups": [],
         **changes,
     }

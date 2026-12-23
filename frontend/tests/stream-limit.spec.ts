@@ -47,7 +47,7 @@ test("Ask keeps at most three live run streams open", async ({ page }) => {
     await expect(page.getByRole("button", { name: "Ask (quick)" })).toBeEnabled();
     await box.press("Control+Enter");
     await expect.poll(() => created).toBe(i);
-    await expect(page).toHaveURL(new RegExp(`run=run_${i}\\b`));
+    await expect(page).toHaveURL((url) => url.searchParams.get("run") === `run_${i}`);
   }
   await expect.poll(() => page.evaluate(() => (window as unknown as { openStreams: number }).openStreams)).toBe(3);
   expect(await page.evaluate(() => (window as unknown as { maxStreams: number }).maxStreams)).toBeLessThanOrEqual(4);

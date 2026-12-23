@@ -214,12 +214,15 @@ class TestToolLoop(unittest.TestCase):
             snapshot = _publish_orders(c)
             snapshot["table_details"][0]["columns"][1]["currency"] = "INR"
             box = AnalyticsToolbox(
-                engine=SnapshotQueryEngine(c.artifacts, SqlGlotQueryCompiler()), snapshot=snapshot, semantics=None, budget=ToolBudget(4, 2)
+                engine=SnapshotQueryEngine(c.artifacts, SqlGlotQueryCompiler()), snapshot=snapshot, semantics=None, budget=ToolBudget(6, 3)
             )
             counted = {**QUERY, "metrics": [*QUERY["metrics"], {"alias": "orders", "func": "count", "field_id": "amount"}]}
             out = box.execute(ToolCallResult("c", "run_query_ir", counted))
             self.assertFalse(out.is_error, out.content)
             self.assertEqual(out.evidence["currencies"], {"total": "INR"})
+            self.assertEqual(out.evidence["additive_columns"], ["total", "orders"])
+            averaged = {**QUERY, "purpose": "Average order", "metrics": [{"alias": "typical", "func": "avg", "field_id": "amount"}], "order_by": []}
+            self.assertEqual(box.execute(ToolCallResult("c", "run_query_ir", averaged)).evidence["additive_columns"], [])
             snapshot["table_details"][0]["columns"][1] = {"name": "amount", "type": "double", "nullable": True}
             plain = box.execute(ToolCallResult("c", "run_query_ir", {**QUERY, "purpose": "Totals again"}))
             self.assertEqual(plain.evidence["currencies"], {})

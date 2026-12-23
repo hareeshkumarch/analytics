@@ -59,9 +59,9 @@ test("a rule kept for later questions shows under the answer and can be undone",
   const kept = page.getByRole("list", { name: "Notes kept for this data" });
   await expect(kept.getByText(NOTE)).toBeVisible();
   await expect(kept.getByText("Kept for later questions:")).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Sources/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sources" })).toHaveCount(0);
   await kept.getByRole("button", { name: `Undo keeping the note: ${NOTE}` }).click();
   await expect(kept.getByText("Removed:")).toBeVisible();
-  await expect(kept.getByRole("button", { name: /Undo/ })).toHaveCount(0);
+  await expect(kept.getByRole("button", { name: "Undo" })).toHaveCount(0);
   expect(deleted).toEqual(["/api/v1/workspaces/default/snapshots/snap_orders/notes/note_abc"]);
 });

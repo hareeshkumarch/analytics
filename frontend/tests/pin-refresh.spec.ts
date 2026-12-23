@@ -42,10 +42,10 @@ test("pins show their latest re-run and can opt into automatic re-runs", async (
   await expect(fees.getByText("Re-runs on new data")).toBeVisible();
   await expect(revenue.getByText("Re-runs on new data")).toHaveCount(0);
   await fees.getByRole("button", { name: "More actions" }).click();
-  await expect(page.getByRole("menuitemcheckbox", { name: /Auto re-run on new data/ })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("menuitemcheckbox", { name: "Auto re-run on new data" })).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("Escape");
   await revenue.getByRole("button", { name: "More actions" }).click();
-  const toggle = page.getByRole("menuitemcheckbox", { name: /Auto re-run on new data/ });
+  const toggle = page.getByRole("menuitemcheckbox", { name: "Auto re-run on new data" });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await toggle.click();
   await expect.poll(() => patches).toEqual([{ auto_refresh: true }]);

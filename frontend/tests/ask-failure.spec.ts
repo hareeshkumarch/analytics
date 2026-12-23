@@ -47,7 +47,7 @@ test("a refused key is told as a refused key, with the way to fix it and to ask 
   await expect(notice).toContainText("Nothing is wrong with your question or your data.");
   await expect(page.getByText("Needs setup").first()).toBeVisible();
   await expect(notice.getByRole("link", { name: "Open Settings" })).toHaveAttribute("href", "/settings#providers");
-  await expect(page.getByRole("link", { name: /What's in Shop data/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "What's in Shop data" })).toHaveCount(0);
 
   await notice.getByRole("button", { name: "Retry question" }).click();
   await expect.poll(() => asked.length).toBe(1);
@@ -97,5 +97,5 @@ test("only an answer that says the data falls short points to what is in the dat
 
   await expect(page.getByText("no marketing channel column")).toBeVisible();
   await expect(page.getByText("Not enough data").first()).toBeVisible();
-  await expect(page.getByRole("link", { name: "What's in Shop data" })).toHaveAttribute("href", /dataset=s1&tab=profile/);
+  await expect.poll(() => page.getByRole("link", { name: "What's in Shop data" }).getAttribute("href")).toContain("dataset=s1&tab=profile");
 });
