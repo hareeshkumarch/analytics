@@ -10,6 +10,7 @@ import { Icon } from "@/components/Icon";
 import { EvidenceContext, SafeMarkdown } from "@/components/SafeMarkdown";
 import { Badge, Notice, Skeleton, Spinner, btn, btnSm, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls, textBtnCls, textBtnLgCls } from "@/components/ui";
 import { AnswerMenu } from "@/features/ask/AnswerMenu";
+import { DashboardProposal } from "@/features/ask/DashboardProposal";
 import { KeptNotes } from "@/features/ask/KeptNotes";
 import {
   BUDGET_RESOURCES,
@@ -20,6 +21,7 @@ import {
   failureOf,
   isTerminal,
   keptNotes,
+  proposedDashboard,
   statusLabel,
   statusTone,
   stepLabel,
@@ -272,6 +274,7 @@ export function AskThreadTurn({
   const citedNumber = (e: SseEnvelope) => (typeof e.payload.evidence_id === "string" ? sourceNumbers.get(e.payload.evidence_id) : undefined) ?? Infinity;
   const sources = [...sourceEvents].sort((a, b) => citedNumber(a) - citedNumber(b));
   const kept = keptNotes(s.events);
+  const proposal = s.status === "completed" ? proposedDashboard(s.events) : null;
   const finishedEvent = [...s.events].reverse().find((e) => e.type === "run.finished");
   const timeLimited = Boolean(finishedEvent?.payload.time_budget_exceeded);
   const budgetWarnings = s.events.filter((e) => e.type === "budget.warning");
@@ -468,6 +471,8 @@ export function AskThreadTurn({
         {kept.length > 0 && s.snapshotId && (
           <KeptNotes notes={kept} workspaceId={workspaceId} snapshotId={s.snapshotId} sourceId={dataset?.source_id ?? null} />
         )}
+
+        {proposal && s.runId && <DashboardProposal key={s.runId} proposal={proposal} runId={s.runId} />}
 
         {/* One row ends every answer: its actions on the left, the technical-details toggle on the right. */}
         {(canPin || canCopy || canDelete || hasTechDetails) && (

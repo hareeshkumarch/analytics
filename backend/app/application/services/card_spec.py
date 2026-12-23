@@ -10,7 +10,7 @@ from app.application.services.charts import build_answer_charts
 from app.application.services.semantic_metrics import ROW_COUNT_FIELD, metric_specs, resolve_metric_refs
 from app.application.services.text_utils import EVIDENCE_ID_RE
 from app.application.services.verification import StatedFigure, cited_figures, figure_factor, headline_figure
-from app.domain.cards import CardFigure, CardQuery, CardSpec, CellRef, DateSlot, DerivedValue, RowPick
+from app.domain.cards import PART_SEPARATOR, CardFigure, CardQuery, CardSpec, CellRef, DateSlot, DerivedValue, RowPick
 from app.domain.column_types import ColumnKind, column_kind
 from app.domain.periods import (
     DateWording,
@@ -42,7 +42,6 @@ MIN_ROWS_FOR_EXTREME = 3
 CHANGE_COLUMNS = frozenset({"change", "growth"})
 CHANGE_OPERATIONS = frozenset({f"{CALCULATED_PREFIX}difference", f"{CALCULATED_PREFIX}percent_change"})
 CURRENCY_SIGNS = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥"}
-PART_SEPARATOR = "/"
 
 ColumnKinds = dict[str, dict[str, ColumnKind]]
 

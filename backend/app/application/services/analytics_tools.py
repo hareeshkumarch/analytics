@@ -5,7 +5,7 @@ import math
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from decimal import Decimal, DivisionByZero, InvalidOperation
 from enum import Enum
@@ -15,7 +15,9 @@ from opentelemetry import trace
 
 from app.application.ports.providers import ToolCallResult, ToolDefinition
 from app.application.ports.query import QueryResult, RecordCounts, SnapshotQueryPort
+from app.application.services.charts import build_answer_charts
 from app.application.services.profiling import detect_currency
+from app.application.services.sealed_values import shown_value
 from app.application.services.text_utils import sealed_reference
 from app.application.services.semantic_metrics import (
     MetricDefinitionError,
@@ -23,6 +25,7 @@ from app.application.services.semantic_metrics import (
     metric_parts,
     resolve_metric_refs,
 )
+from app.domain.cards import PART_SEPARATOR
 from app.domain.errors import (
     BudgetExhaustedError,
     DomainError,
@@ -33,8 +36,11 @@ from app.domain.errors import (
     SecurityPolicyError,
 )
 from app.domain.limits import (
+    CARD_TITLE_CHARS,
     DATASET_NOTE_CHARS,
+    MAX_PROPOSED_CARDS,
     DEFAULT_GLOBAL_LIMITS,
+    DISPLAY_NAME_CHARS,
     ERROR_DETAIL_CHARS,
     LOG_EXCERPT_CHARS,
     PUBLIC_ERROR_CHARS,
@@ -376,6 +382,38 @@ REMEMBER_TOOL = ToolDefinition(
     },
     strict=False,
 )
+PROPOSE_DASHBOARD_TOOL = ToolDefinition(
+    name="propose_dashboard",
+    description=(
+        "Lay out a dashboard the person asked for, from results of this run: run the queries for each card first, "
+        "then name them here. A card is one result: a one-row result shows as a figure (name its column), a longer "
+        "one as a chart or table. The person sees a preview and decides whether to create it; nothing is saved by "
+        "this call. Calling it again replaces the earlier proposal."
+    ),
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "description": f"The dashboard's name, at most {DISPLAY_NAME_CHARS} characters."},
+            "cards": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MAX_PROPOSED_CARDS,
+                "description": "In the order they should appear: the headline figures first.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "evidence_id": {"type": "string", "description": "A result of run_query_ir or calculate in this run."},
+                        "title": {"type": "string", "description": f"What the card shows, at most {CARD_TITLE_CHARS} characters."},
+                        "column": {"type": "string", "description": "One-row results only: the value to show as the figure."},
+                    },
+                    "required": ["evidence_id", "title"],
+                },
+            },
+        },
+        "required": ["name", "cards"],
+    },
+    strict=False,
+)
 QUERY_TOOLS = (RUN_QUERY_TOOL, CALCULATE_TOOL)
 _PAIRWISE_OPERATIONS = ("difference", "ratio", "percent_change")
 CALCULATED_PREFIX = "calculate_"
@@ -408,6 +446,7 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         ToolSpec(INSPECT_SCHEMA_TOOL, "1", ToolEffect.READ, 5, 0, _INLINE_BYTES, "idempotent"),
         ToolSpec(RUN_QUERY_TOOL, "1", ToolEffect.READ, DEFAULT_GLOBAL_LIMITS.query_timeout_seconds, MAX_ROWS_TO_MODEL, _INLINE_BYTES, "idempotent"),
         ToolSpec(CALCULATE_TOOL, "1", ToolEffect.COMPUTE, 5, 1, _INLINE_BYTES, "idempotent"),
+        ToolSpec(PROPOSE_DASHBOARD_TOOL, "1", ToolEffect.COMPUTE, 5, 0, _INLINE_BYTES, "idempotent", max_argument_bytes=8_192),
         ToolSpec(REMEMBER_TOOL, "1", ToolEffect.WRITE, 5, 0, _INLINE_BYTES, "deduplicated", max_argument_bytes=2_048),
     )
 }
@@ -692,7 +731,7 @@ class AnalyticsToolbox:
     business_timezone: str = DEFAULT_BUSINESS_TIMEZONE
     definitions: tuple[ToolDefinition, ...] = field(default=(INSPECT_SCHEMA_TOOL, *QUERY_TOOLS))
     keep_note: Callable[[str], dict[str, Any] | None] | None = None
-    _calculable: dict[str, dict[str, Any]] = field(default_factory=dict, init=False, repr=False)
+    _results: dict[str, dict[str, Any]] = field(default_factory=dict, init=False, repr=False)
     _failed_calls: dict[str, str] = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -710,11 +749,7 @@ class AnalyticsToolbox:
         """Let calculate use results from before a pause or restart; withheld rows stay withheld in what it returns."""
         for item in evidence:
             if "rows_withheld" in item:
-                self._calculable[str(item["evidence_id"])] = {
-                    "columns": item["columns"],
-                    "rows": item["rows"],
-                    "sealed": bool(item["rows_withheld"]),
-                }
+                self._results[str(item["evidence_id"])] = item
 
     def _error(
         self, tool: str, message: str, code: ToolErrorCode, *, retryable: bool = False, failed_fields: tuple[str, ...] = ()
@@ -781,6 +816,8 @@ class AnalyticsToolbox:
             outcome = self._calculate(arguments)
         elif name == REMEMBER_TOOL.name:
             outcome = self._remember(arguments)
+        elif name == PROPOSE_DASHBOARD_TOOL.name:
+            outcome = self._propose_dashboard(arguments)
         else:
             outcome = self._run_query(arguments)
         if outcome.is_error:
@@ -849,6 +886,61 @@ class AnalyticsToolbox:
             summary={"tool": INSPECT_SCHEMA_TOOL.name, "ok": True, "tables": len(tables)},
         )
 
+    def _propose_dashboard(self, arguments: dict[str, Any]) -> ToolOutcome:
+        assert self.snapshot is not None
+        tool = PROPOSE_DASHBOARD_TOOL.name
+        name = " ".join(str(arguments.get("name") or "").split())
+        cards = arguments.get("cards")
+        if not 1 <= len(name) <= DISPLAY_NAME_CHARS:
+            return self._invalid(tool, f"Give the dashboard a name of 1 to {DISPLAY_NAME_CHARS} characters.", failed_fields=("name",))
+        if not isinstance(cards, list) or not 1 <= len(cards) <= MAX_PROPOSED_CARDS:
+            return self._invalid(tool, f"Give 1 to {MAX_PROPOSED_CARDS} cards.", failed_fields=("cards",))
+        laid_out: list[dict[str, Any]] = []
+        for position, card in enumerate(cards):
+            shown = self._proposed_card(card)
+            if isinstance(shown, str):
+                return self._invalid(tool, f"Card {position + 1}: {shown}", failed_fields=("cards",))
+            if shown["part"] in {c["part"] for c in laid_out}:
+                return self._invalid(tool, f"Card {position + 1} repeats an earlier card.", failed_fields=("cards",))
+            laid_out.append(shown)
+        return ToolOutcome(
+            content=json.dumps(
+                _success(
+                    f"Proposed {len(laid_out)} card(s). The person sees a preview and decides; tell them what the dashboard holds.",
+                    self.snapshot.get("snapshot_id"),
+                    [c["part"].partition(PART_SEPARATOR)[0] for c in laid_out],
+                    {"name": name},
+                )
+            ),
+            is_error=False,
+            summary={"tool": tool, "ok": True, "dashboard": {"name": name, "cards": laid_out}},
+        )
+
+    def _proposed_card(self, card: Any) -> dict[str, Any] | str:
+        if not isinstance(card, dict):
+            return "each card is an object with evidence_id and title."
+        title = " ".join(str(card.get("title") or "").split())
+        item = self._results.get(str(card.get("evidence_id") or ""))
+        column = str(card.get("column") or "")
+        if not 1 <= len(title) <= CARD_TITLE_CHARS:
+            return f"give a title of 1 to {CARD_TITLE_CHARS} characters."
+        if item is None:
+            return "evidence_id must be a result of run_query_ir or calculate in this run."
+        evidence_id, rows, columns = str(item["evidence_id"]), item.get("rows") or [], list(item.get("columns") or [])
+        if not rows:
+            return f"{evidence_id} has no rows to show."
+        if len(rows) > 1:
+            if column:
+                return f"{evidence_id} has {len(rows)} rows; leave out column to show it as a chart or table."
+            chart = build_answer_charts([item], {evidence_id})
+            return {"part": evidence_id, "title": title, "shows": "chart" if chart else "table", "rows": len(rows), **({"chart": asdict(chart[0])} if chart else {})}
+        numbers = [c for c, v in zip(columns, rows[0]) if cell_number(v) is not None]
+        column = column or ("current_value" if "current_value" in numbers else numbers[0] if numbers else "")
+        if column not in numbers:
+            return f"name a numeric column of {evidence_id} for the figure: {', '.join(numbers) or 'it has none'}."
+        value = rows[0][columns.index(column)]
+        return {"part": f"{evidence_id}{PART_SEPARATOR}{column}", "title": title, "shows": "figure", "value": shown_value(json_number(value))}
+
     def _remember(self, arguments: dict[str, Any]) -> ToolOutcome:
         assert self.snapshot is not None
         text = " ".join(str(arguments.get("note") or "").split())
@@ -900,7 +992,7 @@ class AnalyticsToolbox:
         inputs: list[dict[str, Any]] = []
         sealed = False
         for ref in refs:
-            source = self._calculable.get(str(ref.get("evidence_id"))) if isinstance(ref, dict) else None
+            source = self._results.get(str(ref.get("evidence_id"))) if isinstance(ref, dict) else None
             if source is None:
                 return self._error(
                     CALCULATE_TOOL.name,
@@ -921,7 +1013,7 @@ class AnalyticsToolbox:
                     failed_fields=("values",),
                 )
             inputs.append({"evidence_id": ref["evidence_id"], "row": row, "column": column, "value": str(number)})
-            sealed = sealed or bool(source.get("sealed"))
+            sealed = sealed or bool(source["rows_withheld"])
         try:
             evidence = calculated_evidence(
                 operation,
@@ -938,7 +1030,7 @@ class AnalyticsToolbox:
             )
         evidence_id = evidence["evidence_id"]
         result_text = evidence["rows"][0][0]
-        self._calculable[evidence_id] = {"columns": evidence["columns"], "rows": evidence["rows"], "sealed": sealed}
+        self._results[evidence_id] = evidence
         shown: dict[str, Any] = {"evidence_id": evidence_id, "result": result_text, "formula": evidence["sql"]}
         if sealed:
             shown = {
@@ -1147,7 +1239,7 @@ class AnalyticsToolbox:
         withheld_reason = "" if self.raw_record_egress else self._row_level_reason(ir, semantic_version_id, spec.timeout_seconds)
         withheld = bool(withheld_reason)
         evidence["rows_withheld"] = withheld
-        self._calculable[evidence_id] = {"columns": evidence["columns"], "rows": evidence["rows"], "sealed": withheld}
+        self._results[evidence_id] = evidence
         rows_shown = 0 if withheld else len(shown)
         truncated = (result.truncated and not requested_cut) or len(shown) < result.row_count
         status = "empty" if result.row_count == 0 else "partial" if truncated else "success"

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RunOut } from "@/lib/api/types";
 import type { SseEnvelope } from "@/lib/sse";
-import { FAILURES, applyEvents, failureOf, fromStored, keptNotes, stepLabel } from "./askTypes";
+import { FAILURES, applyEvents, failureOf, fromStored, keptNotes, proposedDashboard, stepLabel } from "./askTypes";
 
 const RUN = { run_id: "run_1", workspace_id: "default", conversation_id: null, question: "Total?", status: "running" } as unknown as RunOut;
 
@@ -73,5 +73,22 @@ describe("kept notes", () => {
       { noteId: "note_a", text: "Revenue means after refunds." },
       { noteId: "note_b", text: "Leave out test orders." },
     ]);
+  });
+});
+
+describe("a proposed dashboard", () => {
+  const tool = (payload: Record<string, unknown>) => ({ type: "tool.result", payload }) as unknown as SseEnvelope;
+  const card = (part: string, title: string) => ({ part, title, shows: "figure", value: "17.50" });
+
+  it("is the latest proposal of the turn, with its well-formed cards", () => {
+    const events = [
+      tool({ tool: "propose_dashboard", dashboard: { name: "First try", cards: [card("ev_000000000001/total", "Total")] } }),
+      tool({ tool: "run_query_ir", evidence_id: "ev_000000000002" }),
+      tool({ tool: "propose_dashboard", ok: false }),
+      tool({ tool: "propose_dashboard", dashboard: { name: "Sales", cards: [card("ev_000000000001/total", "Total"), { part: 3 }] } }),
+    ];
+    expect(proposedDashboard(events)).toEqual({ name: "Sales", cards: [card("ev_000000000001/total", "Total")] });
+    expect(proposedDashboard([tool({ tool: "run_query_ir" })])).toBeNull();
+    expect(proposedDashboard([tool({ tool: "propose_dashboard", dashboard: { name: "Empty", cards: [] } })])).toBeNull();
   });
 });

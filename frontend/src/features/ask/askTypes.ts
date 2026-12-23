@@ -331,3 +331,22 @@ export function keptNotes(events: SseEnvelope[]): KeptNote[] {
   }
   return [...kept].map(([noteId, text]) => ({ noteId, text }));
 }
+
+export type ProposedCard = {
+  part: string;
+  title: string;
+  shows: "figure" | "chart" | "table";
+  value?: string;
+  rows?: number;
+  chart?: AnswerChart;
+};
+export type ProposedDashboard = { name: string; cards: ProposedCard[] };
+
+/** The dashboard the answer laid out last, for the person to preview and create, or null when it proposed none. */
+export function proposedDashboard(events: SseEnvelope[]): ProposedDashboard | null {
+  const proposed = [...events].reverse().find((e) => e.type === "tool.result" && e.payload.tool === "propose_dashboard" && e.payload.dashboard);
+  const dashboard = proposed?.payload.dashboard as Partial<ProposedDashboard> | undefined;
+  if (!dashboard || typeof dashboard.name !== "string" || !Array.isArray(dashboard.cards)) return null;
+  const cards = dashboard.cards.filter((card): card is ProposedCard => typeof card?.part === "string" && typeof card?.title === "string");
+  return cards.length ? { name: dashboard.name, cards } : null;
+}

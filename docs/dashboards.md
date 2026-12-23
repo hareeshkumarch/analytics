@@ -10,6 +10,8 @@ A card is a pinned answer, or one chart of it. Under an answer in Ask:
 - **Pin to…** in the More menu chooses the dashboard, or makes a new one, and what to pin: the whole answer, one chart, or each chart as its own card.
 - **Pin chart…** under a chart pins just that chart. It re-runs only its own query, and shows its own dates.
 
+**Asking for a dashboard in chat** ("build me a sales dashboard") has the analyst decide what it should hold, run a query for each card and lay them out with the `propose_dashboard` tool: a one-row result becomes a figure, a longer one a chart or table, the headline figures first. Under the answer the person sees the proposal with each card's figure or chart, can rename it and untick cards, and **Create dashboard** makes it with those cards (`POST /dashboards` with `from_answer`). Nothing is saved before that. Code only checks that every card names a result of that answer; each card then re-runs its own query like a pinned chart.
+
 The same answer or chart is on a dashboard once at most, and a card belongs to one dashboard. **Move to another dashboard…** in a card's More menu takes its schedule, alert and history along. Deleting the question in Ask deletes its cards.
 
 ## Arranging a dashboard
@@ -78,7 +80,7 @@ If an extra query fails, the card keeps its figures and leaves out what that que
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /dashboards`, `POST /dashboards` | The dashboards, and a new one. `copy_of` copies the cards and arrangement of another. |
+| `GET /dashboards`, `POST /dashboards` | The dashboards, and a new one. `copy_of` copies the cards and arrangement of another; `from_answer` (`run_id` and `cards` with `part` and `title`) makes one from the cards an answer proposed. |
 | `GET`, `PATCH`, `DELETE /dashboards/{dashboard_id}` | One dashboard with its layout. `default` works as an id. `{"is_default": true}` makes it open first; the default can't be deleted. |
 | `PUT /dashboards/{dashboard_id}/layout` | Save an arrangement: `layout_version` as it was read, `layout`, and `removed_pin_ids` for cards taken off |
 | `GET /dashboards/{dashboard_id}/versions`, `POST …/versions/{version}/restore` | Earlier arrangements |

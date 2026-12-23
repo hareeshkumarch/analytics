@@ -903,6 +903,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AnswerCardRequest */
+        AnswerCardRequest: {
+            /** Part */
+            part: string;
+            /** Title */
+            title: string;
+        };
         /** ApproveSemanticsRequest */
         ApproveSemanticsRequest: {
             /** Expected Version */
@@ -1271,6 +1278,7 @@ export interface components {
              * @default
              */
             description?: string;
+            from_answer?: components["schemas"]["DashboardFromAnswerRequest"] | null;
             /** Name */
             name: string;
         };
@@ -1383,6 +1391,13 @@ export interface components {
             status: "verified" | "unmet" | "failed" | "blocked" | "unreviewed" | "not_applicable";
         } & {
             [key: string]: unknown;
+        };
+        /** DashboardFromAnswerRequest */
+        DashboardFromAnswerRequest: {
+            /** Cards */
+            cards: components["schemas"]["AnswerCardRequest"][];
+            /** Run Id */
+            run_id: string;
         };
         /** DashboardListOut */
         DashboardListOut: {

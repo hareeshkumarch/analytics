@@ -5,7 +5,16 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 
 from app.domain.cards import CompareMode
 from app.domain.dashboards import GRID_COLUMNS, Layout
-from app.domain.limits import DATASET_NOTE_CHARS, DEFAULT_GLOBAL_LIMITS, DISPLAY_NAME_CHARS, IDENTIFIER_CHARS, MAX_CONNECTOR_FIELDS, MAX_CONNECTOR_VALUE_CHARS
+from app.domain.limits import (
+    CARD_TITLE_CHARS,
+    DATASET_NOTE_CHARS,
+    DEFAULT_GLOBAL_LIMITS,
+    DISPLAY_NAME_CHARS,
+    IDENTIFIER_CHARS,
+    MAX_CONNECTOR_FIELDS,
+    MAX_CONNECTOR_VALUE_CHARS,
+    MAX_PROPOSED_CARDS,
+)
 from app.domain.models import ConnectorFamily, RunMode
 from app.domain.polarity import Polarity
 from app.domain.providers import ProviderId, RoutingPreset
@@ -486,10 +495,29 @@ def _clean_name(name: str) -> str:
 DashboardName = Annotated[str, Field(min_length=1, max_length=DISPLAY_NAME_CHARS), AfterValidator(_clean_name)]
 
 
+class AnswerCardRequest(StrictApiModel):
+    # One result of the answer: its evidence id, or evidence id, "/" and the column of a single figure.
+    part: str = Field(..., min_length=1, max_length=IDENTIFIER_CHARS)
+    title: str = Field(..., min_length=1, max_length=CARD_TITLE_CHARS)
+
+
+class DashboardFromAnswerRequest(StrictApiModel):
+    run_id: str = Field(..., min_length=1, max_length=IDENTIFIER_CHARS)
+    cards: list[AnswerCardRequest] = Field(..., min_length=1, max_length=MAX_PROPOSED_CARDS)
+
+
 class CreateDashboardRequest(StrictApiModel):
     name: DashboardName
     description: str = Field(default="", max_length=500)
     copy_of: str | None = Field(default=None, min_length=1, max_length=IDENTIFIER_CHARS)
+    # The cards an answer proposed, as the person kept them in the preview.
+    from_answer: DashboardFromAnswerRequest | None = None
+
+    @model_validator(mode="after")
+    def _one_source(self) -> "CreateDashboardRequest":
+        if self.copy_of and self.from_answer:
+            raise ValueError("Give copy_of or from_answer, not both")
+        return self
 
 
 class UpdateDashboardRequest(StrictApiModel):

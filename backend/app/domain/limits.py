@@ -79,6 +79,9 @@ ROW_LEVEL_SHEET_REPEATS = 5
 # Notes a person keeps about a data source: definitions and rules every question on it applies.
 MAX_DATASET_NOTES = 20
 DATASET_NOTE_CHARS = 300
+# A dashboard the analyst lays out from a chat answer, for the person to preview and create.
+MAX_PROPOSED_CARDS = 12
+CARD_TITLE_CHARS = 120
 CHARS_PER_TOKEN = 3
 TOKEN_HEADROOM_FACTOR = 2
 STEP_MAX_OUTPUT_TOKENS = 12_000

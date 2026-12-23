@@ -1,4 +1,5 @@
 import logging
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -8,8 +9,10 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.context import ApiContext
 from app.api.responses import DashboardListOut, DashboardOut, DashboardVersionListOut
-from app.api.schemas import CreateDashboardRequest, RestoreVersionRequest, SaveLayoutRequest, UpdateDashboardRequest
+from app.api.schemas import CreateDashboardRequest, DashboardFromAnswerRequest, RestoreVersionRequest, SaveLayoutRequest, UpdateDashboardRequest
+from app.domain.cards import PART_SEPARATOR
 from app.domain.dashboards import MAX_DASHBOARDS
+from app.domain.models import RunStatus
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +42,27 @@ def register(ctx: ApiContext) -> APIRouter:
             raise HTTPException(status_code=409, detail=f"There is already a dashboard called “{name}”. Choose another name.")
         return dashboards
 
+    def _answer_pins(workspace_id: str, chosen: DashboardFromAnswerRequest) -> list[dict[str, Any]]:
+        run = app.state.repo_runs.get_run(chosen.run_id)
+        if not run or run.get("workspace_id") != workspace_id:
+            raise HTTPException(status_code=404, detail="Run not found in this workspace")
+        if run.get("status") != RunStatus.COMPLETED.value:
+            raise HTTPException(status_code=409, detail="Only a finished answer can become a dashboard")
+        pins: list[dict[str, Any]] = []
+        for card in chosen.cards:
+            evidence_id, _, column = card.part.partition(PART_SEPARATOR)
+            item = app.state.repo_evidence.get(chosen.run_id, evidence_id)
+            rows = (item or {}).get("rows") or []
+            fits = item is not None and bool(rows) and (not column or (len(rows) == 1 and column in (item.get("columns") or [])))
+            if not fits:
+                raise HTTPException(status_code=422, detail=f"“{card.title}” doesn't name a result of this answer")
+            if card.part in {pin["part"] for pin in pins}:
+                raise HTTPException(status_code=422, detail=f"“{card.title}” is in the list twice")
+            pins.append(
+                {"pin_id": f"pin_{uuid.uuid4().hex[:10]}", "title": card.title.strip(), "question_text": str(run.get("question") or ""), "run_id": chosen.run_id, "part": card.part}
+            )
+        return pins
+
     @router.get(B, response_model=DashboardListOut)
     def list_dashboards(workspace_id: str) -> dict[str, Any]:
         with _saving("load the dashboards"):
@@ -51,7 +75,8 @@ def register(ctx: ApiContext) -> APIRouter:
                 raise HTTPException(status_code=409, detail=f"A workspace can have up to {MAX_DASHBOARDS} dashboards. Delete one first.")
             if payload.copy_of:
                 return _found(app.state.repo_dashboards.duplicate_dashboard(workspace_id, payload.copy_of, payload.name))
-            created: dict[str, Any] = app.state.repo_dashboards.create_dashboard(workspace_id, payload.name, payload.description.strip())
+            pins = _answer_pins(workspace_id, payload.from_answer) if payload.from_answer else []
+            created: dict[str, Any] = app.state.repo_dashboards.create_dashboard(workspace_id, payload.name, payload.description.strip(), pins)
             return created
 
     @router.get(f"{B}/{{dashboard_id}}", response_model=DashboardOut, response_model_exclude_unset=True)

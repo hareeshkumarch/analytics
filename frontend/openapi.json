@@ -1,6 +1,29 @@
 {
   "components": {
     "schemas": {
+      "AnswerCardRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "part": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Part",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part",
+          "title"
+        ],
+        "title": "AnswerCardRequest",
+        "type": "object"
+      },
       "ApproveSemanticsRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1109,6 +1132,16 @@
             "title": "Description",
             "type": "string"
           },
+          "from_answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DashboardFromAnswerRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "maxLength": 120,
             "minLength": 1,
@@ -1370,6 +1403,32 @@
           "status"
         ],
         "title": "CriterionOut",
+        "type": "object"
+      },
+      "DashboardFromAnswerRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/AnswerCardRequest"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Cards",
+            "type": "array"
+          },
+          "run_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "cards"
+        ],
+        "title": "DashboardFromAnswerRequest",
         "type": "object"
       },
       "DashboardListOut": {

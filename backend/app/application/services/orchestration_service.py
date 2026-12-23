@@ -65,7 +65,14 @@ from app.application.ports.query import SnapshotQueryPort
 from app.application import prompts
 from app.application.ports.tools import ToolExecution
 from app.application.prompts import using_prompt
-from app.application.services.analytics_tools import INSPECT_SCHEMA_TOOL, QUERY_TOOLS, AnalyticsToolbox, ToolBudget, ToolErrorCode
+from app.application.services.analytics_tools import (
+    INSPECT_SCHEMA_TOOL,
+    PROPOSE_DASHBOARD_TOOL,
+    QUERY_TOOLS,
+    AnalyticsToolbox,
+    ToolBudget,
+    ToolErrorCode,
+)
 from app.application.services.answer_check import NOT_CHECKED, AnswerCheck, CheckedAnswer, CheckNotPossible, Draft, conclude, correction_request
 from app.application.services.answer_stream import AnswerStream
 from app.application.services.sealed_values import fill_sealed
@@ -971,7 +978,7 @@ class InvestigationOrchestrator:
             engine=self._engine(),
             snapshot=snapshot,
             semantics=semantics,
-            definitions=QUERY_TOOLS if card.lists_every_column else (INSPECT_SCHEMA_TOOL, *QUERY_TOOLS),
+            definitions=(*(() if card.lists_every_column else (INSPECT_SCHEMA_TOOL,)), *QUERY_TOOLS, PROPOSE_DASHBOARD_TOOL),
             budget=ToolBudget(
                 limits.max_tool_invocations,
                 limits.analytical_calls,

@@ -7,6 +7,7 @@ ALLOWED_ANALYTICAL_TOOLS = frozenset({
     "calculate",
     "ask_user",
     "remember",
+    "propose_dashboard",
 })
 
 FORBIDDEN_DEFAULT_TOOLS = frozenset({
