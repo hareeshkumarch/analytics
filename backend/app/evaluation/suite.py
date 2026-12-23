@@ -1,5 +1,6 @@
 import argparse
 import json
+import math
 import subprocess
 import sys
 import tempfile
@@ -7,6 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +28,7 @@ TRIALS = 3
 WORKSPACE = "ws_eval"
 BASE = f"/api/v1/workspaces/{WORKSPACE}"
 DEFAULT_REPORT_DIR = Path("eval/reports")
-DEFAULT_BASELINE = Path("eval/baselines/trap_warehouse.json")
+DEFAULT_BASELINE_DIR = Path("eval/baselines")
 SEATS = ("scripted", "bridge", "model")
 
 
@@ -46,6 +48,8 @@ class TrialRecord:
     latency_s: float
     run_ids: list[str]
     answer: str
+    tokens: int = 0
+    cost_usd: str = "0"
 
 
 def import_warehouse(client: TestClient, warehouse: Warehouse, folder: Path) -> str:
@@ -86,7 +90,7 @@ def run_trial(client: TestClient, case: Case, snapshot_id: str, number: int) -> 
         created = client.post(f"{BASE}/runs", json=body)
         if created.status_code != 202:
             trial = Trial("refused", "", "", (), frozenset(), (), (), 0, created.text[:ERROR_DETAIL_CHARS])
-            return _record(case, number, trial, grade(case, trial), started, run_ids)
+            return _record(case, number, trial, grade(case, trial), started, run_ids, [])
         run_ids.append(created.json()["run_id"])
     run = client.get(f"{BASE}/runs/{run_ids[-1]}").json()
     answer = run.get("answer") or {}
@@ -102,10 +106,11 @@ def run_trial(client: TestClient, case: Case, snapshot_id: str, number: int) -> 
         model_calls=len(client.get(f"{BASE}/runs/{run_ids[-1]}/model-calls").json().get("calls", [])),
         error=str(error.get("message") if isinstance(error, dict) else error or "")[:ERROR_DETAIL_CHARS],
     )
-    return _record(case, number, trial, grade(case, trial), started, run_ids)
+    usage = [r for r in client.get(f"{BASE}/usage").json()["runs"] if r["run_id"] in run_ids]
+    return _record(case, number, trial, grade(case, trial), started, run_ids, usage)
 
 
-def _record(case: Case, number: int, trial: Trial, verdict: Grade, started: float, run_ids: list[str]) -> TrialRecord:
+def _record(case: Case, number: int, trial: Trial, verdict: Grade, started: float, run_ids: list[str], usage: list[dict[str, Any]]) -> TrialRecord:
     return TrialRecord(
         case_id=case.case_id,
         trap=case.trap.value,
@@ -121,6 +126,8 @@ def _record(case: Case, number: int, trial: Trial, verdict: Grade, started: floa
         latency_s=round(time.perf_counter() - started, 3),
         run_ids=run_ids,
         answer=trial.summary,
+        tokens=sum(int(r.get("total_tokens") or 0) for r in usage),
+        cost_usd=str(sum((Decimal(str(r.get("total_cost_usd") or 0)) for r in usage), Decimal(0))),
     )
 
 
@@ -138,16 +145,27 @@ def pass_rates(records: list[TrialRecord]) -> dict[str, Any]:
         by_case.setdefault(record.case_id, []).append(record.passed)
     cases = len(by_case)
     every = sum(all(results) for results in by_case.values())
+    cost = sum((Decimal(r.cost_usd) for r in records), Decimal(0))
+    passed = sum(r.passed for r in records)
     some = sum(any(results) for results in by_case.values())
     return {
         "cases": cases,
         "trials": len(records),
         "pass_hat_k": round(every / cases, 4) if cases else 0.0,
         "pass_at_k": round(some / cases, 4) if cases else 0.0,
-        "trial_pass_rate": round(sum(r.passed for r in records) / len(records), 4) if records else 0.0,
+        "trial_pass_rate": round(passed / len(records), 4) if records else 0.0,
+        "tokens": sum(r.tokens for r in records),
+        "cost_usd": str(cost),
+        "cost_per_passed_trial_usd": str((cost / passed).quantize(Decimal("0.000001"))) if passed else None,
+        "latency_p95_s": _p95([r.latency_s for r in records]),
         "passed_every_trial": sorted(case for case, results in by_case.items() if all(results)),
         "flaky": sorted(case for case, results in by_case.items() if any(results) and not all(results)),
     }
+
+
+def _p95(values: list[float]) -> float:
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)] if ordered else 0.0
 
 
 def build_report(warehouse: Warehouse, cases: tuple[Case, ...], records: list[TrialRecord], seat: str, trials: int) -> dict[str, Any]:
@@ -204,6 +222,8 @@ def render_markdown(report: dict[str, Any], regressed: list[str]) -> str:
         "",
         f"**pass^{report['trials_per_case']} {totals['pass_hat_k']:.0%}** ({len(totals['passed_every_trial'])} of {totals['cases']} cases passed every trial) · "
         f"pass@{report['trials_per_case']} {totals['pass_at_k']:.0%} · trials passed {totals['trial_pass_rate']:.0%} · flaky: {', '.join(totals['flaky']) or 'none'}",
+        "",
+        f"Tokens {totals['tokens']} · cost ${totals['cost_usd']} · per passed trial ${totals['cost_per_passed_trial_usd'] or 'n/a'} · p95 latency {totals['latency_p95_s']}s",
         "",
         *(f"**Regression:** {case} passed every trial in the baseline and no longer does." for case in regressed),
         *([""] if regressed else []),
@@ -266,7 +286,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--parallel", type=int, default=1, help="Trials run at once; MAX_ACTIVE_RUNS must allow as many")
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--out", type=Path, default=DEFAULT_REPORT_DIR)
-    parser.add_argument("--baseline", type=Path, default=DEFAULT_BASELINE)
+    parser.add_argument("--baseline", type=Path, help="Baseline report; default eval/baselines/trap_warehouse_<seat>.json")
     parser.add_argument("--update-baseline", action="store_true", help="Save the report as the new baseline unless it regressed")
     args = parser.parse_args(argv)
 
@@ -279,16 +299,17 @@ def main(argv: list[str] | None = None) -> int:
             route_model(client, args.model)
         records = run_suite(client, warehouse, cases, Path(td), args.trials, args.parallel)
     report = build_report(warehouse, cases, records, args.seat, args.trials)
-    baseline = json.loads(args.baseline.read_text(encoding="utf-8")) if args.baseline.exists() and args.seat == "scripted" else None
+    baseline_path = args.baseline or DEFAULT_BASELINE_DIR / f"trap_warehouse_{args.seat}.json"
+    baseline = json.loads(baseline_path.read_text(encoding="utf-8")) if baseline_path.exists() else None
     regressed = regressions(report, baseline)
     markdown = render_markdown(report, regressed)
     args.out.mkdir(parents=True, exist_ok=True)
     name = f"trap_warehouse_{args.seat}_{report['created_at'].replace(':', '').replace('-', '').replace('+0000', 'Z')}"
     (args.out / f"{name}.json").write_text(json.dumps(report, indent=2, default=str) + "\n", encoding="utf-8")
     (args.out / f"{name}.md").write_text(markdown, encoding="utf-8")
-    if args.update_baseline and not regressed and args.seat == "scripted":
-        args.baseline.parent.mkdir(parents=True, exist_ok=True)
+    if args.update_baseline and not regressed:
+        baseline_path.parent.mkdir(parents=True, exist_ok=True)
         kept = {key: report[key] for key in ("created_at", "git_commit", "seat", "trials_per_case", "warehouse", "totals", "traps")}
-        args.baseline.write_text(json.dumps(kept, indent=2, default=str) + "\n", encoding="utf-8")
+        baseline_path.write_text(json.dumps(kept, indent=2, default=str) + "\n", encoding="utf-8")
     sys.stdout.write(markdown)
     return 1 if regressed else 0

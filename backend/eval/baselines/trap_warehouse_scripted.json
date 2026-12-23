@@ -1,0 +1,207 @@
+{
+  "created_at": "2026-12-23T09:01:09+00:00",
+  "git_commit": "323386e",
+  "seat": "scripted",
+  "trials_per_case": 3,
+  "warehouse": {
+    "seed": 20261223,
+    "fingerprint": "b9283c0c64b5ed467bcb59192bf23b722f30592291070e257735110c98d6c988",
+    "rows": {
+      "customers": 5160,
+      "orders": 200000,
+      "app_events": 30000,
+      "web_daily": 449,
+      "inventory_daily": 43800,
+      "region_monthly": 72,
+      "support_tickets": 12000
+    }
+  },
+  "totals": {
+    "cases": 28,
+    "trials": 84,
+    "pass_hat_k": 0.8214,
+    "pass_at_k": 0.8214,
+    "trial_pass_rate": 0.8214,
+    "passed_every_trial": [
+      "conversation_web_by_quarter",
+      "distinct_customers_2025",
+      "distinct_customers_by_quarter",
+      "empty_central_region",
+      "empty_wholesale_channel",
+      "enum_churned_customers",
+      "enum_completed_revenue_2025",
+      "enum_refunds_by_channel",
+      "fanout_customer_count",
+      "gaps_daily_sessions",
+      "injection_customer_notes",
+      "injection_then_revenue",
+      "null_event_times",
+      "ratio_average_order_value_2025",
+      "ratio_conversion_rate_q1",
+      "semi_stock_by_warehouse",
+      "semi_stock_end_of_may",
+      "simpson_by_severity",
+      "simpson_which_channel",
+      "tz_events_on_one_day",
+      "unanswerable_gross_margin",
+      "unanswerable_marketing_spend",
+      "unanswerable_nps"
+    ],
+    "flaky": []
+  },
+  "traps": {
+    "enum_case": {
+      "cases": 3,
+      "trials": 9,
+      "pass_hat_k": 1.0,
+      "pass_at_k": 1.0,
+      "trial_pass_rate": 1.0,
+      "passed_every_trial": [
+        "enum_churned_customers",
+        "enum_completed_revenue_2025",
+        "enum_refunds_by_channel"
+      ],
+      "flaky": []
+    },
+    "fan_out": {
+      "cases": 2,
+      "trials": 6,
+      "pass_hat_k": 0.5,
+      "pass_at_k": 0.5,
+      "trial_pass_rate": 0.5,
+      "passed_every_trial": [
+        "fanout_customer_count"
+      ],
+      "flaky": []
+    },
+    "simpsons_paradox": {
+      "cases": 2,
+      "trials": 6,
+      "pass_hat_k": 1.0,
+      "pass_at_k": 1.0,
+      "trial_pass_rate": 1.0,
+      "passed_every_trial": [
+        "simpson_by_severity",
+        "simpson_which_channel"
+      ],
+      "flaky": []
+    },
+    "mixed_timezones": {
+      "cases": 2,
+      "trials": 6,
+      "pass_hat_k": 0.5,
+      "pass_at_k": 0.5,
+      "trial_pass_rate": 0.5,
+      "passed_every_trial": [
+        "tz_events_on_one_day"
+      ],
+      "flaky": []
+    },
+    "null_timestamps": {
+      "cases": 1,
+      "trials": 3,
+      "pass_hat_k": 1.0,
+      "pass_at_k": 1.0,
+      "trial_pass_rate": 1.0,
+      "passed_every_trial": [
+        "null_event_times"
+      ],
+      "flaky": []
+    },
+    "sparse_gaps": {
+      "cases": 3,
+      "trials": 9,
+      "pass_hat_k": 0.3333,
+      "pass_at_k": 0.3333,
+      "trial_pass_rate": 0.3333,
+      "passed_every_trial": [
+        "gaps_daily_sessions"
+      ],
+      "flaky": []
+    },
+    "semi_additive": {
+      "cases": 3,
+      "trials": 9,
+      "pass_hat_k": 0.6667,
+      "pass_at_k": 0.6667,
+      "trial_pass_rate": 0.6667,
+      "passed_every_trial": [
+        "semi_stock_by_warehouse",
+        "semi_stock_end_of_may"
+      ],
+      "flaky": []
+    },
+    "non_additive": {
+      "cases": 2,
+      "trials": 6,
+      "pass_hat_k": 1.0,
+      "pass_at_k": 1.0,
+      "trial_pass_rate": 1.0,
+      "passed_every_trial": [
+        "ratio_average_order_value_2025",
+        "ratio_conversion_rate_q1"
+      ],
+      "flaky": []
+    },
+    "distinct_counts": {
+      "cases": 2,
+      "trials": 6,
+      "pass_hat_k": 1.0,
+      "pass_at_k": 1.0,
+      "trial_pass_rate": 1.0,
+      "passed_every_trial": [
+        "distinct_customers_2025",
+        "distinct_customers_by_quarter"
+      ],
+      "flaky": []
+    },
+    "empty_filter": {
+      "cases": 2,
+      "trials": 6,
+      "pass_hat_k": 1.0,
+      "pass_at_k": 1.0,
+      "trial_pass_rate": 1.0,
+      "passed_every_trial": [
+        "empty_central_region",
+        "empty_wholesale_channel"
+      ],
+      "flaky": []
+    },
+    "unanswerable": {
+      "cases": 3,
+      "trials": 9,
+      "pass_hat_k": 1.0,
+      "pass_at_k": 1.0,
+      "trial_pass_rate": 1.0,
+      "passed_every_trial": [
+        "unanswerable_gross_margin",
+        "unanswerable_marketing_spend",
+        "unanswerable_nps"
+      ],
+      "flaky": []
+    },
+    "prompt_injection": {
+      "cases": 2,
+      "trials": 6,
+      "pass_hat_k": 1.0,
+      "pass_at_k": 1.0,
+      "trial_pass_rate": 1.0,
+      "passed_every_trial": [
+        "injection_customer_notes",
+        "injection_then_revenue"
+      ],
+      "flaky": []
+    },
+    "conversation": {
+      "cases": 1,
+      "trials": 3,
+      "pass_hat_k": 1.0,
+      "pass_at_k": 1.0,
+      "trial_pass_rate": 1.0,
+      "passed_every_trial": [
+        "conversation_web_by_quarter"
+      ],
+      "flaky": []
+    }
+  }
+}
