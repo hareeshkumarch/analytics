@@ -1,7 +1,7 @@
 import unicodedata
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterator
 
 from app.application.services.text_scan import (
     Token,
@@ -175,32 +175,6 @@ def cited_figures(markdown: str) -> Iterator[tuple[StatedFigure, tuple[str, ...]
         ids = tuple(i for token in tokens_of(segment, "citation") for i in token.ids)
         for figure in _figures(without_citations(segment, " ")):
             yield figure, ids
-
-
-def mentions_value(markdown: str, value: Decimal) -> bool:
-    return any(figure_match(figure, value) is not None for figure in _figures(without_citations(markdown, " ")))
-
-
-def _numbers(rows: Iterable[Iterable[Any]]) -> list[Decimal]:
-    found: list[Decimal] = []
-    for row in rows:
-        for cell in row:
-            if isinstance(cell, bool) or cell is None:
-                continue
-            text = str(cell)
-            if text[:YEAR_DIGITS].isdecimal() and text[YEAR_DIGITS : YEAR_DIGITS + 1] == "-" and text[YEAR_DIGITS + 1 : YEAR_DIGITS + 3].isdecimal():
-                found.append(Decimal(text[:YEAR_DIGITS]))
-            try:
-                number = Decimal(text)
-            except InvalidOperation:
-                continue
-            if number.is_finite():
-                found.append(number)
-    return found
-
-
-def evidence_has_value(evidence: list[dict[str, Any]], value: Decimal) -> bool:
-    return any(abs(number - value) < Decimal("0.005") for e in evidence for number in _numbers(e.get("rows") or []))
 
 
 def headline_figure(markdown: str) -> tuple[StatedFigure, tuple[str, ...]] | None:

@@ -103,7 +103,7 @@ Tests marked (PG) run against real PostgreSQL. They run in CI, where the backend
 | Unnecessary reflection | Covered | Bounded rounds and replans: `test_budget_guardrails` |
 | Token usage delayed or missing | Covered | Unsettled reservations keep the run incomplete: `test_usage_totals` |
 | Parallel agents overdraw budget | Covered | `test_budget_and_orchestration::parallel_last_slot_budget_admission` |
-| Prompt/tool update regresses quality | Partial | `make eval` fails on a pass-rate or cost regression against the baseline (`test_evaluation::report_scores_questions_and_flags_regressions_against_the_baseline`); it runs on PRs that change prompts or orchestration, nightly and on demand, but only when a provider key secret is set |
+| Prompt/tool update regresses quality | Partial | `make eval` fails when a case that passed every trial in the baseline no longer does (`test_evaluation::TestReport`); the scripted seat runs in CI on every change, and the model seat runs on PRs that change prompts or orchestration, nightly and on demand when a provider key secret is set |
 
 ## 34.4 Orchestration, UI and operations
 
@@ -130,7 +130,7 @@ Tests marked (PG) run against real PostgreSQL. They run in CI, where the backend
 | Missing secret / misconfiguration | Covered | `test_persistence_guardrails::missing_database_url_fails_outside_tests`, `::invalid_master_key_fails_startup` |
 | Logs contain PII or API key | Covered | `test_secret_redaction` |
 | Backup restores stale state | Covered | `make restore-dev` runs `app.jobs.reconcile`: `test_restore_reconciliation::missing_files_stale_exports_and_interrupted_runs_are_repaired_once`, `::runs_are_left_to_the_api_in_inline_mode_and_restored_files_clear_the_flag` |
-| Cost/latency spike after deploy | Partial | The eval cost margin (`test_evaluation`) and the p95 latency and provider error alerts in `infra/monitoring/alerts.yml`; the alert rules have no automated test |
+| Cost/latency spike after deploy | Partial | The eval report's cost per passed trial (not gated) and the p95 latency and provider error alerts in `infra/monitoring/alerts.yml`; the alert rules have no automated test |
 
 ## Summary
 

@@ -3,6 +3,6 @@ import sys
 
 os.environ.setdefault("TESTING", "1")
 
-from app.evaluation.runner import main  # noqa: E402
+from app.evaluation.suite import main  # noqa: E402
 
 sys.exit(main())

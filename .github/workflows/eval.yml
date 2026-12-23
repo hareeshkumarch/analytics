@@ -57,13 +57,13 @@ jobs:
           path: backend/eval/baselines
           key: eval-baseline-${{ inputs.model || 'default' }}-${{ github.run_id }}
           restore-keys: eval-baseline-${{ inputs.model || 'default' }}-
-      - name: Run the corpus
+      - name: Run the trap-warehouse cases with the provider's model in the seat
         if: steps.keys.outputs.run == 'true'
         env:
           MODEL: ${{ inputs.model }}
         run: |
           if [ "$UPDATES_BASELINE" = "true" ]; then UPDATE="--update-baseline"; else UPDATE=""; fi
-          make eval EVAL_ARGS="$UPDATE ${MODEL:+--model $MODEL}"
+          make eval EVAL_ARGS="--seat model $UPDATE ${MODEL:+--model $MODEL}"
       - name: Report in the job summary
         if: always() && steps.keys.outputs.run == 'true'
         run: cat backend/eval/reports/*.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "No report was written." >> "$GITHUB_STEP_SUMMARY"

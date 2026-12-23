@@ -11,16 +11,15 @@
 4. Run `make smoke` to verify `/api/v1/health`. `/api/v1/ready` also checks the database and Redis; incident steps, metrics and the operator switches are in [`runbook.md`](runbook.md).
 
 ## Evaluation
-`make eval` runs every corpus in `backend/app/evaluation/corpus/` against its sample dataset in an isolated in-process app: `inr_v1.json` (21 questions on shop payments in INR) and `saas_v1.json` (18 questions on SaaS subscriptions in USD). Each corpus gets its own report and baseline. It uses the provider keys in the environment (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, ...). Each question is scored from its answer and evidence rows: expected figures must appear in the answer and in a cited evidence row, and the run must not need review. Ambiguous, unanswerable and prompt-injection questions have their own checks.
+`make eval` runs the trap-warehouse cases (see [`evaluation.md`](evaluation.md)) in an isolated in-process app, three trials each, and writes a JSON and Markdown report to `backend/eval/reports/` with pass^3, pass@3, results per trap and per trial, queries, model calls, tokens, cost and latency. It exits non-zero when a case that passed every trial in the baseline (`backend/eval/baselines/trap_warehouse_<seat>.json`) no longer does.
 
-The JSON and Markdown report goes to `backend/eval/reports/` with per-question pass/fail, route, tokens, cached tokens, cost, model calls and latency, plus totals and deltas against `backend/eval/baselines/<corpus>_v<version>.json`. The command exits non-zero when the pass rate drops by more than `--pass-margin` (default 0.1) or cost per verified completion rises by more than `--cost-margin` (default 0.25).
+- Scripted seat, as CI runs it: `make eval EVAL_ARGS="--seat scripted"`
+- A provider's model in the seat (needs its key in the environment): `make eval EVAL_ARGS="--seat model --model gpt-6.1-terra"`
+- An agent or a person in the seat: `MAX_ACTIVE_RUNS=8 make eval EVAL_ARGS="--seat bridge --bridge /tmp/seat --parallel 8"`, then answer each file in `/tmp/seat/asks/` with a file of the same name in `/tmp/seat/answers/`
+- A few cases: `make eval EVAL_ARGS="--only simpson_which_channel tz_events_per_day"`
+- Save a report that did not regress as the new baseline: `make eval EVAL_ARGS="--update-baseline"`
 
-- Pick a model for every role: `make eval EVAL_ARGS="--model gpt-6.1-terra"`
-- Run one corpus: `make eval EVAL_ARGS="--corpus app/evaluation/corpus/saas_v1.json"`
-- Run a few questions: `make eval EVAL_ARGS="--only q01_net_sales s10_cac"`
-- Save a passing report as the new baseline: `make eval EVAL_ARGS="--update-baseline"`
-
-The `Evaluation` workflow runs the corpus nightly, on demand, and on pull requests that change prompts, services, orchestration, providers, the query layer, the evaluation code or the model config. A pull request is compared against the last passing baseline from `main` and fails on a regression; the report is in the job summary. Only runs on `main` update the baseline. The workflow is skipped, with a notice, when no provider key secret (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`) is available, which includes pull requests from forks.
+CI runs the scripted seat on every push and pull request against the committed baseline; update that baseline in the same change when a fix makes a case pass. The `Evaluation` workflow runs the model seat nightly, on demand, and on pull requests that change prompts, services, orchestration, providers, the query layer, the evaluation code or the model config. Only its runs on `main` update its cached baseline. It is skipped, with a notice, when no provider key secret (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`) is available, which includes pull requests from forks.
 
 ## Dependency security
 The `Security` workflow runs on every push and pull request and weekly. It fails when `pip-audit` finds a known vulnerability in `backend/requirements.lock` or `requirements-dev.lock`, or `npm audit` finds a high or critical one in the frontend's production dependencies, and uploads CycloneDX SBOMs for both as the `sbom` artifact. To fix a finding, raise the pin in `backend/pyproject.toml` or `frontend/package.json` and run `make lock`.
