@@ -9,7 +9,7 @@ export type Direction = "left" | "right" | "up" | "down";
 
 export const ROW_PX = 64;
 export const GAP_PX = 12;
-export const MAX_ROWS = 60;
+const MAX_ROWS = 60;
 
 const STEPS: Record<Direction, [number, number]> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
 

@@ -685,10 +685,6 @@ def _metric_spec_objects(ir: Any) -> list[Any]:
     return specs
 
 
-def _metric_specs(ir: Any) -> list[tuple[str, AggregateFunction, str]]:
-    table = str(getattr(ir, "table_id", "") or "")
-    return [(table, spec.func, spec.field_id) for spec in _metric_spec_objects(ir)]
-
 
 def matched_metric_ids(ir: Any, semantics: dict[str, Any] | None) -> list[str]:
     definitions = (semantics or {}).get("metrics") or []

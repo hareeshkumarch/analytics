@@ -16,7 +16,7 @@ export const isLetter = (ch: string | undefined): boolean => ch !== undefined &&
 export const isCurrencySign = (ch: string | undefined): boolean => ch !== undefined && CURRENCY_SIGNS.has(ch);
 export const allDigits = (text: string): boolean => text.length > 0 && [...text].every(isDigit);
 
-export function isEvidenceId(text: string): boolean {
+function isEvidenceId(text: string): boolean {
   return (
     text.length === EVIDENCE_ID_CHARS &&
     text.startsWith(EVIDENCE_PREFIX) &&

@@ -110,7 +110,7 @@ export function shouldRetry(failureCount: number, error: unknown): boolean {
   return failureCount < 2;
 }
 
-export type CreateRunResponse = CreateRunOut;
+type CreateRunResponse = CreateRunOut;
 
 export function createRun(
   workspaceId: string,

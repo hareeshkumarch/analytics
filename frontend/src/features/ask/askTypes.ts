@@ -37,7 +37,7 @@ export interface Session {
   context: RunContextOut | null;
 }
 
-export interface AddedMessage {
+interface AddedMessage {
   id: string;
   text: string;
   applied: boolean;
@@ -57,7 +57,7 @@ export type StoredRun = RunOut;
 export type RunPage = RunPageOut;
 export type HistoryFilter = "all" | "done" | "running" | "failed";
 
-export const TERMINAL = new Set(["completed", "failed", "cancelled"]);
+const TERMINAL = new Set(["completed", "failed", "cancelled"]);
 export const STREAM_FLUSH_MS = 80;
 export const FINISHED_MESSAGES: Record<string, string> = {
   completed: "Answer ready.",
@@ -142,7 +142,7 @@ export function applyEvents(s: Session, evts: SseEnvelope[]): Partial<Session> {
   };
 }
 
-export function applyEvent(s: Session, evt: SseEnvelope): Partial<Session> {
+function applyEvent(s: Session, evt: SseEnvelope): Partial<Session> {
   const next: Partial<Session> = {};
   if (evt.type === "answer.reset") {
     next.answer = "";

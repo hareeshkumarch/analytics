@@ -6,7 +6,7 @@ export interface SourceRow {
   note?: string;
 }
 
-export interface Example {
+interface Example {
   id: string;
   label: string;
   question: string;

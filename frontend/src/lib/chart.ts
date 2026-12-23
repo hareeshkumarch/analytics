@@ -26,7 +26,7 @@ export function sparklineDomain(values: number[]): [number, number] {
   return [lo - spare, hi + spare];
 }
 
-export type DateUnit = "day" | "month";
+type DateUnit = "day" | "month";
 
 export function dateUnit(labels: string[]): DateUnit | null {
   if (labels.length === 0) return null;

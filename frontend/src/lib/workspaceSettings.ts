@@ -21,7 +21,7 @@ const RENAMED_ZONES: Record<string, string> = {
   "Pacific/Truk": "Pacific/Chuuk",
 };
 
-export function currentZoneName(zone: string): string {
+function currentZoneName(zone: string): string {
   return RENAMED_ZONES[zone] ?? zone;
 }
 
