@@ -26,14 +26,20 @@ export function DataView() {
   const [adding, setAdding] = useState(false);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const dataset = params.get("dataset");
-    const linkedTab = datasetTabFromParam(params.get("tab"));
-    if (dataset) {
-      setChosenId(dataset);
-      setReveal({ id: dataset, focus: false });
-    }
-    if (linkedTab) setTab(linkedTab);
+    const follow = (first: boolean) => {
+      const params = new URLSearchParams(window.location.search);
+      const dataset = params.get("dataset");
+      const linkedTab = datasetTabFromParam(params.get("tab"));
+      if (dataset) {
+        setChosenId(dataset);
+        if (first) setReveal({ id: dataset, focus: false });
+      } else if (!first) setChosenId(null);
+      if (linkedTab || !first) setTab(linkedTab);
+    };
+    follow(true);
+    const onBack = () => follow(false);
+    window.addEventListener("popstate", onBack);
+    return () => window.removeEventListener("popstate", onBack);
   }, []);
 
   const selected = snapshots.find((s) => s.snapshot_id === chosenId) ?? snapshots[0] ?? null;
@@ -49,7 +55,7 @@ export function DataView() {
 
   function select(id: string, nextTab?: DatasetTab, reveal = false) {
     setChosenId(id);
-    setUrlParam("dataset", id);
+    setUrlParam("dataset", id, "push");
     if (nextTab) changeTab(nextTab);
     if (reveal) setReveal({ id, focus: true });
   }

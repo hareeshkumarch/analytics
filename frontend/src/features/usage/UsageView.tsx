@@ -693,7 +693,7 @@ export function UsageView() {
                       const dot = <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT[status] ?? "bg-secondary"}`} />;
                       return (
                         <tr key={r.run_id} className="border-t border-border align-top">
-                          <td data-stack-hide="" className="whitespace-nowrap px-3.5 py-3 text-secondary" title={r.created_at ? new Date(r.created_at).toLocaleString() : undefined}>
+                          <td data-stack-hide="" className="whitespace-nowrap px-3.5 py-3 text-secondary" title={r.created_at ? new Date(r.created_at).toLocaleString(undefined, { timeZone: businessZone, dateStyle: "medium", timeStyle: "short" }) : undefined}>
                             {relativeTime(r.created_at)}
                           </td>
                           <td data-stack-lead="" className="max-w-[320px] px-3.5 py-3">

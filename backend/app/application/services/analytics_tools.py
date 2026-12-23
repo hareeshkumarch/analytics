@@ -107,6 +107,13 @@ def _column_details(snapshot: dict[str, Any], table_id: str) -> dict[str, dict[s
     return details
 
 
+_VALUE_COLUMNS = {
+    "distribution": ("bucket_min", "bucket_max", "min_val", "max_val", "avg_val"),
+    "percentiles": (),
+    "outliers": ("q1", "q3", "lower_bound", "upper_bound", "min_value", "max_value"),
+}
+
+
 def _metric_currencies(ir: QueryIR, snapshot: dict[str, Any]) -> dict[str, str]:
     currency_of = {name: column.get("currency") for name, column in _column_details(snapshot, getattr(ir, "table_id", "")).items()}
     metric = getattr(ir, "metric", None)
@@ -116,6 +123,11 @@ def _metric_currencies(ir: QueryIR, snapshot: dict[str, Any]) -> dict[str, str]:
         found = {column: found.get(ir.metric.alias) for column in ("current_value", "previous_value")}
     elif isinstance(ir, SERIES_IRS):
         found |= {column: found.get(ir.metric.alias) for column in ("moving_average", "change", "running_total", "forecast", "lower", "upper", "expected")}
+    elif isinstance(ir, (DistributionQueryIR, PercentilesQueryIR, OutliersQueryIR)) and ir.field_id in currency_of:
+        currency = detect_currency(ir.field_id, currency_of[ir.field_id])
+        found = {column: currency for column in _VALUE_COLUMNS[ir.operation]} | (
+            {f"p{format(p * 100, 'g').replace('.', '_')}": currency for p in ir.percentiles} if isinstance(ir, PercentilesQueryIR) else {}
+        )
     return {column: currency for column, currency in found.items() if currency}
 
 
@@ -259,7 +271,7 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
             ],
             "description": (
                 "aggregate: metrics grouped by columns. detail: raw rows. compare_periods: one metric for two "
-                "date ranges. contribution_breakdown: one metric per value of a dimension, largest first. "
+                "date ranges; an empty range is 0 for sum and count, and calculate gives the change. contribution_breakdown: one metric per value of a dimension, largest first, with share as a fraction of the total over every value. "
                 "distribution: for a numeric column, a histogram with `buckets` bins plus min/max/avg/count; for other "
                 "columns, min/max/count/distinct count. reconciliation_lookup: join two tables on a key "
                 "and compare amount totals, largest variance first, with mismatched_keys and keys_compared counted over every key; "
@@ -705,7 +717,6 @@ def _metric_spec_objects(ir: Any) -> list[Any]:
     if single is not None:
         specs.append(single)
     return specs
-
 
 
 def matched_metric_ids(ir: Any, semantics: dict[str, Any] | None) -> list[str]:

@@ -159,7 +159,6 @@ def figure_match(figure: StatedFigure, value: Decimal) -> Match | None:
     return None
 
 
-
 def stated_figures(markdown: str) -> list[str]:
     return list(dict.fromkeys(figure.text for figure in _figures(without_citations(markdown, " "))))
 

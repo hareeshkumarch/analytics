@@ -4,7 +4,8 @@ import React from "react";
 import { Details, Notice, Skeleton, btn } from "@/components/ui";
 import { errorMessage } from "@/lib/api/client";
 import { useSnapshotDiagnostics } from "@/lib/api/snapshots";
-import { SnapshotSummary, formatBytes } from "@/lib/workspace";
+import { SnapshotSummary, formatBytes, useWorkspace } from "@/lib/workspace";
+import { useWorkspaceSettings } from "@/lib/workspaceSettings";
 import { capitalized } from "@/lib/scan";
 
 const CONSISTENCY: Record<string, string> = {
@@ -14,9 +15,9 @@ const CONSISTENCY: Record<string, string> = {
   snapshot_isolation: "Consistent: read from one snapshot of the database",
 };
 
-function formatTime(iso: string | undefined): string {
+function formatTime(iso: string | undefined, timeZone: string | undefined): string {
   const t = iso ? Date.parse(iso) : NaN;
-  return Number.isNaN(t) ? "—" : new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return Number.isNaN(t) ? "—" : new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone });
 }
 
 function duration(start: string | undefined, end: string | undefined): string {
@@ -55,6 +56,8 @@ function FactList({ facts }: { facts: [string, string][] }) {
 
 export function DiagnosticsTab({ snapshot }: { snapshot: SnapshotSummary }) {
   const query = useSnapshotDiagnostics(snapshot.snapshot_id);
+  const ws = useWorkspace();
+  const businessZone = useWorkspaceSettings(ws.id).data?.business_timezone;
 
   if (query.isLoading) return <Skeleton className="h-40" />;
   if (query.error || !query.data) {
@@ -83,7 +86,7 @@ export function DiagnosticsTab({ snapshot }: { snapshot: SnapshotSummary }) {
   ];
   if (d) {
     facts.push(
-      ["Started", formatTime(d.extraction_started_at)],
+      ["Started", formatTime(d.extraction_started_at, businessZone)],
       ["Took", duration(d.extraction_started_at, d.extraction_completed_at)],
       ["Complete", d.is_complete === false ? "No, partial extraction" : "Yes"],
       ["Sampled", d.is_sampled ? "Yes, a sample of the source" : "No, every row"],

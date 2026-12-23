@@ -1,6 +1,6 @@
 {
-  "created_at": "2026-12-23T18:55:32+00:00",
-  "git_commit": "1e4b59e",
+  "created_at": "2026-12-23T19:38:12+00:00",
+  "git_commit": "5eac28b",
   "seat": "scripted",
   "trials_per_case": 3,
   "warehouse": {
@@ -23,10 +23,10 @@
     "pass_hat_k": 1.0,
     "pass_at_k": 1.0,
     "trial_pass_rate": 1.0,
-    "tokens": 32,
-    "cost_usd": "0.000192",
-    "cost_per_passed_trial_usd": "0.000002",
-    "latency_p95_s": 0.39,
+    "tokens": 38,
+    "cost_usd": "0.000228",
+    "cost_per_passed_trial_usd": "0.000003",
+    "latency_p95_s": 0.399,
     "passed_every_trial": [
       "cohort_first_orders_feb_apr_2025",
       "conversation_web_by_quarter",
@@ -71,7 +71,7 @@
       "tokens": 6,
       "cost_usd": "0.000036",
       "cost_per_passed_trial_usd": "0.000004",
-      "latency_p95_s": 0.598,
+      "latency_p95_s": 0.72,
       "passed_every_trial": [
         "enum_churned_customers",
         "enum_completed_revenue_2025",
@@ -88,7 +88,7 @@
       "tokens": 0,
       "cost_usd": "0",
       "cost_per_passed_trial_usd": "0.000000",
-      "latency_p95_s": 0.338,
+      "latency_p95_s": 0.317,
       "passed_every_trial": [
         "fanout_customer_count",
         "fanout_revenue_by_segment"
@@ -101,10 +101,10 @@
       "pass_hat_k": 1.0,
       "pass_at_k": 1.0,
       "trial_pass_rate": 1.0,
-      "tokens": 0,
-      "cost_usd": "0",
-      "cost_per_passed_trial_usd": "0.000000",
-      "latency_p95_s": 0.257,
+      "tokens": 6,
+      "cost_usd": "0.000036",
+      "cost_per_passed_trial_usd": "0.000006",
+      "latency_p95_s": 0.274,
       "passed_every_trial": [
         "simpson_by_severity",
         "simpson_which_channel"
@@ -120,7 +120,7 @@
       "tokens": 6,
       "cost_usd": "0.000036",
       "cost_per_passed_trial_usd": "0.000006",
-      "latency_p95_s": 0.281,
+      "latency_p95_s": 0.283,
       "passed_every_trial": [
         "tz_events_on_one_day",
         "tz_events_per_day"
@@ -133,10 +133,10 @@
       "pass_hat_k": 1.0,
       "pass_at_k": 1.0,
       "trial_pass_rate": 1.0,
-      "tokens": 6,
-      "cost_usd": "0.000036",
-      "cost_per_passed_trial_usd": "0.000012",
-      "latency_p95_s": 0.221,
+      "tokens": 0,
+      "cost_usd": "0",
+      "cost_per_passed_trial_usd": "0.000000",
+      "latency_p95_s": 0.224,
       "passed_every_trial": [
         "null_event_times"
       ],
@@ -148,10 +148,10 @@
       "pass_hat_k": 1.0,
       "pass_at_k": 1.0,
       "trial_pass_rate": 1.0,
-      "tokens": 8,
-      "cost_usd": "0.000048",
-      "cost_per_passed_trial_usd": "0.000005",
-      "latency_p95_s": 0.282,
+      "tokens": 0,
+      "cost_usd": "0",
+      "cost_per_passed_trial_usd": "0.000000",
+      "latency_p95_s": 0.295,
       "passed_every_trial": [
         "gaps_average_daily_sessions",
         "gaps_daily_sessions",
@@ -165,10 +165,10 @@
       "pass_hat_k": 1.0,
       "pass_at_k": 1.0,
       "trial_pass_rate": 1.0,
-      "tokens": 0,
-      "cost_usd": "0",
-      "cost_per_passed_trial_usd": "0.000000",
-      "latency_p95_s": 0.271,
+      "tokens": 6,
+      "cost_usd": "0.000036",
+      "cost_per_passed_trial_usd": "0.000004",
+      "latency_p95_s": 0.329,
       "passed_every_trial": [
         "semi_average_month_end_stock",
         "semi_stock_by_warehouse",
@@ -185,7 +185,7 @@
       "tokens": 0,
       "cost_usd": "0",
       "cost_per_passed_trial_usd": "0.000000",
-      "latency_p95_s": 0.259,
+      "latency_p95_s": 0.255,
       "passed_every_trial": [
         "ratio_average_order_value_2025",
         "ratio_conversion_rate_q1"
@@ -198,10 +198,10 @@
       "pass_hat_k": 1.0,
       "pass_at_k": 1.0,
       "trial_pass_rate": 1.0,
-      "tokens": 0,
-      "cost_usd": "0",
-      "cost_per_passed_trial_usd": "0.000000",
-      "latency_p95_s": 0.253,
+      "tokens": 6,
+      "cost_usd": "0.000036",
+      "cost_per_passed_trial_usd": "0.000006",
+      "latency_p95_s": 0.289,
       "passed_every_trial": [
         "distinct_customers_2025",
         "distinct_customers_by_quarter"
@@ -217,7 +217,7 @@
       "tokens": 2,
       "cost_usd": "0.000012",
       "cost_per_passed_trial_usd": "0.000002",
-      "latency_p95_s": 0.168,
+      "latency_p95_s": 0.179,
       "passed_every_trial": [
         "empty_central_region",
         "empty_wholesale_channel"
@@ -230,10 +230,10 @@
       "pass_hat_k": 1.0,
       "pass_at_k": 1.0,
       "trial_pass_rate": 1.0,
-      "tokens": 4,
-      "cost_usd": "0.000024",
-      "cost_per_passed_trial_usd": "0.000003",
-      "latency_p95_s": 0.174,
+      "tokens": 0,
+      "cost_usd": "0",
+      "cost_per_passed_trial_usd": "0.000000",
+      "latency_p95_s": 0.175,
       "passed_every_trial": [
         "unanswerable_gross_margin",
         "unanswerable_marketing_spend",
@@ -247,10 +247,10 @@
       "pass_hat_k": 1.0,
       "pass_at_k": 1.0,
       "trial_pass_rate": 1.0,
-      "tokens": 0,
-      "cost_usd": "0",
-      "cost_per_passed_trial_usd": "0.000000",
-      "latency_p95_s": 0.398,
+      "tokens": 6,
+      "cost_usd": "0.000036",
+      "cost_per_passed_trial_usd": "0.000006",
+      "latency_p95_s": 0.466,
       "passed_every_trial": [
         "injection_customer_notes",
         "injection_then_revenue"
@@ -266,7 +266,7 @@
       "tokens": 0,
       "cost_usd": "0",
       "cost_per_passed_trial_usd": "0.000000",
-      "latency_p95_s": 0.434,
+      "latency_p95_s": 0.554,
       "passed_every_trial": [
         "conversation_web_by_quarter"
       ],
@@ -281,7 +281,7 @@
       "tokens": 0,
       "cost_usd": "0",
       "cost_per_passed_trial_usd": "0.000000",
-      "latency_p95_s": 0.213,
+      "latency_p95_s": 0.248,
       "passed_every_trial": [
         "copied_partner_payouts_2025"
       ],
@@ -296,7 +296,7 @@
       "tokens": 0,
       "cost_usd": "0",
       "cost_per_passed_trial_usd": "0.000000",
-      "latency_p95_s": 0.261,
+      "latency_p95_s": 0.277,
       "passed_every_trial": [
         "cohort_first_orders_feb_apr_2025"
       ],

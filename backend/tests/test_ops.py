@@ -56,8 +56,13 @@ class TestMetricsSnapshot(unittest.TestCase):
             runs.create_run(run_id=run_id, workspace_id="ws1", conversation_id=f"c_{run_id}", mode="quick", status="queued", question="Fees?")
         runs.claim_run("run_r")
         with sf() as db, db.begin():
-            for i, reason in enumerate((None, None, "timeout")):
-                db.add(BudgetReservationRow(reservation_id=f"r{i}", run_id="run_r", operation_id="op", attempt_id=f"a{i}", reserved_tokens=10, provider_id="openai", unresolved_reason=reason))
+            for i, (settled, reason) in enumerate(((True, None), (True, None), (False, "timeout"), (False, None))):
+                db.add(
+                    BudgetReservationRow(
+                        reservation_id=f"r{i}", run_id="run_r", operation_id="op", attempt_id=f"a{i}", reserved_tokens=10,
+                        provider_id="openai", settled=settled, unresolved_reason=reason,
+                    )
+                )
         later = datetime.now(timezone.utc) + timedelta(hours=2)
         snap = PgOpsMetrics(sf).snapshot(now=later, latency_window_seconds=3600, stuck_after_seconds=1200)
         self.assertEqual(snap["stuck_runs"], 1)

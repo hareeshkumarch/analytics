@@ -65,7 +65,6 @@ export function subscribeRunEvents(
       }
       handlers.onEvent(evt);
     } catch {
-      // Ignore malformed frames; the next valid frame continues the stream.
     }
   };
 

@@ -8,6 +8,7 @@ import { EvidenceContext } from "@/components/SafeMarkdown";
 import { Skeleton, cx, tableHeadCls, textBtnCls } from "@/components/ui";
 import { columnTitle, dateFormats, fillMissingDays, periodUnit } from "@/lib/chart";
 import { useThemeColor } from "@/lib/theme";
+import { moneyLocale } from "@/lib/money";
 import type { ChartLook } from "@/components/ChartPlot";
 
 export type AnswerChart = ChartOut;
@@ -31,8 +32,8 @@ function numberFormats(currency: string | null | undefined, whole: boolean): Num
   if (!currency) return { axis: compact, value: full };
   try {
     return {
-      axis: new Intl.NumberFormat(undefined, { style: "currency", currency, notation: "compact", maximumSignificantDigits: 3 }),
-      value: new Intl.NumberFormat(undefined, { style: "currency", currency, ...(whole ? { maximumFractionDigits: 0 } : {}) }),
+      axis: new Intl.NumberFormat(moneyLocale(currency), { style: "currency", currency, notation: "compact", maximumSignificantDigits: 3 }),
+      value: new Intl.NumberFormat(moneyLocale(currency), { style: "currency", currency, ...(whole ? { maximumFractionDigits: 0 } : {}) }),
     };
   } catch {
     return { axis: compact, value: full };

@@ -16,6 +16,7 @@ import { DatasetSource } from "@/components/DatasetSource";
 import { SectionRule } from "@/components/Rule";
 import { Badge, FilterChips, Notice, SearchInput, SkeletonRows, btn, btnSm, chipBtnCls, cx, navActiveCls, navIdleCls, pageTitleCls, popoverCls } from "@/components/ui";
 import {
+  datasetLabel,
   relativeTime,
   useHealth,
   useServerDown,
@@ -182,9 +183,9 @@ export function AskView() {
       const ages = (q.state.data?.runs ?? [])
         .filter((r) => !isTerminal(r.status))
         .map((r) => now - (r.created_at ? Date.parse(r.created_at) : now));
-      const youngest = ages.filter((a) => !Number.isNaN(a) && a < 60 * 60 * 1000);
-      if (!youngest.length) return false;
-      return Math.min(...youngest) < 5 * 60 * 1000 ? 8000 : 30000;
+      if (!ages.length) return false;
+      const youngest = Math.min(...ages.map((a) => (Number.isNaN(a) ? Infinity : a)));
+      return youngest < 5 * 60 * 1000 ? 8000 : youngest < 60 * 60 * 1000 ? 30000 : 120000;
     },
   });
   const pinsQuery = useQuery({
@@ -242,9 +243,21 @@ export function AskView() {
     }
   }, []);
 
+  const [linkedDataset, setLinkedDataset] = useState<string | null>(null);
   const handleUrlDataset = useCallback((datasetId: string) => {
     setChosenSnapshot(datasetId);
+    setLinkedDataset(datasetId);
   }, []);
+
+  useEffect(() => {
+    if (!linkedDataset || !snapshotsQuery.data) return;
+    const linked = snapshots.find((s) => s.snapshot_id === linkedDataset);
+    setLinkedDataset(null);
+    if (linked?.approved) return;
+    const instead = approvedSnapshots[0];
+    const reason = linked ? `${datasetLabel(linked)} isn't approved yet` : "The dataset in that link isn't here";
+    toast(instead ? `${reason}, so Ask is using ${datasetLabel(instead)}.` : `${reason}. Approve a dataset on Data to ask about it.`);
+  }, [linkedDataset, snapshotsQuery.data, snapshots, approvedSnapshots]);
 
   const handleAboutCard = useCallback((cardId: string, title: string) => {
     setAbout({ request: { kind: "dashboard_card", card_id: cardId }, title });
@@ -585,7 +598,7 @@ export function AskView() {
     setConfirmDeleteId(null);
     setActiveId(id);
     setHistoryOpen(false);
-    setUrlParam("run", runId);
+    setUrlParam("run", runId, "push");
   }, []);
 
   async function startRun(
@@ -881,7 +894,7 @@ export function AskView() {
     setOpenEvidence(null);
     setConfirmDeleteId(null);
     setPinError(null);
-    setUrlParam("run", null);
+    setUrlParam("run", null, "push");
     requestAnimationFrame(() => textareaRef.current?.focus());
   }
 

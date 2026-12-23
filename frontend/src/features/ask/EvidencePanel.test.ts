@@ -22,7 +22,7 @@ function evidence(rows: unknown[][], currencies?: Record<string, string>, additi
 describe("describeColumns", () => {
   it("formats decimal amounts in the metric's currency and totals them", () => {
     const [, revenue] = describeColumns(evidence([["North", 1234567.5], ["South", 10.25]], { revenue: "INR" }));
-    const inr = new Intl.NumberFormat(undefined, { style: "currency", currency: "INR" });
+    const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
     expect(revenue.numeric).toBe(true);
     expect(revenue.summable).toBe(true);
     expect(revenue.format(1234567.5)).toBe(inr.format(1234567.5));
@@ -38,7 +38,7 @@ describe("describeColumns", () => {
     const [region, revenue] = describeColumns(evidence([["North", "1234567.50"], ["South", "10.25"]], { revenue: "INR" }));
     expect(region.numeric).toBe(false);
     expect(revenue.numeric).toBe(true);
-    expect(revenue.format("1234567.50")).toBe(new Intl.NumberFormat(undefined, { style: "currency", currency: "INR" }).format(1234567.5));
+    expect(revenue.format("1234567.50")).toBe("₹12,34,567.50");
   });
 
   it("shows ids beyond JavaScript's safe integers exactly", () => {

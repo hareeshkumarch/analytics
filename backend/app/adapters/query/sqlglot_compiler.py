@@ -573,10 +573,13 @@ class SqlGlotQueryCompiler:
             params.extend(bounds)
             in_either = f"(({in_current}) OR ({in_previous}))"
             where_sql = f"{where_sql} AND {in_either}" if where_sql else f" WHERE {in_either}"
+            empty_is_zero = ir.metric.func in _EMPTY_PERIOD_IS_ZERO
+            current = f"{agg_fn}(CASE WHEN {in_current} THEN {metric_col} ELSE NULL END)"
+            previous = f"{agg_fn}(CASE WHEN {in_previous} THEN {metric_col} ELSE NULL END)"
             ctes.append(
                 f"__compare AS (SELECT {group_prefix}"
-                f"{agg_fn}(CASE WHEN {in_current} THEN {metric_col} ELSE NULL END) AS current_value, "
-                f"{agg_fn}(CASE WHEN {in_previous} THEN {metric_col} ELSE NULL END) AS previous_value, "
+                f"{f'COALESCE({current}, 0)' if empty_is_zero else current} AS current_value, "
+                f"{f'COALESCE({previous}, 0)' if empty_is_zero else previous} AS previous_value, "
                 f"TRUE AS kept FROM {tbl_sql}{where_sql}{group_clause})"
             )
             ordering = ", ".join(["c.current_value DESC NULLS LAST", *(f"c.{g}" for g in group_cols)])
@@ -588,7 +591,7 @@ class SqlGlotQueryCompiler:
                 f" ORDER BY {ordering} LIMIT {limit}",
                 check_dates,
             )
-            template_name = "compare_periods_v2"
+            template_name = "compare_periods_v3"
 
         elif isinstance(ir, ContributionBreakdownQueryIR):
             tbl_sql = source
@@ -596,11 +599,14 @@ class SqlGlotQueryCompiler:
             metric_col = self._metric_sql(ir.table_id, ir.metric, schemas, "metric")
             agg_sql = self._compile_agg_expr(ir.metric.func, metric_col, ir.metric.alias)
             where_sql = self._compile_filters(ir.table_id, ir.filters, schemas, params)
+            alias = _quote_ident(ir.metric.alias)
+            adds_up = ir.metric.func in (AggregateFunction.SUM, AggregateFunction.COUNT)
+            share = f", {alias} / NULLIF(SUM({alias}) OVER (), 0) AS share" if adds_up else ""
             sql = (
-                f"SELECT {dim_sql}, {agg_sql} FROM {tbl_sql}{where_sql} "
+                f"SELECT {dim_sql}, {agg_sql}{share} FROM {tbl_sql}{where_sql} "
                 f"GROUP BY {dim_sql} ORDER BY {_quote_ident(ir.metric.alias)} DESC, {dim_sql} LIMIT {limit}"
             )
-            template_name = "contribution_breakdown_v2"
+            template_name = "contribution_breakdown_v3"
 
         elif isinstance(ir, DistributionQueryIR):
             tbl_sql = source

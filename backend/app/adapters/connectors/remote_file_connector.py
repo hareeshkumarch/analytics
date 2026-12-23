@@ -258,7 +258,7 @@ class RemoteFileConnector:
         if not download.content:
             raise ValidationError("The downloaded file is empty.")
         head = download.content[:HTML_SNIFF_BYTES].removeprefix(b"\xef\xbb\xbf").lstrip().lower()
-        looks_like_html = head.startswith((b"<!doctype html", b"<html", b"<!--")) or b"<html" in head
+        looks_like_html = head.startswith((b"<!doctype html", b"<html")) or (head.startswith(b"<!--") and b"<html" in head)
         if download.content_type.split(";")[0].strip().lower() == "text/html" or looks_like_html:
             raise ValidationError(
                 "This link opens a web page, not a file.",

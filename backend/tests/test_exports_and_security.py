@@ -12,7 +12,7 @@ from fpdf import FPDF
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.application.services import export_service
-from app.application.services.export_service import ExportService, neutralize_csv_cell
+from app.application.services.export_service import ExportService, neutralize_csv_cell, plain_markdown
 from app.domain.models import Answer, ChartSpec, Claim
 
 
@@ -128,6 +128,12 @@ class TestExportsAndSecurity(unittest.TestCase):
         pdf = ExportService().export_pdf(answer)
         self.assertIn(b"FreeSans", pdf)
         self.assertIn(b"WenQuanYi", pdf)
+
+
+class TestPdfText(unittest.TestCase):
+    def test_the_pdf_summary_reads_as_text_not_markdown(self) -> None:
+        markdown = "## Revenue\n\nNet sales were **₹3,000** [ev_0123456789ab] in *March*.\n\n- North: `₹1,200`\n\n| Region | Sales |\n|---|---|\n| North | ₹1,200 |"
+        self.assertEqual(plain_markdown(markdown), "Revenue\n\nNet sales were ₹3,000 in March.\n\n• North: ₹1,200\n\nRegion | Sales\nNorth | ₹1,200")
 
 
 if __name__ == "__main__":

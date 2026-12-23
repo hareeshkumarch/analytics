@@ -5,6 +5,7 @@ import type { PinOut, UpdatePinRequest } from "@/lib/api/types";
 import { RichSelect, type RichOption } from "@/components/RichSelect";
 import { Spinner, btn, cx, inputCls } from "@/components/ui";
 import { figureAffixes, formatNumber, shownHeadline } from "@/features/dashboard/cards";
+import { readAmount } from "@/lib/money";
 
 type Alert = NonNullable<UpdatePinRequest["alert"]>;
 
@@ -37,8 +38,8 @@ export function AlertForm({
 
   function save(e: React.FormEvent) {
     e.preventDefault();
-    const threshold = Number(value);
-    if (value.trim() === "" || !Number.isFinite(threshold)) {
+    const threshold = readAmount(value);
+    if (threshold === null) {
       setError("Enter a numeric threshold value.");
       valueRef.current?.focus();
       return;

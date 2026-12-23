@@ -165,6 +165,40 @@ def _split_table_cells(row: str) -> list[str]:
     return [cell.strip() for cell in stripped.split("|")]
 
 
+def _plain_inline(text: str) -> str:
+    parts = [chunk[1:-1] if is_code or (chunk.startswith("`") and chunk.endswith("`") and len(chunk) >= 2) else chunk for is_code, chunk in code_spans(text)]
+    plain = replace_italic(replace_bold("".join(parts), lambda inner: inner), lambda inner: inner)
+    return " ".join(replace_citations(plain, lambda _ids: "").split())
+
+
+def plain_markdown(markdown: str) -> str:
+    out: list[str] = []
+    in_code = False
+    for line in markdown.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            in_code = not in_code
+            continue
+        if in_code:
+            out.append(line)
+            continue
+        if is_table_rule(stripped):
+            continue
+        found = heading(stripped)
+        item = bullet_item(stripped)
+        if found:
+            out.append(_plain_inline(found[1]))
+        elif item is not None:
+            out.append(f"• {_plain_inline(item)}")
+        elif stripped.startswith(">"):
+            out.append(_plain_inline(stripped.lstrip(">").strip()))
+        elif "|" in stripped and stripped.startswith("|"):
+            out.append(" | ".join(_plain_inline(cell) for cell in _split_table_cells(stripped)))
+        else:
+            out.append(_plain_inline(stripped))
+    return "\n".join(out).strip()
+
+
 def _render_markdown_html(markdown: str) -> str:
     lines = markdown.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     out: list[str] = []
@@ -353,7 +387,7 @@ class ExportService:
         pdf.add_font(_UNICODE_FONT_FAMILY, "", str(regular_font))
         pdf.add_font(_UNICODE_FONT_FAMILY, "B", str(bold_font))
         scope_line = _printable(f"Scope: {scope_label} | Snapshot: {answer.snapshot_id} | Semantic: {answer.semantic_version_id}")
-        summary = _printable(answer.summary_markdown)
+        summary = _printable(plain_markdown(answer.summary_markdown))
         claim_lines = [_printable(_claim_line(c)) for c in answer.claims]
         charts = [
             (

@@ -20,6 +20,8 @@ MAX_DAY_OR_MONTH_AMBIGUITY = 12
 MAX_DECIMAL_SCALE = 18
 _SCRIPT_JOINERS = frozenset({"‌", "‍"})
 MAX_COLUMN_NAME_CHARS = 128
+MISSING_MARKERS = frozenset({"n/a", "na", "#n/a", "null", "none", "nan", "-", "--", "—"})
+TRUTH_WORDS = {"true": True, "false": False}
 DECIMAL_SCALE_NOTE = (
     f"Some values have more than {MAX_DECIMAL_SCALE} decimal places, more than a decimal column can hold exactly, "
     "so this column was kept as text."
@@ -40,8 +42,9 @@ AMBIGUOUS_DATE_NOTE = (
 class _Amount(NamedTuple):
     value: Decimal
     scale: int
-    has_currency: bool
+    currency: str
     commas: int
+    percent: bool
 
 
 def _parse_amount(text: str) -> _Amount | None:
@@ -49,8 +52,11 @@ def _parse_amount(text: str) -> _Amount | None:
     if parts is None or parts.signs + parts.accounting > 1:
         return None
     value = Decimal(parts.integer.replace(",", "") + "." + (parts.fraction or "0"))
+    if parts.percent:
+        value = value.scaleb(-2)
     negative = bool(parts.signs or parts.accounting)
-    return _Amount(-value if negative else value, len(parts.fraction), parts.currency, parts.integer.count(","))
+    scale = len(parts.fraction) + (2 if parts.percent else 0)
+    return _Amount(-value if negative else value, scale, parts.currency, parts.integer.count(","), parts.percent)
 
 
 def _moment(parts: DateParts, month_first: bool) -> datetime:
@@ -113,7 +119,10 @@ def _infer_numeric(
         return AMBIGUOUS_DECIMAL_NOTE
     if comma_may_be_decimal and _comma_may_be_decimal(present):
         return AMBIGUOUS_COMMA_NOTE
-    currency = "INR" if any(a.has_currency for a in present) else None
+    currencies = {a.currency for a in present if a.currency}
+    if len(currencies) > 1 or len({a.percent for a in present}) > 1:
+        return None
+    currency = next(iter(currencies), None)
     max_scale = max(a.scale for a in present)
     values = [None if a is None else a.value for a in amounts]
     if max_scale == 0 and currency is None:
@@ -263,10 +272,13 @@ def infer_column(
 def _infer_column_exact(
     name: str, values: Sequence[str | None], date_order: str | None = None, comma_may_be_decimal: bool = False
 ) -> tuple[pa.Array, ColumnSchema]:
-    texts = [v.strip() if v else None for v in values]
+    stripped = [v.strip() if v else None for v in values]
+    texts = [None if t and t.casefold() in MISSING_MARKERS else t for t in stripped]
     present = [t for t in texts if t]
     is_leading_zero_id = bool(present) and bool(pc.any(_leading_zero_ids(pa.array(present, type=pa.string()))).as_py())
     note: str | None = None
+    if present and not is_leading_zero_id and {t.casefold() for t in present} <= set(TRUTH_WORDS):
+        return _typed(name, [None if t is None else TRUTH_WORDS[t.casefold()] for t in texts], pa.bool_())
     if present and not is_leading_zero_id:
         numeric = _infer_numeric(name, texts, comma_may_be_decimal)
         inferred = numeric if numeric is not None else _infer_temporal(name, texts, date_order)
