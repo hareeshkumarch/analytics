@@ -188,6 +188,13 @@ ahead with 95% bounds, the method and its `backtest_error`; fewer than four peri
 Anomalies compare each period with the mean of the 12 before and mark it `unusual` at three standard deviations or more.
 Both re-run on dashboard cards like any saved query.
 
+`cohort_retention` groups each `entity_field` value (a customer, a user) by the period of its first row and counts,
+for that period and each of the next `periods`, how many of them have a row again, with `cohort_size`, `active_count`
+and `retention`; cells are zero-filled up to the latest period in the data, so a period not reached yet is left out
+rather than shown as 0. `cohorts_from` and `cohorts_to` pick the cohorts after first periods are worked out over every
+row: a date filter would hide earlier rows and make a returning customer look new. Trends of a sum or count also carry
+`running_total`, counted from the first period even when only the most recent ones are returned.
+
 Each import records `data_through`, the newest date in any date column of the data. The dataset page, the Ask
 dataset line and every dashboard card show it next to the dataset ("data through 10 Oct 2026"), so a figure is never
 read as newer than its data.

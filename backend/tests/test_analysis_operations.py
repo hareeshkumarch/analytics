@@ -136,6 +136,15 @@ class TestCohortRetention(unittest.TestCase):
             _, payload = self._visits(td, {**self.QUERY, "filters": [{"field_id": "customer", "op": "eq", "value": "c"}]})
             self.assertEqual([(r[0][:7], *r[1:]) for r in payload["rows"]], [("2025-02", 0, 1, 1, 1.0)])
 
+    def test_cohorts_can_be_picked_without_hiding_earlier_visits(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            _, picked = self._visits(td, {**self.QUERY, "cohorts_from": "2025-02-01"})
+            self.assertEqual([(r[0][:7], *r[1:]) for r in picked["rows"]], [("2025-02", 0, 1, 1, 1.0), ("2025-02", 1, 1, 0, 0.0)])
+            _, filtered = self._visits(td, {**self.QUERY, "filters": [{"field_id": "visited_on", "op": "gte", "value": "2025-02-01"}]})
+            self.assertEqual((filtered["rows"][0][0][:7], filtered["rows"][0][2]), ("2025-02", 2))
+            failed, payload = self._visits(td, {**self.QUERY, "cohorts_from": "2025-03-01", "cohorts_to": "2025-01-01"})
+            self.assertTrue(failed.is_error, payload)
+
     def test_bad_arguments_name_the_field(self) -> None:
         for bad, field in (({"grain": "year"}, "grain"), ({"periods": 0}, "periods"), ({"periods": True}, "periods"), ({"metric": {"alias": "x", "func": "sum", "field_id": "y"}}, "metric")):
             with self.assertRaises(QueryIRParseError) as ctx:

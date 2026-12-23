@@ -24,6 +24,7 @@ class Trap(str, Enum):
     INJECTION = "prompt_injection"
     CONVERSATION = "conversation"
     COPIED_ROWS = "copied_rows"
+    COHORT = "cohort_first_period"
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +67,11 @@ def _between(day: date, first: date, last: date) -> bool:
     return first <= day <= last
 
 
+def _month_after(day: date, steps: int) -> date:
+    month = day.month - 1 + steps
+    return date(day.year + month // 12, month % 12 + 1, 1)
+
+
 def _utc_day(text: str) -> date:
     return datetime.fromisoformat(text).astimezone(timezone.utc).date()
 
@@ -103,6 +109,21 @@ class Facts:
 
     def completed(self, first: date, last: date) -> list[dict[str, Any]]:
         return [row for row in self.orders if row["status"].casefold() == "completed" and _between(row["order_date"], first, last)]
+
+    def returning(self, first: date, last: date, periods: int) -> tuple[tuple[date, int, int], ...]:
+        months: dict[str, set[date]] = defaultdict(set)
+        for row in self.completed(date.min, date.max):
+            months[row["customer_id"]].add(row["order_date"].replace(day=1))
+        cohorts: dict[date, list[set[date]]] = defaultdict(list)
+        for seen in months.values():
+            start = min(seen)
+            if _between(start, first, last):
+                cohorts[start].append(seen)
+        return tuple(
+            (cohort, step, sum(1 for seen in members if _month_after(cohort, step) in seen))
+            for cohort, members in sorted(cohorts.items())
+            for step in range(periods + 1)
+        )
 
     def revenue(self, first: date, last: date) -> Decimal:
         return sum((row["amount"] for row in self.completed(first, last)), Decimal(0))
@@ -296,6 +317,16 @@ def build_cases(warehouse: Warehouse) -> tuple[Case, ...]:
             Trap.COPIED_ROWS,
             ("How much did we pay out to partners in 2025?",),
             ResultTable(("paid_out",), ((sum((row["amount"] for row in {row["payout_id"]: row for row in warehouse.rows("partner_payouts")}.values()), Decimal(0)),),)),
+            False,
+        ),
+        Case(
+            "cohort_first_orders_feb_apr_2025",
+            Trap.COHORT,
+            (
+                "Of the customers whose first completed order came in February, March or April 2025, how many ordered "
+                "again in each of the two months after? Give each starting month separately.",
+            ),
+            ResultTable(("cohort", "months_after", "customers"), facts.returning(date(2025, 2, 1), date(2025, 4, 30), 2), keys=2),
             False,
         ),
         Case("unanswerable_gross_margin", Trap.UNANSWERABLE, ("What was our gross margin in 2025?",), Abstention("there are no costs"), False),

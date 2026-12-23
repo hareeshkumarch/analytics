@@ -114,6 +114,8 @@ QUERIES = {
         date_field=NAMES,
         grain=st.sampled_from(COHORT_GRAINS),
         periods=st.integers(1, MAX_COHORT_PERIODS),
+        cohorts_from=DATES,
+        cohorts_to=DATES,
     ),
 }
 

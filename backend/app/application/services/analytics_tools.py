@@ -334,6 +334,14 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
             "maximum": MAX_COHORT_PERIODS,
             "description": "cohort_retention only: periods after the first to follow; default 6.",
         },
+        "cohorts_from": {
+            "type": "string",
+            "description": (
+                "cohort_retention only: ISO date; keep only cohorts whose first period starts on or after it. Use this, "
+                "not a date filter, to pick cohorts: a date filter hides earlier rows, so a returning customer looks new."
+            ),
+        },
+        "cohorts_to": {"type": "string", "description": "cohort_retention only: ISO date; keep only cohorts whose first period is on or before it."},
         "group_by": {**_STRING_LIST, "description": "aggregate, compare_periods, percentiles and outliers (one column for outliers)."},
         "select_fields": {**_STRING_LIST, "description": "detail only."},
         "filters": {

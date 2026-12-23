@@ -263,6 +263,8 @@ class CohortRetentionQueryIR:
     date_field: str = ""
     grain: str = "month"
     periods: int = 6
+    cohorts_from: str = ""
+    cohorts_to: str = ""
     filters: tuple[FilterPredicate, ...] = ()
     limit: int = MAX_QUERY_ROWS
     purpose: str = ""
@@ -489,7 +491,9 @@ SUPPORTED_KEYS: dict[str, frozenset[str]] = {
     "anomalies": frozenset({"table_id", "date_field", "metric", "grain", "lookups", "distinct_rows"}),
     "percentiles": frozenset({"table_id", "field_id", "percentiles", "group_by", "lookups", "distinct_rows"}),
     "outliers": frozenset({"table_id", "field_id", "group_by", "lookups", "distinct_rows"}),
-    "cohort_retention": frozenset({"table_id", "entity_field", "date_field", "grain", "periods", "lookups", "distinct_rows"}),
+    "cohort_retention": frozenset(
+        {"table_id", "entity_field", "date_field", "grain", "periods", "cohorts_from", "cohorts_to", "lookups", "distinct_rows"}
+    ),
 }
 
 
@@ -684,6 +688,8 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
             date_field=_ident(payload, "date_field"),
             grain=grain,
             periods=periods,
+            cohorts_from=_ident(payload, "cohorts_from", required=False),
+            cohorts_to=_ident(payload, "cohorts_to", required=False),
             filters=_filters(payload),
             limit=_limit(payload, MAX_QUERY_ROWS),
             purpose=_purpose(payload),

@@ -341,6 +341,25 @@ def scripted_plays() -> dict[str, Play]:
             ),
             listing("Days without a row have no web record. On the first day with data,", "day", "sessions"),
         ),
+        "Of the customers whose first completed order came in February, March or April 2025, how many ordered again in each of the two months after? Give each starting month separately.": Play(
+            (
+                lambda r: [
+                    query(
+                        operation="cohort_retention",
+                        purpose="Customers by month of first completed order, and how many ordered again in the next two months",
+                        table_id="orders",
+                        entity_field="customer_id",
+                        date_field="order_date",
+                        grain="month",
+                        periods=2,
+                        cohorts_from="2025-02-01",
+                        cohorts_to="2025-04-30",
+                        filters=[one_of("status", COMPLETED)],
+                    )
+                ],
+            ),
+            listing("Counting each customer from their first completed order,", ("cohort", "period_number"), "active_count"),
+        ),
         "How much did we pay out to partners in 2025?": Play(
             (
                 lambda r: [

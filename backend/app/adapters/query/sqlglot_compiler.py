@@ -468,6 +468,20 @@ class SqlGlotQueryCompiler:
             f"__dates AS (SELECT COUNT({col_sql}) AS present, COUNT({parsed}) AS readable FROM {source}{where_sql})"
         ]
 
+    @staticmethod
+    def _cohort_bounds(ir: CohortRetentionQueryIR, params: list[Any]) -> str:
+        days: dict[str, date] = {}
+        for value, label in ((ir.cohorts_from, "cohorts_from"), (ir.cohorts_to, "cohorts_to")):
+            if value:
+                bound = _parse_bound(value, label)
+                days[label] = bound.date() if isinstance(bound, datetime) else bound
+        if len(days) == 2 and days["cohorts_from"] > days["cohorts_to"]:
+            raise QueryValidationError("cohorts_from must not be after cohorts_to", failed_fields=("cohorts_from", "cohorts_to"))
+        tests = {"cohorts_from": ">=", "cohorts_to": "<="}
+        params.extend(days.values())
+        bounds = [f"cohort {tests[label]} CAST(DATE_TRUNC('{ir.grain}', CAST(? AS DATE)) AS DATE)" for label in days]
+        return " WHERE " + " AND ".join(bounds) if bounds else ""
+
     def _compile_agg_expr(
         self, func: AggregateFunction, col_sql: str, alias: str
     ) -> str:
@@ -725,7 +739,7 @@ class SqlGlotQueryCompiler:
                 f"__acts AS (SELECT {entity_sql} AS entity, CAST(DATE_TRUNC('{ir.grain}', {date_sql}) AS DATE) AS period "
                 f"FROM {source}{kept} GROUP BY 1, 2)",
                 "__first AS (SELECT entity, MIN(period) AS cohort FROM __acts GROUP BY entity)",
-                "__sizes AS (SELECT cohort, COUNT(*) AS cohort_size FROM __first GROUP BY cohort)",
+                f"__sizes AS (SELECT cohort, COUNT(*) AS cohort_size FROM __first{self._cohort_bounds(ir, params)} GROUP BY cohort)",
                 f"__steps AS (SELECT UNNEST(range(0, {int(ir.periods) + 1})) AS period_number)",
                 f"__cells AS (SELECT s.cohort, n.period_number, s.cohort_size FROM __sizes s CROSS JOIN __steps n "
                 f"WHERE CAST(s.cohort + n.period_number * INTERVAL {_GRAIN_STEP[ir.grain]} AS DATE) <= (SELECT MAX(period) FROM __acts))",
