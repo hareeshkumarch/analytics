@@ -28,7 +28,9 @@ class LocalArtifactStore:
         self._root = Path(root_dir).resolve()
         self._staging_dir = self._root / "staging"
         self._published_dir = self._root / "published"
-        for directory in (self._root, self._staging_dir, self._published_dir):
+        self._discarded_dir = self._root / "discarded"
+        self._installation_file = self._root / "installation"
+        for directory in (self._root, self._staging_dir, self._published_dir, self._discarded_dir):
             _private_dir(directory)
 
     def _safe_id(self, identifier: str) -> str:
@@ -89,15 +91,26 @@ class LocalArtifactStore:
             content_type="application/octet-stream",
         )
 
-    def read_bytes(self, artifact_id: str) -> bytes:
+    def _brought_back(self, artifact_id: str) -> Path:
         path = self._published_path(artifact_id)
+        if not path.exists():
+            set_aside = self._discarded_dir / path.name
+            try:
+                os.replace(set_aside, path)
+            except FileNotFoundError:
+                return path
+            logger.warning("Brought back artifact %s, which a sweep had set aside", artifact_id)
+        return path
+
+    def read_bytes(self, artifact_id: str) -> bytes:
+        path = self._brought_back(artifact_id)
         if not path.exists():
             raise NotFoundError(f"Artifact {artifact_id} not found")
         return path.read_bytes()
 
     @contextmanager
     def open_read_stream(self, artifact_id: str) -> Iterator[BinaryIO]:
-        path = self._published_path(artifact_id)
+        path = self._brought_back(artifact_id)
         if not path.exists():
             raise NotFoundError(f"Artifact {artifact_id} not found")
         with path.open("rb") as stream:
@@ -105,12 +118,41 @@ class LocalArtifactStore:
 
     def exists(self, artifact_id: str) -> bool:
         try:
-            return self._published_path(artifact_id).exists()
+            return self._brought_back(artifact_id).exists()
         except SecurityPolicyError:
             return False
 
     def delete(self, artifact_id: str) -> None:
         (self._published_dir / self._safe_id(artifact_id)).unlink(missing_ok=True)
+        (self._discarded_dir / self._safe_id(artifact_id)).unlink(missing_ok=True)
+
+    def discard(self, artifact_id: str) -> None:
+        set_aside = self._discarded_dir / self._safe_id(artifact_id)
+        try:
+            os.replace(self._published_path(artifact_id), set_aside)
+        except FileNotFoundError:
+            return
+        os.utime(set_aside)
+
+    def purge_discarded(self, older_than_seconds: float) -> int:
+        cutoff = time.time() - older_than_seconds
+        old = [path for path in self._discarded_dir.iterdir() if path.is_file() and path.stat().st_mtime <= cutoff]
+        for path in old:
+            path.unlink(missing_ok=True)
+        return len(old)
+
+    def installation_id(self) -> str | None:
+        try:
+            return self._installation_file.read_text(encoding="utf-8").strip() or None
+        except FileNotFoundError:
+            return None
+
+    def claim_installation(self, installation_id: str) -> None:
+        try:
+            with os.fdopen(os.open(self._installation_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as mark:
+                mark.write(installation_id)
+        except FileExistsError:
+            pass
 
     def list_published(self, older_than_seconds: float = 0) -> list[str]:
         cutoff = time.time() - older_than_seconds

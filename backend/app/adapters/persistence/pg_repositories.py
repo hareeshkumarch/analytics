@@ -26,6 +26,7 @@ from app.adapters.persistence.orm_models import (
     DashboardVersionRow,
     ExportArtifactRow,
     IdempotencyKeyRow,
+    InstallationRow,
     OpsSwitchChangeRow,
     OpsSwitchRow,
     OutboxJobRow,
@@ -2243,6 +2244,9 @@ class PgWorkspaceSettings:
         return name
 
 
+ARTIFACT_STORE_INSTALLATION = "artifact_store"
+
+
 class PgArtifactRepository:
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._sf = session_factory
@@ -2297,6 +2301,20 @@ class PgArtifactRepository:
             manifests = db.scalars(select(SnapshotManifestRow.manifest_json)).all()
         tables = {str(a) for m in manifests for a in ((m or {}).get("table_artifacts") or {}).values()}
         return exports | tables
+
+    def installation_id(self) -> str | None:
+        with self._sf() as db:
+            row = db.get(InstallationRow, ARTIFACT_STORE_INSTALLATION)
+            return row.value if row is not None else None
+
+    def claim_installation(self, installation_id: str) -> str:
+        try:
+            with self._sf() as db:
+                with db.begin():
+                    db.add(InstallationRow(name=ARTIFACT_STORE_INSTALLATION, value=installation_id))
+        except IntegrityError:
+            pass
+        return self.installation_id() or installation_id
 
 
 class PgOpsSwitches:

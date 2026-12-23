@@ -100,9 +100,11 @@ Alert `StitchApiDown`, or `/api/v1/ready` returns 503.
    - datasets with missing files are marked unavailable (runs on them get a 409 until they are re-imported)
    - exports whose file is gone are removed
    - in Celery mode, runs that were queued or running are re-queued and resume from their finished tasks
-   - files that nothing references are deleted
+   - files that nothing references are set aside in `discarded/` and removed for good after a week; reading one brings it back
 
    Running it again is safe and should report nothing to do.
+
+   The database and the data folder (`ARTIFACT_ROOT`) share an installation mark (the `installation` table and the `installation` file). The hourly clean-up and this job remove nothing when the marks differ, when the folder has a mark the database lacks, when the database has a mark but the folder holds unmarked files, when the database knows none of the stored files, or when most stored files would go at once. They log "Artifact sweep skipped" or report "Kept every stored file" with the reason. That usually means the app was started with the wrong `DATABASE_URL` or an old backup: point it at the right database. If the pairing is really new (a deliberate move to a fresh database), import the datasets again; the old files stay until you remove them yourself.
 3. If Redis is unavailable, restart `redis`. Runs created meanwhile wait in the outbox.
 4. On shutdown, the API stops its background tasks, and Compose gives it 30 seconds. In inline mode, runs that were active resume when the API starts again. In Celery mode, the worker owns runs, and they are redelivered after a restart.
 

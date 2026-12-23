@@ -201,6 +201,13 @@ class ExportArtifactRow(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class InstallationRow(Base):
+    __tablename__ = "installation"
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
 class RunTaskRow(Base):
     __tablename__ = "run_tasks"
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.run_id"), primary_key=True)
