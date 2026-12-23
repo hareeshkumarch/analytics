@@ -8,7 +8,7 @@ import { HScroll } from "@/components/HScroll";
 import { Details, Notice, Skeleton, btn, btnSm, eyebrowCls, overlayCls, tableHeadCls, textBtnCls } from "@/components/ui";
 import { OPERATION_LABELS } from "@/features/ask/askTypes";
 import { columnCurrency, columnTitle, dateFormats, dateUnit } from "@/lib/chart";
-import { isNumberText, isWholeNumberText } from "@/lib/scan";
+import { capitalized, isNumberText, isWholeNumberText } from "@/lib/scan";
 import { useReturnFocus } from "@/lib/focus";
 import { workspacePath } from "@/lib/workspace";
 import { zoneName } from "@/lib/workspaceSettings";
@@ -34,6 +34,7 @@ export interface EvidenceRecord {
   additive_columns?: string[];
   /** The cells a calculated figure was worked out from. */
   inputs?: { evidence_id: string; row: number; column: string; value: string }[];
+  constants?: { position: number; value: string; label: string }[];
 }
 
 function asNumber(value: unknown): number | null {
@@ -232,6 +233,11 @@ export function EvidencePanel({
                           <button type="button" className={textBtnCls} onClick={() => onOpen(input.evidence_id)}>
                             Show its query and rows
                           </button>
+                        </li>
+                      ))}
+                      {ev.constants?.map((constant) => (
+                        <li key={`c${constant.position}`} className="px-3 py-2 text-body">
+                          {capitalized(constant.label)} <span className="tabular-nums text-ink">{formatInput(constant.value)}</span>
                         </li>
                       ))}
                     </ul>

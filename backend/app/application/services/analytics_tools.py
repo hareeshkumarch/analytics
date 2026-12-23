@@ -6,7 +6,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal, DivisionByZero, InvalidOperation
 from enum import Enum
 from typing import Any
@@ -390,8 +390,10 @@ CALCULATE_TOOL = ToolDefinition(
     description=(
         "Compute a figure from values already returned by run_query_ir, so derived numbers are traceable. "
         "operation is sum, difference (a - b), ratio (a / b) or percent_change ((a - b) / |b| * 100, a = current, "
-        "b = baseline, so a loss shrinking from -100 to -50 is +50). Each value names an evidence_id, a 0-based row in that result and a column. Returns a new "
-        "evidence_id to cite. Never do arithmetic in text instead."
+        "b = baseline, so a loss shrinking from -100 to -50 is +50). Each value names an evidence_id, a 0-based row in that result and a column, "
+        "or is a fixed number: {\"days\": {\"start\", \"end\"}} counts the calendar days from start to end inclusive (February 2026 is 28), "
+        "and {\"number\", \"label\"} is any other fixed number with what it is, such as 7 days in a week. Average per day in February: "
+        "ratio of February's total and its days. Returns a new evidence_id to cite. Never do arithmetic in text instead."
     ),
     parameters_schema={
         "type": "object",
@@ -408,8 +410,15 @@ CALCULATE_TOOL = ToolDefinition(
                         "evidence_id": {"type": "string"},
                         "row": {"type": "integer", "minimum": 0},
                         "column": {"type": "string"},
+                        "days": {
+                            "type": "object",
+                            "properties": {"start": {"type": "string"}, "end": {"type": "string"}},
+                            "required": ["start", "end"],
+                        },
+                        "number": {"type": "number"},
+                        "label": {"type": "string"},
                     },
-                    "required": ["evidence_id", "row", "column"],
+                    "description": "A result cell (evidence_id, row, column), or a fixed number (days, or number with label).",
                 },
             },
         },
@@ -494,6 +503,8 @@ QUERY_TOOLS = (RUN_QUERY_TOOL, CALCULATE_TOOL)
 _PAIRWISE_OPERATIONS = ("difference", "ratio", "percent_change")
 CALCULATED_PREFIX = "calculate_"
 MAX_CALCULATE_REFS = 50
+MAX_CONSTANT_DAYS = 3660
+MAX_CONSTANT_LABEL = 80
 PAIRWISE_REFS = 2
 
 
@@ -661,15 +672,17 @@ def query_evidence(
 
 
 def calculated_evidence(
-    operation: str, inputs: list[dict[str, Any]], *, purpose: str, snapshot_id: Any, sealed: bool = False
+    operation: str, operands: list[dict[str, Any]], *, purpose: str, snapshot_id: Any, sealed: bool = False
 ) -> dict[str, Any]:
-    result_text = _plain(arithmetic(operation, [Decimal(item["value"]) for item in inputs]))
-    formula = f"{operation}(" + ", ".join(f"{i['evidence_id']}[{i['row']}].{i['column']}" for i in inputs) + ")"
+    result_text = _plain(arithmetic(operation, [Decimal(item["value"]) for item in operands]))
+    formula = f"{operation}(" + ", ".join(_operand_text(item) for item in operands) + ")"
+    inputs = [item for item in operands if "evidence_id" in item]
+    constants = [{"position": at, "value": item["value"], "label": item["label"]} for at, item in enumerate(operands) if "evidence_id" not in item]
     return {
         "evidence_id": "ev_" + hashlib.sha256(f"{formula}:{result_text}".encode("utf-8")).hexdigest()[:12],
         "operation": f"{CALCULATED_PREFIX}{operation}",
         "purpose": purpose,
-        "query_ir_hash": hashlib.sha256(json.dumps(inputs, sort_keys=True).encode("utf-8")).hexdigest(),
+        "query_ir_hash": hashlib.sha256(json.dumps(operands, sort_keys=True).encode("utf-8")).hexdigest(),
         "result_hash": hashlib.sha256(result_text.encode("utf-8")).hexdigest(),
         "sql": formula,
         "row_count": 1,
@@ -680,8 +693,35 @@ def calculated_evidence(
         "rows": [[result_text]],
         "rows_withheld": sealed,
         "inputs": inputs,
+        **({"constants": constants} if constants else {}),
         "additive_columns": ["result"] if operation in _ADDING_OPERATIONS else [],
     }
+
+
+def _operand_text(item: dict[str, Any]) -> str:
+    return f"{item['evidence_id']}[{item['row']}].{item['column']}" if "evidence_id" in item else f"{item['value']} ({item['label']})"
+
+
+def constant_operand(ref: dict[str, Any]) -> dict[str, str]:
+    if "days" in ref:
+        span = ref["days"] if isinstance(ref["days"], dict) else {}
+        try:
+            start, end = date.fromisoformat(str(span.get("start"))), date.fromisoformat(str(span.get("end")))
+        except ValueError as exc:
+            raise ValueError("days needs start and end as dates such as 2026-02-01.") from exc
+        if not start <= end or (end - start).days >= MAX_CONSTANT_DAYS:
+            raise ValueError(f"days needs a start on or before its end, at most {MAX_CONSTANT_DAYS} days apart.")
+        return {"value": str((end - start).days + 1), "label": f"days from {start.isoformat()} to {end.isoformat()}"}
+    number, label = ref.get("number"), ref.get("label")
+    if isinstance(number, bool) or not isinstance(number, (int, float, str)) or not isinstance(label, str) or not label.strip():
+        raise ValueError("A fixed number needs number and a label that says what it is.")
+    try:
+        value = Decimal(str(number))
+    except InvalidOperation as exc:
+        raise ValueError(f"{number!r} is not a number.") from exc
+    if not value.is_finite():
+        raise ValueError(f"{number!r} is not a finite number.")
+    return {"value": _plain(value), "label": label.strip()[:MAX_CONSTANT_LABEL]}
 
 
 class ToolBudget:
@@ -1070,6 +1110,12 @@ class AnalyticsToolbox:
         inputs: list[dict[str, Any]] = []
         sealed = False
         for ref in refs:
+            if isinstance(ref, dict) and "evidence_id" not in ref and ("days" in ref or "number" in ref):
+                try:
+                    inputs.append(constant_operand(ref))
+                except ValueError as exc:
+                    return self._invalid(CALCULATE_TOOL.name, str(exc), failed_fields=("values",))
+                continue
             source = self._results.get(str(ref.get("evidence_id"))) if isinstance(ref, dict) else None
             if source is None:
                 return self._error(
@@ -1131,7 +1177,7 @@ class AnalyticsToolbox:
                 _success(
                     f"{operation} worked out" if sealed else f"{operation} = {result_text}",
                     self.snapshot.get("snapshot_id"),
-                    [evidence_id, *dict.fromkeys(i["evidence_id"] for i in inputs)],
+                    [evidence_id, *dict.fromkeys(i["evidence_id"] for i in inputs if "evidence_id" in i)],
                     shown,
                 )
             ),

@@ -121,7 +121,13 @@ per row is withheld like any other.
 
 `calculate` refuses to add up values that don't add (averages, distinct counts, smallest or largest values, ratios)
 with `NON_ADDITIVE_ROLLUP`; each result lists its `additive_columns` (sums and counts, and sums or differences worked
-out from them), and only those can be summed.
+out from them), and only those can be summed. A value in `calculate` can also be a fixed number: `days` counts the
+calendar days between two dates in code (average per day in February divides by 28), and `number` with a `label` is
+any other constant. Both are shown in the formula and the evidence panel; a dashboard card keeps such a figure as the
+answer wrote it rather than re-running it.
+
+A filter that gives a date for a text column holding timestamps compares instants, not text: the column is read as a
+timestamp with its own offset, and a day means the business time zone's day.
 
 ### Streaming
 
