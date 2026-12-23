@@ -1,0 +1,202 @@
+import json
+import time
+import uuid
+from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, Callable
+
+from app.adapters.orchestration.structured_schemas import ANSWER_CHECK_SCHEMA
+from app.application.ports.providers import ModelRequest, ModelResponse, ToolCallResult
+from app.application.services.verification import figure_match, stated_figure
+from app.domain.providers import ModelProfile, ProviderId, ProviderProfile
+from app.application.services.written_numbers import numbers_in
+from app.evaluation.grading import normal, period_numbers
+
+QUESTION_OPEN, QUESTION_CLOSE = "<question>\n", "\n</question>"
+RESULT_OPEN = '<result id="'
+PERCENT_SIGNS = ("%", "％", "٪")
+PLAYER_PROVIDER = ProviderId.OPENAI
+
+
+def _content(message: dict[str, Any]) -> str:
+    return str(message.get("content") or "")
+
+
+def asked_question(request: ModelRequest) -> str:
+    asked = [_content(m) for m in request.messages if m.get("role") == "user" and QUESTION_OPEN in _content(m)]
+    return asked[-1].rpartition(QUESTION_OPEN)[2].partition(QUESTION_CLOSE)[0].strip() if asked else ""
+
+
+def tool_results(request: ModelRequest) -> list[dict[str, Any]]:
+    found = []
+    for message in request.messages:
+        if message.get("role") == "tool":
+            try:
+                found.append(json.loads(_content(message)))
+            except json.JSONDecodeError:
+                found.append({"status": "unreadable", "message": _content(message)})
+    return found
+
+
+def _listed_results(prompt: str) -> list[tuple[str, list[str], list[list[Any]]]]:
+    listed = []
+    for chunk in prompt.split(RESULT_OPEN)[1:]:
+        name, _, body = chunk.partition('">\n')
+        columns: list[str] = []
+        rows: list[list[Any]] = []
+        for line in body.partition("</result>")[0].splitlines():
+            head, _, rest = line.partition(" ")
+            if head == "columns:":
+                columns = json.loads(rest)
+            elif head[:1] == "r" and head[1:].isdecimal():
+                rows.append(json.loads(rest))
+        listed.append((name, columns, rows))
+    return listed
+
+
+def _marked_numbers(reply: str) -> list[tuple[int, str, bool]]:
+    marks = []
+    at = reply.find("[#")
+    while at >= 0:
+        number, colon, rest = reply[at + 2 :].partition(": ")
+        text, closed, after = rest.partition("]")
+        if colon and closed and number.isdecimal():
+            marks.append((int(number), text, after[:1] in PERCENT_SIGNS))
+        at = reply.find("[#", at + 2)
+    return marks
+
+
+def _unmarked(reply: str) -> str:
+    pieces = []
+    at = 0
+    start = reply.find("[#")
+    while start >= 0:
+        number, colon, rest = reply[start + 2 :].partition(": ")
+        text, closed, _ = rest.partition("]")
+        if colon and closed and number.isdecimal():
+            pieces += [reply[at:start], text]
+            at = start + 5 + len(number) + len(text)
+        start = reply.find("[#", start + 2)
+    return "".join([*pieces, reply[at:]])
+
+
+def _numbered_lines(text: str, prefix: str, separator: str) -> list[int]:
+    found = []
+    for line in text.splitlines():
+        head, mark, _ = line.partition(separator)
+        if mark and head.startswith(prefix) and head[len(prefix) :].isdecimal():
+            found.append(int(head[len(prefix) :]))
+    return found
+
+
+def _source(text: str, percent: bool, listed: list[tuple[str, list[str], list[list[Any]]]], context: set[Decimal]) -> dict[str, Any]:
+    figure = stated_figure(text + ("%" if percent else ""))
+    for name, columns, rows in listed:
+        for index, row in enumerate(rows):
+            for column, value in zip(columns, row):
+                number = normal(value)
+                if figure is not None and isinstance(number, Decimal) and figure_match(figure, number) is not None:
+                    return {"source": "cell", "cells": [f"{name}.r{index}.{column}"]}
+    plain = normal(text)
+    if isinstance(plain, str) or (isinstance(plain, Decimal) and plain in context):
+        return {"source": "period", "cells": []}
+    return {"source": "nothing", "cells": []}
+
+
+def check_by_cells(prompt: str) -> dict[str, Any]:
+    reply = prompt.partition("<reply>")[2].partition("</reply>")[0]
+    question = prompt.partition("<question>")[2].partition("</question>")[0]
+    listed = _listed_results(prompt)
+    context = numbers_in(question) | period_numbers(_unmarked(reply))
+    numbers = [
+        {"number": position, **_source(text, percent, listed, context), "baseline": [], "power_of_ten": 0, "percent": percent, "reads": "value"}
+        for position, text, percent in _marked_numbers(reply)
+    ]
+    criteria = prompt.partition("<criteria>")[2].partition("</criteria>")[0]
+    return {
+        "numbers": numbers,
+        "passages": [{"passage": n, "verdict": "right", "problem": ""} for n in _numbered_lines(reply, "S", ": ")],
+        "answered": "fully",
+        "missing": "",
+        "criteria": [{"criterion": n, "met": True} for n in _numbered_lines(criteria, "", ". ")],
+        "follow_ups": [],
+    }
+
+
+class Seat:
+    provider_id = PLAYER_PROVIDER
+
+    def invoke(self, request: ModelRequest, provider_profile: ProviderProfile, model_profile: ModelProfile, api_key: str) -> ModelResponse:
+        if request.structured_schema == ANSWER_CHECK_SCHEMA:
+            report = check_by_cells(_content(request.messages[-1]))
+            return ModelResponse(self.provider_id, model_profile.model_id, text="", structured_output=report, input_tokens=1, output_tokens=1)
+        if request.structured_schema is not None:
+            raise RuntimeError(f"The evaluation seat has no player for the structured reply asked of {request.role}")
+        text, calls = self.play(request)
+        tool_calls = tuple(ToolCallResult(f"call_{uuid.uuid4().hex[:8]}", name, arguments) for name, arguments in calls)
+        return ModelResponse(self.provider_id, model_profile.model_id, text=text, tool_calls=tool_calls, input_tokens=1, output_tokens=1)
+
+    def play(self, request: ModelRequest) -> tuple[str, list[tuple[str, dict[str, Any]]]]:
+        raise NotImplementedError
+
+
+Results = list[dict[str, Any]]
+
+
+@dataclass(frozen=True, slots=True)
+class Play:
+    rounds: tuple[Callable[[Results], list[tuple[str, dict[str, Any]]]], ...]
+    answer: Callable[[Results], str]
+
+
+@dataclass
+class ScriptedSeat(Seat):
+    plays: dict[str, Play]
+    played: list[str] = field(default_factory=list)
+
+    def play(self, request: ModelRequest) -> tuple[str, list[tuple[str, dict[str, Any]]]]:
+        question = asked_question(request)
+        script = self.plays.get(question)
+        if script is None:
+            raise RuntimeError(f"No scripted play for the question {question!r}")
+        results = tool_results(request)
+        done = sum(1 for message in request.messages if message.get("role") == "assistant" and message.get("tool_calls"))
+        self.played.append(question)
+        if done < len(script.rounds):
+            return "", script.rounds[done](results)
+        return script.answer(results), []
+
+
+@dataclass
+class BridgeSeat(Seat):
+    root: Path
+    timeout_seconds: float = 3600.0
+    poll_seconds: float = 0.5
+
+    def play(self, request: ModelRequest) -> tuple[str, list[tuple[str, dict[str, Any]]]]:
+        asks, answers = self.root / "asks", self.root / "answers"
+        asks.mkdir(parents=True, exist_ok=True)
+        answers.mkdir(parents=True, exist_ok=True)
+        steps = sum(1 for message in request.messages if message.get("role") == "assistant")
+        key = f"{request.run_id}-{steps:02d}"
+        conversation = _content(request.messages[1]).partition("<conversation>")[2].partition("</conversation>")[0] if len(request.messages) > 1 else ""
+        ask = {
+            "key": key,
+            "question": asked_question(request),
+            "conversation": conversation.strip(),
+            "tools": [tool.name for tool in request.tools or ()],
+            "turns": [
+                {"role": m.get("role"), "content": _content(m)[:6000], "tool_calls": m.get("tool_calls") or []}
+                for m in request.messages[2:]
+            ],
+        }
+        (asks / f"{key}.json").write_text(json.dumps(ask, indent=1, default=str), encoding="utf-8")
+        answer = answers / f"{key}.json"
+        deadline = time.monotonic() + self.timeout_seconds
+        while not answer.exists():
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"No answer for {key}")
+            time.sleep(self.poll_seconds)
+        reply = json.loads(answer.read_text(encoding="utf-8"))
+        return str(reply.get("text") or ""), [(str(call["name"]), dict(call["arguments"])) for call in reply.get("tool_calls") or ()]
