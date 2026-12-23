@@ -13,6 +13,7 @@ from app.api.responses import SignInStatusOut
 from app.api.schemas import SignInRequest
 from app.application.runtime_settings import sign_in_required
 from app.application.services.passwords import hash_password, password_matches, password_problem, session_token, token_digest
+from app.domain.roles import Role
 
 SESSION_COOKIE = "stitch_session"
 SESSION_LIFETIME = timedelta(days=14)
@@ -52,6 +53,10 @@ class FailedSignIns:
             self._times.pop(key, None)
 
 
+def signed_in(user: dict[str, Any], roles: dict[str, str]) -> dict[str, Any]:
+    return {**user, "workspaces": sorted(roles), "roles": roles}
+
+
 def session_hash(request: Request) -> str | None:
     token = request.cookies.get(SESSION_COOKIE)
     return token_digest(token) if token else None
@@ -82,7 +87,7 @@ def register(ctx: ApiContext) -> APIRouter:
         return {
             "sign_in_required": sign_in_required(),
             "needs_first_account": accounts.user_count() == 0,
-            "user": {**user, "workspaces": accounts.workspaces(user["user_id"])} if user else None,
+            "user": signed_in(user, accounts.roles(user["user_id"])) if user else None,
         }
 
     @router.get("/api/v1/auth/status", response_model=SignInStatusOut, response_model_exclude_unset=True)
@@ -105,7 +110,7 @@ def register(ctx: ApiContext) -> APIRouter:
         if user is None:
             raise HTTPException(status_code=409, detail="This app already has an account. Sign in instead.")
         await asyncio.to_thread(_keep_signed_in, request, response, user)
-        return {"sign_in_required": sign_in_required(), "needs_first_account": False, "user": {**user, "workspaces": [FIRST_WORKSPACE]}}
+        return {"sign_in_required": sign_in_required(), "needs_first_account": False, "user": signed_in(user, {FIRST_WORKSPACE: Role.OWNER.value})}
 
     @router.post("/api/v1/auth/sign-in", response_model=SignInStatusOut)
     async def sign_in(payload: SignInRequest, request: Request, response: Response) -> dict[str, Any]:
@@ -121,8 +126,8 @@ def register(ctx: ApiContext) -> APIRouter:
         failures.clear(*keys)
         user = found[0]
         await asyncio.to_thread(_keep_signed_in, request, response, user)
-        workspaces = await asyncio.to_thread(app.state.repo_accounts.workspaces, user["user_id"])
-        return {"sign_in_required": sign_in_required(), "needs_first_account": False, "user": {**user, "workspaces": workspaces}}
+        roles = await asyncio.to_thread(app.state.repo_accounts.roles, user["user_id"])
+        return {"sign_in_required": sign_in_required(), "needs_first_account": False, "user": signed_in(user, roles)}
 
     @router.post("/api/v1/auth/sign-out", status_code=204)
     async def sign_out(request: Request, response: Response) -> Response:

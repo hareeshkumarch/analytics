@@ -61,8 +61,10 @@ from app.api.support import (
     MAX_RUN_LOCKS,
     all_workspaces_daily_quota,
 )
-from app.api.routes import auth, cards, connectors, dashboards, exports, pins, runs, settings, snapshots, system, usage
+from app.api.routes import auth, cards, connectors, dashboards, exports, members, pins, runs, settings, snapshots, system, usage
+from app.api.access import needed_role
 from app.api.routes.auth import session_hash
+from app.domain.roles import ROLE_DUTIES, Role, allows
 
 ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testserver", "api", "edge"})
 
@@ -80,6 +82,7 @@ STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 WORKSPACE_PATH = "/api/v1/workspaces/"
 AUTH_PATH = "/api/v1/auth/"
 OPEN_PATHS = frozenset({"/api/v1/health", "/api/v1/ready", "/api/v1/metrics"})
+OPS_PATH = "/api/v1/ops/"
 MAX_WORKSPACE_ID_CHARS = 64
 logger = logging.getLogger(__name__)
 access_logger = logging.getLogger("stitch.access")
@@ -270,8 +273,27 @@ def create_app(
         if user is None:
             return JSONResponse(status_code=401, content={"code": "sign_in_required", "message": "Sign in to use Stitch"})
         workspace_id = workspace_in_path(path)
-        if workspace_id is not None and not await asyncio.to_thread(app.state.repo_accounts.is_member, user["user_id"], workspace_id):
-            return JSONResponse(status_code=403, content={"code": "forbidden_workspace", "message": "Your account can't open this workspace"})
+        if workspace_id is not None:
+            role = await asyncio.to_thread(app.state.repo_accounts.role, user["user_id"], workspace_id)
+            if role is None:
+                return JSONResponse(status_code=403, content={"code": "forbidden_workspace", "message": "Your account can't open this workspace"})
+            needed = needed_role(request.method, path[len(WORKSPACE_PATH) + len(workspace_id) :])
+            if not allows(role, needed):
+                return JSONResponse(
+                    status_code=403,
+                    content={
+                        "code": "forbidden_role",
+                        "message": f"As a {role.value} in this workspace you can {ROLE_DUTIES[role]}. This needs an {needed.value}."
+                        if needed == Role.OWNER
+                        else f"As a {role.value} in this workspace you can {ROLE_DUTIES[role]}. This needs an {needed.value} or owner.",
+                        "remediation": "Ask an owner of this workspace to change your role.",
+                    },
+                )
+            request.state.member_role = role
+        elif path.startswith(OPS_PATH) and request.method in STATE_CHANGING_METHODS:
+            roles = await asyncio.to_thread(app.state.repo_accounts.roles, user["user_id"])
+            if Role.OWNER.value not in roles.values():
+                return JSONResponse(status_code=403, content={"code": "forbidden_role", "message": "Only a workspace owner can change incident switches"})
         return await call_next(request)
 
     @app.middleware("http")
@@ -354,6 +376,6 @@ def create_app(
         app.state.startup_hooks.append(listener.start)
         app.state.shutdown_hooks.append(listener.stop)
     run_service.register(ctx)
-    for area in (auth, system, connectors, snapshots, settings, runs, dashboards, pins, cards, exports, usage):
+    for area in (auth, members, system, connectors, snapshots, settings, runs, dashboards, pins, cards, exports, usage):
         app.include_router(area.register(ctx))
     return app

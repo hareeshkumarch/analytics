@@ -8,8 +8,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.adapters.persistence.database import ensure_workspace
 from app.adapters.persistence.orm_models import SessionRow, UserRow, WorkspaceMemberRow
+from app.domain.roles import Role
 
-OWNER = "owner"
+OWNER = Role.OWNER.value
 
 
 def _user(row: UserRow) -> dict[str, Any]:
@@ -68,10 +69,73 @@ class PgAccountRepository:
             with db.begin():
                 db.execute(delete(SessionRow).where(SessionRow.token_hash == token_hash))
 
-    def workspaces(self, user_id: str) -> list[str]:
+    def roles(self, user_id: str) -> dict[str, str]:
         with self._sf() as db:
-            return list(db.scalars(select(WorkspaceMemberRow.workspace_id).where(WorkspaceMemberRow.user_id == user_id).order_by(WorkspaceMemberRow.workspace_id)))
+            rows = db.execute(select(WorkspaceMemberRow.workspace_id, WorkspaceMemberRow.role).where(WorkspaceMemberRow.user_id == user_id))
+            return {workspace_id: role for workspace_id, role in rows}
 
-    def is_member(self, user_id: str, workspace_id: str) -> bool:
+    def role(self, user_id: str, workspace_id: str) -> Role | None:
         with self._sf() as db:
-            return db.get(WorkspaceMemberRow, (workspace_id, user_id)) is not None
+            row = db.get(WorkspaceMemberRow, (workspace_id, user_id))
+            return Role(row.role) if row else None
+
+    def members(self, workspace_id: str) -> list[dict[str, Any]]:
+        with self._sf() as db:
+            rows = db.execute(
+                select(UserRow, WorkspaceMemberRow.role, WorkspaceMemberRow.created_at)
+                .join(WorkspaceMemberRow, WorkspaceMemberRow.user_id == UserRow.user_id)
+                .where(WorkspaceMemberRow.workspace_id == workspace_id)
+                .order_by(WorkspaceMemberRow.created_at, UserRow.email)
+            ).all()
+        return [{"user_id": user.user_id, "email": user.email, "role": role, "added_at": added.isoformat()} for user, role, added in rows]
+
+    def add_member(self, workspace_id: str, email: str, role: Role, password_hash: str | None) -> dict[str, Any] | str:
+        with self._sf() as db:
+            try:
+                with db.begin():
+                    user = db.scalar(select(UserRow).where(UserRow.email == email))
+                    if user is None:
+                        if password_hash is None:
+                            return "needs_password"
+                        user = UserRow(user_id=f"usr_{uuid.uuid4().hex[:12]}", email=email, password_hash=password_hash)
+                        db.add(user)
+                    elif password_hash is not None:
+                        return "has_account"
+                    ensure_workspace(db, workspace_id)
+                    db.flush()
+                    if db.get(WorkspaceMemberRow, (workspace_id, user.user_id)) is not None:
+                        return "already_member"
+                    member = WorkspaceMemberRow(workspace_id=workspace_id, user_id=user.user_id, role=role.value)
+                    db.add(member)
+                    db.flush()
+                    return {"user_id": user.user_id, "email": user.email, "role": role.value, "added_at": member.created_at.isoformat()}
+            except IntegrityError:
+                return "already_member"
+
+    def _keeps_an_owner(self, db: Session, workspace_id: str, user_id: str) -> bool:
+        owners = db.scalars(
+            select(WorkspaceMemberRow.user_id).where(WorkspaceMemberRow.workspace_id == workspace_id, WorkspaceMemberRow.role == OWNER).with_for_update()
+        ).all()
+        return any(owner != user_id for owner in owners)
+
+    def change_role(self, workspace_id: str, user_id: str, role: Role) -> str:
+        with self._sf() as db:
+            with db.begin():
+                member = db.get(WorkspaceMemberRow, (workspace_id, user_id), with_for_update=True)
+                if member is None:
+                    return "not_member"
+                if member.role == OWNER and role != Role.OWNER and not self._keeps_an_owner(db, workspace_id, user_id):
+                    return "last_owner"
+                member.role = role.value
+                return "changed"
+
+    def remove_member(self, workspace_id: str, user_id: str) -> str:
+        with self._sf() as db:
+            with db.begin():
+                member = db.get(WorkspaceMemberRow, (workspace_id, user_id), with_for_update=True)
+                if member is None:
+                    return "not_member"
+                if member.role == OWNER and not self._keeps_an_owner(db, workspace_id, user_id):
+                    return "last_owner"
+                db.delete(member)
+                return "removed"

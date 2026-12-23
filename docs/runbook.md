@@ -116,4 +116,4 @@ Alert `StitchApiDown`, or `/api/v1/ready` returns 503.
 
 ## Authentication
 
-Incident controls, provider pauses and metrics are not authenticated yet. Keep the stack bound to `127.0.0.1` (the Compose default) until sign-in lands.
+With `SIGN_IN=required`, incident controls and provider pauses need a signed-in workspace owner, and workspace routes check the member's role (see `docs/security.md`). Metrics stay open to scrape, so keep `/api/v1/metrics` behind the private network. With `SIGN_IN=off`, keep the stack bound to `127.0.0.1` (the Compose default).

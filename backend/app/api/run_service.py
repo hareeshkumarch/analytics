@@ -81,6 +81,7 @@ def register(ctx: ApiContext) -> None:
                 run_rec["status"] = RunStatus.RUNNING.value
                 ready = await asyncio.to_thread(_prepare_run, run_id, workspace_id, snapshot_id, str(run_rec.get("conversation_id") or ""))
                 snapshot, semantics, orchestration_state, prior_turns, business_timezone = ready
+                read_only = bool(orchestration_state.get("read_only"))
 
                 orch = InvestigationOrchestrator(app.state.container, query_engine=_get_query_engine())
                 policy = _policy_for_workspace(workspace_id)
@@ -121,9 +122,11 @@ def register(ctx: ApiContext) -> None:
                     initial_plan=orchestration_state.get("plan"),
                     on_plan=lambda plan: app.state.repo_runs.save_plan(run_id, plan),
                     keep_note=note_keeper(app.state.repo_snapshots, workspace_id, str(snapshot.get("source_id") or ""))
-                    if snapshot is not None
+                    if snapshot is not None and not read_only
                     else None,
-                    dashboards=DashboardDesk(workspace_id, app.state.repo_dashboards, app.state.repo_pins, checked_document, ctx.dashboard_changes.notify),
+                    dashboards=None
+                    if read_only
+                    else DashboardDesk(workspace_id, app.state.repo_dashboards, app.state.repo_pins, checked_document, ctx.dashboard_changes.notify),
                     conversation=conversation_for(app.state.repo_runs, run_id, orchestration_state),
                 )
                 if _is_cancelled():
