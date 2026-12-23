@@ -17,6 +17,8 @@ class EventType(str, Enum):
     ANSWER_RESET = "answer.reset"
     RUN_FINISHED = "run.finished"
     BUDGET_WARNING = "budget.warning"
+    MESSAGE_ADDED = "message.added"
+    MESSAGE_APPLIED = "message.applied"
 
 
 @dataclass(frozen=True, slots=True)

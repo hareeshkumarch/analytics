@@ -1,7 +1,7 @@
 import { allDigits, dropSuffix } from "@/lib/scan";
 import type { AnswerChart } from "@/components/AnswerCharts";
 import type { Criterion } from "@/components/AnswerVerification";
-import type { RunErrorCode, RunOut, RunPageOut } from "@/lib/api/types";
+import type { AssumptionOut, RunContextOut, RunErrorCode, RunOut, RunPageOut } from "@/lib/api/types";
 import type { SseEnvelope } from "@/lib/sse";
 import type { RunMode } from "@/lib/types";
 import { humanize, type RunLimits } from "@/lib/workspace";
@@ -36,6 +36,27 @@ export interface Session {
   clarificationPrompt: string | null;
   clarificationRevision: number;
   clarificationDraft: string;
+  /** Readings the answer chose where the question left room; each can be flipped into a new answer. */
+  assumptions: AssumptionOut[];
+  /** What was on screen, a flipped assumption, and messages added while the answer was written. */
+  context: RunContextOut | null;
+}
+
+export interface AddedMessage {
+  id: string;
+  text: string;
+  applied: boolean;
+}
+
+/** Messages added to a question while its answer was being written, and whether the analyst has taken each one in. */
+export function addedMessages(s: Session): AddedMessage[] {
+  const texts = new Map<string, string>((s.context?.added_messages ?? []).map((m) => [m.message_id, m.text]));
+  const applied = new Set<string>();
+  for (const e of s.events) {
+    if (e.type === "message.added" && typeof e.payload.message_id === "string") texts.set(e.payload.message_id, String(e.payload.text ?? ""));
+    if (e.type === "message.applied" && Array.isArray(e.payload.message_ids)) e.payload.message_ids.forEach((id) => applied.add(String(id)));
+  }
+  return [...texts].map(([id, text]) => ({ id, text, applied: isTerminal(s.status) || applied.has(id) }));
 }
 
 export type StoredRun = RunOut;
@@ -63,6 +84,7 @@ export const OPERATION_LABELS: Record<string, string> = {
   trend: "Trend",
   percentiles: "Percentiles",
   outliers: "Outliers",
+  explain_change: "Why it changed",
 };
 
 export const BUDGET_RESOURCES: Record<string, string> = {
@@ -111,6 +133,8 @@ export function fromStored(run: StoredRun): Session {
     clarificationPrompt: run.clarification_prompt ?? null,
     clarificationRevision: run.clarification_revision ?? 0,
     clarificationDraft: "",
+    assumptions: run.answer?.assumptions ?? [],
+    context: run.context ?? null,
   };
 }
 
@@ -314,6 +338,7 @@ const STEP_WORDS: Record<string, string> = {
   answer: "Writing the answer",
   check: "Checking the answer against the data",
   correct: "Correcting the answer",
+  added_messages: "Adding what you sent while it worked",
 };
 
 /** A step as a person would say it: the planner's own objective when it is known, otherwise plain words for its kind. */

@@ -11,7 +11,7 @@ MAX_SERIES = 3
 MAX_TITLE_CHARS = 120
 MIN_CHART_POINTS = 2
 CHARTABLE_OPERATIONS = frozenset(
-    {"aggregate", "contribution_breakdown", "compare_periods", "distribution", "reconciliation_lookup", "trend"}
+    {"aggregate", "contribution_breakdown", "compare_periods", "distribution", "reconciliation_lookup", "trend", "explain_change"}
 )
 
 Row = tuple[str | float | None, ...]
@@ -76,6 +76,15 @@ def _reconciliation(columns: list[str], rows: list[list[Any]]) -> tuple[str, str
     return "bar", "match_key", ("left_total", "right_total"), points
 
 
+def _drivers(columns: list[str], rows: list[list[Any]]) -> tuple[str, str, tuple[str, ...], list[Row]] | None:
+    if not {"dimension", "segment", "shift_effect", "rate_effect", "finding"} <= set(columns):
+        return None
+    at = {name: columns.index(name) for name in ("dimension", "segment", "shift_effect", "rate_effect", "finding")}
+    found = [r for r in rows if r[at["finding"]] == "driver"]
+    points: list[Row] = [(f"{r[at['dimension']]}: {_label(r[at['segment']])}", _number(r[at["shift_effect"]]), _number(r[at["rate_effect"]])) for r in found]
+    return "bar", "segment", ("shift_effect", "rate_effect"), points
+
+
 def _trend(columns: list[str], rows: list[list[Any]]) -> tuple[str, str, tuple[str, ...], list[Row]] | None:
     if "period" not in columns or "moving_average" not in columns or len(columns) < 3:
         return None
@@ -116,6 +125,8 @@ def _chart_for(evidence: dict[str, Any]) -> ChartSpec | None:
         shape = _reconciliation(columns, rows)
     elif operation == "trend":
         shape = _trend(columns, rows)
+    elif operation == "explain_change":
+        shape = _drivers(columns, rows)
     else:
         shape = _grouped(columns, rows)
     if shape is None:

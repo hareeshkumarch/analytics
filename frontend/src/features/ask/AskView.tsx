@@ -5,7 +5,7 @@ import { toast } from "@/lib/toast";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { API_BASE, ApiError, apiFetch, cancelRun, clarifyRun, createRun, deleteRun, errorHint, errorMessage, newId } from "@/lib/api/client";
+import { API_BASE, ApiError, addRunMessage, apiFetch, cancelRun, clarifyRun, createRun, deleteRun, errorHint, errorMessage, newId } from "@/lib/api/client";
 import { subscribeRunEvents, SseEnvelope } from "@/lib/sse";
 import { useUiStore } from "@/lib/store";
 import { type RoutingPreset, useRoutingPolicy } from "@/lib/routing";
@@ -28,7 +28,7 @@ import { citedSentence } from "@/lib/text";
 import { setUrlParam } from "@/lib/url";
 import { SampleDataButton } from "@/components/SampleDataButton";
 import { SAMPLE_QUESTIONS, isSampleDataset } from "@/lib/sample";
-import type { CreatePinRequest, PinListOut } from "@/lib/api/types";
+import type { AnswerResultOnScreen, AssumptionFlip, AssumptionOut, CreatePinRequest, DashboardCardOnScreen, PinListOut, RunContextOut } from "@/lib/api/types";
 import { outcomeLook } from "@/components/AnswerVerification";
 import { AskComposer, ClarificationReply } from "@/features/ask/AskComposer";
 import { AskThreadTurn } from "@/features/ask/AskThreadTurn";
@@ -111,15 +111,29 @@ function AskUrlSync({
   onRunParam,
   onDatasetParam,
   onQuestionParam,
+  onAboutCardParam,
 }: {
   onRunParam: (runId: string | null) => void;
   onDatasetParam: (snapshotId: string) => void;
   onQuestionParam: (question: string) => void;
+  onAboutCardParam: (cardId: string, title: string) => void;
 }) {
   const searchParams = useSearchParams();
   const run = searchParams.get("run");
   const dataset = searchParams.get("dataset");
   const question = searchParams.get("q");
+  const aboutCard = searchParams.get("about_card");
+  const aboutTitle = searchParams.get("about_title");
+
+  // "Ask about this card" on a dashboard arrives as ?about_card=: the next question is asked about that card.
+  useEffect(() => {
+    if (!aboutCard) return;
+    onAboutCardParam(aboutCard, (aboutTitle || "A dashboard card").slice(0, MAX_QUESTION_CHARS_FROM_URL));
+    const url = new URL(window.location.href);
+    url.searchParams.delete("about_card");
+    url.searchParams.delete("about_title");
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  }, [aboutCard, aboutTitle, onAboutCardParam]);
   const prevRun = useRef<string | null | undefined>(undefined);
   const prevDataset = useRef<string | null>(null);
 
@@ -237,6 +251,11 @@ export function AskView() {
     setChosenSnapshot(datasetId);
   }, []);
 
+  const handleAboutCard = useCallback((cardId: string, title: string) => {
+    setAbout({ request: { kind: "dashboard_card", card_id: cardId }, title });
+    setActiveId(null);
+  }, []);
+
   useEffect(() => {
     unmounted.current = false;
     const map = closers.current;
@@ -251,6 +270,9 @@ export function AskView() {
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState<string | null>(null);
   const [followUpDraft, setFollowUpDraft] = useState("");
+  const [about, setAbout] = useState<{ request: AnswerResultOnScreen | DashboardCardOnScreen; title: string } | null>(null);
+  // Messages sent too late for the answer being written: asked as the next question once it has finished.
+  const queuedFollowUps = useRef(new Map<string, string[]>());
   const [liveMessage, setLiveMessage] = useState("");
   const olderCursor = olderRuns.next === undefined ? runsQuery.data?.next_before ?? null : olderRuns.next;
 
@@ -291,6 +313,8 @@ export function AskView() {
         const limitations = r.answer?.limitations ?? s.limitations;
         const prompt = r.clarification_prompt ?? null;
         const revision = r.clarification_revision ?? s.clarificationRevision;
+        const assumptions = r.answer?.assumptions ?? s.assumptions;
+        const context = r.context ?? s.context;
         if (
           r.status === s.status &&
           (!serverAnswer || serverAnswer === s.answer) &&
@@ -302,7 +326,9 @@ export function AskView() {
           followUps.join("\n") === s.followUps.join("\n") &&
           limitations.join("\n") === s.limitations.join("\n") &&
           prompt === s.clarificationPrompt &&
-          revision === s.clarificationRevision
+          revision === s.clarificationRevision &&
+          JSON.stringify(assumptions) === JSON.stringify(s.assumptions) &&
+          JSON.stringify(context) === JSON.stringify(s.context)
         ) return s;
         return {
           ...s,
@@ -321,6 +347,8 @@ export function AskView() {
           connectionLost: s.connectionLost && !isTerminal(r.status),
           clarificationPrompt: prompt,
           clarificationRevision: revision,
+          assumptions,
+          context,
         };
       });
       const added = saved.filter((r) => !known.has(r.run_id)).map(fromStored);
@@ -579,9 +607,37 @@ export function AskView() {
 
   async function startRun(
     question: string,
-    target: { snapshotId: string; semanticVersionId?: string; followUpOf?: string; mode?: RunMode },
+    target: {
+      snapshotId: string;
+      semanticVersionId?: string;
+      followUpOf?: string;
+      mode?: RunMode;
+      about?: { request: AnswerResultOnScreen | DashboardCardOnScreen; title: string } | null;
+      flip?: { assumption: AssumptionOut; choice: number };
+    },
     restore: (question: string) => void
   ) {
+    const context: RunContextOut | null =
+      target.about || target.flip
+        ? {
+            added_messages: [],
+            on_screen: target.about
+              ? {
+                  kind: target.about.request.kind,
+                  title: target.about.title,
+                  source_id: target.about.request.kind === "answer_result" ? target.about.request.run_id : target.about.request.card_id,
+                }
+              : null,
+            changed_assumption: target.flip
+              ? {
+                  assumption_id: target.flip.assumption.assumption_id,
+                  assumed: target.flip.assumption.assumed,
+                  instead: target.flip.assumption.alternatives[target.flip.choice] ?? "",
+                }
+              : null,
+          }
+        : null;
+    const flip: AssumptionFlip | undefined = target.flip ? { assumption_id: target.flip.assumption.assumption_id, choice: target.flip.choice } : undefined;
     const id = newId();
     const previousActiveId = activeId;
     const mode = target.mode ?? runMode;
@@ -618,6 +674,8 @@ export function AskView() {
         clarificationPrompt: null,
         clarificationRevision: 0,
         clarificationDraft: "",
+        assumptions: [],
+        context,
       },
       ...prev,
     ]);
@@ -634,6 +692,8 @@ export function AskView() {
           snapshot_id: target.snapshotId,
           semantic_version_id: target.semanticVersionId,
           follow_up_of: target.followUpOf,
+          about: target.about?.request,
+          flip,
         },
         newId()
       );
@@ -641,6 +701,7 @@ export function AskView() {
       patch(id, () => ({ runId: res.run_id, status: res.status || "queued" }));
       attach(id, res.run_id, 0);
       setUrlParam("run", res.run_id);
+      if (target.about) setAbout(null);
     } catch (err) {
       // Put the question back and stay on the active run for failed follow-ups so nothing typed is lost.
       setSessions((prev) => prev.filter((s) => s.id !== id));
@@ -659,7 +720,7 @@ export function AskView() {
     setDraftQuestion("");
     await startRun(
       question,
-      { snapshotId: snapshot.snapshot_id, semanticVersionId: snapshot.semantic_version_id ?? undefined },
+      { snapshotId: snapshot.snapshot_id, semanticVersionId: snapshot.semantic_version_id ?? undefined, about },
       setDraftQuestion
     );
   }
@@ -673,7 +734,51 @@ export function AskView() {
       anchor.snapshotId && snapshotById.get(anchor.snapshotId)?.approved ? anchor.snapshotId : snapshot?.snapshot_id;
     if (!targetSnapshotId) return;
     setFollowUpDraft("");
-    await startRun(question, { snapshotId: targetSnapshotId, followUpOf: anchor.runId }, setFollowUpDraft);
+    if (!isTerminal(anchor.status) && anchor.status !== "awaiting_input" && !about) {
+      await addToAnswer(anchor, question);
+      return;
+    }
+    await startRun(question, { snapshotId: targetSnapshotId, followUpOf: anchor.runId, about }, setFollowUpDraft);
+  }
+
+  /** Sends a message into the answer being written, or holds it as the next question once the answer has moved on. */
+  async function addToAnswer(anchor: Session, text: string) {
+    if (!anchor.runId) return;
+    setSubmitError(null);
+    try {
+      await addRunMessage(workspaceId, anchor.runId, text);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        queuedFollowUps.current.set(anchor.id, [...(queuedFollowUps.current.get(anchor.id) ?? []), text]);
+        setLiveMessage("This answer is almost written; your message will be asked next.");
+        return;
+      }
+      setFollowUpDraft(text);
+      setSubmitError({ message: errorMessage(err, "Couldn't add the message."), hint: errorHint(err) });
+    }
+  }
+
+  const startRunRef = useRef(startRun);
+  startRunRef.current = startRun;
+  useEffect(() => {
+    for (const [sessionId, texts] of queuedFollowUps.current) {
+      const done = sessions.find((s) => s.id === sessionId);
+      if (!done || !isTerminal(done.status) || !done.runId || !done.snapshotId) continue;
+      queuedFollowUps.current.delete(sessionId);
+      void startRunRef.current(texts.join("\n"), { snapshotId: done.snapshotId, followUpOf: done.runId }, setFollowUpDraft);
+    }
+  }, [sessions]);
+
+  function askAbout(target: Session, evidenceId: string, title: string) {
+    if (!target.runId) return;
+    setAbout({ request: { kind: "answer_result", run_id: target.runId, evidence_id: evidenceId }, title });
+    followUpRef.current?.focus();
+  }
+
+  function flipAssumption(target: Session, assumption: AssumptionOut, choice: number) {
+    const targetId = target.snapshotId && snapshotById.get(target.snapshotId)?.approved ? target.snapshotId : snapshot?.snapshot_id;
+    if (!targetId || !target.runId) return;
+    void startRun(target.question, { snapshotId: targetId, followUpOf: target.runId, flip: { assumption, choice } }, setFollowUpDraft);
   }
 
   async function handleCancel(target: Session) {
@@ -858,6 +963,8 @@ export function AskView() {
       healthError={health.isError}
       serverDown={serverDown}
       setupPending={blockers.length > 0 && !serverDown}
+      aboutTitle={about?.title ?? null}
+      onClearAbout={() => setAbout(null)}
     />
   );
 
@@ -977,7 +1084,7 @@ export function AskView() {
     // Both stay even while history is empty or loading, so the page never jumps when the list arrives.
     <div className="relative grid grid-cols-1 items-start gap-6 xl:grid-cols-[248px_minmax(0,1fr)] xl:gap-10">
       <Suspense fallback={null}>
-        <AskUrlSync onRunParam={handleUrlRun} onDatasetParam={handleUrlDataset} onQuestionParam={setDraftQuestion} />
+        <AskUrlSync onRunParam={handleUrlRun} onDatasetParam={handleUrlDataset} onQuestionParam={setDraftQuestion} onAboutCardParam={handleAboutCard} />
       </Suspense>
       <p className="sr-only" aria-live="polite">
         {liveMessage}
@@ -1127,6 +1234,8 @@ export function AskView() {
                   onAskDifferently={() => followUpRef.current?.focus()}
                   onReconnect={(s) => s.runId && attach(s.id, s.runId, s.lastSeq)}
                   onOpenEvidence={handleOpenEvidence}
+                  onAskAbout={askAbout}
+                  onFlipAssumption={flipAssumption}
                   onAskSuggestion={(suggestion, s) => {
                     const targetId =
                       s.snapshotId && snapshotById.get(s.snapshotId)?.approved ? s.snapshotId : snapshot?.snapshot_id;
@@ -1185,6 +1294,8 @@ export function AskView() {
                     }
                     maxLength={inputLimits?.max_question_chars}
                     serverDown={serverDown}
+                    aboutTitle={about?.title ?? null}
+                    onClearAbout={() => setAbout(null)}
                   />
                 ) : (
                   composer

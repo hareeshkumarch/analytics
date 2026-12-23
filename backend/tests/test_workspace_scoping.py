@@ -60,6 +60,7 @@ BODIES = {
     ("patch", "/pins/{pin_id}"): {"auto_refresh": True},
     ("patch", "/cards/{card_id}"): {"dates": "fixed"},
     ("post", "/notes"): {"text": "Revenue means paid orders only."},
+    ("post", "/messages"): {"text": "Only for India."},
 }
 
 

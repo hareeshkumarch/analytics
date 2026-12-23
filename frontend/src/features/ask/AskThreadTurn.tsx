@@ -16,6 +16,7 @@ import { KeptNotes } from "@/features/ask/KeptNotes";
 import {
   BUDGET_RESOURCES,
   OPERATION_LABELS,
+  addedMessages,
   ROUTE_LABELS,
   type Session,
   eventSummary,
@@ -29,7 +30,7 @@ import {
   taskName,
 } from "@/features/ask/askTypes";
 import type { PinRef } from "@/features/dashboard/PinToDialog";
-import type { SnapshotOut, TaskRecordListOut } from "@/lib/api/types";
+import type { AssumptionOut, SnapshotOut, TaskRecordListOut } from "@/lib/api/types";
 import { apiFetch } from "@/lib/api/client";
 import { dashboardHref, useDashboards } from "@/lib/api/dashboards";
 import { isSourceTool, progressSteps } from "@/lib/progress";
@@ -200,6 +201,10 @@ interface AskThreadTurnProps {
   onReconnect: (session: Session) => void;
   onOpenEvidence: (runId: string, evidenceId: string) => void;
   onAskSuggestion: (suggestion: string, session: Session) => void;
+  /** Asks the next question about one result of this answer, which the analyst then sees. */
+  onAskAbout: (session: Session, evidenceId: string, title: string) => void;
+  /** Answers the question again with one assumption read another way. */
+  onFlipAssumption: (session: Session, assumption: AssumptionOut, choice: number) => void;
 }
 
 export function AskThreadTurn({
@@ -229,6 +234,8 @@ export function AskThreadTurn({
   onReconnect,
   onOpenEvidence,
   onAskSuggestion,
+  onAskAbout,
+  onFlipAssumption,
 }: AskThreadTurnProps) {
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
@@ -275,6 +282,10 @@ export function AskThreadTurn({
   const citedNumber = (e: SseEnvelope) => (typeof e.payload.evidence_id === "string" ? sourceNumbers.get(e.payload.evidence_id) : undefined) ?? Infinity;
   const sources = [...sourceEvents].sort((a, b) => citedNumber(a) - citedNumber(b));
   const kept = keptNotes(s.events);
+  const added = addedMessages(s);
+  const onScreen = s.context?.on_screen ?? null;
+  const changed = s.context?.changed_assumption ?? null;
+  const canFlip = s.status === "completed" && Boolean(s.runId) && !datasetRemoved && s.assumptions.length > 0;
   const proposal = s.status === "completed" ? proposedDashboard(s.events) : null;
   const finishedEvent = [...s.events].reverse().find((e) => e.type === "run.finished");
   const timeLimited = Boolean(finishedEvent?.payload.time_budget_exceeded);
@@ -308,10 +319,35 @@ export function AskThreadTurn({
       // Scroll margins keep a scrolled-to turn clear of the sticky header and the pinned follow-up box.
       className="scroll-mb-40 scroll-mt-[calc(55px+1.5rem)] animate-fade-up space-y-4 md:scroll-mt-6"
     >
-      <div className="flex justify-end">
+      <div className="flex flex-col items-end gap-1.5">
+        {(onScreen || changed) && (
+          <p className="max-w-[560px] text-right text-xs text-secondary">
+            {onScreen && (
+              <span>
+                About <span className="font-medium text-ink">{onScreen.title}</span>
+              </span>
+            )}
+            {onScreen && changed && <span aria-hidden="true"> · </span>}
+            {changed && (
+              <span>
+                Asked again with <span className="font-medium text-ink">{changed.instead}</span> instead of {changed.assumed}
+              </span>
+            )}
+          </p>
+        )}
         <p className="max-w-[560px] whitespace-pre-wrap break-words rounded-xl bg-bubble px-4 py-2.5 text-base leading-relaxed">
           {s.question}
         </p>
+        {added.length > 0 && (
+          <ul aria-label="Added while the answer was written" className="flex max-w-[560px] flex-col items-end gap-1.5">
+            {added.map((m) => (
+              <li key={m.id} className="flex flex-col items-end gap-0.5">
+                <p className="whitespace-pre-wrap break-words rounded-xl bg-bubble px-3.5 py-2 text-sm leading-relaxed">{m.text}</p>
+                <span className="text-xs text-secondary">{m.applied ? "Taken into account" : "Adding to the answer…"}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <section
@@ -438,22 +474,29 @@ export function AskThreadTurn({
               {s.status === "completed" && (
                 <AnswerCharts
                   charts={s.charts}
-                  renderPin={
-                    canPin
-                      ? (chart) => {
-                          const chartPlace = placeOf(chart.evidence_id);
-                          return chartPlace.pinned ? (
-                            <Link href={chartPlace.href} className={textBtnCls}>
-                              Pinned to {chartPlace.name}
-                            </Link>
-                          ) : (
-                            <button type="button" className={textBtnCls} aria-label={`Pin chart ${chart.title}`} onClick={() => onPinTo(s, chart.evidence_id)}>
-                              Pin chart…
-                            </button>
-                          );
-                        }
-                      : undefined
-                  }
+                  renderPin={(chart) => {
+                    const chartPlace = placeOf(chart.evidence_id);
+                    const ask = s.runId && !datasetRemoved && (
+                      <button type="button" className={textBtnCls} aria-label={`Ask about ${chart.title}`} onClick={() => onAskAbout(s, chart.evidence_id, chart.title)}>
+                        Ask about this
+                      </button>
+                    );
+                    if (!canPin) return ask || null;
+                    return (
+                      <span className="flex items-center gap-3">
+                        {ask}
+                        {chartPlace.pinned ? (
+                          <Link href={chartPlace.href} className={textBtnCls}>
+                            Pinned to {chartPlace.name}
+                          </Link>
+                        ) : (
+                          <button type="button" className={textBtnCls} aria-label={`Pin chart ${chart.title}`} onClick={() => onPinTo(s, chart.evidence_id)}>
+                            Pin chart…
+                          </button>
+                        )}
+                      </span>
+                    );
+                  }}
                 />
               )}
             </EvidenceContext.Provider>
@@ -633,6 +676,31 @@ export function AskThreadTurn({
               </div>
             )}
           </div>
+        )}
+
+        {canFlip && (
+          <section aria-label="Assumptions in this answer" className="space-y-2.5 border-t border-border pt-4">
+            <p className="text-xs text-secondary">Assumed · tap another reading to answer again</p>
+            <ul className="space-y-2">
+              {s.assumptions.map((assumption) => (
+                <li key={assumption.assumption_id} className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="rounded-md bg-ink/[0.05] px-2 py-1 text-ink">{assumption.assumed}</span>
+                  {assumption.alternatives.map((alternative, choice) => (
+                    <button
+                      key={alternative}
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => onFlipAssumption(s, assumption, choice)}
+                      aria-label={`Answer again with ${alternative} instead of ${assumption.assumed}`}
+                      className={chipBtnCls}
+                    >
+                      {alternative}
+                    </button>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
 
         {isLatestTurn && s.status === "completed" && s.runId && !datasetRemoved && s.followUps.length > 0 && (

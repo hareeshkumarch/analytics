@@ -43,6 +43,9 @@ interface AskComposerProps {
   serverDown?: boolean;
   /** Setup isn't finished (no AI provider or no approved data): show only the box, not controls that can't be used yet. */
   setupPending?: boolean;
+  /** The chart or card the question is about, sent with it so the analyst sees what the person sees. */
+  aboutTitle?: string | null;
+  onClearAbout?: () => void;
 }
 
 /** Grows a question box with its text, up to 200px, after which it scrolls. */
@@ -80,6 +83,8 @@ export function AskComposer({
   healthError = false,
   serverDown = false,
   setupPending = false,
+  aboutTitle = null,
+  onClearAbout,
 }: AskComposerProps) {
   const localRef = useRef<HTMLTextAreaElement>(null);
   const resolvedRef = textareaRef ?? localRef;
@@ -88,15 +93,16 @@ export function AskComposer({
 
   const isFollowUp = variant === "followup";
   const showSelector = !isFollowUp || (datasetRemoved && approvedCount > 0);
+  const addsToAnswer = isFollowUp && isWorking && !aboutTitle;
   const canSend = isFollowUp
-    ? Boolean(value.trim()) && !submitting && !isWorking && Boolean(selectedSnapshot)
+    ? Boolean(value.trim()) && !submitting && Boolean(selectedSnapshot)
     : Boolean(value.trim()) && !submitting && canAsk;
 
   const placeholder = serverDown
     ? "Waiting for the Stitch server…"
     : isFollowUp
-    ? isWorking
-      ? "Waiting for the current answer to finish…"
+    ? addsToAnswer
+      ? "Add to the question while it's answered…"
       : datasetRemoved && approvedCount === 0
         ? "Dataset removed — approve a dataset on Data to continue"
         : datasetRemoved
@@ -108,7 +114,9 @@ export function AskComposer({
       ? "Ask a question about your data…"
       : "Finish the steps above to start asking";
 
-  const submitLabel = isFollowUp
+  const submitLabel = addsToAnswer
+    ? "Add to this answer"
+    : isFollowUp
     ? submitting
       ? "Sending follow-up"
       : "Ask follow-up"
@@ -129,9 +137,22 @@ export function AskComposer({
             : "bg-ink/[0.03] shadow-[inset_0_0_0_1px_rgb(var(--ink)/0.08)] focus-within:ring-2 focus-within:ring-focus",
         )}
       >
+        {aboutTitle && (
+          <div className="flex items-center gap-1.5 px-2 pt-1 text-xs text-secondary">
+            <Icon name="grid" className="h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0 truncate">
+              About <span className="font-medium text-ink">{aboutTitle}</span>
+            </span>
+            {onClearAbout && (
+              <button type="button" onClick={onClearAbout} aria-label={`Stop asking about ${aboutTitle}`} className="ml-0.5 rounded p-0.5 hover:bg-ink/[0.06]">
+                <Icon name="x" className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        )}
         <textarea
           ref={resolvedRef}
-          aria-label={isFollowUp ? "Ask a follow-up" : "Your question"}
+          aria-label={addsToAnswer ? "Add to this answer" : isFollowUp ? "Ask a follow-up" : "Your question"}
           rows={isFollowUp ? 1 : 2}
           maxLength={maxLength}
           value={value}
