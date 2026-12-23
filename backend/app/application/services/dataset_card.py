@@ -70,9 +70,17 @@ def _counted(count: int, noun: str) -> str:
     return f"{count:,} {noun}{'' if count == 1 else 's'}"
 
 
-def _heading(table: dict[str, Any]) -> str:
+def _heading(table: dict[str, Any], copies: int = 0) -> str:
     rows, columns = int(table.get("row_count") or 0), len(table.get("columns", []))
-    return f"Table {_quoted(table['name'])}, {_counted(rows, 'row')}, {_counted(columns, 'column')}"
+    copied = f" ({copies:,} {'is an exact copy' if copies == 1 else 'are exact copies'} of another row)" if copies else ""
+    return f"Table {_quoted(table['name'])}, {_counted(rows, 'row')}{copied}, {_counted(columns, 'column')}"
+
+
+def _copies(engine: SnapshotQueryPort, snapshot: dict[str, Any], table: dict[str, Any]) -> int:
+    try:
+        return engine.copied_rows(snapshot, str(table["name"]))
+    except Exception:  # noqa: BLE001
+        return 0
 
 
 def _facts(engine: SnapshotQueryPort, snapshot: dict[str, Any], table: dict[str, Any]) -> dict[str, str]:
@@ -102,12 +110,13 @@ def dataset_card(
     closing = ["Notes the person confirmed about this data:", *(f"- {_quoted(note)}" for note in notes)] if notes else []
     metric_lines = [f"{agreed} (metric_id: name = calculation):", *(_metric(m) for m in metrics)] if metrics else []
 
+    copies = {str(table["name"]): _copies(engine, snapshot, table) for table in tables}
     full: list[str] = []
     for table in tables:
         facts = _facts(engine, snapshot, table)
-        full += [f"{_heading(table)}:", *(_column(c, facts) for c in table.get("columns", []))]
+        full += [f"{_heading(table, copies[str(table['name'])])}:", *(_column(c, facts) for c in table.get("columns", []))]
     names_only = [
-        f"{_heading(table)}: " + ", ".join(f"{_quoted(c['name'])} {_kind(c.get('type'))}" for c in table.get("columns", []))
+        f"{_heading(table, copies[str(table['name'])])}: " + ", ".join(f"{_quoted(c['name'])} {_kind(c.get('type'))}" for c in table.get("columns", []))
         for table in tables
     ]
     for columns in (full, names_only):
@@ -115,7 +124,7 @@ def dataset_card(
         if len(card.text) <= CARD_CHARS:
             return card
     left_out = "There are too many columns to list here: call inspect_schema with a table_id to see a table's columns and the metrics."
-    return _card([opening, *map(_heading, tables), left_out, *closing], lists_every_column=False)
+    return _card([opening, *(_heading(table, copies[str(table["name"])]) for table in tables), left_out, *closing], lists_every_column=False)
 
 
 def _card(lines: list[str], *, lists_every_column: bool = True) -> DatasetCard:

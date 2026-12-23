@@ -11,7 +11,7 @@ from app.application.ports.providers import ModelRequest, ModelResponse, ToolCal
 from app.application.services.verification import figure_match, stated_figure
 from app.domain.providers import ModelProfile, ProviderId, ProviderProfile
 from app.application.services.written_numbers import numbers_in
-from app.evaluation.grading import normal, period_numbers
+from app.evaluation.grading import MONTHS, normal, period_numbers
 
 QUESTION_OPEN, QUESTION_CLOSE = "<question>\n", "\n</question>"
 RESULT_OPEN = '<result id="'
@@ -72,6 +72,12 @@ class Mark:
     text: str
     percent: bool
     in_word: bool
+    dated: bool
+
+
+def _beside_month(before: str, after: str) -> bool:
+    words = [*before.split()[-1:], *after.split()[:1]]
+    return any("".join(c for c in word if c.isalpha()).casefold() in MONTHS for word in words)
 
 
 def _marked_numbers(reply: str) -> list[Mark]:
@@ -81,7 +87,7 @@ def _marked_numbers(reply: str) -> list[Mark]:
         number, colon, rest = reply[at + 2 :].partition(": ")
         text, closed, after = rest.partition("]")
         if colon and closed and number.isdecimal():
-            marks.append(Mark(int(number), text, after[:1] in PERCENT_SIGNS, reply[at - 1 : at].isalpha()))
+            marks.append(Mark(int(number), text, after[:1] in PERCENT_SIGNS, reply[at - 1 : at].isalpha(), _beside_month(reply[:at], after)))
         at = reply.find("[#", at + 2)
     return marks
 
@@ -109,9 +115,15 @@ def _numbered_lines(text: str, prefix: str, separator: str) -> list[int]:
     return found
 
 
+def _is_label(text: str, listed: list[Listed]) -> bool:
+    return any(isinstance(value, str) and value == text for result in listed for row in result.rows for value in row)
+
+
 def _source(mark: Mark, listed: list[Listed], context: set[Decimal]) -> dict[str, Any]:
-    if mark.in_word:
+    if mark.in_word or _is_label(mark.text, listed):
         return {"source": "name", "cells": []}
+    if mark.dated:
+        return {"source": "period", "cells": []}
     figure = stated_figure(mark.text + ("%" if mark.percent else ""))
     for result in listed:
         for index, row in enumerate(result.rows):
@@ -203,12 +215,15 @@ class BridgeSeat(Seat):
         asks.mkdir(parents=True, exist_ok=True)
         answers.mkdir(parents=True, exist_ok=True)
         steps = sum(1 for message in request.messages if message.get("role") == "assistant")
-        key = f"{request.run_id}-{steps:02d}"
+        key = f"{request.run_id}-{request.role.value}-{steps:02d}-{request.request_id}"
         conversation = _content(request.messages[1]).partition("<conversation>")[2].partition("</conversation>")[0] if len(request.messages) > 1 else ""
         ask = {
             "key": key,
+            "role": request.role.value,
             "question": asked_question(request),
             "conversation": conversation.strip(),
+            "instructions": _content(request.messages[0]) if request.messages else "",
+            "brief": _content(request.messages[1]) if len(request.messages) > 1 else "",
             "tools": [tool.name for tool in request.tools or ()],
             "turns": [
                 {"role": m.get("role"), "content": _content(m)[:6000], "tool_calls": m.get("tool_calls") or []}
