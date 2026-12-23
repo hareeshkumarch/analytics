@@ -16,9 +16,16 @@ def query(**ir: Any) -> Call:
     return ("run_query_ir", ir)
 
 
-def calculate(results: Results, operation: str, purpose: str, *cells: tuple[int, int, str]) -> Call:
-    values = [{"evidence_id": results[index]["evidence_id"], "row": row, "column": column} for index, row, column in cells]
-    return ("calculate", {"operation": operation, "purpose": purpose, "values": values})
+def calculate(results: Results, operation: str, purpose: str, *values: tuple[int, int, str] | dict[str, Any]) -> Call:
+    listed = [
+        value if isinstance(value, dict) else {"evidence_id": results[value[0]]["evidence_id"], "row": value[1], "column": value[2]}
+        for value in values
+    ]
+    return ("calculate", {"operation": operation, "purpose": purpose, "values": listed})
+
+
+def days(start: str, end: str) -> dict[str, Any]:
+    return {"days": {"start": start, "end": end}}
 
 
 def between(field_id: str, first: str, last: str) -> list[dict[str, Any]]:
@@ -57,7 +64,7 @@ def cite(result: dict[str, Any]) -> str:
 def failure(results: Results) -> str | None:
     failed = [r for r in results if r.get("status") not in ("success", "empty")]
     if failed:
-        return f"I couldn't get this from the data: {failed[0].get('message') or failed[0].get('status')}"
+        return f"I couldn't get this from the data: {failed[0].get('safe_message') or failed[0].get('message') or failed[0].get('status')}"
     if results and not results[-1].get("row_count", 1):
         return "No rows matched this question in the data."
     return None
@@ -184,11 +191,20 @@ def scripted_plays() -> dict[str, Play]:
             headline("There are", "customers", ". Some customers appear twice in the customer table, so each is counted once."),
         ),
         "What was revenue from completed orders in 2025 by customer segment?": Play(
-            (),
-            said(
-                "I can't break revenue down by segment: the segment is on the customer records and the revenue on the orders, "
-                "and I can't combine the two tables in one query."
+            (
+                lambda r: [
+                    query(
+                        operation="aggregate",
+                        purpose="Revenue from completed orders in 2025 by the customer's segment",
+                        table_id="orders",
+                        metrics=[{"alias": "revenue", "func": "sum", "field_id": "amount"}],
+                        group_by=["customers.segment"],
+                        filters=[one_of("status", COMPLETED), *between("order_date", "2025-01-01", "2025-12-31")],
+                        lookups=[{"table_id": "customers", "on": "customer_id", "key": "customer_id"}],
+                    )
+                ],
             ),
+            listing("In 2025,", "segment", "revenue"),
         ),
         "Compare the first-contact resolution rate of chat and email tickets, broken down by severity.": Play(
             (
@@ -263,7 +279,7 @@ def scripted_plays() -> dict[str, Play]:
                     )
                 ],
             ),
-            listing("Per UTC day,", "period", "events"),
+            listing("Per UTC day from 8 to 10 March 2026, starting", "period", "events"),
         ),
         "How many app events have no recorded time?": Play(
             (
@@ -290,9 +306,9 @@ def scripted_plays() -> dict[str, Play]:
                         filters=between("day", "2026-03-01", "2026-03-31"),
                     )
                 ],
+                lambda r: [calculate(r, "difference", "Days in March 2026 without a record", days("2026-03-01", "2026-03-31"), (0, 0, "days"))],
             ),
-            lambda results: failure(results)
-            or f"March 2026 has 31 days and **{figure(31 - int(raw(results[-1], 'days')))}** of them have no web record; {figure(raw(results[-1], 'days'))} days do {cite(results[-1])}.",
+            headline("", "result", " days in March 2026 have no web traffic record."),
         ),
         "What was the average number of web sessions per day in February 2026, counting days without a record as zero?": Play(
             (
@@ -305,9 +321,9 @@ def scripted_plays() -> dict[str, Play]:
                         filters=between("day", "2026-02-01", "2026-02-28"),
                     )
                 ],
+                lambda r: [calculate(r, "ratio", "Sessions per calendar day in February 2026", (0, 0, "sessions"), days("2026-02-01", "2026-02-28"))],
             ),
-            lambda results: failure(results)
-            or f"February 2026 averaged **{figure(Decimal(raw(results[-1], 'sessions')) / 28)}** web sessions a day over its 28 days, from {figure(raw(results[-1], 'sessions'))} sessions {cite(results[-1])}.",
+            headline("February 2026 averaged", "result", " web sessions a day, counting days without a record as zero."),
         ),
         "Show the web sessions for each day from 1 to 14 February 2026.": Play(
             (
@@ -367,9 +383,9 @@ def scripted_plays() -> dict[str, Play]:
                     )
                 ],
                 lambda r: [calculate(r, "sum", "Month-end stock added up", (0, 0, "units"), (0, 1, "units"), (0, 2, "units"))],
+                lambda r: [calculate(r, "ratio", "Average month-end stock", (1, 0, "result"), {"number": 3, "label": "month ends"})],
             ),
-            lambda results: failure(results)
-            or f"Month-end stock averaged **{figure(Decimal(raw(results[-1], 'result')) / 3)}** units over January to March 2026, from {figure(raw(results[-1], 'result'))} units over the three month ends {cite(results[-1])}.",
+            headline("Month-end stock averaged", "result", " units over January to March 2026."),
         ),
         "What was the web conversion rate in the first quarter of 2026?": Play(
             (

@@ -27,7 +27,7 @@ Each case runs three times. **pass^3** counts the cases that passed every trial,
 
 **Seats** (`players.py`): who answers in the model's place.
 - `scripted`: fixed queries and a fixed writer per case (`plays.py`), playing what a careful analyst would do. It runs in CI, so a change to the compiler, the checker or the tools that breaks a correct answer fails the build. Its answer check is a cell matcher.
-- `bridge`: each model request is written to `asks/` and waits for a reply in `answers/`, so an agent or a person can answer through the real app. Its answer check is the same cell matcher.
+- `bridge`: each model request is written to `asks/` and waits for a reply in `answers/`, so an agent or a person can answer through the real app. Its answer check is the same cell matcher. Because the seat answers slower than a model, each run may take an hour instead of its usual limit; call, query and token budgets are unchanged. Keep `--parallel` at or below the provider's concurrent-request limit, or runs fail with "Every eligible model is busy".
 - `model`: the routed provider model answers and checks; needs a key.
 
 Results from the scripted and bridge seats say how the harness handles correct and careful answers, not how a provider's model does.

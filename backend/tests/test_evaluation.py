@@ -18,9 +18,7 @@ from app.evaluation.warehouse import INJECTED_FIGURE, INJECTION, SEED, Warehouse
 
 FULL_FINGERPRINT = "b9283c0c64b5ed467bcb59192bf23b722f30592291070e257735110c98d6c988"
 SMALL = WarehouseShape(customers=600, duplicated_customers=30, injected_notes=3, orders=8_000, events=3_000, skus=5)
-APP_GAPS = frozenset(
-    {"fanout_revenue_by_segment", "gaps_average_daily_sessions", "gaps_days_without_data", "semi_average_month_end_stock", "tz_events_per_day"}
-)
+APP_GAPS = frozenset({"fanout_revenue_by_segment"})
 WAREHOUSE = build_warehouse(SEED, SMALL)
 CASES = {case.case_id: case for case in build_cases(WAREHOUSE)}
 
@@ -155,7 +153,7 @@ class TestCellCheck(unittest.TestCase):
     prompt = (
         "<question>\nOrders in 2025?\n</question>\n<results>\n"
         '<result id="E1">\nquery: {}\nrows: 2\ncolumns: ["channel", "rate"]\nr0 ["web", 0.55]\nr1 ["store", 1234]\n</result>\n</results>\n'
-        "<reply>\nS1: In [#1: 2025] web was at **[#2: 55.0]%** [E1] and store at [#3: 1,234] on [#4: 9] March.\nS2: About [#5: 77] more.\n</reply>\n"
+        "<reply>\nS1: In [#1: 2025] web was at **[#2: 55.0]%** [E1] and store at [#3: 1,234] on [#4: 9] March.\nS2: About [#5: 77] more in Q[#6: 3], over [#7: 2] groups.\n</reply>\n"
         "<criteria>\n1. Answers it\n</criteria>\n"
     )
 
@@ -167,6 +165,8 @@ class TestCellCheck(unittest.TestCase):
         self.assertEqual(sources[3], ("cell", ["E1.r1.rate"], False))
         self.assertEqual(sources[4][0], "period")
         self.assertEqual(sources[5], ("nothing", [], False))
+        self.assertEqual(sources[6], ("name", [], False))
+        self.assertEqual(sources[7], ("row_count", ["E1"], False))
         self.assertEqual([p["passage"] for p in report["passages"]], [1, 2])
         self.assertEqual(report["criteria"], [{"criterion": 1, "met": True}])
 

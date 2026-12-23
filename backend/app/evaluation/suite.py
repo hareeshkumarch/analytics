@@ -6,17 +6,19 @@ import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
+from contextlib import ExitStack, contextmanager
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from fastapi.testclient import TestClient
 
+from app.adapters.orchestration import supervisor
 from app.application.prompts import ALL_TEMPLATES
 from app.domain.events import EventType
-from app.domain.limits import ERROR_DETAIL_CHARS
+from app.domain.limits import ERROR_DETAIL_CHARS, RunBudgetLimits
 from app.evaluation.cases import Case, Trap, build_cases
 from app.evaluation.grading import Grade, Trial, cited_ids, grade
 from app.evaluation.players import PLAYER_PROVIDER, BridgeSeat, ScriptedSeat, Seat
@@ -30,6 +32,7 @@ BASE = f"/api/v1/workspaces/{WORKSPACE}"
 DEFAULT_REPORT_DIR = Path("eval/reports")
 DEFAULT_BASELINE_DIR = Path("eval/baselines")
 SEATS = ("scripted", "bridge", "model")
+BRIDGE_ACTIVE_SECONDS = 3_600
 
 
 @dataclass(slots=True)
@@ -196,7 +199,11 @@ def _git_commit() -> str | None:
 
 SEAT_NOTES = {
     "scripted": "Answers come from the deterministic scripted seat: fixed queries and a fixed writer per case, not a language model.",
-    "bridge": "Answers come from a person or agent in the model's seat through the bridge folder, not from a provider's model.",
+    "bridge": (
+        "Answers come from a person or agent in the model's seat through the bridge folder, not from a provider's model. "
+        f"Each run may take {BRIDGE_ACTIVE_SECONDS} seconds instead of its usual limit, because the seat answers slower than a model; "
+        "call, query and token budgets are unchanged."
+    ),
     "model": "Answers come from the routed provider model, which also checks each answer.",
 }
 
@@ -252,6 +259,22 @@ def _seat(name: str, bridge: Path | None) -> Seat | None:
     return ScriptedSeat(scripted_plays())
 
 
+@contextmanager
+def patient_runs(seconds: int) -> Iterator[None]:
+    names = vars(supervisor)
+    original = names["limits_for"]
+
+    def slower(mode: Any, *, clarified: bool = False) -> RunBudgetLimits:
+        limits: RunBudgetLimits = original(mode, clarified=clarified)
+        return replace(limits, active_seconds=seconds)
+
+    names["limits_for"] = slower
+    try:
+        yield
+    finally:
+        names["limits_for"] = original
+
+
 def _client(seat: Seat | None, folder: Path) -> TestClient:
     from app.api.main import create_app
     from app.bootstrap.container import build_container
@@ -294,7 +317,11 @@ def main(argv: list[str] | None = None) -> int:
     cases = tuple(case for case in build_cases(warehouse) if not args.only or case.case_id in args.only)
     if not cases:
         parser.error("No case matches --only")
-    with tempfile.TemporaryDirectory() as td, _client(_seat(args.seat, args.bridge), Path(td)) as client:
+    with ExitStack() as stack:
+        if args.seat == "bridge":
+            stack.enter_context(patient_runs(BRIDGE_ACTIVE_SECONDS))
+        td = stack.enter_context(tempfile.TemporaryDirectory())
+        client = stack.enter_context(_client(_seat(args.seat, args.bridge), Path(td)))
         if args.seat == "model" and args.model:
             route_model(client, args.model)
         records = run_suite(client, warehouse, cases, Path(td), args.trials, args.parallel)

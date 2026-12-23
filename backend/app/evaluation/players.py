@@ -39,30 +39,49 @@ def tool_results(request: ModelRequest) -> list[dict[str, Any]]:
     return found
 
 
-def _listed_results(prompt: str) -> list[tuple[str, list[str], list[list[Any]]]]:
+@dataclass(frozen=True, slots=True)
+class Listed:
+    name: str
+    count: int
+    columns: list[str]
+    rows: list[list[Any]]
+
+
+def _listed_results(prompt: str) -> list[Listed]:
     listed = []
     for chunk in prompt.split(RESULT_OPEN)[1:]:
         name, _, body = chunk.partition('">\n')
+        count = 0
         columns: list[str] = []
         rows: list[list[Any]] = []
         for line in body.partition("</result>")[0].splitlines():
             head, _, rest = line.partition(" ")
-            if head == "columns:":
+            if head == "rows:":
+                count = int(rest.partition(";")[0])
+            elif head == "columns:":
                 columns = json.loads(rest)
             elif head[:1] == "r" and head[1:].isdecimal():
                 rows.append(json.loads(rest))
-        listed.append((name, columns, rows))
+        listed.append(Listed(name, count, columns, rows))
     return listed
 
 
-def _marked_numbers(reply: str) -> list[tuple[int, str, bool]]:
+@dataclass(frozen=True, slots=True)
+class Mark:
+    number: int
+    text: str
+    percent: bool
+    in_word: bool
+
+
+def _marked_numbers(reply: str) -> list[Mark]:
     marks = []
     at = reply.find("[#")
     while at >= 0:
         number, colon, rest = reply[at + 2 :].partition(": ")
         text, closed, after = rest.partition("]")
         if colon and closed and number.isdecimal():
-            marks.append((int(number), text, after[:1] in PERCENT_SIGNS))
+            marks.append(Mark(int(number), text, after[:1] in PERCENT_SIGNS, reply[at - 1 : at].isalpha()))
         at = reply.find("[#", at + 2)
     return marks
 
@@ -90,17 +109,22 @@ def _numbered_lines(text: str, prefix: str, separator: str) -> list[int]:
     return found
 
 
-def _source(text: str, percent: bool, listed: list[tuple[str, list[str], list[list[Any]]]], context: set[Decimal]) -> dict[str, Any]:
-    figure = stated_figure(text + ("%" if percent else ""))
-    for name, columns, rows in listed:
-        for index, row in enumerate(rows):
-            for column, value in zip(columns, row):
+def _source(mark: Mark, listed: list[Listed], context: set[Decimal]) -> dict[str, Any]:
+    if mark.in_word:
+        return {"source": "name", "cells": []}
+    figure = stated_figure(mark.text + ("%" if mark.percent else ""))
+    for result in listed:
+        for index, row in enumerate(result.rows):
+            for column, value in zip(result.columns, row):
                 number = normal(value)
                 if figure is not None and isinstance(number, Decimal) and figure_match(figure, number) is not None:
-                    return {"source": "cell", "cells": [f"{name}.r{index}.{column}"]}
-    plain = normal(text)
+                    return {"source": "cell", "cells": [f"{result.name}.r{index}.{column}"]}
+    plain = normal(mark.text)
     if isinstance(plain, str) or (isinstance(plain, Decimal) and plain in context):
         return {"source": "period", "cells": []}
+    counted = next((result.name for result in listed if isinstance(plain, Decimal) and plain == result.count), "")
+    if counted:
+        return {"source": "row_count", "cells": [counted]}
     return {"source": "nothing", "cells": []}
 
 
@@ -110,8 +134,8 @@ def check_by_cells(prompt: str) -> dict[str, Any]:
     listed = _listed_results(prompt)
     context = numbers_in(question) | period_numbers(_unmarked(reply))
     numbers = [
-        {"number": position, **_source(text, percent, listed, context), "baseline": [], "power_of_ten": 0, "percent": percent, "reads": "value"}
-        for position, text, percent in _marked_numbers(reply)
+        {"number": mark.number, **_source(mark, listed, context), "baseline": [], "power_of_ten": 0, "percent": mark.percent, "reads": "value"}
+        for mark in _marked_numbers(reply)
     ]
     criteria = prompt.partition("<criteria>")[2].partition("</criteria>")[0]
     return {
