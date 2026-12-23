@@ -4,6 +4,11 @@ from typing import Any
 
 EVIDENCE_ID_RE = re.compile(r"ev_[0-9a-f]{12}")
 CITATION_GROUP_RE = re.compile(r"\[(ev_[0-9a-f]{12}(?:\s*,\s*ev_[0-9a-f]{12})*)\]")
+SEALED_VALUE_RE = re.compile(r"\{\{(?P<sealed>ev_[0-9a-f]{12})\.r(?P<row>\d{1,4})\.(?P<column>[^{}\n]{1,200}?)\}\}")
+
+
+def sealed_reference(evidence_id: str, row: int, column: str) -> str:
+    return f"{{{{{evidence_id}.r{row}.{column}}}}}"
 
 _CONTROL_CHAR_TABLE = str.maketrans(
     "",

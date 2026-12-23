@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from itertools import combinations
 
-from app.application.services.text_utils import CITATION_GROUP_RE
+from app.application.services.text_utils import CITATION_GROUP_RE, SEALED_VALUE_RE
 
 CLOSE_ENOUGH = Decimal("0.05")
 MAX_DATES = 8
@@ -17,7 +17,7 @@ _DECIMAL_MARKS = ".,٫"
 _MINUS_SIGNS = ("-", "−", "–")
 _CLOCK = re.compile(r"(?<!\d)([01]\d|2[0-3]):[0-5]\d")
 TOKEN = re.compile(
-    rf"{CITATION_GROUP_RE.pattern}|(?P<day>\d{{4}}-\d{{2}}-\d{{2}})(?!\d)"
+    rf"{SEALED_VALUE_RE.pattern}|{CITATION_GROUP_RE.pattern}|(?P<day>\d{{4}}-\d{{2}}-\d{{2}})(?!\d)"
     rf"|(?P<number>(?<![\w.,])\d{{1,3}}(?: \d{{3}})+(?:[.,]\d+)?(?!\w)|\d+(?:[{_MARKS}]\d+)*)"
 )
 

@@ -470,7 +470,7 @@ class PgRunRepository:
             return [
                 {
                     "question": str((row.answer_json or {}).get("question", "")),
-                    "answer": str((row.answer_json or {}).get("summary_markdown", "")),
+                    "answer": str((row.answer_json or {}).get("sealed_markdown") or (row.answer_json or {}).get("summary_markdown", "")),
                 }
                 for row in reversed(turns)
             ]
@@ -777,6 +777,7 @@ class PgRunRepository:
                     {
                         "answer_id": answer.answer_id,
                         "summary_markdown": answer.summary_markdown,
+                        "sealed_markdown": answer.sealed_markdown,
                         "limitations": list(answer.limitations),
                         "snapshot_id": answer.snapshot_id,
                         "semantic_version_id": answer.semantic_version_id,

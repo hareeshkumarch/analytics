@@ -68,6 +68,7 @@ from app.application.prompts import using_prompt
 from app.application.services.analytics_tools import INSPECT_SCHEMA_TOOL, QUERY_TOOLS, AnalyticsToolbox, ToolBudget, ToolErrorCode
 from app.application.services.answer_check import NOT_CHECKED, AnswerCheck, CheckedAnswer, CheckNotPossible, Draft, conclude, correction_request
 from app.application.services.answer_stream import AnswerStream
+from app.application.services.sealed_values import fill_sealed
 from app.application.services.charts import build_answer_charts
 from app.application.services.dataset_card import dataset_card
 from app.application.services.text_utils import (
@@ -889,6 +890,11 @@ class InvestigationOrchestrator:
                 known = {str(item.get("evidence_id")) for item in run_evidence}
                 run_evidence.extend(item for item in items if str(item.get("evidence_id")) not in known)
 
+        def _filled(text: str) -> str:
+            with emit_lock:
+                known = list(run_evidence)
+            return fill_sealed(text, known)
+
         def _known_evidence(evidence_id: str) -> dict[str, Any] | None:
             with emit_lock:
                 kept = next((item for item in run_evidence if item.get("evidence_id") == evidence_id), None)
@@ -979,7 +985,7 @@ class InvestigationOrchestrator:
         route_info = {"route": route.value, "route_reason": _ROUTE_REASONS.get(route, "")}
         direct = route == ExecutionRoute.DIRECT_QUERY
         attempt_reserve = CHECK_ATTEMPT_RESERVE + (COMPOSER_ATTEMPT_RESERVE if use_deep_agents and not direct else 0)
-        stream = AnswerStream(_emit)
+        stream = AnswerStream(_emit, _filled)
         answer_check = AnswerCheck(
             dataset=card.text,
             question=clean_question + (f"\nThe app asked back: {asked}\nThey replied: {clean_clarification}" if clean_clarification else ""),
@@ -1349,7 +1355,7 @@ class InvestigationOrchestrator:
                 )
                 if not direct:
                     title = f"### {_TASK_TITLES.get(task.kind, task.task_id)}\n" if mode == RunMode.DEEP else ""
-                    _emit(EventType.ANSWER_DELTA, {"text": f"{title}{text}\n\n", "draft_id": f"draft_{task.task_id}"})
+                    _emit(EventType.ANSWER_DELTA, {"text": _filled(f"{title}{text}\n\n"), "draft_id": f"draft_{task.task_id}"})
                 _emit(
                     EventType.TASK_STATUS,
                     {
@@ -1722,16 +1728,18 @@ class InvestigationOrchestrator:
             contradicted=bool(final_review_verdict and final_review_verdict.contradictions),
             incomplete=timed_out or bool(task_errors) or bool(budget_limitations),
         )
+        shown_markdown = _filled(answer_markdown)
         answer = Answer(
             answer_id=f"ans_{uuid.uuid4().hex[:10]}",
             run_id=run_id,
-            summary_markdown=answer_markdown,
-            claims=tuple(collected_claims),
+            summary_markdown=shown_markdown,
+            sealed_markdown=answer_markdown if shown_markdown != answer_markdown else "",
+            claims=tuple(replace(claim, statement=_filled(claim.statement)) for claim in collected_claims),
             charts=build_answer_charts(
                 run_evidence,
                 {e for c in collected_claims for e in c.evidence_ids} | set(_EVIDENCE_ID_RE.findall(answer_markdown)),
             ),
-            limitations=tuple(answer_limitations),
+            limitations=tuple(map(_filled, answer_limitations)),
             snapshot_id=snapshot_id,
             semantic_version_id=semantic_version_id,
             created_at=datetime.now(timezone.utc),

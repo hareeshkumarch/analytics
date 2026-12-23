@@ -33,6 +33,15 @@ class QueryResult:
     compiler_version: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class RecordCounts:
+    rows: int
+    combinations: int
+    alone: int
+    distinct: dict[str, int]
+    filled: dict[str, int]
+
+
 class QueryCompiler(Protocol):
     def compile(
         self,
@@ -55,3 +64,5 @@ class SnapshotQueryPort(Protocol):
     ) -> tuple[QueryResult, str]: ...
 
     def column_facts(self, snapshot: dict[str, Any], table_name: str) -> dict[str, str]: ...
+
+    def record_counts(self, snapshot: dict[str, Any], table_name: str, columns: tuple[str, ...]) -> RecordCounts: ...

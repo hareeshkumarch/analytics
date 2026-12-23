@@ -44,6 +44,7 @@ class Passage:
     quote: str
     cited: frozenset[str]
     figures: tuple[int, ...]
+    unfilled: tuple[str, ...] = ()
 
     def names(self, label: str) -> bool:
         return bool(re.search(rf"(?<!\w){re.escape(label)}(?!\w)", self.text, re.IGNORECASE))
@@ -141,11 +142,20 @@ class Draft:
     def _passage(self, text: str) -> Passage:
         shown: list[str] = []
         numbers: list[int] = []
+        unfilled: list[str] = []
         end = 0
         for match in TOKEN.finditer(text):
             shown.append(text[end : match.start()])
             end = match.end()
-            if match["number"] or match["day"]:
+            if match["sealed"]:
+                name, row, column = self._names.get(match["sealed"], ""), int(match["row"]), match["column"]
+                item = self.results.get(name) or {}
+                if column in (item.get("columns") or ()) and row < len(item.get("rows") or ()):
+                    shown.append(f"[value of {name}.r{row}.{column}]")
+                else:
+                    unfilled.append(match.group())
+                    shown.append("[a value that is in no result]")
+            elif match["number"] or match["day"]:
                 self.figures.append(figure_at(text, match.start(), match.end()))
                 numbers.append(len(self.figures))
                 shown.append(f"[#{len(self.figures)}: {match.group()}]")
@@ -158,6 +168,7 @@ class Draft:
             quote=clean_single_line(_without_citations(text.replace("*", "")), QUOTE_CHARS),
             cited=frozenset(EVIDENCE_ID_RE.findall(text)),
             figures=tuple(numbers),
+            unfilled=tuple(unfilled),
         )
 
     def _write_results(self) -> tuple[str, frozenset[str]]:
@@ -316,6 +327,7 @@ class AnswerCheck:
         problems, doubts = [], []
         for position, passage in enumerate(draft.passages, start=1):
             findings = [self._finding(draft, passage, draft.figures[n - 1], entries[n], known) for n in passage.figures]
+            findings += [f"{placeholder} names no row and column of a result, so the person would see no value." for placeholder in passage.unfilled]
             if verdicts[position]["verdict"] != "right":
                 findings.append(clean_single_line(verdicts[position]["problem"], FINDING_CHARS) or "The results do not support this.")
             found = " ".join(dict.fromkeys(finding for finding in findings if finding))

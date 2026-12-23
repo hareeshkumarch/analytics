@@ -60,6 +60,10 @@ planner's when no other can write structured output) together with every query a
 - whether the whole question is answered, which of the plan's criteria are met, and the questions the person
   could ask next.
 
+A value the data policy keeps from the model appears in the reply as a placeholder (see `docs/security.md`);
+the check reads it as "value of E2.r0.amount", judges only the words around it, and flags a placeholder that
+names no row and column of a result. The app fills the values in after the check.
+
 Code then does the comparing: it reads the number as written (separators, "1.2 crore", percent, "more than"),
 works out what the named cells give, and compares value, rounding, sign and direction. It also refuses a
 number whose sentence names another group than the cell does, a sum over a list that was cut off, and a
@@ -89,7 +93,8 @@ a number is only found if the checking model sees it.
 The analyst and the composer stream: OpenAI, xAI, Anthropic, Groq, Kimi and NVIDIA NIM adapters implement
 `stream()`, also for a model that is offered tools (Gemini uses the non-streaming call). The router streams to
 streaming-capable models and calls `on_reset` when a stream failed part-way, before a fallback model or when
-none is left, and `AnswerStream` sends `answer.delta` events in batches of about 120 characters or 0.25 s, then replaces the text
+none is left, and `AnswerStream` sends `answer.delta` events in batches of about 120 characters or 0.25 s, with withheld values
+filled in and an unfinished placeholder held back, then replaces the text
 with the final version if citation filtering or a correction changed it. A provider that answers a streaming
 request with a normal JSON body is retried without streaming. The event stream is sent with `no-transform`:
 Next.js would otherwise compress it and hold every event back until the run has ended.

@@ -184,8 +184,9 @@ _GRAIN_STEP = {"day": "1 DAY", "week": "7 DAY", "month": "1 MONTH", "quarter": "
 
 _EMPTY_PERIOD_IS_ZERO = (AggregateFunction.SUM, AggregateFunction.COUNT, AggregateFunction.COUNT_DISTINCT)
 
+UNREADABLE_DATES_START = "None of the "
 _NO_READABLE_DATES = (
-    "CASE WHEN __dates.present > 0 AND __dates.readable = 0 THEN error('None of the ' || __dates.present || "
+    f"CASE WHEN __dates.present > 0 AND __dates.readable = 0 THEN error('{UNREADABLE_DATES_START}' || __dates.present || "
     "' values of date_field could be read as a date (ISO, such as 2026-01-31 or 2026-01-31T10:00:00+05:30): "
     "use another date column or tell the user') ELSE TRUE END"
 )
@@ -231,6 +232,26 @@ def _check_in_values(field_id: str, values: tuple[Any, ...]) -> None:
             f"Filter on {field_id!r} with 'in' needs values of one kind, got {' and '.join(sorted(kinds))}",
             failed_fields=failed,
         )
+
+
+def _check_value_kind(schema: TableSchema, field_id: str, value: Any) -> None:
+    kind = column_kind(_arrow_type(schema, field_id))
+    given = "boolean" if isinstance(value, bool) else "number" if isinstance(value, (int, float)) else "text"
+    fits = given == kind or (kind == "date" and given == "text") or (kind == "number" and given == "text" and _reads_as_number(value))
+    if not fits:
+        example = {"number": "a number such as 42", "text": 'text such as "9007"', "boolean": "true or false", "date": 'a date such as "2026-01-31"'}
+        raise QueryValidationError(
+            f"Filter on {field_id!r}: the column holds {kind} values, so give {example[kind]} (got {given})",
+            failed_fields=("filters", field_id),
+        )
+
+
+def _reads_as_number(value: str) -> bool:
+    try:
+        float(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _period_bounds(start: str, end: str, period: str) -> tuple[datetime, str, datetime]:
@@ -288,6 +309,8 @@ class SqlGlotQueryCompiler:
                         failed_fields=("filters", f.field_id),
                     )
                 _check_in_values(f.field_id, f.value)
+                for value in f.value:
+                    _check_value_kind(schemas[table_id], f.field_id, value)
                 placeholders = ", ".join("?" for _ in f.value)
                 params.extend(f.value)
                 clauses.append(f"{col_sql} IN ({placeholders})")
@@ -306,6 +329,7 @@ class SqlGlotQueryCompiler:
                         "use is_null or is_not_null to test for missing values",
                         failed_fields=("filters", f.field_id),
                     )
+                _check_value_kind(schemas[table_id], f.field_id, f.value)
                 sql_op = op_map[f.op]
                 if _is_temporal(schemas[table_id], f.field_id) and isinstance(f.value, str):
                     bound = _parse_bound(f.value, f.field_id)

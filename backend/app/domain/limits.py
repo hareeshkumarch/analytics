@@ -70,8 +70,12 @@ RECHECK_SECONDS = 15
 # Rate limits and provider outages: wait and try the same model again when no other model can take over.
 RETRY_BACKOFF_BASE_SECONDS = 1.0
 RETRY_BACKOFF_MAX_SECONDS = 15.0
-# A grouping is treated as row-level data when it has at least this many values and fewer than two rows per value.
+# A grouping, or a combination of columns, is treated as row-level data when it has at least this many values and
+# most values stand for a single row.
 ROW_LEVEL_MIN_GROUPS = 10
+# A sheet built with one row per combination is told apart from records that happen to be alone: by chance a
+# table this size would have given about this many repeated combinations.
+ROW_LEVEL_SHEET_REPEATS = 5
 CHARS_PER_TOKEN = 3
 TOKEN_HEADROOM_FACTOR = 2
 STEP_MAX_OUTPUT_TOKENS = 12_000

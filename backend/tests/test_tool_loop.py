@@ -601,8 +601,12 @@ class TestToolLoop(unittest.TestCase):
             cols = totals["columns"]
             text_col = next(c for c in cols if c == "region")
             num_col = next(c for c in cols if c != "region")
+            sealed = self._calc(box, "sum", [{"evidence_id": withheld, "row": 0, "column": "amount"}])
+            self.assertFalse(sealed.is_error)
+            self.assertTrue(sealed.evidence["rows_withheld"])
+            self.assertNotIn("result", json.loads(sealed.content))
+            self.assertIn("{{" + sealed.evidence["evidence_id"] + ".r0.result}}", json.loads(sealed.content)["note"])
             cases = [
-                ("sum", [{"evidence_id": withheld, "row": 0, "column": "amount"}]),
                 ("sum", [{"evidence_id": "ev_000000000000", "row": 0, "column": num_col}]),
                 ("sum", [{"evidence_id": totals["evidence_id"], "row": 0, "column": text_col}]),
                 ("ratio", [{"evidence_id": totals["evidence_id"], "row": 0, "column": num_col}]),

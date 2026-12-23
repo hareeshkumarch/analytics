@@ -5,9 +5,10 @@ from dataclasses import replace
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.ipc as pa_ipc
 
-from app.application.ports.query import QueryCompiler, QueryResult
+from app.application.ports.query import QueryCompiler, QueryResult, RecordCounts
 from app.application.ports.storage import ArtifactStore
 from app.application.services.profiling import column_facts
 from app.domain.errors import NotFoundError, QueryValidationError
@@ -21,6 +22,19 @@ from app.adapters.query.result_cache import SingleFlightCache
 
 SHARED_RESULT_CACHE: SingleFlightCache[QueryResult] = SingleFlightCache()
 SHARED_FACTS_CACHE: SingleFlightCache[dict[str, str]] = SingleFlightCache()
+SHARED_COUNTS_CACHE: SingleFlightCache[RecordCounts] = SingleFlightCache()
+
+
+def record_counts(table: pa.Table, columns: tuple[str, ...]) -> RecordCounts:
+    picked = table.select(list(columns))
+    per_combination = picked.group_by(list(columns), use_threads=False).aggregate([([], "count_all")])["count_all"]
+    return RecordCounts(
+        rows=picked.num_rows,
+        combinations=len(per_combination),
+        alone=int(pc.sum(pc.equal(per_combination, 1)).as_py() or 0),
+        distinct={c: int(pc.count_distinct(picked[c], mode="only_valid").as_py()) for c in columns},
+        filled={c: picked.num_rows - picked[c].null_count for c in columns},
+    )
 
 
 def table_schemas(snapshot: dict[str, Any]) -> dict[str, TableSchema]:
@@ -104,6 +118,14 @@ class SnapshotQueryEngine:
         key = (str(snapshot["snapshot_id"]), table_name)
         return SHARED_FACTS_CACHE.get_or_compute(key, lambda: column_facts(self.load_table(snapshot, table_name)))[0]
 
+    def record_counts(self, snapshot: dict[str, Any], table_name: str, columns: tuple[str, ...]) -> RecordCounts:
+        known = {c.name for c in table_schemas(snapshot).get(table_name, TableSchema(table_name, (), 0, 0)).columns}
+        unknown = [c for c in columns if c not in known]
+        if not columns or unknown:
+            raise QueryValidationError(f"Unknown column(s) on table {table_name!r}: {unknown!r}")
+        key = (str(snapshot["snapshot_id"]), "record_counts", table_name, tuple(sorted(set(columns))))
+        return SHARED_COUNTS_CACHE.get_or_compute(key, lambda: record_counts(self.load_table(snapshot, table_name), key[3]))[0]
+
     def preview(self, snapshot: dict[str, Any], table_name: str, limit: int) -> dict[str, Any]:
         schemas = table_schemas(snapshot)
         if table_name not in schemas:
@@ -186,4 +208,5 @@ class SnapshotQueryEngine:
             return isinstance(key, tuple) and key[0] == snapshot_id
 
         SHARED_FACTS_CACHE.invalidate(belongs)
+        SHARED_COUNTS_CACHE.invalidate(belongs)
         return self._results.invalidate(belongs)

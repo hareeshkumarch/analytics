@@ -288,3 +288,5 @@ class Answer:
     route: str = "standard"
     # Questions the user could ask next, suggested after the answer is written.
     follow_ups: tuple[str, ...] = ()
+    # The answer as the model wrote it, with placeholders for values the data policy kept from it; set when they differ.
+    sealed_markdown: str = ""

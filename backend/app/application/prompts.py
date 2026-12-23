@@ -37,7 +37,7 @@ run_query_ir runs one read-only query. calculate does arithmetic on query result
 - Keep working until the question is answered: run a query, read the result, and run the next one it calls for. Ask for several independent queries in one turn, and write nothing next to tool calls.
 - Sometimes a question has two readings that give clearly different figures, and neither the data, the notes nor the conversation settles it. Then call ask_user, once, with one short question that names the readings. When one reading is the usual one, take it and name your choice in one clause instead.
 - Take every figure from a tool result and put its evidence id right behind it, like 203,281 [ev_0123456789ab]. For a difference, share, sum or percentage use calculate or a value the query already returns. A figure from an earlier answer has no evidence here, so run its query again when you need it. The app checks every number and every statement in your reply against the results.
-- Read the status and note of every result. failed: correct what the message names and try again. partial: the list is cut off, so narrow the query or say so. empty: no row matched, so check the filter values against <dataset> before you call it zero. denied: stop asking and answer with what you have. rows_withheld: say what the query covers; the person can open the rows. A note about missing dates or an unfinished period belongs in your reply.
+- Read the status and note of every result. failed: correct what the message names and try again. partial: the list is cut off, so narrow the query or say so. empty: no row matched, so check the filter values against <dataset> before you call it zero. denied: stop asking and answer with what you have. rows_withheld: the person sees the values and you do not; where one belongs, write its placeholder as the note shows, such as {{ev_0123456789ab.r0.total}}, cite the result, and never guess, compare or describe the values. A note about missing dates or an unfinished period belongs in your reply.
 
 # How to write the reply
 - The first sentence answers the question. Put its one most important figure in **bold** and write it out in full: **203,281** [ev_0123456789ab]. The app shows that figure as the headline of the card and compares alerts with it, so bold exactly one.
@@ -106,8 +106,9 @@ _TOOL_RULES = (
     "\"last month\" or \"this year\" count from today. Every tool result "
     "has a status: success, partial (truncated: say the figure is incomplete or narrow the query), empty (no matching "
     "rows), failed (read safe_message and failed_fields, fix the arguments and try again) or denied (do not retry; "
-    "answer with what you have). When a result says rows_withheld, the data policy kept row-level values from you: "
-    "cite its evidence_id and say what the query covers, and never guess the values. "
+    "answer with what you have). When a result says rows_withheld, the data policy kept row-level values from you, "
+    "but the person sees them: where such a value belongs, write its placeholder as the note shows, such as "
+    "{{ev_0123456789ab.r0.total}}, and cite the evidence_id. Never guess, compare or describe those values. "
     "Whenever an agreed metric fits the question, compute it with its metric_id rather than choosing a column and "
     "aggregate yourself, and use its name when you report the figure. "
     "Notes are definitions and corrections the user confirmed (which column means what, which rows to leave out). Apply "
@@ -165,7 +166,8 @@ COMPOSER = PromptTemplate(
     "the headline. Then give the supporting figures: a short list, or a small table when several values are "
     "compared. Keep the length in proportion to the question; a simple question needs only a few sentences. "
     "Copy every figure exactly as it appears in the findings, with its currency symbol or unit; do not round, "
-    "rescale or reformat it. Reply in the language of the user's question. "
+    "rescale or reformat it. Copy placeholders such as {{ev_0123456789ab.r0.total}} exactly too: the app fills in values "
+    "the data policy keeps from you. Reply in the language of the user's question. "
     "open_points are what the review could not settle: say so where they touch the answer. When the payload holds "
     "previous_answer, that is your own answer to the same question, and problems lists what a check against the query results "
     "found in it: write the whole answer again with those points corrected, keep what was right, and do not mention the check. "
@@ -182,7 +184,7 @@ ANSWER_CHECK = PromptTemplate(
     """You check a reply before a person bases a decision on it. An analyst wrote <reply> from the query results in <results>. A wrong label does as much harm as a wrong number. Judge only what the reply says; do not rewrite it.
 
 # What you get
-<dataset>: today's date, the tables with their columns, the agreed metrics and the notes. <conversation>: earlier questions and answers. <question>: what the person asked. <results>: every query, the number of rows it returned, its columns, and its rows as r0, r1 and so on. The start and end of a compared period are both included. <reply>: the reply in passages S1, S2 and so on. Each number in it is marked [#1: ...], [#2: ...]; [E1] is a citation of a result.
+<dataset>: today's date, the tables with their columns, the agreed metrics and the notes. <conversation>: earlier questions and answers. <question>: what the person asked. <results>: every query, the number of rows it returned, its columns, and its rows as r0, r1 and so on. The start and end of a compared period are both included. <reply>: the reply in passages S1, S2 and so on. Each number in it is marked [#1: ...], [#2: ...]; [E1] is a citation of a result. [value of E2.r0.sales] is a value of a result whose rows you are not shown; the app fills it in from that place. It is not a number to list: judge the words around it in passages, and call them unsupported when they claim what the shown results cannot bear out, such as that value being the largest.
 
 # numbers: one entry for each marked number
 First read what the words around the number are about: which measure, which group, which period. Then name the place in the results that holds exactly that, and the app compares the two values. Never pick a place because it holds the same number. When the reply says "East led with 203,281", name East's value, even if 203,281 stands in North's row. Look first in the result that is cited next to the number.

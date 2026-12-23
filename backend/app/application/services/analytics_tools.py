@@ -1,5 +1,7 @@
 import hashlib
 import json
+import logging
+import math
 import threading
 import time
 from dataclasses import dataclass, field, replace
@@ -11,8 +13,9 @@ from typing import Any
 from opentelemetry import trace
 
 from app.application.ports.providers import ToolCallResult, ToolDefinition
-from app.application.ports.query import QueryResult, SnapshotQueryPort
+from app.application.ports.query import QueryResult, RecordCounts, SnapshotQueryPort
 from app.application.services.profiling import detect_currency
+from app.application.services.text_utils import sealed_reference
 from app.application.services.semantic_metrics import (
     MetricDefinitionError,
     definition_filters,
@@ -28,7 +31,14 @@ from app.domain.errors import (
     QueryValidationError,
     SecurityPolicyError,
 )
-from app.domain.limits import DEFAULT_GLOBAL_LIMITS, ERROR_DETAIL_CHARS, LOG_EXCERPT_CHARS, PUBLIC_ERROR_CHARS, ROW_LEVEL_MIN_GROUPS
+from app.domain.limits import (
+    DEFAULT_GLOBAL_LIMITS,
+    ERROR_DETAIL_CHARS,
+    LOG_EXCERPT_CHARS,
+    PUBLIC_ERROR_CHARS,
+    ROW_LEVEL_MIN_GROUPS,
+    ROW_LEVEL_SHEET_REPEATS,
+)
 from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE, business_date
 from app.domain.query_ir import (
     AggregateQueryIR,
@@ -39,6 +49,9 @@ from app.domain.query_ir import (
     AggregateMetricSpec,
     DistributionQueryIR,
     FilterOperator,
+    FilterPredicate,
+    OutliersQueryIR,
+    PercentilesQueryIR,
     QueryIR,
     QueryIRParseError,
     ReconciliationLookupQueryIR,
@@ -47,7 +60,10 @@ from app.domain.query_ir import (
     query_ir_to_dict,
 )
 
+logger = logging.getLogger(__name__)
 _tracer = trace.get_tracer("stitch.query")
+_RANGES = frozenset({FilterOperator.GT, FilterOperator.GTE, FilterOperator.LT, FilterOperator.LTE})
+_PICKS = frozenset({FilterOperator.EQ, FilterOperator.IN})
 _COUNTING = frozenset({AggregateFunction.COUNT, AggregateFunction.COUNT_DISTINCT})
 
 
@@ -251,8 +267,8 @@ RUN_QUERY_TOOL = ToolDefinition(
     description=(
         "Run a read-only, typed query against the bound dataset snapshot and get the result rows plus an "
         "evidence_id. Use only the table and column names the dataset lists. Raw SQL is not accepted. "
-        "Row-level values (detail queries, or grouping by an identifier such as an email) may be withheld by the "
-        "data policy; use aggregates over categories or periods for figures.\n"
+        "Values of individual records (detail queries, a grouping or filter that picks out single people or orders) "
+        "are withheld from you by the data policy; the person still sees them through placeholders, as the result's note explains.\n"
         "Each operation accepts only its own parameters, plus filters, limit and purpose; anything else is rejected:\n"
         "- aggregate: table_id, metrics, group_by, order_by\n"
         "- detail: table_id, select_fields, order_by\n"
@@ -501,7 +517,9 @@ def query_evidence(
     }
 
 
-def calculated_evidence(operation: str, inputs: list[dict[str, Any]], *, purpose: str, snapshot_id: Any) -> dict[str, Any]:
+def calculated_evidence(
+    operation: str, inputs: list[dict[str, Any]], *, purpose: str, snapshot_id: Any, sealed: bool = False
+) -> dict[str, Any]:
     result_text = _plain(arithmetic(operation, [Decimal(item["value"]) for item in inputs]))
     formula = f"{operation}(" + ", ".join(f"{i['evidence_id']}[{i['row']}].{i['column']}" for i in inputs) + ")"
     return {
@@ -517,7 +535,7 @@ def calculated_evidence(operation: str, inputs: list[dict[str, Any]], *, purpose
         "execution_ms": 0,
         "columns": ["result"],
         "rows": [[result_text]],
-        "rows_withheld": False,
+        "rows_withheld": sealed,
         "inputs": inputs,
     }
 
@@ -657,10 +675,14 @@ class AnalyticsToolbox:
         return self._error(tool, message, code)
 
     def restore(self, evidence: list[dict[str, Any]]) -> None:
-        """Let calculate use results from before a pause or restart, except rows the model was never shown."""
+        """Let calculate use results from before a pause or restart; withheld rows stay withheld in what it returns."""
         for item in evidence:
-            if item.get("rows_withheld") is False:
-                self._calculable[str(item["evidence_id"])] = {"columns": item["columns"], "rows": item["rows"]}
+            if "rows_withheld" in item:
+                self._calculable[str(item["evidence_id"])] = {
+                    "columns": item["columns"],
+                    "rows": item["rows"],
+                    "sealed": bool(item["rows_withheld"]),
+                }
 
     def _error(
         self, tool: str, message: str, code: ToolErrorCode, *, retryable: bool = False, failed_fields: tuple[str, ...] = ()
@@ -810,12 +832,13 @@ class AnalyticsToolbox:
                 failed_fields=("values",),
             )
         inputs: list[dict[str, Any]] = []
+        sealed = False
         for ref in refs:
             source = self._calculable.get(str(ref.get("evidence_id"))) if isinstance(ref, dict) else None
             if source is None:
                 return self._error(
                     CALCULATE_TOOL.name,
-                    "Each value must reference an evidence_id returned by run_query_ir in this run whose rows you saw.",
+                    "Each value must reference an evidence_id returned by run_query_ir or calculate in this run.",
                     ToolErrorCode.NOT_FOUND,
                     failed_fields=("values",),
                 )
@@ -832,12 +855,14 @@ class AnalyticsToolbox:
                     failed_fields=("values",),
                 )
             inputs.append({"evidence_id": ref["evidence_id"], "row": row, "column": column, "value": str(number)})
+            sealed = sealed or bool(source.get("sealed"))
         try:
             evidence = calculated_evidence(
                 operation,
                 inputs,
                 purpose=str(arguments.get("purpose") or "")[:PUBLIC_ERROR_CHARS],
                 snapshot_id=self.snapshot.get("snapshot_id"),
+                sealed=sealed,
             )
         except (DivisionByZero, InvalidOperation):
             return self._invalid(
@@ -847,14 +872,22 @@ class AnalyticsToolbox:
             )
         evidence_id = evidence["evidence_id"]
         result_text = evidence["rows"][0][0]
-        self._calculable[evidence_id] = {"columns": evidence["columns"], "rows": evidence["rows"]}
+        self._calculable[evidence_id] = {"columns": evidence["columns"], "rows": evidence["rows"], "sealed": sealed}
+        shown: dict[str, Any] = {"evidence_id": evidence_id, "result": result_text, "formula": evidence["sql"]}
+        if sealed:
+            shown = {
+                "evidence_id": evidence_id,
+                "formula": evidence["sql"],
+                "rows_withheld": True,
+                "note": f"Worked out from withheld values, so it is withheld too. Write {sealed_reference(evidence_id, 0, 'result')} where it belongs.",
+            }
         return ToolOutcome(
             content=json.dumps(
                 _success(
-                    f"{operation} = {result_text}",
+                    f"{operation} worked out" if sealed else f"{operation} = {result_text}",
                     self.snapshot.get("snapshot_id"),
                     [evidence_id, *dict.fromkeys(i["evidence_id"] for i in inputs)],
-                    {"evidence_id": evidence_id, "result": result_text, "formula": evidence["sql"]},
+                    shown,
                 )
             ),
             is_error=False,
@@ -869,13 +902,12 @@ class AnalyticsToolbox:
         return ""
 
     def _row_level_reason(self, ir: Any, semantic_version_id: str, timeout_seconds: int) -> str:
-        """Why this query's rows count as raw records under the data policy, or "" when they are real aggregates.
+        """Why this query's rows count as individual records under the data policy, or "" when they are real aggregates.
 
-        A detail query is raw records by definition. So is grouping by a column that is close to unique
-        (an email, an account number): each "group" is one record. So is MIN/MAX of a text column, which
-        returns a stored value rather than a figure, and a distribution of a text column, which reports
-        exactly that MIN/MAX. A reconciliation lookup returns one row per key, so its key columns are
-        judged like groupings.
+        A detail query is records by definition, and so is MIN/MAX or a distribution of a text column, which returns
+        stored values. Otherwise the rows are records when the columns that pick them out, grouped by or filtered on,
+        name single records across the whole table and most rows of this result rest on one record. Checks that
+        cannot run count as records: the policy fails closed.
         """
         if ir.operation == "detail":
             return "detail queries return individual records."
@@ -886,40 +918,95 @@ class AnalyticsToolbox:
                 return f"the smallest or largest value of the text column {metric.field_id!r} is a stored record value."
         if isinstance(ir, DistributionQueryIR) and self._is_text(table_id, ir.field_id):
             return f"the distribution of the text column {ir.field_id!r} reports its smallest and largest stored values."
-        groupings: list[tuple[str, str]] = [(table_id, column) for column in getattr(ir, "group_by", ()) or ()]
-        if getattr(ir, "dimension_field", ""):
-            groupings.append((table_id, ir.dimension_field))
-        if isinstance(ir, ReconciliationLookupQueryIR):
-            groupings += [(ir.left_table_id, ir.left_key), (ir.right_table_id, ir.right_key)]
-        for group_table, column in groupings:
-            probe = AggregateQueryIR(
-                table_id=group_table,
-                metrics=(
-                    AggregateMetricSpec("rows_with_value", AggregateFunction.COUNT, column),
-                    AggregateMetricSpec("distinct_values", AggregateFunction.COUNT_DISTINCT, column),
-                ),
-                # Judged over the whole table, not the filtered rows: narrowing a query to a few
-                # customers does not make their emails any less identifying.
-                purpose="data policy check",
-            )
-            try:
-                result, _ = self.engine.run(
-                    self.snapshot or {},
-                    probe,
-                    semantic_version_id,
-                    MAX_QUERY_ROWS,
-                    timeout_seconds=timeout_seconds,
-                    business_timezone=self.business_timezone,
-                )
-                rows_with_value, distinct_values = (int(v or 0) for v in result.rows[0][:2])
-            except Exception:  # noqa: BLE001
-                # If the check itself cannot run, treat the grouping as row-level: the policy fails closed.
-                return f"the grouping column {column!r} could not be checked."
-            if distinct_values >= ROW_LEVEL_MIN_GROUPS and distinct_values * 2 > rows_with_value:
-                if isinstance(ir, ReconciliationLookupQueryIR):
-                    return f"matching on {column!r} gives about one row per key value, so each row is an individual record."
+        try:
+            if isinstance(ir, ReconciliationLookupQueryIR):
+                return self._reconciliation_reason(ir)
+            return self._record_reason(ir, table_id, metrics, semantic_version_id, timeout_seconds)
+        except Exception:  # noqa: BLE001
+            logger.warning("The data policy check for a %s query could not run", ir.operation, exc_info=True)
+            return "the query could not be checked against the data policy."
+
+    def _counts(self, table_id: str, columns: tuple[str, ...]) -> RecordCounts:
+        return self.engine.record_counts(self.snapshot or {}, table_id, columns)
+
+    def _names_one(self, table_id: str, column: str) -> bool:
+        counts = self._counts(table_id, (column,))
+        return counts.distinct[column] >= ROW_LEVEL_MIN_GROUPS and counts.distinct[column] * 2 > counts.filled[column]
+
+    def _records(self, ir: AggregateQueryIR, semantic_version_id: str, timeout_seconds: int) -> list[int]:
+        result, _ = self.engine.run(
+            self.snapshot or {}, ir, semantic_version_id, MAX_QUERY_ROWS, timeout_seconds=timeout_seconds, business_timezone=self.business_timezone
+        )
+        return [int(row[-1] or 0) for row in result.rows]
+
+    def _record_reason(
+        self, ir: Any, table_id: str, metrics: tuple[AggregateMetricSpec, ...], semantic_version_id: str, timeout_seconds: int
+    ) -> str:
+        groups = [*(getattr(ir, "group_by", ()) or ()), *([ir.dimension_field] if getattr(ir, "dimension_field", "") else [])]
+        for column in groups:
+            if self._names_one(table_id, column):
                 return f"grouping by {column!r} gives about one row per value, so each group is an individual record."
+        measured = {m.field_id for m in metrics} | ({ir.field_id} if isinstance(ir, (DistributionQueryIR, PercentilesQueryIR, OutliersQueryIR)) else set())
+        named = [f.field_id for f in ir.filters if f.op in _PICKS and self._names_one(table_id, f.field_id)]
+        ranged = dict.fromkeys(f.field_id for f in ir.filters if f.op in _RANGES and f.field_id not in measured)
+        for column in ranged:
+            if self._names_one(table_id, column):
+                probe = AggregateQueryIR(
+                    table_id=table_id,
+                    metrics=(AggregateMetricSpec("records", AggregateFunction.COUNT, "*"),),
+                    filters=tuple(f for f in ir.filters if f.field_id == column and f.op in _RANGES),
+                    purpose="data policy check",
+                )
+                if sum(self._records(probe, semantic_version_id, timeout_seconds)) <= 1:
+                    named.append(column)
+        key = tuple(dict.fromkeys([*groups, *(f.field_id for f in ir.filters if f.op in _PICKS), *named]))
+        if named:
+            reason = f"the filter on {named[0]!r} picks out individual records."
+        elif len(key) > 1 and self._names_together(self._counts(table_id, key), key):
+            reason = f"together, {', '.join(map(repr, key))} pick out individual records."
+        else:
+            return ""
+        filters = ir.filters
+        if isinstance(ir, ComparePeriodsQueryIR):
+            filters += (
+                FilterPredicate(ir.date_field, FilterOperator.GTE, min(ir.current_start, ir.previous_start)),
+                FilterPredicate(ir.date_field, FilterOperator.LTE, max(ir.current_end, ir.previous_end)),
+            )
+        probe = AggregateQueryIR(
+            table_id=table_id,
+            metrics=(AggregateMetricSpec("records", AggregateFunction.COUNT, "*"),),
+            group_by=key,
+            filters=filters,
+            purpose="data policy check",
+        )
+        records = self._records(probe, semantic_version_id, timeout_seconds)
+        if not records:
+            return reason
+        return reason if 2 * sum(count <= 1 for count in records) > len(records) else ""
+
+    @staticmethod
+    def _names_together(counts: RecordCounts, key: tuple[str, ...]) -> bool:
+        if counts.combinations < ROW_LEVEL_MIN_GROUPS or counts.alone * 2 <= counts.rows:
+            return False
+        cells = math.prod(max(counts.distinct[c], 1) for c in key)
+        built_as_sheet = counts.combinations == counts.rows and counts.rows * counts.rows >= 2 * ROW_LEVEL_SHEET_REPEATS * cells
+        return not built_as_sheet
+
+    def _reconciliation_reason(self, ir: ReconciliationLookupQueryIR) -> str:
+        for table_id, column in ((ir.left_table_id, ir.left_key), (ir.right_table_id, ir.right_key)):
+            if self._names_one(table_id, column):
+                return f"matching on {column!r} gives about one row per key value, so each row is an individual record."
+        columns = {table: set(self._columns(table)) for table in (ir.left_table_id, ir.right_table_id)}
+        for f in ir.filters:
+            if f.op in _PICKS | _RANGES:
+                table_id = ir.left_table_id if f.field_id in columns[ir.left_table_id] else ir.right_table_id
+                if self._names_one(table_id, f.field_id):
+                    return f"the filter on {f.field_id!r} picks out individual records."
         return ""
+
+    def _columns(self, table_id: str) -> list[str]:
+        table: dict[str, Any] = next((t for t in (self.snapshot or {}).get("table_details", []) if t.get("name") == table_id), {})
+        return [str(c.get("name")) for c in table.get("columns", [])]
 
     def _is_text(self, table_id: str, column: str) -> bool:
         kind = self._column_type(table_id, column).lower()
@@ -966,8 +1053,14 @@ class AnalyticsToolbox:
             )
         except DomainError as exc:
             return self._error(RUN_QUERY_TOOL.name, f"{exc}", _code_for(exc), retryable=exc.retryable)
-        except Exception as exc:  # noqa: BLE001
-            return self._error(RUN_QUERY_TOOL.name, f"Query failed: {exc}"[:PUBLIC_ERROR_CHARS], ToolErrorCode.INTERNAL)
+        except Exception:  # noqa: BLE001
+            # Engine messages can quote stored values, so they stay in the server log.
+            logger.warning("Query %s failed in the engine", ir.operation, exc_info=True)
+            return self._error(
+                RUN_QUERY_TOOL.name,
+                "The query engine could not run this query; the details are in the server log. Change the query or answer with the results you have.",
+                ToolErrorCode.INTERNAL,
+            )
         cap = min(self.max_rows_to_model, spec.max_inline_rows)
         limit_requested = "limit" in arguments
         evidence = query_evidence(
@@ -988,8 +1081,7 @@ class AnalyticsToolbox:
         withheld_reason = "" if self.raw_record_egress else self._row_level_reason(ir, semantic_version_id, spec.timeout_seconds)
         withheld = bool(withheld_reason)
         evidence["rows_withheld"] = withheld
-        if not withheld:
-            self._calculable[evidence_id] = {"columns": evidence["columns"], "rows": evidence["rows"]}
+        self._calculable[evidence_id] = {"columns": evidence["columns"], "rows": evidence["rows"], "sealed": withheld}
         rows_shown = 0 if withheld else len(shown)
         truncated = (result.truncated and not requested_cut) or len(shown) < result.row_count
         status = "empty" if result.row_count == 0 else "partial" if truncated else "success"
@@ -1012,9 +1104,11 @@ class AnalyticsToolbox:
         if withheld:
             payload["rows_withheld"] = True
             notes.append(
-                f"The data policy keeps row-level values out of the model: {withheld_reason} The user can see these "
-                f"rows in evidence {evidence_id}; cite it, and never guess values. Use aggregate queries over "
-                "categories, periods or other coarse groupings for figures."
+                f"The data policy keeps row-level values out of the model: {withheld_reason} The person sees them: "
+                f"where a value belongs in your answer, write {sealed_reference(evidence_id, 0, str(result.columns[-1]) if result.columns else 'column')} "
+                f"with the row (from r0, in the query's order, up to r{max(len(shown) - 1, 0)}) and the column as listed, "
+                "and the app fills it in. You can't see, compare or compute with these values yourself, so never guess "
+                "them or describe them as large or small; calculate takes them and returns a withheld result."
             )
         if is_trend and truncated:
             notes.append(
