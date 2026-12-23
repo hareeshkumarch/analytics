@@ -53,7 +53,7 @@ export const QUESTIONS = [
   },
   {
     q: "How do I know a number is right?",
-    a: "Open a figure to see its rows and the calculation behind it. Each answer also says how far it was checked (Verified, Partly verified or Needs review) and lists anything that couldn't be checked.",
+    a: "Open a figure to see its rows and the calculation behind it. A second AI model and the app also compare every number and statement with the query results. The answer says how that went: Verified, Partly verified, Needs review or Not checked, with the reason.",
   },
   {
     q: "What does a question cost?",
@@ -61,7 +61,7 @@ export const QUESTIONS = [
   },
   {
     q: "What kinds of questions can I ask?",
-    a: "Totals, breakdowns, comparisons between periods, trends and distributions over the data you have approved. Quick is for one focused question; Deep plans several steps and checks its evidence.",
+    a: "Totals, breakdowns, comparisons between periods, trends and distributions over the data you have approved. Quick has one analyst work until it can answer; Deep plans several steps and has a second analyst review them.",
   },
   {
     q: "How mature is it?",

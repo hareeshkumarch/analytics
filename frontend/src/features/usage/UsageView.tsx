@@ -59,7 +59,7 @@ const STATUS_OPTIONS: RichOption[] = [
 
 const MODE_OPTIONS: RichOption[] = [
   { value: "all", label: "All modes", sublabel: "Quick and Deep questions" },
-  { value: "quick", label: "Quick", sublabel: "One focused analysis step" },
+  { value: "quick", label: "Quick", sublabel: "One analyst" },
   { value: "deep", label: "Deep", sublabel: "Several steps with an evidence review" },
 ];
 

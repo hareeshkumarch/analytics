@@ -49,6 +49,7 @@ describe("friendlyError", () => {
   it("names a progress step in plain words", () => {
     expect(stepLabel("t1_analyze", "add up paid orders in October.")).toBe("Add up paid orders in October");
     expect(stepLabel("t2_reconcile", null)).toBe("Cross-checking the figures");
+    expect(stepLabel("check", null)).toBe("Checking the answer against the data");
     expect(stepLabel("t3_custom_step", null)).toBe("Custom step");
   });
 });

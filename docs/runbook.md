@@ -25,7 +25,7 @@ docker compose --profile monitoring up -d
 |---|---|
 | `stitch_runs{status,mode,outcome}` | Runs by current state. |
 | `stitch_runs_finished_window{outcome}` | Runs finished in the last hour. |
-| `stitch_verified_completion_ratio` | Share of last-hour runs whose outcome is `success`. 1 when nothing finished. |
+| `stitch_verified_completion_ratio` | Share of last-hour runs whose outcome is `success`, leaving out cancelled runs and replies with nothing to check. 1 when no such run finished. |
 | `stitch_run_duration_seconds{mode,quantile}` | p50 and p95 from creation to finish, last hour. |
 | `stitch_model_calls_total{provider,result}` | Model calls, `ok` or `error` (a call that failed or was abandoned). |
 | `stitch_queue_depth`, `stitch_queue_oldest_age_seconds` | Runs waiting to start and the age of the oldest one. |
@@ -86,7 +86,7 @@ Alert `StitchRunLatencyHigh`.
 
 Alert `StitchVerifiedCompletionLow`.
 
-1. Look at recent runs with outcome `needs_review` or `partial_success`, and at their criteria.
+1. Look at recent runs with outcome `needs_review`, `partial_success` or `unchecked`, and at their criteria. `unchecked` means that no model could check the answer: look for failing or busy providers, and for models without structured output under Settings → Routing.
 2. Check whether a prompt version changed (`GET /api/v1/prompts`, `/runs/{id}/model-calls`) or a model was re-routed.
 3. Run `make eval` against the current routing and compare it with the baseline (see `docs/operations.md`).
 4. Roll back the routing or prompt change. Pause the provider if a model update caused the drop.

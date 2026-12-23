@@ -488,6 +488,7 @@ export function AskView() {
   const watched = useRef<{ id: string | null; status: string | null }>({ id: null, status: null });
   const activeKey = active?.id ?? null;
   const activeStatus = active?.status ?? null;
+  const activeOutcome = active?.outcome ?? null;
 
   useEffect(() => {
     const previous = watched.current;
@@ -502,8 +503,11 @@ export function AskView() {
     }
     const finished = activeStatus !== null && isTerminal(activeStatus);
     const wasRunning = previous.status !== null && !isTerminal(previous.status);
-    if (finished && wasRunning) setLiveMessage(FINISHED_MESSAGES[activeStatus] ?? "");
-  }, [activeKey, activeStatus, activeThread]);
+    if (finished && wasRunning) {
+      const judged = activeStatus === "completed" && activeOutcome ? ` ${outcomeLook(activeOutcome).label}.` : "";
+      setLiveMessage(`${FINISHED_MESSAGES[activeStatus] ?? ""}${judged}`);
+    }
+  }, [activeKey, activeStatus, activeOutcome, activeThread]);
 
   // Opening a conversation loads traces and single-run details (such as limitations) for its turns.
   useEffect(() => {

@@ -158,8 +158,8 @@ export function AskComposer({
               value={runMode}
               onChange={onRunModeChange}
               options={[
-                { value: "quick", label: "Quick", title: "One focused analysis step" },
-                { value: "deep", label: "Deep", title: "Plans several steps and reviews the evidence" },
+                { value: "quick", label: "Quick", title: "One analyst works until it can answer" },
+                { value: "deep", label: "Deep", title: "Several planned steps, reviewed by a second analyst" },
               ]}
             />
 
@@ -229,7 +229,7 @@ export function AskComposer({
       {/* Quick and Deep explained where they're chosen, with the time limit of the one picked. */}
       {budget && !setupPending && (
         <p className="px-0.5 text-xs text-secondary">
-          {runMode === "quick" ? "Quick: one focused answer" : "Deep: several steps, with the evidence checked"} · {budget}
+          {runMode === "quick" ? "Quick: one analyst" : "Deep: several steps, reviewed by a second analyst"} · {budget}
         </p>
       )}
       {healthError && !serverDown && (

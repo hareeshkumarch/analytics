@@ -19,7 +19,7 @@ from app.application.services.card_executor import card_answer
 from app.application.services.charts import chart_from_dict
 from app.application.services.text_utils import EVIDENCE_ID_RE
 from app.bootstrap.container import AppContainer
-from app.domain.models import Answer
+from app.domain.models import Answer, RunOutcome
 
 from app.api.support import EXPORT_ARTIFACT_PREFIX
 from app.api.context import ApiContext
@@ -80,7 +80,7 @@ def register(ctx: ApiContext) -> APIRouter:
                     snapshot_id=str(ans_data.get("snapshot_id") or ""),
                     semantic_version_id=str(ans_data.get("semantic_version_id") or ""),
                     created_at=datetime.now(timezone.utc),
-                    outcome=str(ans_data.get("outcome") or "success"),
+                    outcome=str(ans_data.get("outcome") or RunOutcome.UNCHECKED.value),
                     criteria=tuple(
                         CriterionResult(
                             criterion=str(cr.get("criterion", "")),

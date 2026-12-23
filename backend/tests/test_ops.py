@@ -72,7 +72,9 @@ class TestMetricsSnapshot(unittest.TestCase):
     def test_render_quantiles_ratio_and_label_escaping(self) -> None:
         snap = {
             "runs": [{"status": "completed", "mode": "quick", "outcome": 'odd"one', "count": 3}],
-            "recent_finished": [{"mode": "quick", "outcome": "success"}] * 3 + [{"mode": "quick", "outcome": "needs_review"}],
+            "recent_finished": [
+                {"mode": "quick", "outcome": outcome} for outcome in ("success", "success", "success", "needs_review", "answered", "cancelled")
+            ],
             "durations": {"quick": [1.0, 2.0, 3.0, 40.0]},
             "queue_oldest_age_seconds": 0.0,
             "stuck_runs": 0,

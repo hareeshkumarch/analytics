@@ -363,7 +363,7 @@ export function AskThreadTurn({
 
         {timeLimited && (
           <Notice tone="warn" title="Stopped at the time limit">
-            The answer may be incomplete. Try Quick mode or a narrower question.
+            The answer may be incomplete. Try {s.mode === "deep" ? "Quick mode or " : ""}a narrower question.
           </Notice>
         )}
         {budgetWarnings.length > 0 && (

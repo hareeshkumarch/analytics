@@ -283,7 +283,7 @@ class Answer:
     snapshot_id: str
     semantic_version_id: str
     created_at: datetime
-    outcome: str = "success"
+    outcome: str = RunOutcome.UNCHECKED.value
     criteria: tuple[CriterionResult, ...] = ()
     route: str = "standard"
     # Questions the user could ask next, suggested after the answer is written.

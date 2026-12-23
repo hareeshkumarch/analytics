@@ -67,7 +67,7 @@ export const BUDGET_RESOURCES: Record<string, string> = {
 };
 
 export const ROUTE_LABELS: Record<string, string> = {
-  direct_query: "Direct query (no planning step)",
+  direct_query: "One analyst, no planning step",
   standard: "Planned",
   deep: "Deep investigation",
 };
@@ -238,6 +238,8 @@ const STEP_WORDS: Record<string, string> = {
   review: "Reviewing the evidence",
   compose: "Writing the answer",
   answer: "Writing the answer",
+  check: "Checking the answer against the data",
+  correct: "Correcting the answer",
 };
 
 /** A step as a person would say it: the planner's own objective when it is known, otherwise plain words for its kind. */

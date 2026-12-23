@@ -114,8 +114,8 @@ const STEPS: { tag: string; title: string; body: string; visual: React.ReactNode
 ];
 
 const OUTCOME_NOTES: { outcome: string; note: string }[] = [
-  { outcome: "success", note: "Every figure matches its rows" },
-  { outcome: "partial_success", note: "Some checks couldn't run, and it says which" },
+  { outcome: "success", note: "Every number and statement matches the results" },
+  { outcome: "partial_success", note: "Something is missing or unsettled, and it says what" },
   { outcome: "needs_review", note: "Something didn't match, so look before you use it" },
 ];
 
