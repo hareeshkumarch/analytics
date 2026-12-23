@@ -4,7 +4,8 @@ import unittest
 from collections import Counter
 
 from app.application.ports.providers import ModelRequest, ModelResponse
-from app.application.services.orchestration_service import InvestigationOrchestrator, _evidence_verdict
+from app.application.services.orchestration_service import InvestigationOrchestrator
+from app.application.services.run_planning import review_evidence
 from app.application.services.verification import stated_figures
 from app.bootstrap.container import build_container
 from app.domain.models import Claim, RunMode
@@ -93,14 +94,14 @@ class TestStepsWithoutFigures(unittest.TestCase):
         self.assertEqual(stated_figures("1. Revenue was $1,200 [ev_0123456789ab] and grew 4%."), ["$1,200", "4%"])
 
     def test_a_claim_without_figures_needs_no_evidence(self) -> None:
-        verdict = _evidence_verdict([self._claim("clm_t1", "The dataset has no refunds column, so this can't be answered.")], set(), set())
+        verdict = review_evidence([self._claim("clm_t1", "The dataset has no refunds column, so this can't be answered.")], set(), set())
         self.assertTrue(verdict.approved)
         self.assertEqual(verdict.gaps, ())
 
     def test_figures_anywhere_in_the_step_still_need_evidence(self) -> None:
         clipped = self._claim("clm_t1", "Here is what I found in the orders table")
-        self.assertTrue(_evidence_verdict([clipped], set(), set()).approved)
-        verdict = _evidence_verdict([clipped], set(), set(), {"t1": "Here is what I found in the orders table: revenue was 4,500."})
+        self.assertTrue(review_evidence([clipped], set(), set()).approved)
+        verdict = review_evidence([clipped], set(), set(), {"t1": "Here is what I found in the orders table: revenue was 4,500."})
         self.assertFalse(verdict.approved)
         self.assertIn("step t1 gave figures without query evidence", verdict.gaps[0])
 

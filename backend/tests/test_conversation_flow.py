@@ -11,7 +11,8 @@ from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.api.main import create_app
 from app.application.ports.providers import ModelRequest, ModelResponse, ToolCallResult
-from app.application.services.analytics_tools import RUN_QUERY_TOOL, STATE_ASSUMPTIONS_TOOL, AnalyticsToolbox, ToolBudget
+from app.application.services.tool_definitions import RUN_QUERY_TOOL, STATE_ASSUMPTIONS_TOOL
+from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
 from app.application.services.conversation import RunConversation
 from app.application.services.orchestration_service import InvestigationOrchestrator
 from app.bootstrap.container import build_container

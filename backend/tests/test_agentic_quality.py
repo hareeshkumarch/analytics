@@ -20,7 +20,8 @@ from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.application import prompts
 from app.application.ports.providers import ModelRequest, ModelResponse, ToolCallResult
-from app.application.services.analytics_tools import RUN_QUERY_TOOL, AnalyticsToolbox, ToolBudget
+from app.application.services.tool_definitions import RUN_QUERY_TOOL
+from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
 from app.application.services.context_compiler import OLDER_RESULT_ROWS, compact_older_tool_results, composer_findings
 from app.application.services.orchestration_service import InvestigationOrchestrator
 from app.bootstrap.container import build_container

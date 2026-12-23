@@ -12,7 +12,8 @@ import pyarrow.ipc as pa_ipc
 from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.application.ports.providers import ToolCallResult
-from app.application.services.analytics_tools import RUN_QUERY_TOOL, AnalyticsToolbox, ToolBudget
+from app.application.services.tool_definitions import RUN_QUERY_TOOL
+from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
 from app.application.services.charts import build_answer_charts
 from app.bootstrap.container import build_container
 from app.domain.query_ir import QueryIRParseError, parse_query_ir

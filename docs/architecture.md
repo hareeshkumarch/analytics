@@ -2,7 +2,7 @@
 
 ## Layered design
 - **Domain (`backend/app/domain/`)**: Pure Python immutable value objects (`DataLimits`, `RunBudgetLimits`, `QueryIR`, `PlanDAG`, `SnapshotManifest`, `ModelProfile`, `RunEvent`). No imports from FastAPI, SQLAlchemy or provider SDKs.
-- **Application (`backend/app/application/`)**: Narrow ports (`ConnectorDiscovery`, `SnapshotExtractor`, `ArtifactStore`, `QueryCompiler`, `QueryExecutor`, `ModelGateway`, `BudgetLedger`, `RunRepository`, `EventLog`, `Clock`) and services (ingestion helpers, profiling, reconciliation, `RoutingService`, `AtomicBudgetLedger`, `ExportService`, the analytics toolbox and `InvestigationOrchestrator`).
+- **Application (`backend/app/application/`)**: Narrow ports (`ConnectorDiscovery`, `SnapshotExtractor`, `ArtifactStore`, `QueryCompiler`, `QueryExecutor`, `ModelGateway`, `BudgetLedger`, `RunRepository`, `EventLog`, `Clock`) and services (ingestion helpers, profiling, reconciliation, `RoutingService`, `AtomicBudgetLedger`, `ExportService`, the analytics toolbox split into `tool_definitions`, `tool_evidence` and `analytics_tools`, and `InvestigationOrchestrator` with `run_planning`, `answer_review` and `legacy_specialist` beside it).
 - **Adapters (`backend/app/adapters/`)**:
   - Registries for 7 file parsers (CSV, TSV, XLSX, JSON, NDJSON, Parquet, Arrow), 10 connector families (see `docs/connectors.md`) and 7 LLM providers.
   - A deterministic QueryIR-to-DuckDB compiler.

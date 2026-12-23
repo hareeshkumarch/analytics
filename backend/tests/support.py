@@ -10,7 +10,8 @@ import pyarrow.ipc as pa_ipc
 
 from app.adapters.orchestration.structured_schemas import ANSWER_CHECK_SCHEMA
 from app.application.ports.providers import ModelRequest, ModelResponse, ToolCallResult
-from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget, cell_number
+from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
+from app.application.services.tool_evidence import cell_number
 from app.application.services.charts import build_answer_charts, chart_from_dict
 from app.domain.models import Answer
 from app.domain.providers import ModelProfile

@@ -8,7 +8,8 @@ from decimal import Decimal, DivisionByZero, InvalidOperation
 from typing import Any
 
 from app.application.ports.query import SnapshotQueryPort
-from app.application.services.analytics_tools import MAX_ROWS_TO_MODEL, calculated_evidence, cell_number, query_evidence
+from app.application.services.tool_definitions import MAX_ROWS_TO_MODEL
+from app.application.services.tool_evidence import calculated_evidence, cell_number, query_evidence
 from app.application.services.card_spec import (
     ColumnKinds,
     as_moment,

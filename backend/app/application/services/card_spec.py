@@ -5,7 +5,8 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any
 
-from app.application.services.analytics_tools import CALCULATED_PREFIX, cell_number
+from app.application.services.tool_definitions import CALCULATED_PREFIX
+from app.application.services.tool_evidence import cell_number
 from app.application.services.charts import build_answer_charts
 from app.application.services.semantic_metrics import ROW_COUNT_FIELD, metric_specs, resolve_metric_refs
 from app.application.services.text_scan import evidence_ids_in

@@ -42,7 +42,8 @@ from app.application.services.context_compiler import (
     fit_text,
     specialist_context,
 )
-from app.application.services.analytics_tools import ASK_USER_TOOL, AnalyticsToolbox, ToolErrorCode, ToolOutcome
+from app.application.services.tool_definitions import ASK_USER_TOOL
+from app.application.services.analytics_tools import AnalyticsToolbox, ToolErrorCode, ToolOutcome
 from app.application.services.routing_service import RoutingService
 from app.application.services.text_scan import evidence_ids_in
 from app.application.services.text_utils import (

@@ -15,7 +15,8 @@ from app.adapters.persistence.orm_models import Base
 from app.adapters.persistence.repositories.runs import PgEventLog, PgRunRepository
 from app.api.main import create_app
 from app.application.ports.providers import ToolCallResult
-from app.application.services.analytics_tools import TOOL_SPECS, AnalyticsToolbox, ToolBudget
+from app.application.services.tool_definitions import TOOL_SPECS
+from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
 from app.bootstrap.container import build_container
 from app.domain.events import EventType
 from app.domain.providers import ProviderId
