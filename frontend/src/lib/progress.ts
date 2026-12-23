@@ -4,6 +4,13 @@ import type { TaskRecordOut } from "@/lib/api/types";
 /** A step of a running answer; `objective` is the planner's own description of it, once the task records arrive. */
 export type StepProgress = { taskId: string; status: string; queries: number; objective: string | null };
 
+const NOT_SOURCES = new Set(["inspect_schema", "remember"]);
+
+/** Whether a tool result is a query or calculation the answer can cite, rather than a look at the schema or a kept note. */
+export function isSourceTool(tool: unknown): boolean {
+  return !NOT_SOURCES.has(String(tool));
+}
+
 const RANK: Record<string, number> = { pending: 0, running: 1, completed: 2, failed: 2, cancelled: 2, superseded: 2 };
 
 function rank(status: string | undefined): number {
@@ -23,7 +30,7 @@ export function progressSteps(events: SseEnvelope[], records: TaskRecordOut[] | 
       if (status === "running") fromEvents.delete(taskId);
       fromEvents.set(taskId, status);
     }
-    if (e.type === "tool.result" && e.payload.tool !== "inspect_schema") queries.set(taskId, (queries.get(taskId) ?? 0) + 1);
+    if (e.type === "tool.result" && isSourceTool(e.payload.tool)) queries.set(taskId, (queries.get(taskId) ?? 0) + 1);
   }
   const recorded = new Map((records ?? []).map((r) => [r.task_id, r.status]));
   const objectives = new Map((records ?? []).map((r) => [r.task_id, r.objective?.trim() || null]));

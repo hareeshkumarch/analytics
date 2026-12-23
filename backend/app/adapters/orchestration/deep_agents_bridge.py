@@ -27,13 +27,13 @@ DEFAULT_HARNESS_PROFILES: dict[AgentRole, HarnessProfileSpec] = {
         profile_id="analytics_planner_v1",
         role=AgentRole.PLANNER,
         system_prompt_suffix="Propose a typed, acyclic PlanDAG with minimal sufficient tasks.",
-        allowed_tools=("inspect_schema",),
+        allowed_tools=("inspect_schema", "remember"),
     ),
     AgentRole.DATA_SPECIALIST: HarnessProfileSpec(
         profile_id="data_specialist_v1",
         role=AgentRole.DATA_SPECIALIST,
         system_prompt_suffix="Use typed QueryIR via run_query_ir; never emit raw SQL or guess missing values.",
-        allowed_tools=("inspect_schema", "run_query_ir", "calculate"),
+        allowed_tools=("inspect_schema", "run_query_ir", "calculate", "remember"),
     ),
     AgentRole.RECONCILIATION_SPECIALIST: HarnessProfileSpec(
         profile_id="reconciliation_specialist_v1",

@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.adapters.persistence.database import run_error
 from app.application.runtime_settings import uses_celery
+from app.application.services.dataset_notes import note_keeper
 from app.application.services.artifact_lifecycle import SWEEP_INTERVAL_SECONDS, sweep_artifacts
 from app.application.services.orchestration_service import PRIOR_TURNS, InvestigationOrchestrator, context_turns_for
 from app.bootstrap.logging_setup import run_id_var
@@ -115,6 +116,9 @@ def register(ctx: ApiContext) -> None:
                     prior_turns=prior_turns,
                     initial_plan=orchestration_state.get("plan"),
                     on_plan=lambda plan: app.state.repo_runs.save_plan(run_id, plan),
+                    keep_note=note_keeper(app.state.repo_snapshots, workspace_id, str(snapshot.get("source_id") or ""))
+                    if snapshot is not None
+                    else None,
                 )
                 if _is_cancelled():
                     return

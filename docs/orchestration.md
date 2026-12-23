@@ -24,6 +24,17 @@ two readings of a question would give different figures it can call `ask_user` o
 `awaiting_input`, and the person's answer arrives as the result of that call in the same conversation, with
 the earlier results still usable and a second full allowance of calls and queries.
 
+### Conversations and kept rules
+
+Every run reads the earlier turns of its conversation, up to 30: each question, the latest three answers in full
+and older answers shortened, so a rule given in the first message still counts in the tenth. A rule meant to
+outlast the conversation ("leave out test orders", "revenue means after refunds") is kept with the `remember`
+tool, which the Quick analyst, the Deep planner and its specialists have whenever the run has a dataset. The
+model decides when a message gives such a rule; code only checks the length, skips a note that is already
+kept and saves it as a dataset note (`dataset_notes.py`, at most 20 per source). Notes are read on every run,
+so the rule reaches new conversations and every version of the source. The answer shows "Kept for later
+questions" with an Undo, and the Data page lists the notes.
+
 ### Deep: a plan, specialists and a review
 
 The planner returns a validated, bounded `PlanDAG`; the supervisor owns DAG readiness, task limits and tool
@@ -173,7 +184,7 @@ queued or running runs from their saved inputs. Both paths use the same orchestr
 
 A pinned answer's re-run (manual, on new data or on a schedule) runs the queries saved with it and starts
 no investigation (see `docs/dashboards.md`). When they weren't saved, or the user picks **Ask again**, it asks
-the pinned run's own question and carries the up-to-three turns that came before it in its conversation, saved
+the pinned run's own question and carries the turns that came before it in its conversation, saved
 with the new run as `context_turns`. Without them a pinned follow-up such as "and by region?" would be asked on
 its own.
 

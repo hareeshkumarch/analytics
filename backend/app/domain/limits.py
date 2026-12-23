@@ -76,6 +76,9 @@ ROW_LEVEL_MIN_GROUPS = 10
 # A sheet built with one row per combination is told apart from records that happen to be alone: by chance a
 # table this size would have given about this many repeated combinations.
 ROW_LEVEL_SHEET_REPEATS = 5
+# Notes a person keeps about a data source: definitions and rules every question on it applies.
+MAX_DATASET_NOTES = 20
+DATASET_NOTE_CHARS = 300
 CHARS_PER_TOKEN = 3
 TOKEN_HEADROOM_FACTOR = 2
 STEP_MAX_OUTPUT_TOKENS = 12_000

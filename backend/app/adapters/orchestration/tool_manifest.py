@@ -6,6 +6,7 @@ ALLOWED_ANALYTICAL_TOOLS = frozenset({
     "inspect_schema",
     "calculate",
     "ask_user",
+    "remember",
 })
 
 FORBIDDEN_DEFAULT_TOOLS = frozenset({

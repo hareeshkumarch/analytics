@@ -318,3 +318,16 @@ export function stepLabel(taskId: string, objective: string | null): string {
   const words = kind.replace(/_/g, " ");
   return STEP_WORDS[kind] ?? words.charAt(0).toUpperCase() + words.slice(1);
 }
+
+export type KeptNote = { noteId: string; text: string };
+
+/** Rules the person gave in this turn that were kept as notes on the data source, in the order they were kept. */
+export function keptNotes(events: SseEnvelope[]): KeptNote[] {
+  const kept = new Map<string, string>();
+  for (const e of events) {
+    if (e.type === "tool.result" && e.payload.tool === "remember" && typeof e.payload.note_id === "string" && typeof e.payload.note === "string") {
+      kept.set(e.payload.note_id, e.payload.note);
+    }
+  }
+  return [...kept].map(([noteId, text]) => ({ noteId, text }));
+}

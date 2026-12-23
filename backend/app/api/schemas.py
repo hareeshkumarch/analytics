@@ -5,7 +5,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 
 from app.domain.cards import CompareMode
 from app.domain.dashboards import GRID_COLUMNS, Layout
-from app.domain.limits import DEFAULT_GLOBAL_LIMITS, DISPLAY_NAME_CHARS, IDENTIFIER_CHARS, MAX_CONNECTOR_FIELDS, MAX_CONNECTOR_VALUE_CHARS
+from app.domain.limits import DATASET_NOTE_CHARS, DEFAULT_GLOBAL_LIMITS, DISPLAY_NAME_CHARS, IDENTIFIER_CHARS, MAX_CONNECTOR_FIELDS, MAX_CONNECTOR_VALUE_CHARS
 from app.domain.models import ConnectorFamily, RunMode
 from app.domain.polarity import Polarity
 from app.domain.providers import ProviderId, RoutingPreset
@@ -347,7 +347,7 @@ class UpdatePinRequest(StrictApiModel):
 
 
 class CreateDatasetNoteRequest(StrictApiModel):
-    text: str = Field(..., min_length=3, max_length=300)
+    text: str = Field(..., min_length=3, max_length=DATASET_NOTE_CHARS)
 
 
 class RefreshPinRequest(StrictApiModel):

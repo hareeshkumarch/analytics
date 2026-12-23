@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RunOut } from "@/lib/api/types";
 import type { SseEnvelope } from "@/lib/sse";
-import { FAILURES, applyEvents, failureOf, fromStored, stepLabel } from "./askTypes";
+import { FAILURES, applyEvents, failureOf, fromStored, keptNotes, stepLabel } from "./askTypes";
 
 const RUN = { run_id: "run_1", workspace_id: "default", conversation_id: null, question: "Total?", status: "running" } as unknown as RunOut;
 
@@ -56,4 +56,22 @@ it("names a progress step in plain words", () => {
   expect(stepLabel("t2_reconcile", null)).toBe("Cross-checking the figures");
   expect(stepLabel("check", null)).toBe("Checking the answer against the data");
   expect(stepLabel("t3_custom_step", null)).toBe("Custom step");
+});
+
+describe("kept notes", () => {
+  const tool = (payload: Record<string, unknown>) => ({ type: "tool.result", payload }) as unknown as SseEnvelope;
+
+  it("lists each rule kept in the turn once, and nothing else", () => {
+    const events = [
+      tool({ tool: "run_query_ir", evidence_id: "ev_000000000001" }),
+      tool({ tool: "remember", note_id: "note_a", note: "Revenue means after refunds." }),
+      tool({ tool: "remember", already_kept: true }),
+      tool({ tool: "remember", note_id: "note_a", note: "Revenue means after refunds." }),
+      tool({ tool: "remember", note_id: "note_b", note: "Leave out test orders." }),
+    ];
+    expect(keptNotes(events)).toEqual([
+      { noteId: "note_a", text: "Revenue means after refunds." },
+      { noteId: "note_b", text: "Leave out test orders." },
+    ]);
+  });
 });

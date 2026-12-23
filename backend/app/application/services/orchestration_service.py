@@ -109,8 +109,12 @@ DEADLINE_MARGIN_SECONDS = 45
 FINAL_ROUND_MIN_TIMEOUT_SECONDS = 30
 COMPOSER_ATTEMPT_RESERVE = 1
 MIN_TOKENS_PER_STEP = 8_000
-PRIOR_TURNS = 3
+# Earlier turns of a conversation are all read; the latest few keep their full answer.
+PRIOR_TURNS = 30
+FULL_ANSWER_TURNS = 3
 PRIOR_ANSWER_CHARS = 1500
+PRIOR_QUESTION_CHARS = 500
+EARLIER_ANSWER_CHARS = 300
 MIN_ATTEMPTS_PER_TASK = 2
 CHECK_TRIES = 2
 CHECKING_ROLES = (AgentRole.EVIDENCE_REVIEWER, AgentRole.PLANNER)
@@ -880,6 +884,7 @@ class InvestigationOrchestrator:
         initial_plan: Any = None,
         on_plan: Callable[[dict[str, Any]], None] | None = None,
         business_timezone: str = DEFAULT_BUSINESS_TIMEZONE,
+        keep_note: Callable[[str], dict[str, Any] | None] | None = None,
     ) -> Answer:
         seq = 1
         emit_lock = threading.Lock()
@@ -933,9 +938,15 @@ class InvestigationOrchestrator:
 
         clean_question = _clean_text(question, DEFAULT_GLOBAL_LIMITS.max_question_chars)
         question_for_agents = clean_question
+        earlier = (prior_turns or [])[-PRIOR_TURNS:]
         recent_turns = [
-            {"question": _clean_text(turn.get("question"), 500), "answer": _clean_text(turn.get("answer"), PRIOR_ANSWER_CHARS)}
-            for turn in (prior_turns or [])[-PRIOR_TURNS:]
+            {
+                "question": _clean_text(turn.get("question"), PRIOR_QUESTION_CHARS),
+                "answer": _clean_text(
+                    turn.get("answer"), PRIOR_ANSWER_CHARS if position >= len(earlier) - FULL_ANSWER_TURNS else EARLIER_ANSWER_CHARS
+                ),
+            }
+            for position, turn in enumerate(earlier)
         ]
         asked = _clean_text(clarification_question, LONG_TEXT_CHARS)
         clean_clarification: str | None = None
@@ -969,6 +980,7 @@ class InvestigationOrchestrator:
             ),
             raw_record_egress=self._raw_record_egress_allowed(policy),
             business_timezone=business_timezone,
+            keep_note=keep_note,
         )
 
         self._container.budget_ledger.configure_run(

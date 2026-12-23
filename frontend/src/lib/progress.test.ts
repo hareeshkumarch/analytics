@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { progressSteps } from "./progress";
+import { isSourceTool, progressSteps } from "./progress";
 import type { SseEnvelope } from "./sse";
 import type { TaskRecordOut } from "./api/types";
 
@@ -52,5 +52,19 @@ describe("progressSteps", () => {
   it("lets a newer live event win until the records are refetched", () => {
     const steps = progressSteps([ev("task.status", { task_id: "t1_analyze", status: "completed" })], [rec("t1_analyze", "running")]);
     expect(steps[0].status).toBe("completed");
+  });
+
+  it("counts queries, not looks at the schema or kept notes", () => {
+    const steps = progressSteps(
+      [
+        ev("plan.updated", { tasks: ["t1_analyze"] }),
+        ev("tool.result", { task_id: "t1_analyze", tool: "inspect_schema" }),
+        ev("tool.result", { task_id: "t1_analyze", tool: "remember", note_id: "note_1", note: "Leave out test orders." }),
+        ev("tool.result", { task_id: "t1_analyze", tool: "calculate" }),
+      ],
+      undefined,
+    );
+    expect(steps[0].queries).toBe(1);
+    expect([isSourceTool("run_query_ir"), isSourceTool("remember"), isSourceTool("inspect_schema")]).toEqual([true, false, false]);
   });
 });

@@ -14,7 +14,7 @@ from app.api.main import create_app, is_foreign_origin
 from app.application.ports.clock import SystemClock
 from app.application.ports.providers import ModelRequest
 from app.application.services.budget_service import AtomicBudgetLedger
-from app.application.services.orchestration_service import context_turns_for
+from app.application.services.orchestration_service import PRIOR_TURNS, context_turns_for
 from app.application.services.routing_service import (
     BUSY_WAIT_MAX_SECONDS,
     BUSY_WAIT_SECONDS,
@@ -178,9 +178,9 @@ class TestPinnedFollowUpsKeepTheirContext(unittest.TestCase):
     def test_context_turns_are_read_defensively(self) -> None:
         self.assertEqual(context_turns_for({}), [])
         self.assertEqual(context_turns_for({"context_turns": "not a list"}), [])
-        turns = [{"question": f"q{i}", "answer": "a"} for i in range(5)] + [{"question": "  "}, "junk"]
-        # Blank and malformed entries are dropped first; then the newest three (PRIOR_TURNS) are kept.
-        self.assertEqual([t["question"] for t in context_turns_for({"context_turns": turns})], ["q2", "q3", "q4"])
+        turns = [{"question": f"q{i}", "answer": "a"} for i in range(PRIOR_TURNS + 2)] + [{"question": "  "}, "junk"]
+        # Blank and malformed entries are dropped first; then the newest PRIOR_TURNS are kept.
+        self.assertEqual([t["question"] for t in context_turns_for({"context_turns": turns})], [f"q{i}" for i in range(2, PRIOR_TURNS + 2)])
 
 
 class _RecordingPool:

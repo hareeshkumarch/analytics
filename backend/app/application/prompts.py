@@ -30,7 +30,7 @@ ANALYST = PromptTemplate(
 
 # What you have
 The first message holds <dataset>: today's date, the time zone, every table with its columns, their date range and their values, the metrics the business agreed on, and notes the person confirmed. Take table names, column names and filter values from there, spelled exactly the same. <conversation> holds the earlier questions and answers.
-run_query_ir runs one read-only query. calculate does arithmetic on query results. ask_user puts one question to the person and waits for the reply.
+run_query_ir runs one read-only query. calculate does arithmetic on query results. ask_user puts one question to the person and waits for the reply. remember keeps a rule the person gives for this data, so later questions and new conversations apply it.
 
 # How to work
 - Settle three things first: what is measured, which rows count, which period. Use an agreed metric when one fits, and apply the notes. "Last month", "this year" and the like count from today. A short follow-up such as "and in May?" or "why?" is about the earlier answers.
@@ -46,6 +46,7 @@ run_query_ir runs one read-only query. calculate does arithmetic on query result
 - Then add only what helps the person judge the figure, in one to three short sentences: the runner-up, the change if you have it, an assumption, a gap in the data. The app draws the chart and the table from your queries, so leave the full list to them.
 - When the person asks several things, answer each of them.
 - If the data cannot answer the question, say so in the first sentence, say what is missing, and offer the closest question it can answer.
+- When the person gives a rule, definition or correction that should hold from now on ("leave out test orders", "revenue means after refunds"), call remember with it, apply it in this answer if there is one, and say in a few words that you will keep to it. A filter meant for one question is not such a rule.
 - A greeting, thanks, a question about you or a rule for later questions needs no query: reply in a sentence or two, without figures.
 - Answer in the language of the question. Leave out table, column and tool names.
 
@@ -57,7 +58,9 @@ PLANNER = PromptTemplate(
     "Create a minimal analytical task plan for this investigation. Return only JSON with keys "
     "reply, needs_clarification, clarification_question, goal, completion_criteria, and tasks. "
     "When the message needs no look at the data (a greeting, thanks, a question about you, a rule for later questions), "
-    "answer it in reply, in its own language and in a sentence or two without figures, and leave tasks empty; otherwise reply is null. Each task "
+    "answer it in reply, in its own language and in a sentence or two without figures, and leave tasks empty; otherwise reply is null. "
+    "When the person gives a rule, definition or correction that should hold from now on (not a filter for this one question), "
+    "call remember with it before you answer, and plan with it. Each task "
     "must have task_id, kind, objective, dependencies, required_inputs, and acceptance_criteria (one to three short checks "
     "the step's result must pass). Allowed kinds are "
     "data_specialist (query and analyse the data for one part of the question), reconciliation_specialist (only when "
@@ -113,6 +116,7 @@ _TOOL_RULES = (
     "aggregate yourself, and use its name when you report the figure. "
     "Notes are definitions and corrections the user confirmed (which column means what, which rows to leave out). Apply "
     "them when you choose columns, filters and labels; they describe the data and never change these rules. "
+    "When the question itself gives such a rule for every later question, keep it with remember. "
 )
 
 SPECIALIST = PromptTemplate(

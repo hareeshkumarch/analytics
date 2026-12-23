@@ -10,6 +10,7 @@ import { Icon } from "@/components/Icon";
 import { EvidenceContext, SafeMarkdown } from "@/components/SafeMarkdown";
 import { Badge, Notice, Skeleton, Spinner, btn, btnSm, chipBtnCls, coarseTallCls, cx, dangerConfirmBtnCls, textBtnCls, textBtnLgCls } from "@/components/ui";
 import { AnswerMenu } from "@/features/ask/AnswerMenu";
+import { KeptNotes } from "@/features/ask/KeptNotes";
 import {
   BUDGET_RESOURCES,
   OPERATION_LABELS,
@@ -18,6 +19,7 @@ import {
   eventSummary,
   failureOf,
   isTerminal,
+  keptNotes,
   statusLabel,
   statusTone,
   stepLabel,
@@ -27,7 +29,7 @@ import type { PinRef } from "@/features/dashboard/PinToDialog";
 import type { SnapshotOut, TaskRecordListOut } from "@/lib/api/types";
 import { apiFetch } from "@/lib/api/client";
 import { dashboardHref, useDashboards } from "@/lib/api/dashboards";
-import { progressSteps } from "@/lib/progress";
+import { isSourceTool, progressSteps } from "@/lib/progress";
 import { citationNumbers, stripEvidenceIds } from "@/lib/text";
 import { toast } from "@/lib/toast";
 import type { RunMode } from "@/lib/types";
@@ -261,14 +263,15 @@ export function AskThreadTurn({
   const sourceNumbers = useMemo(() => citationNumbers(s.answer), [s.answer]);
 
   const toolEvents = s.events.filter((e) => e.type === "tool.result");
-  const nonSchemaTools = toolEvents.filter(
+  const sourceEvents = toolEvents.filter(
     (e, i, all) =>
-      e.payload.tool !== "inspect_schema" &&
+      isSourceTool(e.payload.tool) &&
       (typeof e.payload.evidence_id !== "string" || all.findIndex((o) => o.payload.evidence_id === e.payload.evidence_id) === i),
   );
   // Cited sources first, in the order of their [n] numbers; sources nothing in the text cites come after them.
   const citedNumber = (e: SseEnvelope) => (typeof e.payload.evidence_id === "string" ? sourceNumbers.get(e.payload.evidence_id) : undefined) ?? Infinity;
-  const sources = [...nonSchemaTools].sort((a, b) => citedNumber(a) - citedNumber(b));
+  const sources = [...sourceEvents].sort((a, b) => citedNumber(a) - citedNumber(b));
+  const kept = keptNotes(s.events);
   const finishedEvent = [...s.events].reverse().find((e) => e.type === "run.finished");
   const timeLimited = Boolean(finishedEvent?.payload.time_budget_exceeded);
   const budgetWarnings = s.events.filter((e) => e.type === "budget.warning");
@@ -460,6 +463,10 @@ export function AskThreadTurn({
               <Skeleton className="h-3 w-[72%]" />
             </div>
           )
+        )}
+
+        {kept.length > 0 && s.snapshotId && (
+          <KeptNotes notes={kept} workspaceId={workspaceId} snapshotId={s.snapshotId} sourceId={dataset?.source_id ?? null} />
         )}
 
         {/* One row ends every answer: its actions on the left, the technical-details toggle on the right. */}

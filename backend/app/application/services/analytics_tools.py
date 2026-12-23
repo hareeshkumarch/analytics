@@ -4,6 +4,7 @@ import logging
 import math
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from decimal import Decimal, DivisionByZero, InvalidOperation
@@ -32,6 +33,7 @@ from app.domain.errors import (
     SecurityPolicyError,
 )
 from app.domain.limits import (
+    DATASET_NOTE_CHARS,
     DEFAULT_GLOBAL_LIMITS,
     ERROR_DETAIL_CHARS,
     LOG_EXCERPT_CHARS,
@@ -351,6 +353,29 @@ ASK_USER_TOOL = ToolDefinition(
     },
     strict=False,
 )
+REMEMBER_TOOL = ToolDefinition(
+    name="remember",
+    description=(
+        "Keep a rule, definition or correction the person gave about this data so every later question applies it, "
+        "in this conversation and in new ones: which rows to leave out, what a column or term means, which figure "
+        "to use. Only for what the person says should hold from now on, never for a filter they want for one "
+        "question or something you worked out. The person sees what you kept and can undo it."
+    ),
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "note": {
+                "type": "string",
+                "description": (
+                    f"The rule as one sentence that stands alone, in the person's language, naming the columns and "
+                    f"values it is about (at most {DATASET_NOTE_CHARS} characters)."
+                ),
+            }
+        },
+        "required": ["note"],
+    },
+    strict=False,
+)
 QUERY_TOOLS = (RUN_QUERY_TOOL, CALCULATE_TOOL)
 _PAIRWISE_OPERATIONS = ("difference", "ratio", "percent_change")
 CALCULATED_PREFIX = "calculate_"
@@ -361,6 +386,7 @@ PAIRWISE_REFS = 2
 class ToolEffect(str, Enum):
     READ = "read"
     COMPUTE = "compute"
+    WRITE = "write"
 
 
 @dataclass(frozen=True, slots=True)
@@ -382,6 +408,7 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         ToolSpec(INSPECT_SCHEMA_TOOL, "1", ToolEffect.READ, 5, 0, _INLINE_BYTES, "idempotent"),
         ToolSpec(RUN_QUERY_TOOL, "1", ToolEffect.READ, DEFAULT_GLOBAL_LIMITS.query_timeout_seconds, MAX_ROWS_TO_MODEL, _INLINE_BYTES, "idempotent"),
         ToolSpec(CALCULATE_TOOL, "1", ToolEffect.COMPUTE, 5, 1, _INLINE_BYTES, "idempotent"),
+        ToolSpec(REMEMBER_TOOL, "1", ToolEffect.WRITE, 5, 0, _INLINE_BYTES, "deduplicated", max_argument_bytes=2_048),
     )
 }
 
@@ -664,8 +691,13 @@ class AnalyticsToolbox:
     raw_record_egress: bool = False
     business_timezone: str = DEFAULT_BUSINESS_TIMEZONE
     definitions: tuple[ToolDefinition, ...] = field(default=(INSPECT_SCHEMA_TOOL, *QUERY_TOOLS))
+    keep_note: Callable[[str], dict[str, Any] | None] | None = None
     _calculable: dict[str, dict[str, Any]] = field(default_factory=dict, init=False, repr=False)
     _failed_calls: dict[str, str] = field(default_factory=dict, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.keep_note is not None and REMEMBER_TOOL not in self.definitions:
+            self.definitions = (*self.definitions, REMEMBER_TOOL)
 
     @property
     def available(self) -> bool:
@@ -747,6 +779,8 @@ class AnalyticsToolbox:
             outcome = self._inspect_schema(arguments.get("table_id"))
         elif name == CALCULATE_TOOL.name:
             outcome = self._calculate(arguments)
+        elif name == REMEMBER_TOOL.name:
+            outcome = self._remember(arguments)
         else:
             outcome = self._run_query(arguments)
         if outcome.is_error:
@@ -813,6 +847,38 @@ class AnalyticsToolbox:
             content=_cap_schema(payload, TOOL_SPECS[INSPECT_SCHEMA_TOOL.name].max_inline_bytes),
             is_error=False,
             summary={"tool": INSPECT_SCHEMA_TOOL.name, "ok": True, "tables": len(tables)},
+        )
+
+    def _remember(self, arguments: dict[str, Any]) -> ToolOutcome:
+        assert self.snapshot is not None
+        text = " ".join(str(arguments.get("note") or "").split())
+        if not 3 <= len(text) <= DATASET_NOTE_CHARS:
+            return self._invalid(REMEMBER_TOOL.name, f"A note is one sentence of 3 to {DATASET_NOTE_CHARS} characters.", failed_fields=("note",))
+        kept = [str(n) for n in self.snapshot.get("dataset_notes") or []]
+        if text.casefold() in {n.casefold() for n in kept}:
+            return ToolOutcome(
+                content=json.dumps(_success("This note is already kept.", self.snapshot.get("snapshot_id"), [], {"note": text})),
+                is_error=False,
+                summary={"tool": REMEMBER_TOOL.name, "ok": True, "already_kept": True},
+            )
+        assert self.keep_note is not None
+        try:
+            note = self.keep_note(text)
+        except Exception:  # noqa: BLE001
+            logger.warning("A note could not be saved", exc_info=True)
+            return self._error(REMEMBER_TOOL.name, "The note could not be saved; apply it in this answer.", ToolErrorCode.INTERNAL, retryable=True)
+        if note is None:
+            return self._error(
+                REMEMBER_TOOL.name,
+                "This data source already holds as many notes as it may. Apply the rule in this answer and tell the "
+                "person they can delete notes they no longer need on the Data page.",
+                ToolErrorCode.LIMIT_EXCEEDED,
+            )
+        self.snapshot["dataset_notes"] = [*kept, text]
+        return ToolOutcome(
+            content=json.dumps(_success("Kept as a note on this data source; apply it from now on.", self.snapshot.get("snapshot_id"), [], {"note": text})),
+            is_error=False,
+            summary={"tool": REMEMBER_TOOL.name, "ok": True, "note_id": note["note_id"], "note": text},
         )
 
     def _calculate(self, arguments: dict[str, Any]) -> ToolOutcome:
