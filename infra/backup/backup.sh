@@ -9,14 +9,18 @@ RETRY_SECONDS=900
 take() {
   folder="$BACKUPS/$1-$(date -u +%Y%m%d-%H%M%S)"
   partial="$folder.partial"
-  mkdir -p "$partial" &&
+  if mkdir -p "$partial" &&
     pg_dump -Fc -f "$partial/db.dump" &&
     tar -czf "$partial/artifacts.tar.gz" -C /data/artifacts . &&
     printf '%s\n' "$STITCH_VERSION" > "$partial/version" &&
     (cd "$partial" && sha256sum db.dump artifacts.tar.gz version > SHA256SUMS) &&
     chown -R "$(stat -c %u:%g "$BACKUPS")" "$partial" &&
-    mv "$partial" "$folder" &&
+    mv "$partial" "$folder"; then
     basename "$folder"
+  else
+    rm -rf -- "$partial"
+    return 1
+  fi
 }
 
 forget_old() {

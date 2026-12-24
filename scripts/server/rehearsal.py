@@ -17,6 +17,8 @@ NEW_PASSWORD = "a second rehearsal passphrase"
 WORKSPACE = "/api/v1/workspaces/default"
 SAMPLE = f"{WORKSPACE}/samples/saas_subscriptions/import"
 CLOSED_PORTS = (2019, 3000, 5432, 6379, 8000, 8080)
+BACKUPS = ROOT / "backups" / "server"
+COMPOSE = ["docker", "compose", "--env-file", SETTINGS.name, "-f", "docker-compose.yml", "-f", "docker-compose.production.yml"]
 
 
 def stitch(*arguments: str, typed: str = "") -> subprocess.CompletedProcess[str]:
@@ -36,9 +38,8 @@ def succeeds(what: str, *arguments: str, typed: str = "") -> str:
 
 
 def certificate_authority() -> str:
-    compose = ["docker", "compose", "--env-file", SETTINGS.name, "-f", "docker-compose.yml", "-f", "docker-compose.production.yml"]
     found = subprocess.run(
-        [*compose, "exec", "-T", "edge", "cat", "/data/caddy/pki/authorities/local/root.crt"], cwd=ROOT, capture_output=True, text=True, check=True
+        [*COMPOSE, "exec", "-T", "edge", "cat", "/data/caddy/pki/authorities/local/root.crt"], cwd=ROOT, capture_output=True, text=True, check=True
     )
     return found.stdout
 
@@ -143,9 +144,19 @@ def check_backup_and_restore(browser: Browser) -> None:
     damaged = ROOT / folder / "db.dump"
     damaged.write_bytes(damaged.read_bytes()[:-1])
     expect("a damaged backup is refused", stitch("restore", folder, "--yes").returncode != 0)
+    check_a_failed_backup()
     succeeds("Stitch stops", "stop")
     succeeds("Stitch starts again", "start")
     expect("the data outlives a stop", everything_saved(browser) == saved)
+
+
+def check_a_failed_backup() -> None:
+    subprocess.run([*COMPOSE, "stop", "postgres"], cwd=ROOT, capture_output=True, check=True)
+    before = sorted(path.name for path in BACKUPS.iterdir())
+    failed = stitch("backup")
+    expect("a backup fails while the database is down", failed.returncode != 0, failed.stdout + failed.stderr)
+    after = sorted(path.name for path in BACKUPS.iterdir())
+    expect("a failed backup leaves no half-written folder", after == before, after)
 
 
 def main() -> None:
