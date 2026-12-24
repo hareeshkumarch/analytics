@@ -75,7 +75,7 @@ jobs:
         run: make eval EVAL_ARGS="--seat scripted --warehouse subscriptions"
       - name: Replay the recorded blind-agent run against this build, both warehouses
         run: |
-          make eval EVAL_ARGS="--seat replay --trials 1 --replay eval/recordings/trap_warehouse_blind_agent_1.jsonl eval/recordings/trap_warehouse_blind_agent_2.jsonl eval/recordings/trap_warehouse_blind_agent_3.jsonl eval/recordings/trap_warehouse_blind_skills.jsonl"
+          make eval EVAL_ARGS="--seat replay --trials 1 --replay eval/recordings/trap_warehouse_blind_agent_1.jsonl eval/recordings/trap_warehouse_blind_agent_2.jsonl eval/recordings/trap_warehouse_blind_agent_3.jsonl eval/recordings/trap_warehouse_blind_agent_4.jsonl eval/recordings/trap_warehouse_blind_skills.jsonl"
           make eval EVAL_ARGS="--seat replay --trials 1 --warehouse subscriptions --replay eval/recordings/subscriptions_blind_agent.jsonl"
       - name: Break each part of the app on purpose and check the suite notices
         run: make eval-faults EVAL_ARGS="--parallel 4"
