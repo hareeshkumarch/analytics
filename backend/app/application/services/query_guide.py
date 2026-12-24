@@ -20,7 +20,7 @@ OPERATIONS: dict[str, str] = {
         "how a metric moves over time: every day, week, month, quarter or year from the first to the last (a period with no rows is 0 for sum and count, "
         "null otherwise), with its moving average over `window` periods, the change from the period before, growth as a fraction of the size of the period "
         "before (0.18 means +18%) and, for sum and count, running_total from the first period on; when there are more periods than fit, the most recent are "
-        "kept. compare_year adds the same period a year earlier (year_ago, change_on_year, growth_on_year), cut to the same days while the last period is "
+        "kept, or with starting_from the first ones from that date. compare_year adds the same period a year earlier (year_ago, change_on_year, growth_on_year), cut to the same days while the last period is "
         "not over (complete false)."
     ),
     "percentiles": "the median (0.5) or other percentiles of a numeric column, overall or per group.",

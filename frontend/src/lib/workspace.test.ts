@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isSampleDataset } from "@/lib/sample";
 import { ApiError } from "@/lib/api/client";
-import { dataThrough, datasetLabel, datasetTables, isApiUnreachable, providerLabel, sortSnapshotsNewestFirst, type SnapshotSummary } from "@/lib/workspace";
+import { dataThrough, datasetLabel, datasetTables, isApiUnreachable, providerLabel, rowCount, sortSnapshotsNewestFirst, type SnapshotSummary } from "@/lib/workspace";
 
 const snap = (id: string, created_at: string | null, tables = ["t"]): SnapshotSummary => ({
   snapshot_id: id,
@@ -21,6 +21,14 @@ describe("sortSnapshotsNewestFirst", () => {
       snap("undated-b", null),
     ]);
     expect(sorted.map((s) => s.snapshot_id)).toEqual(["new", "old", "undated-a", "undated-b"]);
+  });
+});
+
+describe("rowCount", () => {
+  it("marks a count the database only estimated", () => {
+    const counted = (estimated: boolean) => ({ total_rows: 1200, table_details: [{ name: "t", row_count: 1200, columns: [], row_count_estimated: estimated }] });
+    expect(rowCount(counted(false))).toBe("1,200 rows");
+    expect(rowCount(counted(true))).toBe("about 1,200 rows");
   });
 });
 

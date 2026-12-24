@@ -11,6 +11,7 @@ import { capitalized } from "@/lib/scan";
 const CONSISTENCY: Record<string, string> = {
   static_export: "Static export: a fixed copy of the file",
   repeatable_read: "Consistent: read in one repeatable-read transaction",
+  live: "Live: every answer reads the database as it is then",
   best_effort_window: "Best effort: records read over a short time window",
 };
 
@@ -78,12 +79,14 @@ export function DiagnosticsTab({ snapshot }: { snapshot: SnapshotSummary }) {
   const data = query.data;
   const d = data.diagnostics;
   const level = data.consistency_level ?? "";
+  const live = Boolean(snapshot.live);
   const facts: [string, string][] = [
     ["Consistency", CONSISTENCY[level] ?? (level ? sentence(level) : "—")],
-    ["Rows", data.total_rows.toLocaleString()],
-    ["Stored size", formatBytes(data.total_normalized_bytes)],
+    ["Rows", live ? `${data.total_rows.toLocaleString()} when it was connected` : data.total_rows.toLocaleString()],
   ];
-  if (d) {
+  if (!live) facts.push(["Stored size", formatBytes(data.total_normalized_bytes)]);
+  if (d && live) facts.push(["Connected", formatTime(d.extraction_started_at, businessZone)]);
+  if (d && !live) {
     facts.push(
       ["Started", formatTime(d.extraction_started_at, businessZone)],
       ["Took", duration(d.extraction_started_at, d.extraction_completed_at)],
@@ -95,6 +98,7 @@ export function DiagnosticsTab({ snapshot }: { snapshot: SnapshotSummary }) {
     );
   }
   const warnings = d?.warnings ?? [];
+  const added = live ? "connection" : "import";
   const technical: [string, string][] = [
     ["Snapshot ID", snapshot.snapshot_id],
     ["Source ID", snapshot.source_id],
@@ -112,7 +116,7 @@ export function DiagnosticsTab({ snapshot }: { snapshot: SnapshotSummary }) {
       <FactList facts={facts} />
       {d &&
         (warnings.length ? (
-          <Notice tone="warn" title={warnings.length === 1 ? "One thing to know about this import" : `${warnings.length} things to know about this import`}>
+          <Notice tone="warn" title={warnings.length === 1 ? `One thing to know about this ${added}` : `${warnings.length} things to know about this ${added}`}>
             <ul className="list-disc space-y-1 pl-4">
               {warnings.map((w, i) => (
                 <li key={i}>{typeof w === "string" ? w : JSON.stringify(w)}</li>
@@ -120,7 +124,7 @@ export function DiagnosticsTab({ snapshot }: { snapshot: SnapshotSummary }) {
             </ul>
           </Notice>
         ) : (
-          <p className="text-sm text-secondary">The import finished with no warnings.</p>
+          <p className="text-sm text-secondary">{live ? "Connected with nothing to warn about." : "The import finished with no warnings."}</p>
         ))}
       <Details summary="Technical details">
         <div className="font-mono text-xs">

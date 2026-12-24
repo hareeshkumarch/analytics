@@ -43,11 +43,11 @@ export const QUESTIONS = [
   { q: "Where does Stitch run?", a: "On your own machine. The app listens on localhost only, so other computers can't reach it, and there is no account to create." },
   {
     q: "What is sent to the AI provider?",
-    a: "Your question, the names of your tables and columns, and the results of the calculations it runs to answer. The imported copy of your data stays on your machine, and your keys are stored encrypted.",
+    a: "Your question, the names of your tables and columns, and the results of the calculations it runs to answer. Your data stays on your machine, and your keys are stored encrypted.",
   },
   {
     q: "Does it change my data?",
-    a: "No. It reads a source only when you import it, and answers from that copy. Changes made to the source later show up when you import it again.",
+    a: "No. It only reads. It answers from a copy it imports, and changes at the source show up when you import again. A PostgreSQL database can also be read live, so answers follow it as it changes.",
   },
   {
     q: "How do I know a number is right?",

@@ -18,19 +18,22 @@ export function VersionsTab({
     <div className="space-y-3">
       <p className="max-w-prose text-sm leading-relaxed text-body">
         {sorted.length === 1
-          ? "This is the only version of this source. Importing the same source again adds a new version here; pinned answers keep the version they used."
-          : `${sorted.length} versions of this source, newest first. Each is its own read-only copy, kept as it was imported.`}
+          ? "This is the only version of this source. Adding the same source again makes a new version here; pinned answers keep the version they used."
+          : `${sorted.length} versions of this source, newest first. An imported version is a read-only copy, kept as it was; a live version reads the database.`}
       </p>
       <DataTable
         label="Versions of this source"
-        head={["Version", "Imported", { label: "Rows", align: "right" }, "Tables", "Status", { label: "Open a version", srOnly: true }]}
+        head={["Version", "Added", { label: "Rows", align: "right" }, "Tables", "Status", { label: "Open a version", srOnly: true }]}
         minWidth="sm:min-w-[620px]"
         stack
       >
         {sorted.map((s) => (
           <tr key={s.snapshot_id} className={rowCls}>
-            <td data-stack-lead="" className={cx(cellCls, "font-medium text-ink")}>v{s.version}</td>
-            <td data-label="Imported" className={cx(cellCls, "whitespace-nowrap text-secondary")}>{relativeTime(s.created_at)}</td>
+            <td data-stack-lead="" className={cx(cellCls, "font-medium text-ink")}>
+              v{s.version}
+              {s.live && <span className="font-normal text-secondary"> · live</span>}
+            </td>
+            <td data-label="Added" className={cx(cellCls, "whitespace-nowrap text-secondary")}>{relativeTime(s.created_at)}</td>
             <td data-label="Rows" className={cx(cellCls, "text-right tabular-nums")}>{s.total_rows.toLocaleString()}</td>
             <td data-label="Tables" data-stack-wide="" className={cx(cellCls, "max-w-[220px] truncate font-mono text-xs")} title={s.tables.join(", ")}>
               {s.tables.join(", ")}

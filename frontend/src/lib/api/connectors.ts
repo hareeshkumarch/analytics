@@ -1,5 +1,5 @@
 import { apiFetch } from "@/lib/api/client";
-import type { ConnectorExtractRequest, ConnectorProbeRequest } from "@/lib/api/types";
+import type { ConnectorExtractRequest, ConnectorProbeRequest, LiveCheckOut } from "@/lib/api/types";
 import type { SemanticVersion } from "@/lib/api/semantics";
 import type { Family, SourcePayload } from "@/lib/connectors";
 import { SnapshotSummary, workspacePath } from "@/lib/workspace";
@@ -28,7 +28,7 @@ type ExtractRequest = ConnectorExtractRequest & SourcePayload & { selected_table
 
 function post<T>(
   workspaceId: string,
-  step: "probe" | "discover" | "extract",
+  step: "probe" | "discover" | "extract" | "live",
   body: ConnectorProbeRequest | ConnectorExtractRequest,
   signal: AbortSignal
 ): Promise<T> {
@@ -46,6 +46,14 @@ export async function discoverSource(workspaceId: string, payload: SourcePayload
 
 export function extractSource(workspaceId: string, request: ExtractRequest, signal: AbortSignal): Promise<ExtractResult> {
   return post<ExtractResult>(workspaceId, "extract", request, signal);
+}
+
+export function connectLive(workspaceId: string, request: ExtractRequest, signal: AbortSignal): Promise<ExtractResult> {
+  return post<ExtractResult>(workspaceId, "live", request, signal);
+}
+
+export function checkLiveTables(workspaceId: string, snapshotId: string): Promise<LiveCheckOut> {
+  return apiFetch<LiveCheckOut>(workspacePath(workspaceId, `/snapshots/${encodeURIComponent(snapshotId)}/live/check`), { method: "POST" });
 }
 
 export function uploadFile(workspaceId: string, data: Blob): Promise<{ upload_id: string; byte_size: number }> {
