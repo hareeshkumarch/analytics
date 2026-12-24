@@ -68,7 +68,6 @@ services:
       DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/analytics_poc
       APP_MASTER_KEY: ${APP_MASTER_KEY:?APP_MASTER_KEY is required}
       ARTIFACT_ROOT: /data/artifacts
-      AGENT_RUNTIME: ${AGENT_RUNTIME:-deepagents}
       RUN_EXECUTION_MODE: ${RUN_EXECUTION_MODE:-celery}
       SIGN_IN: ${SIGN_IN:-off}
       MAX_ACTIVE_RUNS: ${MAX_ACTIVE_RUNS:-}
@@ -130,7 +129,6 @@ services:
       REDIS_URL: redis://redis:6379/0
       APP_MASTER_KEY: ${APP_MASTER_KEY:?APP_MASTER_KEY is required}
       ARTIFACT_ROOT: /data/artifacts
-      AGENT_RUNTIME: ${AGENT_RUNTIME:-deepagents}
       RUN_EXECUTION_MODE: celery
       MAX_ACTIVE_RUNS: ${MAX_ACTIVE_RUNS:-}
       RUN_REDELIVERY_SECONDS: ${RUN_REDELIVERY_SECONDS:-}
