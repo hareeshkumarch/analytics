@@ -43,3 +43,10 @@ def follow_up_suggestions() -> bool:
 
 def sign_in_required() -> bool:
     return SignIn(_choice("SIGN_IN", SignIn, SignIn.OFF.value)) == SignIn.REQUIRED
+
+
+def public_host() -> str | None:
+    host = os.environ.get("PUBLIC_HOST", "").strip().lower()
+    if host and not sign_in_required():
+        raise RuntimeError("PUBLIC_HOST puts Stitch on the internet, so it needs SIGN_IN=required.")
+    return host or None

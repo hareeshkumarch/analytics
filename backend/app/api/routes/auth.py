@@ -11,7 +11,7 @@ from app.api.context import ApiContext
 from app.api.network import is_public_client
 from app.api.responses import SignInStatusOut
 from app.api.schemas import SignInRequest
-from app.application.runtime_settings import sign_in_required
+from app.application.runtime_settings import public_host, sign_in_required
 from app.application.services.passwords import hash_password, password_matches, password_problem, session_token, token_digest
 from app.domain.roles import Role
 
@@ -99,6 +99,8 @@ def register(ctx: ApiContext) -> APIRouter:
 
     @router.post("/api/v1/auth/first-account", response_model=SignInStatusOut, status_code=201)
     async def create_first_account(payload: SignInRequest, request: Request, response: Response) -> dict[str, Any]:
+        if public_host() is not None:
+            raise HTTPException(status_code=403, detail="Create the first account on the server: ./stitch owner you@example.com")
         if request.client is not None and is_public_client(request.client.host):
             raise HTTPException(status_code=403, detail="Create the first account from the machine or private network the app runs on.")
         email = email_of(payload.email)

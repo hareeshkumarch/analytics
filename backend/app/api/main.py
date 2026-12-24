@@ -50,7 +50,7 @@ from app.api.bounded_store import BoundedRunStore
 from app.api.card_service import CardService, CardWarmer
 from app.api.dashboard_changes import PgChangeListener
 from app.api.network import is_public_client
-from app.application.runtime_settings import sign_in_required
+from app.application.runtime_settings import public_host, sign_in_required
 from app.api.context import ApiContext, persistence_error
 from app.api import run_service
 from app.api.support import (
@@ -130,6 +130,8 @@ def create_app(
 ) -> FastAPI:
     configure_logging()
     all_workspaces_daily_quota()
+    published_host = public_host()
+    served_hosts = ALLOWED_LOCAL_HOSTS | {published_host} if published_host else ALLOWED_LOCAL_HOSTS
     app = FastAPI(
         title="Agentic Analytics Workspace API",
         version="0.1.0",
@@ -226,7 +228,7 @@ def create_app(
         expose_headers=["X-Request-ID"],
     )
 
-    allow_public_clients = os.environ.get("ALLOW_PUBLIC_CLIENTS", "").strip() == "1"
+    allow_public_clients = published_host is not None or os.environ.get("ALLOW_PUBLIC_CLIENTS", "").strip() == "1"
 
     @app.middleware("http")
     async def public_client_guard(request: Request, call_next: Any) -> Any:
@@ -241,7 +243,7 @@ def create_app(
     async def host_header_guard(request: Request, call_next: Any) -> Any:
         forwarded = [part for value in request.headers.getlist("x-forwarded-host") for part in value.split(",")]
         names = [_host_name(host) for host in (request.headers.get("host") or "", *forwarded)]
-        if any(name and name not in ALLOWED_LOCAL_HOSTS for name in names):
+        if any(name and name not in served_hosts for name in names):
             return JSONResponse(
                 status_code=403,
                 content={"code": "forbidden_host", "message": "Non-local Host header rejected"},
