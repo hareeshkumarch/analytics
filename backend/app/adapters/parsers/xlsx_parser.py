@@ -3,6 +3,9 @@ import zipfile
 from typing import Any
 
 import openpyxl
+from openpyxl.utils.cell import range_boundaries
+from openpyxl.xml.constants import SHEET_MAIN_NS
+from openpyxl.xml.functions import iterparse
 
 from app.adapters.parsers.inference import Cell, clean_column_names, clean_label, infer_typed_table
 from app.adapters.parsers.registry import ParsedTable, serialize_arrow_ipc_checked
@@ -49,6 +52,44 @@ def _validate_xlsx_zip_safety(raw_bytes: bytes, limits: DataLimits) -> None:
         raise ValidationError("Invalid or encrypted XLSX archive") from exc
 
 
+MERGE_CELL_TAG = f"{{{SHEET_MAIN_NS}}}mergeCell"
+
+
+class MergedCells:
+    def __init__(self, archive: zipfile.ZipFile, path: str) -> None:
+        self._spans: dict[tuple[int, int], tuple[int, int]] = {}
+        self._values: dict[tuple[int, int], Any] = {}
+        if path in archive.namelist():
+            with archive.open(path) as sheet:
+                for _, element in iterparse(sheet):
+                    if element.tag == MERGE_CELL_TAG:
+                        self._add(element.get("ref", ""))
+                    element.clear()
+        self._starts = set(self._spans.values())
+        self._widths: dict[int, int] = {}
+        for row, col in self._spans:
+            self._widths[row] = max(self._widths.get(row, 0), col)
+
+    def _add(self, ref: str) -> None:
+        first_col, first_row, last_col, last_row = range_boundaries(ref)
+        for row in range(first_row, last_row + 1):
+            for col in range(first_col, last_col + 1):
+                if (row, col) != (first_row, first_col):
+                    self._spans[(row, col)] = (first_row, first_col)
+
+    def fill(self, row_number: int, row: tuple[Any, ...]) -> tuple[Any, ...]:
+        if not self._spans:
+            return row
+        cells = [*row, *[None] * (self._widths.get(row_number, 0) - len(row))]
+        for index, value in enumerate(cells):
+            place = (row_number, index + 1)
+            if place in self._starts:
+                self._values[place] = value
+            elif value is None and place in self._spans:
+                cells[index] = self._values.get(self._spans[place])
+        return tuple(cells)
+
+
 def _content_width(values: tuple[Any, ...] | list[Any]) -> int:
     filled = [i for i, v in enumerate(values) if v is not None and not (isinstance(v, str) and not v.strip())]
     return filled[-1] + 1 if filled else 0
@@ -69,6 +110,7 @@ class XlsxFileParser:
         selected_sheets: set[str] | None = set(opts["sheets"]) if opts.get("sheets") else None
 
         wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), read_only=True, data_only=True)
+        archive = zipfile.ZipFile(io.BytesIO(raw_bytes))
         try:
             sheet_names = wb.sheetnames
             if len(sheet_names) > limits.max_workbook_sheets:
@@ -83,7 +125,8 @@ class XlsxFileParser:
                 if selected_sheets is not None and sheet_name not in selected_sheets:
                     continue
                 ws = wb[sheet_name]
-                numbered = enumerate(ws.iter_rows(values_only=True), start=1)
+                merged = MergedCells(archive, ws._worksheet_path)
+                numbered = ((n, merged.fill(n, r)) for n, r in enumerate(ws.iter_rows(values_only=True), start=1))
                 header_row = next(((n, r) for n, r in numbered if _content_width(r)), None)
                 if header_row is None:
                     continue
@@ -143,3 +186,4 @@ class XlsxFileParser:
             return results
         finally:
             wb.close()
+            archive.close()

@@ -476,8 +476,6 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
         if not isinstance(compare_year, bool):
             raise QueryIRParseError("'compare_year' must be true or false", failed_fields=("compare_year",))
         starting_from = ident(payload, "starting_from", required=False)
-        if starting_from and not compare_year:
-            raise QueryIRParseError("'starting_from' goes with compare_year; otherwise filter the dates", failed_fields=("starting_from",))
         return TrendQueryIR(
             compare_year=compare_year,
             starting_from=starting_from,

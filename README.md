@@ -50,4 +50,3 @@ cd frontend && npm run test:unit && npm run test:e2e  # unit and browser tests
 - **A public deployment.** Sign-in and roles exist; HTTPS, a domain and hosting are not set up.
 - **Single sign-on.** Accounts use email and password; SSO needs an identity provider to connect.
 - **Live warehouses.** Data comes from imported snapshots; live, read-only queries against warehouses are not built.
-- **Newer versions of multi-table uploads.** A spreadsheet's sheets import under prefixed table names, so a newer upload of a multi-table source doesn't line up with the cards built on it.

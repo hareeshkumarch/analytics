@@ -84,6 +84,23 @@ class TestParsersAndConnectors(unittest.TestCase):
         parsed = XlsxFileParser().parse(buf.getvalue(), "sheet1", DEFAULT_DATA_LIMITS)
         self.assertEqual(parsed[0].arrow_table["calc"].to_pylist(), [None])
 
+    def test_xlsx_merged_cells_carry_their_value_into_every_row_they_cover(self) -> None:
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["region", "month", "sales"])
+        ws.append(["North", "Jan", 10])
+        ws.append([None, "Feb", 20])
+        ws.append(["South", "Jan", 30])
+        ws.append([None, None, 40])
+        ws.merge_cells("A2:A3")
+        ws.merge_cells("A4:A5")
+        ws.merge_cells("B4:B5")
+        buf = io.BytesIO()
+        wb.save(buf)
+        table = XlsxFileParser().parse(buf.getvalue(), "sheet1", DEFAULT_DATA_LIMITS)[0].arrow_table
+        self.assertEqual(table["region"].to_pylist(), ["North", "North", "South", "South"])
+        self.assertEqual(table["month"].to_pylist(), ["Jan", "Feb", "Jan", "Jan"])
+
     def test_json_nested_array_requires_explicit_mapping(self) -> None:
         raw = json.dumps([{"id": 1, "items": [{"sku": "X"}]}]).encode("utf-8")
         with self.assertRaises(ValidationError):

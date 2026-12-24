@@ -550,16 +550,11 @@ class SqlGlotQueryCompiler:
             template_name = "detail_v2"
 
         elif isinstance(ir, ComparePeriodsQueryIR):
-            if ir.metric.func == AggregateFunction.COUNT_DISTINCT:
-                raise QueryValidationError(
-                    "compare_periods does not support COUNT_DISTINCT",
-                    failed_fields=("metric",),
-                )
             tbl_sql = source
             date_sql, ctes = self._date_column(ir.table_id, source, ir.date_field, schemas, ir.filters, params)
             check_dates = bool(ctes)
             metric_col = self._metric_sql(ir.table_id, ir.metric, schemas, "metric")
-            agg_fn = ir.metric.func.value.upper()
+            agg_fn = "COUNT(DISTINCT" if ir.metric.func == AggregateFunction.COUNT_DISTINCT else f"{ir.metric.func.value.upper()}("
             current_start, current_op, current_end = _period_bounds(ir.current_start, ir.current_end, "current")
             previous_start, previous_op, previous_end = _period_bounds(ir.previous_start, ir.previous_end, "previous")
             in_current = f"{date_sql} >= ? AND {date_sql} {current_op} ?"
@@ -574,8 +569,8 @@ class SqlGlotQueryCompiler:
             in_either = f"(({in_current}) OR ({in_previous}))"
             where_sql = f"{where_sql} AND {in_either}" if where_sql else f" WHERE {in_either}"
             empty_is_zero = ir.metric.func in _EMPTY_PERIOD_IS_ZERO
-            current = f"{agg_fn}(CASE WHEN {in_current} THEN {metric_col} ELSE NULL END)"
-            previous = f"{agg_fn}(CASE WHEN {in_previous} THEN {metric_col} ELSE NULL END)"
+            current = f"{agg_fn} CASE WHEN {in_current} THEN {metric_col} ELSE NULL END)"
+            previous = f"{agg_fn} CASE WHEN {in_previous} THEN {metric_col} ELSE NULL END)"
             ctes.append(
                 f"__compare AS (SELECT {group_prefix}"
                 f"{f'COALESCE({current}, 0)' if empty_is_zero else current} AS current_value, "
@@ -730,10 +725,10 @@ class SqlGlotQueryCompiler:
                 ctes += self._year_before(ir, tbl_sql, date_sql, agg, empty, schemas, params)
                 year_columns = ["y.year_ago", "c.v - y.year_ago AS change_on_year", "(c.v - y.year_ago) / NULLIF(ABS(y.year_ago), 0) AS growth_on_year", "y.complete"]
                 joined_calc = "__calc c JOIN __year y ON y.period = c.period"
-                if ir.starting_from:
-                    start = parse_bound(ir.starting_from, "starting_from")
-                    params.append(start.date() if isinstance(start, datetime) else start)
-                    shown = f" AND c.period >= CAST(DATE_TRUNC('{ir.grain}', CAST(? AS DATE)) AS DATE)"
+            if ir.starting_from:
+                start = parse_bound(ir.starting_from, "starting_from")
+                params.append(start.date() if isinstance(start, datetime) else start)
+                shown = f" AND c.period >= CAST(DATE_TRUNC('{ir.grain}', CAST(? AS DATE)) AS DATE)"
             sql = checked_select(
                 ctes,
                 [

@@ -87,6 +87,8 @@ function FlowErrorNotice({ error, fieldKeys }: { error: FlowError; fieldKeys: Se
   );
 }
 
+const SHEET_SEPARATOR = "__";
+
 export interface ReimportTarget {
   connectorId: ConnectorId;
   sourceId: string;
@@ -94,6 +96,15 @@ export interface ReimportTarget {
   values: Record<string, FieldValue>;
   selectedTables: string[];
   nonce: number;
+}
+
+export function keptTableName(tables: string[]): string | null {
+  if (tables.length === 1) return tables[0];
+  if (tables.length === 0) return null;
+  let shared = tables[0];
+  for (const name of tables) while (!name.startsWith(shared)) shared = shared.slice(0, -1);
+  const end = shared.lastIndexOf(SHEET_SEPARATOR);
+  return end > 0 ? shared.slice(0, end) : null;
 }
 
 function prefilledValues(def: ConnectorDef, saved: Record<string, FieldValue> | undefined): Values {
@@ -180,10 +191,9 @@ function SourceSetup({
       requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
       return;
     }
-    if (isFile) {
-      setTableName(!file.draft.nameEdited && reimport?.selectedTables.length === 1 ? reimport.selectedTables[0] : file.draft.name.trim());
-    }
-    void flow.connect(isFile ? () => file.build(def) : () => Promise.resolve(toPayload(def, values)), probe, reimport?.selectedTables);
+    const kept = reimport && !file.draft.nameEdited ? keptTableName(reimport.selectedTables) : null;
+    if (isFile) setTableName(kept ?? file.draft.name.trim());
+    void flow.connect(isFile ? () => file.build(def, kept ?? undefined) : () => Promise.resolve(toPayload(def, values)), probe, reimport?.selectedTables);
   }
 
   function submitImport(e: React.FormEvent) {
