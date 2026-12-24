@@ -19,7 +19,8 @@ from app.adapters.orchestration import supervisor
 from app.application.prompts import ALL_TEMPLATES
 from app.domain.events import EventType
 from app.domain.limits import ERROR_DETAIL_CHARS, RunBudgetLimits
-from app.evaluation.cases import Case, Trap, build_cases
+from app.evaluation.case_types import Case, Trap
+from app.evaluation.cases import build_cases
 from app.evaluation.grading import Grade, Trial, cited_ids, grade
 from app.evaluation.players import PLAYER_PROVIDER, BridgeSeat, ScriptedSeat, Seat
 from app.evaluation.plays import scripted_plays

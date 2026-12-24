@@ -1,0 +1,106 @@
+import random
+from datetime import date, timedelta
+
+import pyarrow as pa
+
+LAST_DAY = date(2026, 6, 17)
+ORDERS_FIRST_DAY = date(2025, 1, 1)
+VISITORS = 380
+FEW_VISITORS = 7
+POPULAR = (("carry bag", 0.62), ("coffee beans", 0.55), ("filter papers", 0.3), ("mug", 0.2))
+OTHER_PRODUCTS = ("grinder", "kettle", "milk frother", "scale", "storage jar", "syrup", "tea tin", "tumbler")
+PAIR = ("descaler", "espresso machine")
+SITES = ("Chennai", "Pune")
+
+
+def _checkout_visits(rng: random.Random) -> pa.Table:
+    rows = []
+    for version, visitors in (("old", VISITORS), ("new", VISITORS), ("express", FEW_VISITORS)):
+        for number in range(visitors):
+            loyal = rng.random() < 0.2
+            pace = rng.gauss(74 if version == "old" else 66, 14)
+            for _ in range(rng.randint(20, 90) if loyal else rng.randint(1, 9)):
+                rows.append((f"{version[0].upper()}{number:04d}", version, int(rng.random() < (0.7 if loyal else 0.05)), round(max(5.0, rng.gauss(pace, 9)), 1)))
+    rng.shuffle(rows)
+    return pa.table(
+        {
+            "visit_id": [f"V{number:06d}" for number in range(1, len(rows) + 1)],
+            "visitor_id": [row[0] for row in rows],
+            "checkout_version": [row[1] for row in rows],
+            "bought": pa.array([row[2] for row in rows], pa.int64()),
+            "checkout_seconds": pa.array([row[3] for row in rows], pa.float64()),
+        }
+    )
+
+
+def _basket(rng: random.Random, bulk: bool) -> list[str]:
+    items = [name for name, share in POPULAR if rng.random() < share]
+    items += rng.sample(OTHER_PRODUCTS, rng.choice((0, 1, 1, 2)))
+    if rng.random() < 0.035:
+        items += [PAIR[1], *([PAIR[0]] if rng.random() < 0.55 else [])]
+    elif rng.random() < 0.012:
+        items.append(PAIR[0])
+    items = items or ["coffee beans"]
+    return items * 3 if bulk else items
+
+
+def _order_lines(rng: random.Random) -> pa.Table:
+    rows, order = [], 0
+    span = (LAST_DAY - ORDERS_FIRST_DAY).days
+    for number in range(1, 901):
+        customer, bulk = f"B{number:04d}", rng.random() < 0.12
+        day = rng.randrange(span - 5)
+        gap = rng.choice((18, 35, 60, 120, 400))
+        while day <= span:
+            order += 1
+            on = ORDERS_FIRST_DAY + timedelta(days=day)
+            rows += [(f"R{order:06d}", customer, on, item, round(rng.uniform(80, 900), 2)) for item in _basket(rng, bulk)]
+            day += 1 + int(rng.expovariate(1 / gap))
+    return pa.table(
+        {
+            "line_id": [f"L{number:06d}" for number in range(1, len(rows) + 1)],
+            "order_id": [row[0] for row in rows],
+            "customer_id": [row[1] for row in rows],
+            "ordered_on": pa.array([row[2] for row in rows], pa.date32()),
+            "product": [row[3] for row in rows],
+            "amount": pa.array([row[4] for row in rows], pa.float64()),
+        }
+    )
+
+
+def _repair_jobs(rng: random.Random) -> pa.Table:
+    rows = []
+    for _ in range(1_400):
+        opened = LAST_DAY - timedelta(days=int(rng.triangular(0, 150, 20)))
+        closed = opened + timedelta(days=1 + int(rng.expovariate(1 / 38)))
+        rows.append((opened, closed if closed <= LAST_DAY else None, rng.choice(SITES)))
+    return pa.table(
+        {
+            "job_id": [f"J{number:05d}" for number in range(1, len(rows) + 1)],
+            "opened_on": pa.array([row[0] for row in rows], pa.date32()),
+            "closed_on": pa.array([row[1] for row in rows], pa.date32()),
+            "site": [row[2] for row in rows],
+        }
+    )
+
+
+def _weekly_growth(rng: random.Random) -> pa.Table:
+    first = date(2024, 12, 30)
+    weeks = range((LAST_DAY - first).days // 7)
+    return pa.table(
+        {
+            "week_start": pa.array([first + timedelta(days=7 * week) for week in weeks], pa.date32()),
+            "ad_spend": pa.array([round(20_000 + 420 * week + rng.gauss(0, 1_500), 2) for week in weeks], pa.float64()),
+            "signups": pa.array([round(300 + 9 * week + rng.gauss(0, 34)) for week in weeks], pa.int64()),
+        }
+    )
+
+
+def skill_tables(seed: int) -> dict[str, pa.Table]:
+    rng = random.Random(seed + 1)
+    return {
+        "checkout_visits": _checkout_visits(random.Random(seed + 7)),
+        "order_lines": _order_lines(rng),
+        "repair_jobs": _repair_jobs(rng),
+        "weekly_growth": _weekly_growth(rng),
+    }

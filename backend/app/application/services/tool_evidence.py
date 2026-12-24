@@ -253,7 +253,7 @@ def arithmetic(operation: str, numbers: list[Decimal]) -> Decimal:
 def is_requested_cut(ir: QueryIR, result: QueryResult, limit_requested: bool) -> bool:
     return (
         result.truncated
-        and limit_requested
+        and (limit_requested or ir.operation in SKILLS and SKILLS[ir.operation].ranked)
         and not isinstance(ir, SERIES_IRS)
         and result.row_count == getattr(ir, "limit", None)
     )
