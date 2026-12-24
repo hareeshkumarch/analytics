@@ -125,6 +125,51 @@ class TestCompareGroups(SkillCase):
         self.assertAlmostEqual(fair["lower"], expected.lower or 0)
         self.assertAlmostEqual(fair["p_value"], expected.p_value or 0)
 
+    def sessions(self) -> pa.Table:
+        rng = random.Random(11)
+        rows = []
+        for user in range(80):
+            variant = "new" if user % 2 else "old"
+            heavy = user in (1, 3)
+            level = 11.5 if heavy else rng.gauss(10, 3)
+            for _ in range(300 if heavy else rng.randint(5, 15)):
+                rows.append((f"u{user}", variant, round(rng.gauss(level, 1), 2)))
+        return pa.table({"user": [r[0] for r in rows], "variant": [r[1] for r in rows], "revenue": [r[2] for r in rows]})
+
+    def test_a_ratio_of_totals_is_tested_over_people_not_sessions(self) -> None:
+        table = self.sessions()
+        ask = {"operation": "compare_groups", "group_field": "variant", "groups": ["old", "new"]}
+        naive = cells(self.ask({"s": table}, **ask, metric={"alias": "revenue", "func": "avg", "field_id": "revenue"}))[0]
+        ratio = self.ask({"s": table}, **ask, metric={"alias": "revenue", "func": "sum", "field_id": "revenue"}, per={"func": "count", "field_id": "*"}, entity_field="user")
+        row = cells(ratio)[0]
+        self.assertEqual(naive["verdict"], "real difference")
+        self.assertEqual(row["verdict"], "no clear difference")
+        self.assertEqual((row["size"], row["baseline_size"]), (40, 40))
+        self.assertTrue(any("ratio of totals" in note for note in ratio.notes))
+        totals: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
+        for user, revenue in zip(table["user"].to_pylist(), table["revenue"].to_pylist()):
+            totals[user][0] += revenue
+            totals[user][1] += 1
+
+        def sample(odd: int) -> Sample:
+            people = [v for u, v in totals.items() if int(u[1:]) % 2 == odd]
+            r = sum(y for y, _ in people) / sum(x for _, x in people)
+            mean_x = sum(x for _, x in people) / len(people)
+            return Sample(len(people), r, variance([y - r * x for y, x in people]) / mean_x**2)
+
+        expected = compare_averages(sample(1), sample(0))
+        self.assertAlmostEqual(row["value"], sample(1).mean)
+        self.assertAlmostEqual(row["difference"], expected.difference)
+        self.assertAlmostEqual(row["upper"], expected.upper or 0)
+
+    def test_a_ratio_needs_people_and_a_total(self) -> None:
+        table = self.sessions()
+        ask = {"operation": "compare_groups", "group_field": "variant", "groups": ["old", "new"], "per": {"func": "count", "field_id": "*"}}
+        self.refused({"s": table}, "per", **ask, metric={"alias": "r", "func": "avg", "field_id": "revenue"})
+        self.refused({"s": table}, "per", **ask, metric={"alias": "r", "func": "avg", "field_id": "revenue"}, entity_field="user")
+        empty = {**ask, "per": {"func": "sum", "field_id": "revenue"}, "filters": [{"field_id": "revenue", "op": "lt", "value": -1000}]}
+        self.refused({"s": table}, "", **empty, metric={"alias": "r", "func": "sum", "field_id": "revenue"}, entity_field="user")
+
     def test_success_compares_how_often_a_condition_holds(self) -> None:
         table = pa.table({"channel": ["web"] * 400 + ["store"] * 400, "status": ["refunded"] * 40 + ["REFUNDED"] * 20 + ["paid"] * 340 + ["refunded"] * 20 + [None] + ["paid"] * 379})
         row = cells(

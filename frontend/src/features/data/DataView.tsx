@@ -9,7 +9,7 @@ import { Notice, btn, cardCls, cx } from "@/components/ui";
 import { setUrlParam } from "@/lib/url";
 import { CONNECTOR_BY_ID, ConnectorId } from "@/lib/connectors";
 import { isSampleDataset } from "@/lib/sample";
-import { SnapshotSummary, datasetLabel, useServerDown, useSnapshots } from "@/lib/workspace";
+import { SnapshotSummary, datasetLabel, useCanEdit, useServerDown, useSnapshots } from "@/lib/workspace";
 import { ConnectSource, ReimportTarget } from "@/features/data/ConnectSource";
 import { DatasetList } from "@/features/data/DatasetList";
 import { DatasetPanel, DatasetTab, datasetTabFromParam } from "@/features/data/DatasetPanel";
@@ -46,7 +46,8 @@ export function DataView() {
   const missing = Boolean(chosenId && snapshotsQuery.data && !snapshots.some((s) => s.snapshot_id === chosenId));
   const approvedCount = snapshots.filter((s) => s.approved).length;
   const hasData = snapshots.length > 0;
-  const showSources = (!snapshotsQuery.isLoading && !hasData) || adding || Boolean(reimport);
+  const canEdit = useCanEdit();
+  const showSources = canEdit && ((!snapshotsQuery.isLoading && !hasData) || adding || Boolean(reimport));
 
   function closeSources() {
     setAdding(false);
@@ -87,7 +88,7 @@ export function DataView() {
         title="Data"
         description="Bring in your data, check what Ask can count in it, and approve it. Then ask questions about it."
         action={
-          hasData && !serverDown ? (
+          hasData && !serverDown && canEdit ? (
             <button
               type="button"
               aria-expanded={showSources}

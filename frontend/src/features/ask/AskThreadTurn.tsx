@@ -40,7 +40,7 @@ import { isSourceTool, progressSteps } from "@/lib/progress";
 import { citationNumbers, stripEvidenceIds } from "@/lib/text";
 import { toast } from "@/lib/toast";
 import type { RunMode } from "@/lib/types";
-import { datasetLabel, relativeTime, workspacePath } from "@/lib/workspace";
+import { datasetLabel, relativeTime, useCanEdit, workspacePath } from "@/lib/workspace";
 import type { SseEnvelope } from "@/lib/sse";
 
 function RunProgress({
@@ -253,8 +253,9 @@ export function AskThreadTurn({
   const isAwaitingInput = s.status === "awaiting_input";
   const isWorking = isBusy && !isAwaitingInput;
   const canCopy = s.status === "completed" && Boolean(s.runId && s.answer);
-  const canDelete = Boolean(s.runId) && !isBusy && isTerminal(s.status);
-  const canPin = s.status === "completed" && Boolean(s.runId) && s.outcome !== "insufficient_data" && s.outcome !== "answered";
+  const canEdit = useCanEdit();
+  const canDelete = canEdit && Boolean(s.runId) && !isBusy && isTerminal(s.status);
+  const canPin = canEdit && s.status === "completed" && Boolean(s.runId) && s.outcome !== "insufficient_data" && s.outcome !== "answered";
   const hasTechDetails = Boolean(s.runId) || s.events.length > 0;
   const dashboards = useDashboards();
   const placeOf = (part: string | null) => {
