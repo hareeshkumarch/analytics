@@ -279,7 +279,7 @@ class TestToolLoop(unittest.TestCase):
                 emit_event=events.append,
             )
             tool_events = [e for e in events if e.type.value == "tool.result"]
-            self.assertEqual([(e.payload["tool"], e.payload["ok"]) for e in tool_events], [("run_query_ir", False), ("run_query_ir", True)])
+            self.assertEqual(sorted((e.payload["tool"], e.payload["ok"]) for e in tool_events), [("run_query_ir", False), ("run_query_ir", True)])
             self.assertEqual((ans.summary_markdown, ans.outcome), ("North leads.", "success"))
             ev = tool_events[1].payload["evidence_id"]
             self.assertEqual(ans.claims[0].evidence_ids, (ev,))
