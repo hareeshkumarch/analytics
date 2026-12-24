@@ -3,6 +3,9 @@ import sys
 
 os.environ.setdefault("TESTING", "1")
 
-from app.evaluation.suite import main  # noqa: E402
+from app.evaluation import faults, suite  # noqa: E402
 
-sys.exit(main())
+COMMANDS = {"faults": faults.main}
+
+arguments = sys.argv[1:]
+sys.exit(COMMANDS[arguments[0]](arguments[1:]) if arguments[:1] and arguments[0] in COMMANDS else suite.main(arguments))
