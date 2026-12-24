@@ -25,7 +25,7 @@ def rotate_credentials(repo: PgCredentialRepository, cipher: CredentialCipher) -
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
     rotated, failed = rotate_credentials(PgCredentialRepository(create_session_factory()), CredentialCipher())
-    print(f"Re-encrypted {rotated} provider keys with the first APP_MASTER_KEY; {failed} could not be decrypted.")
+    print(f"Re-encrypted {rotated} saved provider keys and database logins with the first APP_MASTER_KEY; {failed} could not be decrypted.")
     if failed:
         raise SystemExit(1)
 

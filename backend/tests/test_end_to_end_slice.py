@@ -108,7 +108,7 @@ class TestEndToEndSlice(unittest.TestCase):
             container.routing_service._api_keys[ProviderId.OPENAI] = "test-only-key"
             app = create_app(container)
 
-            with patch.dict(os.environ, {"RUN_EXECUTION_MODE": "inline", "AGENT_RUNTIME": "deepagents"}):
+            with patch.dict(os.environ, {"RUN_EXECUTION_MODE": "inline"}):
                 with TestClient(app) as client:
                     created = client.post(
                         "/api/v1/workspaces/ws1/runs",

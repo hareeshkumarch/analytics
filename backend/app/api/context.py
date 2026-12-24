@@ -11,6 +11,9 @@ from fastapi import FastAPI, HTTPException
 from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 
 from app.domain.events import EventType, RunEvent
+from app.adapters.live.connections import StoredConnections
+from app.adapters.live.engine import LiveQueryEngine
+from app.adapters.query.dataset_engine import DatasetQueryEngine
 from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.application.services.routing_service import routing_policy_from_saved
@@ -24,6 +27,7 @@ from app.domain.models import RunStatus
 from app.domain.providers import RoutingPolicy
 
 from app.api.dashboard_changes import DashboardChanges
+from app.api.dataset_versions import DatasetVersions
 from app.api.support import MAX_RUNS_WITH_EVIDENCE
 
 if TYPE_CHECKING:
@@ -65,6 +69,8 @@ class ApiContext:
         self.run_due_pins: Callable[[], Awaitable[list[str]]] = _unregistered
         self.execute_run_record: Callable[[dict[str, Any]], Coroutine[Any, Any, None]] = _unregistered
         self.dashboard_changes = DashboardChanges()
+        self.live_connections = StoredConnections(app.state.repo_creds, app.state.container.connectors)
+        self.dataset_versions = DatasetVersions(self)
         self._bind_helpers()
 
     def _bind_helpers(self) -> None:
@@ -116,10 +122,12 @@ class ApiContext:
             evidence = [item for item in evidence_records if item.get("task_id") == task_id]
             return trace, evidence
 
-        def _get_query_engine() -> SnapshotQueryEngine:
+        def _get_query_engine() -> DatasetQueryEngine:
             engine = getattr(app.state, "query_engine", None)
             if engine is None:
-                engine = SnapshotQueryEngine(app.state.container.artifacts, SqlGlotQueryCompiler())
+                engine = DatasetQueryEngine(
+                    SnapshotQueryEngine(app.state.container.artifacts, SqlGlotQueryCompiler()), LiveQueryEngine(self.live_connections)
+                )
                 app.state.query_engine = engine
             return engine
 

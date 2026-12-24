@@ -1,6 +1,5 @@
 import base64
 import json
-import os
 import tempfile
 import unittest
 from typing import Any
@@ -134,16 +133,6 @@ class TestRulesOutliveTheConversation(unittest.TestCase):
 
 
 class TestEarlierTurns(unittest.TestCase):
-    def setUp(self) -> None:
-        self._runtime = os.environ.get("AGENT_RUNTIME")
-        os.environ["AGENT_RUNTIME"] = "legacy"
-
-    def tearDown(self) -> None:
-        if self._runtime is None:
-            os.environ.pop("AGENT_RUNTIME", None)
-        else:
-            os.environ["AGENT_RUNTIME"] = self._runtime
-
     def test_every_earlier_question_is_read_and_the_latest_answers_in_full(self) -> None:
         turns = [{"question": f"Question {n}: amounts are in rupees" if n == 1 else f"Question {n}", "answer": f"Answer {n} " + "x" * 1000} for n in range(1, 9)]
         with tempfile.TemporaryDirectory() as td:

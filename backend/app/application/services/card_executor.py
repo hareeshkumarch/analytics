@@ -34,6 +34,7 @@ from app.application.services.verification import restate_figure
 from app.domain.cards import CardFigure, CardQuery, CardSpec, CellRef, DerivedValue, RowPick
 from app.domain.column_types import ColumnKind
 from app.domain.errors import CardRefusedError, DomainError, QueryValidationError
+from app.domain.live import is_live
 from app.domain.models import Answer
 from app.domain.periods import RelativePeriod, describe_range, describe_unit
 from app.domain.query_dates import DateRange, query_date_ranges, with_date_range
@@ -144,7 +145,7 @@ class CardExecution:
         return Source({**evidence, "key": key}, resolved, query, frozenset([requested.period.kind] if requested.period else []))
 
     def imported_on(self) -> date | None:
-        created = self.snapshot.get("created_at")
+        created = None if is_live(self.snapshot) else self.snapshot.get("created_at")
         return business_date(as_moment(created), self.business_timezone) if created else None
 
     def cell(self, ref: CellRef) -> tuple[Decimal | None, str | None]:

@@ -22,6 +22,8 @@ from app.domain.limits import ERROR_DETAIL_CHARS, RunBudgetLimits
 from app.evaluation.case_types import Case, Trap
 from app.evaluation.cases import build_cases
 from app.evaluation.grading import Grade, Trial, cited_ids, grade
+from app.evaluation.live_warehouse import SCHEMA as LIVE_SCHEMA
+from app.evaluation.live_warehouse import LiveSeat, connection_form, without_schema, write_postgres
 from app.evaluation.players import PLAYER_PROVIDER, BridgeSeat, Play, ScriptedSeat, Seat
 from app.evaluation.plays import scripted_plays
 from app.evaluation.replay import RecordingSeat, ReplaySeat, merged_summary
@@ -85,7 +87,20 @@ def import_warehouse(client: TestClient, warehouse: Warehouse, folder: Path) -> 
     )
     if extracted.status_code != 201:
         raise SystemExit(f"Could not import {warehouse.title}: {extracted.text[:ERROR_DETAIL_CHARS]}")
-    snapshot, semantics = extracted.json()["snapshot"], extracted.json()["semantics"]
+    return _approved(client, warehouse, extracted.json())
+
+
+def connect_warehouse(client: TestClient, warehouse: Warehouse, url: str) -> str:
+    write_postgres(warehouse, url)
+    tables = [f"{LIVE_SCHEMA}.{name}" for name in warehouse.tables]
+    connected = client.post(f"{BASE}/connectors/live", json={**connection_form(url), "selected_tables": tables, "display_name": warehouse.title})
+    if connected.status_code != 201:
+        raise SystemExit(f"Could not connect {warehouse.title} live: {connected.text[:ERROR_DETAIL_CHARS]}")
+    return _approved(client, warehouse, connected.json())
+
+
+def _approved(client: TestClient, warehouse: Warehouse, added: dict[str, Any]) -> str:
+    snapshot, semantics = added["snapshot"], added["semantics"]
     approved = client.post(f"{BASE}/semantics/{snapshot['snapshot_id']}/approve", json={"expected_version": int(semantics["version"])})
     if approved.status_code != 200:
         raise SystemExit(f"Could not approve the {warehouse.title} definitions: {approved.text[:ERROR_DETAIL_CHARS]}")
@@ -99,7 +114,7 @@ def _tools(client: TestClient, run_id: str) -> list[str]:
 
 def _evidence(client: TestClient, run_id: str) -> tuple[dict[str, Any], ...]:
     listed = client.get(f"{BASE}/runs/{run_id}/evidence").json().get("items", [])
-    return tuple(client.get(f"{BASE}/runs/{run_id}/evidence/{item['evidence_id']}").json() for item in listed)
+    return tuple(without_schema(client.get(f"{BASE}/runs/{run_id}/evidence/{item['evidence_id']}").json()) for item in listed)
 
 
 def run_trial(client: TestClient, case: Case, snapshot_id: str, number: int) -> TrialRecord:
@@ -153,8 +168,10 @@ def _record(case: Case, number: int, trial: Trial, verdict: Grade, started: floa
     )
 
 
-def run_suite(client: TestClient, warehouse: Warehouse, cases: tuple[Case, ...], folder: Path, trials: int, parallel: int) -> list[TrialRecord]:
-    snapshot_id = import_warehouse(client, warehouse, folder)
+def run_suite(
+    client: TestClient, warehouse: Warehouse, cases: tuple[Case, ...], folder: Path, trials: int, parallel: int, live: str = ""
+) -> list[TrialRecord]:
+    snapshot_id = connect_warehouse(client, warehouse, live) if live else import_warehouse(client, warehouse, folder)
     jobs = [(case, number) for number in range(1, trials + 1) for case in cases]
     with ThreadPoolExecutor(max_workers=parallel) as pool:
         records = list(pool.map(lambda job: run_trial(client, job[0], snapshot_id, job[1]), jobs))
@@ -371,10 +388,12 @@ def _answer(args: argparse.Namespace, seat: Seat | None, warehouse: Warehouse, c
         if args.seat == "bridge":
             stack.enter_context(patient_runs(BRIDGE_ACTIVE_SECONDS))
         td = stack.enter_context(tempfile.TemporaryDirectory())
+        if args.live and seat is not None:
+            seat = LiveSeat(seat, frozenset(warehouse.tables))
         client = stack.enter_context(_client(seat, Path(td)))
         if args.seat == "model" and args.model:
             route_model(client, args.model)
-        return run_suite(client, warehouse, cases, Path(td), args.trials, args.parallel)
+        return run_suite(client, warehouse, cases, Path(td), args.trials, args.parallel, args.live)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -388,6 +407,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--trials", type=int, default=TRIALS)
     parser.add_argument("--parallel", type=int, default=1, help="Trials run at once; MAX_ACTIVE_RUNS must allow as many")
     parser.add_argument("--seed", type=int, help="Seed for the warehouse; default is the one its baseline was made with")
+    parser.add_argument("--live", default="", help="PostgreSQL URL to write the warehouse to and question live, instead of importing it")
     parser.add_argument("--out", type=Path, default=DEFAULT_REPORT_DIR)
     parser.add_argument("--warehouse", choices=sorted(DATASETS), default="trap_warehouse", help="Which seeded warehouse to ask; subscriptions is held out from the plays the harness was tuned on")
     parser.add_argument("--baseline", type=Path, help="Baseline report; default eval/baselines/<warehouse>_<seat>.json")

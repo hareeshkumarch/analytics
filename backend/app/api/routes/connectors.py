@@ -1,7 +1,6 @@
 import asyncio
 from datetime import datetime, timezone
 import hashlib
-import json
 import logging
 import uuid
 from typing import Any
@@ -17,7 +16,6 @@ from app.api.schemas import (
 from app.application.ports.connectors import ExtractionRequest
 from app.application.services.ingestion import table_artifact_id, table_key
 from app.application.services.profiling import latest_date, propose_metrics_from_schema
-from app.application.services.semantic_metrics import MetricDefinitionError, carry_over_definitions, metric_parts
 from app.bootstrap.container import AppContainer
 from app.domain.errors import (
     DomainError,
@@ -29,61 +27,17 @@ from app.domain.limits import (
 )
 from app.domain.models import ConnectorFamily, MetricDefinition
 
-from app.api.support import _display_name, _materialized_connector_config, _sample_files, _redacted_source_config, _reimport_state, _call_connector
+from app.api.support import _display_name, _materialized_connector_config, _sample_files, _reimport_state, _call_connector
 from app.api.context import ApiContext
 
 logger = logging.getLogger(__name__)
 
 
-MAX_SOURCE_SUFFIX_CHARS = 42
-HASHED_SOURCE_SUFFIX_CHARS = 24
-
-
-def scoped_source_id(source_prefix: str, requested_source_id: str) -> str:
-    suffix = requested_source_id.removeprefix("src_")
-    if len(suffix) > MAX_SOURCE_SUFFIX_CHARS:
-        suffix = hashlib.sha256(suffix.encode("utf-8")).hexdigest()[:HASHED_SOURCE_SUFFIX_CHARS]
-    return f"{source_prefix}{suffix}"
-
-
-def _metric_json(m: MetricDefinition) -> dict[str, Any]:
-    stored: dict[str, Any] = {
-        "metric_id": m.metric_id,
-        "display_name": m.display_name,
-        "expression": m.expression,
-        "grain": m.grain,
-        "unit": m.unit,
-        "currency": m.currency,
-    }
-    if m.func and m.field_id:
-        return {**stored, "func": m.func, "field_id": m.field_id}
-    try:
-        func, field = metric_parts(stored)
-    except MetricDefinitionError:
-        return stored
-    return {**stored, "func": func.value, "field_id": field}
-
-
 def register(ctx: ApiContext) -> APIRouter:
     router = APIRouter()
     app = ctx.app
-    _db_unavailable = ctx.db_unavailable
+    versions = ctx.dataset_versions
     _upload_bytes = ctx.upload_bytes
-
-    def _previous_definitions(workspace_id: str, source_id: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str] | None:
-        repo = app.state.repo_snapshots
-        try:
-            previous_id = repo.current_snapshot_id_for_source(workspace_id, source_id)
-            if not previous_id:
-                return None
-            snapshot = repo.get_snapshot(previous_id) or {}
-            semantics = repo.get_semantics(previous_id) or {}
-        except SQLAlchemyError:
-            logger.exception("Could not read the previous definitions; starting from fresh proposals")
-            return None
-        if not semantics:
-            return None
-        return list(semantics.get("metrics") or []), list(snapshot.get("table_details") or []), previous_id
 
     @router.post("/api/v1/workspaces/{workspace_id}/uploads", status_code=201)
     async def create_upload(workspace_id: str, request: Request) -> dict[str, Any]:
@@ -156,33 +110,15 @@ def register(ctx: ApiContext) -> APIRouter:
     async def extract_connector(workspace_id: str, payload: ConnectorExtractRequest) -> dict[str, Any]:
         c: AppContainer = app.state.container
         job_id = f"job_{uuid.uuid4().hex[:10]}"
-        workspace_namespace = hashlib.sha256(workspace_id.encode("utf-8")).hexdigest()[:12]
-        source_prefix = f"src_{workspace_namespace}_"
-        source_config = _redacted_source_config(dict(payload.config))
-        requested_source_id = payload.source_id or "src_" + hashlib.sha256(
-            json.dumps([payload.family.value, source_config], sort_keys=True, default=str).encode("utf-8")
-        ).hexdigest()[:24]
-        source_id = requested_source_id if requested_source_id.startswith(source_prefix) else scoped_source_id(source_prefix, requested_source_id)
-        try:
-            version = await asyncio.to_thread(
-                app.state.repo_snapshots.reserve_snapshot_version,
-                workspace_id,
-                source_id,
-                payload.family.value,
-                payload.selected_tables[0] if payload.selected_tables else "upload",
-                source_config,
-            )
-        except SQLAlchemyError as exc:
-            logger.exception("Failed to reserve a snapshot version")
-            raise _db_unavailable("start the import") from exc
+        source = await versions.reserve(workspace_id, payload)
         req = ExtractionRequest(
             workspace_id=workspace_id,
-            source_id=source_id,
+            source_id=source.source_id,
             job_id=job_id,
             selected_tables=tuple(payload.selected_tables),
             selected_columns={k: tuple(v) for k, v in payload.selected_columns.items()},
             limits=DEFAULT_DATA_LIMITS,
-            version=version,
+            version=source.version,
         )
         upload = await _upload_bytes(workspace_id, payload.config)
         with _materialized_connector_config(payload.family, payload.config, upload) as cfg:
@@ -216,7 +152,7 @@ def register(ctx: ApiContext) -> APIRouter:
             snap_dict = {
                 "snapshot_id": manifest.snapshot_id,
                 "workspace_id": workspace_id,
-                "source_id": source_id,
+                "source_id": source.source_id,
                 "version": manifest.version,
                 "total_rows": manifest.total_rows,
                 "total_normalized_bytes": manifest.total_normalized_bytes,
@@ -262,39 +198,7 @@ def register(ctx: ApiContext) -> APIRouter:
                     "source_summary": dict(manifest.source_config_summary),
                 },
             }
-            sem_id = f"sem_{uuid.uuid4().hex[:10]}"
-            proposed_json = [_metric_json(m) for m in proposed_metrics]
-            previous = await asyncio.to_thread(_previous_definitions, workspace_id, source_id)
-            sem_dict = {
-                "semantic_version_id": sem_id,
-                "snapshot_id": manifest.snapshot_id,
-                "version": 1,
-                "approved": False,
-                "metrics": carry_over_definitions(
-                    proposed_json,
-                    previous[0] if previous else None,
-                    previous[1] if previous else None,
-                    snap_dict["table_details"],
-                ),
-                **({"carried_over_from": previous[2]} if previous else {}),
-            }
-            try:
-                await asyncio.to_thread(
-                    app.state.repo_snapshots.save_snapshot,
-                    workspace_id=workspace_id,
-                    source_id=source_id,
-                    snapshot_id=manifest.snapshot_id,
-                    version=manifest.version,
-                    schema_fingerprint=manifest.schema_fingerprint,
-                    manifest_json=snap_dict,
-                    artifact_id=manifest.artifact_id,
-                    sha256=content_hash.hexdigest(),
-                    source_config=source_config,
-                    semantics_json=sem_dict,
-                )
-            except SQLAlchemyError as exc:
-                logger.exception("Failed to persist snapshot to DB")
-                raise _db_unavailable("save the imported dataset") from exc
+            semantics = await versions.save(workspace_id, source, snap_dict, proposed_metrics)
         except BaseException:
             for batch in batches:
                 c.artifacts.delete(table_artifact_id(manifest.artifact_id, batch.table_name))
@@ -305,14 +209,12 @@ def register(ctx: ApiContext) -> APIRouter:
             except SQLAlchemyError:
                 logger.exception("Could not release %s reserved bytes for %s", manifest.total_normalized_bytes, workspace_id)
             raise
-        app.state.snapshots[manifest.snapshot_id] = snap_dict
-        app.state.semantics[manifest.snapshot_id] = sem_dict
         if upload is not None:
             c.uploads.delete(workspace_id, str(payload.config["upload_id"]))
 
         return {
             "snapshot": snap_dict,
-            "semantics": sem_dict,
+            "semantics": semantics,
         }
 
     @router.post("/api/v1/workspaces/{workspace_id}/samples/{sample_name}/import", status_code=201)

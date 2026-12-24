@@ -1,6 +1,6 @@
 import threading
 from collections import OrderedDict
-from collections.abc import Hashable
+from collections.abc import Callable, Hashable
 from dataclasses import replace
 from typing import Any
 
@@ -68,6 +68,22 @@ def read_tables(ir: QueryIR) -> tuple[str, ...]:
     return tuple(dict.fromkeys((ir.table_id, *(lookup.table_id for lookup in getattr(ir, "lookups", ())))))
 
 
+def looked_up(load: Callable[[str], pa.Table], table_name: str, columns: tuple[str, ...], lookups: tuple[Lookup, ...]) -> pa.Table:
+    table = load(table_name)
+    for lookup in lookups:
+        wanted = [c.partition(".")[2] for c in columns if c.startswith(f"{lookup.table_id}.")]
+        if not wanted:
+            continue
+        on = f"{lookup.table_id}.{lookup.key}"
+        whole = load(lookup.table_id)
+        dim = whole.group_by(whole.column_names, use_threads=False).aggregate([])
+        dim = dim.select([lookup.key, *(c for c in dict.fromkeys(wanted) if c != lookup.key)])
+        dim = dim.rename_columns([on, *(f"{lookup.table_id}.{c}" for c in dim.column_names[1:])])
+        dim = dim.set_column(0, on, pc.cast(dim[on], table.schema.field(lookup.on).type))
+        table = table.join(dim, keys=lookup.on, right_keys=on, join_type="left outer", coalesce_keys=False, use_threads=False)
+    return table
+
+
 class SnapshotQueryEngine:
     def __init__(
         self,
@@ -123,6 +139,9 @@ class SnapshotQueryEngine:
             raise QueryValidationError(f"Unknown table: {table_name!r}")
         return self._load_tables(snapshot, (table_name,))[table_name]
 
+    def sample(self, snapshot: dict[str, Any], table_name: str) -> tuple[pa.Table, bool]:
+        return self.load_table(snapshot, table_name), bool(snapshot.get("is_sampled", False))
+
     def column_facts(self, snapshot: dict[str, Any], table_name: str) -> dict[str, str]:
         key = (str(snapshot["snapshot_id"]), table_name)
         return SHARED_FACTS_CACHE.get_or_compute(key, lambda: column_facts(self.load_table(snapshot, table_name)))[0]
@@ -141,22 +160,7 @@ class SnapshotQueryEngine:
         if not columns or unknown:
             raise QueryValidationError(f"Unknown column(s) on table {table_name!r}: {unknown!r}")
         key = (str(snapshot["snapshot_id"]), "record_counts", table_name, tuple(sorted(set(columns))), lookups)
-        return SHARED_COUNTS_CACHE.get_or_compute(key, lambda: record_counts(self._looked_up(snapshot, table_name, key[3], lookups), key[3]))[0]
-
-    def _looked_up(self, snapshot: dict[str, Any], table_name: str, columns: tuple[str, ...], lookups: tuple[Lookup, ...]) -> pa.Table:
-        table = self.load_table(snapshot, table_name)
-        for lookup in lookups:
-            wanted = [c.partition(".")[2] for c in columns if c.startswith(f"{lookup.table_id}.")]
-            if not wanted:
-                continue
-            on = f"{lookup.table_id}.{lookup.key}"
-            whole = self.load_table(snapshot, lookup.table_id)
-            dim = whole.group_by(whole.column_names, use_threads=False).aggregate([])
-            dim = dim.select([lookup.key, *(c for c in dict.fromkeys(wanted) if c != lookup.key)])
-            dim = dim.rename_columns([on, *(f"{lookup.table_id}.{c}" for c in dim.column_names[1:])])
-            dim = dim.set_column(0, on, pc.cast(dim[on], table.schema.field(lookup.on).type))
-            table = table.join(dim, keys=lookup.on, right_keys=on, join_type="left outer", coalesce_keys=False, use_threads=False)
-        return table
+        return SHARED_COUNTS_CACHE.get_or_compute(key, lambda: record_counts(looked_up(lambda name: self.load_table(snapshot, name), table_name, key[3], lookups), key[3]))[0]
 
     def preview(self, snapshot: dict[str, Any], table_name: str, limit: int) -> dict[str, Any]:
         schemas = table_schemas(snapshot)

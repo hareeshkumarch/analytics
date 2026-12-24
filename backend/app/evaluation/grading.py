@@ -1,6 +1,6 @@
 import calendar
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from itertools import product
 from typing import Any, Iterator
@@ -171,6 +171,39 @@ def table_matches(expected: ResultTable, columns: list[str], rows: list[list[Any
     return False
 
 
+def _bounds(item: dict[str, Any]) -> tuple[str, date, date] | None:
+    filters = [f for f in (item.get("query_ir") or {}).get("filters") or () if isinstance(f, dict)]
+    lower = [(f["field_id"], f["op"], _as_day(f.get("value"))) for f in filters if f.get("op") in ("gte", "gt")]
+    upper = [(f["field_id"], f["op"], _as_day(f.get("value"))) for f in filters if f.get("op") in ("lt", "lte")]
+    if len(lower) != 1 or len(upper) != 1 or lower[0][0] != upper[0][0] or lower[0][1] != "gte":
+        return None
+    start, end = lower[0][2], upper[0][2]
+    if start is None or end is None:
+        return None
+    return lower[0][0], start, end + timedelta(days=1) if upper[0][1] == "lte" else end
+
+
+def _as_day(value: Any) -> date | None:
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def periods_match(expected: ResultTable, cited: list[dict[str, Any]]) -> bool:
+    if expected.keys != 1 or len(cited) != len(expected.rows) or any(len(item.get("rows") or ()) != 1 for item in cited):
+        return False
+    bounds = [_bounds(item) for item in cited]
+    columns = {tuple(item.get("columns") or ()) for item in cited}
+    if None in bounds or len(columns) != 1 or len({b[0] for b in bounds if b}) != 1:
+        return False
+    spans = sorted((b[1], b[2], item) for b, item in zip(bounds, cited) if b)
+    if any(earlier[1] != later[0] for earlier, later in zip(spans, spans[1:])):
+        return False
+    rows = [[start.isoformat(), *item["rows"][0]] for start, _, item in spans]
+    return table_matches(expected, ["period", *next(iter(columns))], rows)
+
+
 def _numbers(evidence: tuple[dict[str, Any], ...]) -> list[Decimal]:
     found = []
     for item in evidence:
@@ -218,7 +251,7 @@ def _answer(case: Case, trial: Trial) -> list[str]:
     cited = [item for item in trial.evidence if item.get("evidence_id") in trial.cited]
     if any(table_matches(expected, list(item.get("columns") or ()), list(item.get("rows") or ())) for item in cited):
         return _unsaid(expected, trial) if expected.among_others else []
-    if _headline_is_reference(expected, trial):
+    if _headline_is_reference(expected, trial) or periods_match(expected, cited):
         return []
     shown = "; ".join(f"{item.get('evidence_id')} {item.get('columns')} {list(item.get('rows') or ())[:4]}" for item in cited) or "no cited result"
     want = [list(row) for row in expected.rows[:4]]

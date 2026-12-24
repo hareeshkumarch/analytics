@@ -28,6 +28,7 @@ class ConsistencyLevel(str, Enum):
     REPEATABLE_READ = "repeatable_read"
     STATIC_EXPORT = "static_export"
     BEST_EFFORT_WINDOW = "best_effort_window"
+    LIVE = "live"
 
 
 class RunMode(str, Enum):

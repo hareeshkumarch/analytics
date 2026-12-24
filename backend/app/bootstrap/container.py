@@ -12,6 +12,7 @@ from app.application.services.tool_ledger import InMemoryToolExecutionLedger
 from app.adapters.connectors.file_connector import UploadedFileConnector
 from app.adapters.connectors.airtable_connector import AirtableConnector
 from app.adapters.connectors.bigquery_connector import BigQueryConnector
+from app.adapters.connectors.database_access import DatabaseAccess, database_access
 from app.adapters.connectors.duckdb_file_connector import UploadedDuckDbConnector
 from app.adapters.connectors.mysql_connector import MySqlConnector
 from app.adapters.connectors.postgres_connector import PostgresConnector
@@ -70,6 +71,7 @@ class AppContainer:
     export_service: ExportService
     tool_executions: ToolExecutionLedger
     task_store: TaskStore
+    databases: DatabaseAccess
 
 
 def load_yaml_configs(config_dir: Path) -> tuple[dict[ProviderId, ProviderProfile], dict[str, ModelProfile], RoutingPolicy]:
@@ -163,9 +165,11 @@ def build_container(
     connectors.register(file_conn.family, file_conn, file_conn)
     sqlite_conn = UploadedSqliteConnector(clock)
     connectors.register(sqlite_conn.family, sqlite_conn, sqlite_conn)
-    pg_conn = PostgresConnector(clock)
+    databases = database_access()
+    pg_conn = PostgresConnector(clock, databases.policy(databases.postgres_ports))
     connectors.register(pg_conn.family, pg_conn, pg_conn)
-    mysql_conn = MySqlConnector(clock)
+    connectors.register_live(pg_conn.family, pg_conn)
+    mysql_conn = MySqlConnector(clock, databases.policy(databases.mysql_ports))
     connectors.register(mysql_conn.family, mysql_conn, mysql_conn)
     sheets_conn = GoogleSheetsConnector(clock)
     connectors.register(sheets_conn.family, sheets_conn, sheets_conn)
@@ -233,4 +237,5 @@ def build_container(
         export_service=export_service,
         tool_executions=InMemoryToolExecutionLedger(),
         task_store=InMemoryTaskStore(),
+        databases=databases,
     )

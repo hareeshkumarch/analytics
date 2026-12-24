@@ -66,6 +66,8 @@ def register(ctx: ApiContext) -> APIRouter:
         return {
             "status": "ok",
             "connectors": [f.value for f in c.connectors.supported_families()],
+            "live_connectors": [f.value for f in c.connectors.live_families()],
+            "database_ports": {"postgresql": list(c.databases.postgres_ports), "mysql": list(c.databases.mysql_ports)},
             "providers": [p.value for p in c.providers.supported_providers()],
             "limits": DEFAULT_DATA_LIMITS.to_safe_dict(),
             "input_limits": {

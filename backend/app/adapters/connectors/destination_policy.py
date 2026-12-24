@@ -22,6 +22,10 @@ class DestinationPolicy:
     allowed_ports: tuple[int, ...] = ()
     allow_private_local_for_tests: bool = False
     require_https: bool = True
+    private_hosts: tuple[str, ...] = ()
+
+    def allows_private(self, host: str) -> bool:
+        return self.allow_private_local_for_tests or host.lower() in self.private_hosts
 
 
 def _embedded_ipv4(ip: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
@@ -76,7 +80,7 @@ def validate_and_resolve_host(
     validated_ips: list[str] = []
     for info in infos:
         addr = info[4][0]
-        ip_obj = validate_ip_address(addr, allow_private_local=policy.allow_private_local_for_tests)
+        ip_obj = validate_ip_address(addr, allow_private_local=policy.allows_private(host))
         validated_ips.append(str(ip_obj))
     return ResolvedHost(addresses=tuple(info[4][0] for info in infos), effective_ip=validated_ips[0])
 

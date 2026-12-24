@@ -1,7 +1,7 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.adapters.persistence.database import (
@@ -67,6 +67,26 @@ class PgCredentialRepository:
                         CredentialRefRow.revoked.is_(False),
                     )
                     .values(revoked=True)
+                )
+                return bool(res.rowcount)
+
+    def encrypted_payload(self, workspace_id: str, provider: str) -> str | None:
+        with self._sf() as db:
+            return db.scalars(
+                select(CredentialRefRow.encrypted_payload).where(
+                    CredentialRefRow.workspace_id == workspace_id,
+                    CredentialRefRow.provider_or_source == provider,
+                    CredentialRefRow.revoked.is_(False),
+                )
+            ).first()
+
+    def delete_credential(self, workspace_id: str, provider: str) -> bool:
+        with self._sf() as db:
+            with db.begin():
+                res = db.execute(
+                    delete(CredentialRefRow).where(
+                        CredentialRefRow.workspace_id == workspace_id, CredentialRefRow.provider_or_source == provider
+                    )
                 )
                 return bool(res.rowcount)
 
