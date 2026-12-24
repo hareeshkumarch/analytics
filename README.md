@@ -11,7 +11,7 @@ Built with FastAPI, PostgreSQL, DuckDB and SQLGlot, a LangGraph supervisor with 
 - **Checked answers.** Every figure is tied to a cited result cell, checked before the answer is shown, and corrected or marked for review when it doesn't match. Deep mode plans steps, runs specialists in parallel, has a reviewer re-run key queries and composes one answer.
 - **A conversation, not a form.** Follow-ups remember the thread; rules the person states ("net sales means paid orders minus refunds") are kept per dataset and reach every later question; the person can steer while an answer is being written, flip an assumption, or answer a clarifying question.
 - **Dashboards from chat.** Ask for a dashboard and approve the proposed cards; edit cards in place or by asking, with undo and redo; open instantly from cached results; changes and re-runs are pushed to every open page; cards re-run themselves on newer data or on a schedule and can alert when a figure crosses a limit.
-- **Evaluated, not assumed.** A seeded trap warehouse of 64 cases (duplicated keys, case variants, Simpson's paradox, sparse days, semi-additive stock, mixed time zones, copied rows, cohorts picked by a date filter, funnel steps out of order, repeated visitors in an A/B test, shared trends, cases still open, prompt injection, unanswerable questions) is graded by code, three trials each, in CI.
+- **Evaluated, not assumed.** A seeded trap warehouse of 94 cases (duplicated keys, case variants, Simpson's paradox, sparse days, semi-additive stock, mixed time zones, copied rows, cohorts picked by a date filter, funnel steps out of order, repeated visitors in an A/B test, shared trends, cases still open, overlapping what-if changes, weekly patterns and noise, prompt injection, unanswerable questions) is graded by code, three trials each, in CI, with an 11-case held-out warehouse beside it.
 - **No pattern matching for meaning.** The model decides meaning through typed tools and structured output; code only validates. Tests fail the build on any regular expression in the backend or frontend.
 
 ## Run it
@@ -59,7 +59,9 @@ cd frontend && npm run test:unit && npm run test:e2e  # unit and browser tests
 Where work stands and how to carry it on: [docs/handoff.md](docs/handoff.md).
 
 
-- **A run against real models.** The trap suite runs in CI with a scripted analyst and has been run with an agent in the model's seat; the `model` seat and a nightly run need a provider key.
-- **A server and a domain.** The production setup is ready ([`docs/deploy.md`](docs/deploy.md)); where it runs is for the owner to choose.
-- **Single sign-on.** Accounts use email and password; SSO needs an identity provider to connect.
+- **A run against real models** ([#160](https://github.com/hareeshkumarch/analytics/issues/160)). The trap suite runs in CI with a scripted analyst and has been run with an agent in the model's seat; the `model` seat and a nightly run need a provider key.
+- **A server and a domain** ([#161](https://github.com/hareeshkumarch/analytics/issues/161)). The production setup is ready ([`docs/deploy.md`](docs/deploy.md)); where it runs is for the owner to choose. Backup alerts and a fresh-setup restore ([#147](https://github.com/hareeshkumarch/analytics/issues/147)) and a question through the worker in CI ([#148](https://github.com/hareeshkumarch/analytics/issues/148)) are left.
+- **Single sign-on** ([#162](https://github.com/hareeshkumarch/analytics/issues/162)). Accounts use email and password; SSO needs an identity provider to connect.
 - **Live MySQL and BigQuery.** PostgreSQL can be read live; other databases and warehouses are imported.
+- **The rest of the browser walk-through** ([#152](https://github.com/hareeshkumarch/analytics/issues/152)) and checks against real services ([#163](https://github.com/hareeshkumarch/analytics/issues/163)).
+- Every open item is an [open issue](https://github.com/hareeshkumarch/analytics/issues).

@@ -83,4 +83,4 @@ What to know:
 
 The system supports read-only batch ingestion, schema discovery, table selection, source version history, and snapshot-pinned analysis. PostgreSQL and MySQL use repeatable-read transactions; uploads and links are static exports; Sheets, REST, Airtable and BigQuery use a best-effort extraction window. No adapter supports incremental extraction yet.
 
-Imports are a controlled snapshot workflow, not live sync or CDC, and are refreshed by hand. PostgreSQL can also be read live. The local app has no user login, so workspace scoping is logical organization and is not a multi-user security boundary.
+Imports are a controlled snapshot workflow, not live sync or CDC, and are refreshed by hand. PostgreSQL can also be read live. With `SIGN_IN=off`, the default for a local app, there is no login and workspaces only organize work; with `SIGN_IN=required`, each workspace route checks the signed-in member and their role (see `security.md`).
