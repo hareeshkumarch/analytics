@@ -10,13 +10,14 @@ Stitch is an AI analytics workspace: import files or databases, approve the metr
 - #169: a server setup with HTTPS, backups and a deploy guide ([`docs/deploy.md`](deploy.md)).
 - #142: the old analysis engine and its `AGENT_RUNTIME` setting are removed (#151).
 - #172: the grader reads one query per period as a table of periods, so the customers-by-quarter blind miss passes (part of #153).
+- #141: distinct counts in period comparisons; trend `starting_from` and `starting_to` on their own; merged spreadsheet cells, kept as bounds; times with offsets; re-uploaded workbooks keep their table names (#150).
 - #170: this file.
 
 ## Open pull requests
 
 | Branch | Pull request | What it holds | Issues | State |
 |---|---|---|---|---|
-| `claude/stitch-gaps` | #141 | Distinct counts in period comparisons; trend `starting_from` and `starting_to` on their own; merged spreadsheet cells, kept as bounds; times with offsets; re-uploaded workbooks keep their table names; three blind answers re-recorded for the new trend rules | #150 | All backend tests pass locally; merge when CI is green |
+| `claude/ratio-ab-test` | #174 | `compare_groups` with `per`: a ratio of two totals such as revenue per session, tested with the delta method over entities | #155 | Unit tests pass locally; the eval case is still to add |
 | `claude/live-postgres-screens` | #171 | Connect PostgreSQL live from the Data page and show live data | #144, #145 | Draft; not yet tried in a browser |
 
 Not started: #152 (end-to-end run in a browser), #154 to #156 (skills), #157 (large files), #158 and #159 (checker calibration, shadow replay). #153 still wants tests for a missing and a swapped quarter.
