@@ -82,6 +82,36 @@ services:
       web:
         condition: service_healthy
 
+  backup:
+    <<: *server
+    image: postgres:16-alpine
+    entrypoint: ["sh", "/opt/backup.sh"]
+    command: ["schedule"]
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGDATABASE: analytics_poc
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
+      BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-2}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      STITCH_VERSION: ${STITCH_VERSION:-unknown}
+    volumes:
+      - ./infra/backup/backup.sh:/opt/backup.sh:ro
+      - ./backups/server:/backups
+      - artifact_data:/data/artifacts:ro
+    healthcheck:
+      test: ["CMD", "test", "!", "-e", "/tmp/backup-failed"]
+      interval: 10s
+      timeout: 5s
+      retries: 1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - data
+
   prometheus:
     <<: *server
     volumes:

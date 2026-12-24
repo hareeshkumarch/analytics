@@ -7,11 +7,12 @@ SETTINGS=.env.production
 DATABASE=analytics_poc
 RESTORING=analytics_restoring
 BACKUPS=backups/server
-KEEP_BACKUPS=${KEEP_BACKUPS:-14}
 REQUIRED=(STITCH_DOMAIN POSTGRES_PASSWORD REDIS_PASSWORD APP_MASTER_KEY GRAFANA_ADMIN_PASSWORD)
 SECRETS=(POSTGRES_PASSWORD REDIS_PASSWORD GRAFANA_ADMIN_PASSWORD)
 SHORTEST_SECRET=24
 FERNET_KEY_LENGTH=44
+STITCH_VERSION="$(git rev-parse HEAD 2> /dev/null || echo unknown)"
+export STITCH_VERSION
 
 usage() {
   cat <<'TEXT'
@@ -24,8 +25,8 @@ Usage: ./stitch <command>
   status            show every container and its health
   logs [SERVICE]    follow the logs
   stop              stop Stitch and keep its data
-  backup            save the database and files under backups/server
-  restore FOLDER    replace the current data with a backup (add --yes to skip the question)
+  backup            save the database and files under backups/server (a daily one runs by itself)
+  restore FOLDER    replace the current data with a backup (--yes skips the question)
   update            back up, fetch the newest version, and start it
   monitoring        also start Prometheus and Grafana on this server only
 
@@ -152,6 +153,7 @@ start() {
   local domain tries
   check_settings
   domain="$(setting STITCH_DOMAIN)"
+  mkdir -p "$BACKUPS"
   compose build
   compose up --detach --wait --wait-timeout 300 --remove-orphans || {
     compose ps --all
@@ -178,34 +180,15 @@ account() {
 }
 
 save_backup() {
-  local folder partial
-  folder="$BACKUPS/$1$(date -u +%Y%m%d-%H%M%S)"
-  partial="$folder.partial"
-  mkdir -p "$partial"
-  compose exec -T postgres pg_dump -U postgres -Fc "$DATABASE" > "$partial/db.dump"
-  compose exec -T api tar -czf - -C /data/artifacts . > "$partial/artifacts.tar.gz"
-  git rev-parse HEAD > "$partial/version"
-  (cd "$partial" && sha256sum db.dump artifacts.tar.gz version > SHA256SUMS)
-  mv "$partial" "$folder"
-  echo "$folder"
-}
-
-forget_old_backups() {
-  local kept=("$BACKUPS"/daily-*[0-9]) extra
-  [ "$KEEP_BACKUPS" -gt 0 ] || return 0
-  extra=$((${#kept[@]} - KEEP_BACKUPS))
-  while [ "$extra" -gt 0 ]; do
-    extra=$((extra - 1))
-    if [ -f "${kept[$extra]}/SHA256SUMS" ]; then
-      rm -r -- "${kept[$extra]:?}"
-    fi
-  done
+  local name
+  mkdir -p "$BACKUPS"
+  name="$(compose run --rm -T backup take "$1")"
+  echo "$BACKUPS/$name"
 }
 
 backup() {
   local folder
-  folder="$(save_backup daily-)"
-  forget_old_backups
+  folder="$(save_backup manual)"
   echo "Backup saved in $folder"
 }
 
@@ -213,22 +196,37 @@ in_database() {
   compose exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 --quiet "$@"
 }
 
+restore_ended() {
+  [ "$1" -eq 0 ] || echo "The restore did not finish. Fix the error above and run it again. ${2:+Data from before it: $2}" >&2
+}
+
 restore() {
-  local folder="${1:-}" answer="" before
+  local folder="${1:-}" option answer="" asked=no safety_copy=yes before=""
   [ -n "$folder" ] || fail "Usage: ./stitch restore backups/server/FOLDER"
+  for option in "${@:2}"; do
+    case "$option" in
+      --yes) asked=yes ;;
+      --skip-safety-copy) safety_copy=no ;;
+      *) fail "$option isn't an option of restore." ;;
+    esac
+  done
   [ -f "$folder/SHA256SUMS" ] || fail "$folder is not a complete backup."
   (cd "$folder" && sha256sum --check --quiet SHA256SUMS) || fail "$folder is damaged. Nothing was changed."
-  if [ "${2:-}" != "--yes" ]; then
+  if [ "$asked" = no ]; then
     read -r -p "Replace everything in this Stitch with $folder? Type yes: " answer
     [ "$answer" = "yes" ] || fail "Nothing was changed."
   fi
   check_settings
-  before="$(save_backup before-restore-)"
-  echo "The data from before this restore is in $before"
+  if [ "$safety_copy" = yes ]; then
+    before="$(save_backup before-restore)" ||
+      fail "The current data couldn't be saved first. To restore anyway, add --skip-safety-copy."
+    echo "The data from before this restore is in $before"
+  fi
+  trap 'restore_ended "$?" "'"$before"'"' EXIT
   in_database -c "DROP DATABASE IF EXISTS $RESTORING" -c "CREATE DATABASE $RESTORING"
   compose exec -T postgres pg_restore -U postgres -d "$RESTORING" --no-owner --exit-on-error < "$folder/db.dump"
-  compose stop edge web worker api
-  in_database -c "DROP DATABASE $DATABASE WITH (FORCE)" -c "ALTER DATABASE $RESTORING RENAME TO $DATABASE"
+  compose stop edge web worker api backup
+  in_database -c "DROP DATABASE IF EXISTS $DATABASE WITH (FORCE)" -c "ALTER DATABASE $RESTORING RENAME TO $DATABASE"
   compose run --rm --no-deps -T api sh -c 'find /data/artifacts -mindepth 1 -delete && tar -xzf - -C /data/artifacts' < "$folder/artifacts.tar.gz"
   compose exec -T redis redis-cli FLUSHALL > /dev/null
   start
@@ -239,7 +237,7 @@ restore() {
 update() {
   local folder
   [ -z "$(git status --porcelain --untracked-files=no)" ] || fail "Files of this copy were edited. Undo that first: git status"
-  folder="$(save_backup before-update-)"
+  folder="$(save_backup before-update)"
   echo "The data from before this update is in $folder"
   git pull --ff-only
   exec ./stitch start
