@@ -149,6 +149,7 @@ export function DataView() {
                 reveal={reveal?.id === selected.snapshot_id ? (reveal.focus ? "focus" : "scroll") : null}
                 onRevealed={clearReveal}
                 onReimport={reimportOf(selected)}
+                onStay={() => setChosenId(selected.snapshot_id)}
                 onDeleted={() => {
                   setChosenId(null);
                   setUrlParam("dataset", null);

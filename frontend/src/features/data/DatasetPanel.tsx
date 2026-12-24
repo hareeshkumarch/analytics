@@ -50,6 +50,7 @@ export function DatasetPanel({
   reveal,
   onRevealed,
   onDeleted,
+  onStay,
   onReimport,
 }: {
   snapshot: SnapshotSummary;
@@ -60,6 +61,7 @@ export function DatasetPanel({
   reveal: "focus" | "scroll" | null;
   onRevealed: () => void;
   onDeleted: () => void;
+  onStay: () => void;
   onReimport?: () => void;
 }) {
   const base = useId();
@@ -82,7 +84,10 @@ export function DatasetPanel({
     try {
       const found = await checkLiveTables(ws.id, snapshot.snapshot_id);
       setChecked({ changes: found.changes, newVersion: found.snapshot?.snapshot_id ?? null });
-      if (found.snapshot) await queryClient.invalidateQueries({ queryKey: ["snapshots", ws.id] });
+      if (found.snapshot) {
+        onStay();
+        await queryClient.invalidateQueries({ queryKey: ["snapshots", ws.id] });
+      }
     } catch (err) {
       setCheckError(errorMessage(err, "Couldn't check the tables."));
     } finally {

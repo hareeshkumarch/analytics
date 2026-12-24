@@ -140,11 +140,22 @@ WORKSPACE_DAILY_COST_LIMIT_USD=25
 
 Set a limit in your provider's own console too.
 
+## Databases people connect
+
+On a server, Stitch refuses database hosts on private networks, so nobody can point it at its own database. Databases with a public address work as they are. To allow one on your private network, name it in `.env.production` and run `./stitch start`:
+
+```bash
+PRIVATE_DATABASE_HOSTS=db.internal.example
+POSTGRES_PORTS=5432
+```
+
+Give Stitch a login that can only read. A database read live keeps its login here, encrypted with `APP_MASTER_KEY`.
+
 ## Change the master key
 
 1. Make a new key: `head -c 32 /dev/urandom | base64 | tr '+/' '-_'`
 2. In `.env.production`, put it before the old one: `APP_MASTER_KEY=new,old`
-3. Run `./stitch start`, then re-encrypt the saved provider keys:
+3. Run `./stitch start`, then re-encrypt the saved provider keys and database logins:
 
    ```bash
    docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.production.yml exec api python -m app.jobs.rotate_credentials

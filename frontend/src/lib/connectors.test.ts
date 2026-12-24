@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CONNECTOR_BY_ID, detectFileFormat, initialValues, isFieldVisible, sheetsLinkLacksTab, sourceDisplayName, toPayload, toSheetsCsvUrl } from "@/lib/connectors";
+import { CONNECTOR_BY_ID, detectFileFormat, initialValues, isFieldVisible, sheetsLinkLacksTab, sourceDisplayName, toPayload, toSheetsCsvUrl, fieldErrors, withPorts } from "@/lib/connectors";
 
 describe("toSheetsCsvUrl", () => {
   it("turns sharing links into CSV export links", () => {
@@ -34,6 +34,20 @@ describe("toPayload", () => {
     expect(payload.credentials).toEqual({ username: "u", password: "p" });
     expect(payload.config).toMatchObject({ host: "db.example.com", database: "shop", port: 3306, tls_mode: "require" });
     expect(JSON.stringify(payload.config)).not.toContain('"p"');
+  });
+});
+
+describe("withPorts", () => {
+  const def = CONNECTOR_BY_ID.get("postgresql")!;
+
+  it("opens the port field only when the server allows several", () => {
+    const port = (ports?: number[]) => withPorts(def, ports).fields.find((f) => f.key === "port")!;
+    expect(withPorts(def, undefined)).toBe(def);
+    expect(port([5432]).readOnly).toBe(true);
+    expect(port([5432, 6543]).readOnly).toBe(false);
+    const several = withPorts(def, [5432, 6543]);
+    expect(fieldErrors(several, { ...initialValues(several), port: "6543" })).toEqual({});
+    expect(fieldErrors(several, { ...initialValues(several), port: "22" })).toHaveProperty("port");
   });
 });
 
