@@ -19,7 +19,7 @@ import {
 import type { DashboardSummaryOut, PinOut, PinRefreshBatchOut, PinRefreshOut, RefreshPinsRequest, UpdateDashboardRequest } from "@/lib/api/types";
 import { toast } from "@/lib/toast";
 import { anyText, useUrlState } from "@/lib/url";
-import { datasetLabel, useServerDown, useWorkspace } from "@/lib/workspace";
+import { datasetLabel, useCanEdit, useServerDown, useWorkspace } from "@/lib/workspace";
 import { ActionMenu } from "@/components/ActionMenu";
 import { ConnectorLogo, logoIdForFamily } from "@/components/ConnectorLogo";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -105,6 +105,7 @@ const asItem = (pin: PinOut): Item => ({ item_id: pin.pin_id, kind: "card", pin_
 
 export function DashboardView({ dashboardId = DEFAULT_DASHBOARD }: { dashboardId?: string }) {
   const ws = useWorkspace();
+  const canEdit = useCanEdit();
   const qc = useQueryClient();
   const router = useRouter();
   const serverDown = useServerDown();
@@ -340,12 +341,12 @@ export function DashboardView({ dashboardId = DEFAULT_DASHBOARD }: { dashboardId
                 </button>
               </span>
             )}
-            {dashboard && hasCards && (
+            {dashboard && hasCards && canEdit && (
               <button ref={editButton} type="button" className={btn.secondary} disabled={!pinsQuery.isSuccess || width === 0} onClick={startEditing}>
                 Edit layout
               </button>
             )}
-            {dashboard && (
+            {dashboard && canEdit && (
               <ActionMenu
                 menuLabel="Dashboard options"
                 triggerText="Options"

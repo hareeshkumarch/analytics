@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "@/lib/api/client";
 import { dateFormats } from "@/lib/chart";
-import type { ColumnDetailOut, ProvidersOut, SnapshotOut } from "@/lib/api/types";
+import type { ColumnDetailOut, ProvidersOut, SignInStatusOut, SnapshotOut } from "@/lib/api/types";
 
 export function workspacePath(workspaceId: string, path: string): string {
   return `/workspaces/${encodeURIComponent(workspaceId)}${path}`;
@@ -13,6 +13,12 @@ const WORKSPACE_ID = "default";
 
 export function useWorkspace() {
   return { id: WORKSPACE_ID, path: (p: string) => workspacePath(WORKSPACE_ID, p) };
+}
+
+export function useCanEdit(): boolean {
+  const ws = useWorkspace();
+  const status = useQuery({ queryKey: ["sign-in-status"], queryFn: () => apiFetch<SignInStatusOut>("/auth/status"), staleTime: 60_000, retry: false });
+  return !status.data?.sign_in_required || status.data.user?.roles?.[ws.id] !== "viewer";
 }
 
 export interface RunLimits {

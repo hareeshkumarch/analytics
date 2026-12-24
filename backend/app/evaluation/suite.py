@@ -13,6 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.adapters.orchestration import supervisor
@@ -357,15 +358,19 @@ def patient_runs(seconds: int) -> Iterator[None]:
         names["limits_for"] = original
 
 
-def _client(seat: Seat | None, folder: Path) -> TestClient:
+def seated_app(seat: Seat | None, artifact_root: Path) -> FastAPI:
     from app.api.main import create_app
     from app.bootstrap.container import build_container
 
-    container = build_container(artifact_root=str(folder / "artifacts"))
+    container = build_container(artifact_root=str(artifact_root))
     if seat is not None:
         container.providers.register(seat)
         container.routing_service._api_keys[PLAYER_PROVIDER] = "evaluation-seat"
-    return TestClient(create_app(container))
+    return create_app(container)
+
+
+def _client(seat: Seat | None, folder: Path) -> TestClient:
+    return TestClient(seated_app(seat, folder / "artifacts"))
 
 
 def route_model(client: TestClient, model: str) -> None:
