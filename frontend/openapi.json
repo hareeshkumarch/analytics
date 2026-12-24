@@ -2578,6 +2578,85 @@
         "title": "LayoutTabOut",
         "type": "object"
       },
+      "LiveCheckOut": {
+        "additionalProperties": true,
+        "properties": {
+          "changes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "semantics": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Semantics"
+          },
+          "snapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SnapshotOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "changes",
+          "snapshot",
+          "semantics"
+        ],
+        "title": "LiveCheckOut",
+        "type": "object"
+      },
+      "LiveConnectedOut": {
+        "additionalProperties": true,
+        "properties": {
+          "semantics": {
+            "additionalProperties": true,
+            "title": "Semantics",
+            "type": "object"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/SnapshotOut"
+          }
+        },
+        "required": [
+          "snapshot",
+          "semantics"
+        ],
+        "title": "LiveConnectedOut",
+        "type": "object"
+      },
+      "LiveOut": {
+        "additionalProperties": true,
+        "properties": {
+          "can_write": {
+            "default": false,
+            "title": "Can Write",
+            "type": "boolean"
+          },
+          "connected_at": {
+            "title": "Connected At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connected_at"
+        ],
+        "title": "LiveOut",
+        "type": "object"
+      },
       "MemberOut": {
         "additionalProperties": true,
         "properties": {
@@ -4647,6 +4726,16 @@
             ],
             "title": "Display Name"
           },
+          "live": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "reimport": {
             "anyOf": [
               {
@@ -4806,6 +4895,17 @@
           "row_count": {
             "title": "Row Count",
             "type": "integer"
+          },
+          "row_count_estimated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Count Estimated"
           }
         },
         "required": [
@@ -6218,6 +6318,55 @@
           }
         },
         "summary": "Extract Connector"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/connectors/live": {
+      "post": {
+        "operationId": "connect_live_api_v1_workspaces__workspace_id__connectors_live_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectorExtractRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveConnectedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Connect Live"
       }
     },
     "/api/v1/workspaces/{workspace_id}/connectors/probe": {
@@ -9042,6 +9191,54 @@
           }
         },
         "summary": "Snapshot Diagnostics"
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/snapshots/{snapshot_id}/live/check": {
+      "post": {
+        "operationId": "check_live_tables_api_v1_workspaces__workspace_id__snapshots__snapshot_id__live_check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveCheckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Live Tables"
       }
     },
     "/api/v1/workspaces/{workspace_id}/snapshots/{snapshot_id}/notes": {

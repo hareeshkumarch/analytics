@@ -8,8 +8,8 @@
 | uploaded_sqlite | No credentials; upload a standalone SQLite file | static_export | WAL/journal sidecar rejection; read-only immutable quarantine; SQLite authorizer; ordinary tables only |
 | uploaded_duckdb | No credentials; upload a DuckDB database file (saved by DuckDB 0.10 or newer) | static_export | Read-only quarantine copy; opened with external access, extension install/autoload and config changes disabled; base tables only (views ignored); list/struct/map/enum/UUID/interval/blob columns imported as text |
 | remote_file | HTTPS link; optional bearer token | static_export | HTTPS only; private, loopback and metadata addresses blocked; connections pinned to the validated IP; up to 5 redirects, each re-validated; the token is never sent after a redirect to another origin; 40 MB streaming cap; only the host is stored, never the URL query (pre-signed signatures) |
-| postgresql | Database username/password; use a read-only DB role | repeatable_read | Destination host/port policy (port 5432 only); connections pinned to the validated addresses; one read-only repeatable-read transaction; quoted catalog identifiers; each table read with `LIMIT` one row over the row cap; 30-second `statement_timeout` |
-| mysql | Database username/password; use a read-only DB role; `tls_mode` disable / require / verify-full | repeatable_read | Port 3306 only; connections pinned to the validated addresses; InnoDB verification; consistent read-only transaction; each table read with `LIMIT` one row over the row cap |
+| postgresql | Database username/password; use a read-only DB role | repeatable_read | Destination host/port policy (port 5432 unless `POSTGRES_PORTS` lists others); connections pinned to the validated addresses; one read-only repeatable-read transaction; quoted catalog identifiers; each table read with `LIMIT` one row over the row cap; 30-second `statement_timeout` |
+| mysql | Database username/password; use a read-only DB role; `tls_mode` disable / require / verify-full | repeatable_read | Port 3306 unless `MYSQL_PORTS` lists others; connections pinned to the validated addresses; InnoDB verification; consistent read-only transaction; each table read with `LIMIT` one row over the row cap |
 | google_sheets | Service account JSON; share the sheet with its email as Viewer | best_effort_window | spreadsheets.readonly; quota backoff; formatted values are not requested |
 | rest_json | Optional bearer token; documented safe HTTPS GET endpoint | best_effort_window | Redirects and private/link-local IPs blocked; pagination by cursor, next link, Link header or last record id; loop detection; 50-page and 100-attempt caps; 10 MB per response, counted after decompression while it streams; the whole import stops after 5 minutes; `$` as records path means the response is the array |
 | airtable | Personal access token (PAT) with data.records:read and schema.bases:read, restricted to one base | best_effort_window | Read scopes only; fixed Airtable API host; offset-loop detection; up to 50 pages / 5,000 records per selected table; waits 30 s (or a longer `Retry-After`, up to 60 s) after HTTP 429 |
@@ -33,9 +33,9 @@ The Data page shows 24 connection types. Several are presets of one backend fami
 
 Overlaps by design: Google Sheets appears twice (a public "shared link" import of one tab without any key, and the service-account import of every tab of a private sheet). Supabase, Neon and the managed Postgres/MySQL entries only pre-fill host hints, defaults and TLS mode.
 
-Not offered on purpose: connections that need a port other than 5432/3306 (Supabase transaction pooler 6543, Redshift 5439, TiDB 4000, CockroachDB 26257), APIs that need POST queries (Notion, GraphQL APIs), and APIs that need a non-bearer auth header (Shopify). Adding them means widening the destination policy or the REST connector, which should be a deliberate security decision.
+Not offered on purpose: connections that need a port other than 5432/3306 (Supabase transaction pooler 6543, Redshift 5439, TiDB 4000, CockroachDB 26257), APIs that need POST queries (Notion, GraphQL APIs), and APIs that need a non-bearer auth header (Shopify). An operator can allow more database ports with `POSTGRES_PORTS` and `MYSQL_PORTS`; the rest needs changes to the REST connector.
 
-Credentials are submitted for connection checks and extraction and are not written into the source configuration or snapshot manifest. Uploaded file bytes and URL query strings are removed before the source configuration is stored (migration 0002 also cleans existing rows). The connectors only perform read operations.
+Credentials are submitted for connection checks and extraction and are not written into the source configuration or snapshot manifest. A live PostgreSQL dataset is the one exception to not keeping them: its connection details and login are stored encrypted with `APP_MASTER_KEY`, never returned by the API, and removed when the last live version of that source is deleted. Uploaded file bytes and URL query strings are removed before the source configuration is stored (migration 0002 also cleans existing rows). The connectors only perform read operations.
 
 Setup references: [Airtable personal access tokens](https://support.airtable.com/articles/9934989703-creating-personal-access-tokens), [Airtable Web API](https://support.airtable.com/articles/6292134965-getting-started-with-airtable-s-web-api), and [BigQuery IAM roles](https://docs.cloud.google.com/bigquery/docs/control-access-to-resources-iam).
 
@@ -55,8 +55,32 @@ Every source's column names are cleaned the same way before the model sees them:
 
 Each extraction creates one snapshot. Imports from different sources remain separate, and an Ask run selects one snapshot ID. There is no automatic cross-source join. Source IDs are namespaced by workspace so a source pointer cannot be reused to update a different workspace's record.
 
+## Live PostgreSQL datasets
+
+A PostgreSQL source can be connected live instead of imported. Nothing is copied: every question, dashboard card and analyst skill reads the database when it runs, and the answer goes through the same checks as one on imported data.
+
+How a question is answered:
+
+1. The compiled query runs in DuckDB, as for an import, so both kinds of dataset share one calculator.
+2. For totals, trends, forecasts, anomalies, comparisons, contributions, lists and cohorts, PostgreSQL does the grouping or cutting first and sends only the groups. Everything else reads the needed columns, with the filters applied in the database where that can't change the result.
+3. Each question reads in one read-only repeatable-read transaction. The evidence shows when it was read and the statements PostgreSQL ran.
+
+Limits, per question: `LIVE_QUERY_TIMEOUT_SECONDS` (30), `LIVE_QUERY_MAX_ROWS` (2,000,000) and 256 MB; four connections per source; one retry after a dropped connection. A read over the row or size limit is refused, never cut short.
+
+Tables are described when they are connected. If a column a question needs is gone or has another type, the question stops and says so. **Check tables** (`POST /snapshots/{id}/live/check`) reads the current shape and saves it as a new version to approve.
+
+What to know:
+
+- Use a login that can only read. Stitch opens read-only transactions either way and warns when the login can write.
+- `bytea` columns and columns the login may not read are left out, with a note. `numeric` columns without a declared scale are read to 9 decimal places.
+- Row counts of very large tables are the database's own estimates and are marked as such. Tables of more than 100,000 rows without a primary key aren't checked for exact copies.
+- Two queries behind one answer can read the database a moment apart.
+- A dashboard card on live data runs again when it is opened and its figures are more than a minute old.
+- Connect to PostgreSQL directly or through a session pooler; a transaction pooler (such as Supabase's port 6543) isn't supported.
+- Live reading of MySQL and BigQuery isn't built; they can be imported.
+
 ## Current maturity
 
 The system supports read-only batch ingestion, schema discovery, table selection, source version history, and snapshot-pinned analysis. PostgreSQL and MySQL use repeatable-read transactions; uploads and links are static exports; Sheets, REST, Airtable and BigQuery use a best-effort extraction window. No adapter supports incremental extraction yet.
 
-This is a controlled snapshot workflow, not a live-sync or CDC product. Refreshes are manual. The local app has no user login, so workspace scoping is logical organization and is not a multi-user security boundary.
+Imports are a controlled snapshot workflow, not live sync or CDC, and are refreshed by hand. PostgreSQL can also be read live. The local app has no user login, so workspace scoping is logical organization and is not a multi-user security boundary.
