@@ -12,7 +12,6 @@ const CONSISTENCY: Record<string, string> = {
   static_export: "Static export: a fixed copy of the file",
   repeatable_read: "Consistent: read in one repeatable-read transaction",
   best_effort_window: "Best effort: records read over a short time window",
-  snapshot_isolation: "Consistent: read from one snapshot of the database",
 };
 
 function formatTime(iso: string | undefined, timeZone: string | undefined): string {

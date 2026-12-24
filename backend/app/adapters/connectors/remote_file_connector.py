@@ -151,7 +151,6 @@ class RemoteFileConnector:
         return ExtractionCapabilities(
             transactional_snapshot=False,
             resumable_cursor=False,
-            supports_incremental=False,
         )
 
     @staticmethod

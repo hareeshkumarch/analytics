@@ -85,9 +85,7 @@ def load_yaml_configs(config_dir: Path) -> tuple[dict[ProviderId, ProviderProfil
             api_profile=ApiProfile(p["api_profile"]),
             endpoint_profile_id=p["endpoint_profile_id"],
             base_url=p["base_url"],
-            default_timeout_seconds=int(p.get("default_timeout_seconds", 30)),
             max_concurrent_requests=int(p.get("max_concurrent_requests", 4)),
-            allow_schema_egress=bool(p.get("allow_schema_egress", True)),
             allow_raw_record_egress=bool(p.get("allow_raw_record_egress", False)),
         )
 

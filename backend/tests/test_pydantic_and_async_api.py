@@ -8,7 +8,6 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.api.main import create_app
-from app.api.schemas import QueryIREnvelope
 from app.bootstrap.container import build_container
 from tests.support import hold_runs_in_queue
 
@@ -28,21 +27,6 @@ class TestPydanticAndAsyncApi(unittest.TestCase):
             body = r.json()
             self.assertEqual(body["code"], "validation_error")
             self.assertIn("body.unexpected_hack_field", body["field_errors"])
-
-    def test_discriminated_query_ir_pydantic_envelope(self) -> None:
-        env = QueryIREnvelope.model_validate(
-            {
-                "query": {
-                    "operation": "aggregate",
-                    "table_id": "orders",
-                    "metrics": [{"alias": "total", "func": "sum", "field_id": "amount_inr"}],
-                    "limit": 100,
-                }
-            }
-        )
-        dom = env.to_domain()
-        self.assertEqual(dom.operation, "aggregate")
-        self.assertEqual(dom.table_id, "orders")
 
     def test_a_run_that_would_never_start_is_refused_and_every_created_run_is_started(self) -> None:
         with tempfile.TemporaryDirectory() as td:

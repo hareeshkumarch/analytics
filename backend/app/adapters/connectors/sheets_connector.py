@@ -38,7 +38,6 @@ class GoogleSheetsConnector:
         return ExtractionCapabilities(
             transactional_snapshot=False,
             resumable_cursor=False,
-            supports_incremental=False,
         )
 
     def _default_service_factory(self, credentials: dict[str, str]) -> Any:

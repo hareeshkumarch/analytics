@@ -25,7 +25,6 @@ class TaskKind(str, Enum):
 
 
 class ConsistencyLevel(str, Enum):
-    SNAPSHOT_ISOLATION = "snapshot_isolation"
     REPEATABLE_READ = "repeatable_read"
     STATIC_EXPORT = "static_export"
     BEST_EFFORT_WINDOW = "best_effort_window"
@@ -60,7 +59,6 @@ class RunOutcome(str, Enum):
     NEEDS_REVIEW = "needs_review"
     UNCHECKED = "unchecked"
     INSUFFICIENT_DATA = "insufficient_data"
-    CLARIFICATION_EXPIRED = "clarification_expired"
     FAILED = "failed"
     CANCELLED = "cancelled"
 
@@ -81,8 +79,6 @@ class ColumnSchema:
     nullable: bool = True
     is_leading_zero_id: bool = False
     currency_code: str | None = None
-    decimal_precision: int | None = None
-    decimal_scale: int | None = None
     note: str | None = None
 
 
@@ -99,7 +95,6 @@ class TableSchema:
 class ExtractionCapabilities:
     transactional_snapshot: bool
     resumable_cursor: bool
-    supports_incremental: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,11 +136,6 @@ class MetricDefinition:
     grain: str
     unit: str
     currency: str | None = None
-    null_policy: str = "exclude"
-    rounding_scale: int = 2
-    required_filters: tuple[str, ...] = ()
-    timezone: str = "UTC"
-    approved: bool = False
     func: str = ""
     field_id: str = ""
 

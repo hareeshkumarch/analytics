@@ -130,8 +130,7 @@ class TestParsersAndConnectors(unittest.TestCase):
         buf = io.BytesIO()
         pq.write_table(tbl, buf)
         parsed = ParquetFileParser().parse(buf.getvalue(), "tx", DEFAULT_DATA_LIMITS)
-        self.assertEqual(parsed[0].columns[0].decimal_precision, 10)
-        self.assertEqual(parsed[0].columns[0].decimal_scale, 2)
+        self.assertEqual(parsed[0].columns[0].arrow_type, str(pa.decimal128(10, 2)))
 
     def test_sqlite_rejects_views_and_extracts_ordinary_tables(self) -> None:
         with tempfile.TemporaryDirectory() as td:

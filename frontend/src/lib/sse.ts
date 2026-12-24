@@ -19,15 +19,12 @@ interface RunStreamHandlers {
 
 const RUN_EVENT_TYPES = [
   "run.status",
-  "run.progress",
   "plan.updated",
   "task.status",
   "route.selected",
   "tool.result",
-  "model.attempt",
   "clarification.required",
   "budget.warning",
-  "artifact.ready",
   "answer.delta",
   "answer.reset",
   "run.finished",

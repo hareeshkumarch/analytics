@@ -46,7 +46,6 @@ class AirtableConnector:
         return ExtractionCapabilities(
             transactional_snapshot=False,
             resumable_cursor=False,
-            supports_incremental=False,
         )
 
     def _base_and_token(
