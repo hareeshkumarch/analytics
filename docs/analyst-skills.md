@@ -8,7 +8,7 @@ parameter lists the model sees are generated from the parser, so the two can't d
 
 | Skill | A question it answers | What it needs |
 |---|---|---|
-| `compare_groups` | Does the new checkout really convert better than the old one? | `group_field`, `groups` (the one to compare against first), `metric` or `success`, `entity_field` when a person has several rows |
+| `compare_groups` | Does the new checkout really convert better than the old one? | `group_field`, `groups` (the one to compare against first), `metric` or `success`, `entity_field` when a person has several rows, `per` for a ratio of two totals such as revenue per session |
 | `adjusted_effects` | Does a discount still help once deals of the same size are compared? What matters most for order value? | 2 to 5 `factors`, `metric` (an average) or `success`, `entity_field` when a person has several rows |
 | `correlation` | Do weeks with more ad spend bring more signups? | 2 to 5 `metrics`, and `date_field` with `grain`, or `entity_field`, or neither for one point per row |
 | `correlation` with `max_delay` | Do more demos bring more contracts some weeks later? | exactly two `metrics`, the one that may act first in front, `date_field`, `grain` |
@@ -25,7 +25,7 @@ parameter lists the model sees are generated from the parser, so the two can't d
 
 **compare_groups.** Averages use Welch's t interval, rates (values that are all 0 or 1, or `success`) Newcombe's interval with a pooled
 z test. With `entity_field`, each entity gives one value, so a person with fifty visits counts once; without it the
-result carries a caution that every row counts on its own. Confidence is 95% over all
+result carries a caution that every row counts on its own. With `per`, the value is a ratio of two totals (all revenue over all sessions in the group), and its range comes from the delta method on each entity's own totals: with R the group's ratio, the variance of y − R·x over entities, divided by their number and the squared mean of x. A few heavy entities then can't make a difference look surer than it is, and the result says that this is the ratio of totals, not the average of each entity's ratio. Confidence is 95% over all
 comparisons in the query (Bonferroni). Fewer than 10 values per group, or fewer than 5 expected yes or no outcomes, gives
 `too little data` and no interval. `size_needed` is the size per group that would show a difference this large four times in five.
 An entity in more than one group is left out and counted; when that is more than a tenth of them, the query is refused.

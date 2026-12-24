@@ -73,6 +73,8 @@ def _compare_groups(ir: CompareGroupsQueryIR, scope: SkillScope) -> str:
                 failed_fields=("metric",),
             )
         value = f"CASE WHEN {column} IS NULL THEN NULL ELSE 1.0 END" if ir.metric.func == AggregateFunction.COUNT else f"CAST({column} AS DOUBLE)"
+    if ir.per is not None:
+        return _compare_ratios(ir, scope, group, entity, value)
     wanted = f"{group} IN ({', '.join('?' for _ in ir.groups)})"
     where_sql = scope.where(ir.filters)
     scope.params.extend(ir.groups)
@@ -97,6 +99,35 @@ def _compare_groups(ir: CompareGroupsQueryIR, scope: SkillScope) -> str:
     return (
         f"WITH {', '.join(ctes)} SELECT grp, COUNT(v) AS size, AVG(v) AS mean, COALESCE(VAR_SAMP(v), 0) AS variance, "
         f"COALESCE(BOOL_AND(v IN (0, 1)), FALSE) AS is_rate, {mixed} AS mixed FROM __values GROUP BY grp ORDER BY grp"
+    )
+
+
+def _compare_ratios(ir: CompareGroupsQueryIR, scope: SkillScope, group: str, entity: str, value: str) -> str:
+    assert ir.metric is not None and ir.per is not None
+    per = scope.measure(ir.per, "per")
+    if ir.per.field_id != "*" and ir.per.func == AggregateFunction.SUM and scope.kind(ir.per.field_id) != "number":
+        raise QueryValidationError(f"per adds up {ir.per.field_id!r}, which holds {scope.kind(ir.per.field_id)} values", failed_fields=("per",))
+    below = f"CASE WHEN {per} IS NULL THEN NULL ELSE 1.0 END" if ir.per.func == AggregateFunction.COUNT else f"CAST({per} AS DOUBLE)"
+    wanted = f"{group} IN ({', '.join('?' for _ in ir.groups)})"
+    where_sql = scope.where(ir.filters)
+    scope.params.extend(ir.groups)
+    kept = keep_where(where_sql, wanted, f"{entity} IS NOT NULL")
+    above_total, below_total = ir.metric.func.value.upper(), ir.per.func.value.upper()
+    guard = stop_when(
+        "(SELECT mixed * 10 > everyone FROM __mixed)",
+        f"more than a tenth of the {ir.entity_field} values appear in more than one of these groups, so the groups are not separate and this "
+        "test does not hold. Pick groups that each value belongs to only once.",
+    )
+    return (
+        f"WITH __rows AS (SELECT {group} AS grp, {entity} AS entity, {value} AS v, {below} AS x FROM {scope.source}{kept}), "
+        f"__units AS (SELECT entity, MIN(grp) AS grp, COUNT(DISTINCT grp) AS kinds, COALESCE({above_total}(v), 0) AS y, "
+        f"COALESCE({below_total}(x), 0) AS x FROM __rows GROUP BY entity), "
+        "__mixed AS (SELECT COUNT(*) FILTER (WHERE kinds > 1) AS mixed, COUNT(*) AS everyone FROM __units), "
+        f"__kept AS (SELECT grp, y, x FROM __units WHERE kinds = 1 AND {guard}), "
+        "__ratio AS (SELECT grp, SUM(y) / NULLIF(SUM(x), 0) AS r, AVG(x) AS mean_x FROM __kept GROUP BY grp) "
+        "SELECT k.grp, COUNT(*) AS size, MAX(q.r) AS mean, "
+        "COALESCE(VAR_SAMP(k.y - q.r * k.x), 0) / NULLIF(MAX(q.mean_x) * MAX(q.mean_x), 0) AS variance, "
+        "FALSE AS is_rate, (SELECT mixed FROM __mixed) AS mixed FROM __kept k JOIN __ratio q ON q.grp = k.grp GROUP BY k.grp ORDER BY k.grp"
     )
 
 
