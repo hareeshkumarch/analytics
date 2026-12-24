@@ -34,6 +34,9 @@ A finding that has no fixed release yet can be accepted with `--ignore-vuln` in 
 | PYSEC-2026-4403, -4404, -4405, -4406 | orjson 3.13.0 (no fixed release as of 2026-12-16) | A required dependency of langsmith, langgraph-sdk and langgraph-checkpoint-postgres; the app never imports it. The `PostgresSaver` checkpointer and its serializer don't call it, the LangGraph Postgres store that does is unused, and langsmith only calls it to send traces, which needs LangSmith tracing turned on: keep `LANGSMITH_TRACING` and `LANGCHAIN_TRACING_V2` unset. A run of the whole backend test suite made no orjson call. | 2027-01-15, or as soon as orjson publishes a fix: then raise the pin, run `make lock` and drop the ignores |
 | GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940) | pillow 13.0.0 (no fixed release as of 2026-12-23) | Pulled in by fpdf2 for PDF export. The flaw is in `ImageMath` integer divide and modulo on a crafted TIFF; the app never calls `ImageMath` and never reads TIFF files. | 2027-01-15, or as soon as pillow publishes a fix |
 
+## On a server
+[`deploy.md`](deploy.md) covers a public server: `docker-compose.production.yml` on top of `docker-compose.yml`, run through `./stitch`. The CI job `server` runs `scripts/server/rehearsal.py`, which starts that setup and tests sign-in, backup and restore.
+
 ## Backup & Restore
 - Backup PostgreSQL + published artifacts: `make backup-dev`
 - Restore from backup directory: `make restore-dev BACKUP_DIR=./backups/<timestamp>`
