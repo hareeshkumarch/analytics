@@ -60,8 +60,9 @@ class WarehouseShape:
 @dataclass(frozen=True, slots=True)
 class Warehouse:
     seed: int
-    shape: WarehouseShape
+    shape: Any
     tables: dict[str, pa.Table]
+    title: str = "Trap warehouse"
 
     def fingerprint(self) -> str:
         digest = hashlib.sha256()

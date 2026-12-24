@@ -21,6 +21,8 @@ class Trap(str, Enum):
     COHORT = "cohort_first_period"
     FUNNEL = "funnel_order"
     FORECAST = "forecast_filtered_history"
+    OPEN_ENDED = "open_ended_intervals"
+    CURRENCY = "mixed_currencies"
     REPEATED_PEOPLE = "repeated_people"
     REAL_EFFECT = "real_effect"
     THIN_DATA = "thin_data"
