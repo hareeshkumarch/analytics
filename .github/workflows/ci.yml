@@ -59,7 +59,7 @@ jobs:
 
   evaluation:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -71,6 +71,8 @@ jobs:
       - run: python -m pip install --no-deps -e backend
       - name: Trap-warehouse cases, three trials each, against the committed baseline
         run: make eval EVAL_ARGS="--seat scripted"
+      - name: Break each part of the app on purpose and check the suite notices
+        run: make eval-faults EVAL_ARGS="--parallel 4"
       - name: Report in the job summary
         if: always()
         run: cat backend/eval/reports/*.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "No report was written." >> "$GITHUB_STEP_SUMMARY"
