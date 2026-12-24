@@ -1,4 +1,4 @@
-.PHONY: doctor dev stop migrate test lint lock openapi rotate-keys build smoke eval backup-dev restore-dev
+.PHONY: doctor dev stop migrate test lint lock openapi rotate-keys build smoke eval eval-faults backup-dev restore-dev
 
 COMPOSE=docker compose
 
@@ -37,6 +37,9 @@ build:
 
 eval:
 	cd backend && python3 -m app.evaluation $(EVAL_ARGS)
+
+eval-faults:
+	cd backend && python3 -m app.evaluation faults $(EVAL_ARGS)
 
 smoke:
 	curl -sf http://127.0.0.1:8080/api/v1/ready | python3 -m json.tool

@@ -240,6 +240,23 @@ def _plays() -> dict[str, Play]:
             ),
             headline("February 2026 averaged", "result", " web sessions a day, counting days without a record as zero."),
         ),
+        "What was the seven-day moving average of web sessions for each day from 1 to 14 February 2026, counting days without a record as zero?": Play(
+            (
+                lambda r: [
+                    query(
+                        operation="trend",
+                        purpose="Seven-day moving average of daily web sessions, 1 to 14 February 2026",
+                        table_id="web_daily",
+                        date_field="day",
+                        metric={"alias": "sessions", "func": "sum", "field_id": "sessions"},
+                        grain="day",
+                        window=7,
+                        filters=between("day", "2026-02-01", "2026-02-14"),
+                    )
+                ],
+            ),
+            listing("The seven-day moving average of web sessions, counting missing days as zero, starting", "period", "moving_average"),
+        ),
         "Show the web sessions for each day from 1 to 14 February 2026.": Play(
             (
                 lambda r: [
