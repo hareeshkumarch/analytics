@@ -18,7 +18,7 @@ from langgraph.graph import END, START, StateGraph
 from app.adapters.orchestration.deep_agent_runtime import DeepAgentTaskRunner, DirectAnswer
 from app.adapters.persistence.langgraph_checkpointer import open_langgraph_checkpointer
 from app.adapters.orchestration.structured_schemas import PLAN_SCHEMA, REPLAN_SCHEMA
-from app.application.runtime_settings import AgentRuntime, agent_runtime, follow_up_suggestions
+from app.application.runtime_settings import follow_up_suggestions
 from app.application.services.context_compiler import (
     MAX_REVIEW_ITEM_CHARS,
     MAX_REVIEW_ITEMS,
@@ -91,7 +91,6 @@ from app.domain.providers import AgentRole, RoutingPolicy
 from app.domain.run_errors import RunError, RunErrorCode
 
 from app.application.services.answer_review import AnswerReview
-from app.application.services.legacy_specialist import LegacySpecialistRunner
 from app.application.services.run_planning import (
     DEFAULT_ACCEPTANCE,
     RESULT_SCHEMAS,
@@ -109,6 +108,7 @@ from app.application.services.run_planning import (
 logger = logging.getLogger(__name__)
 
 COMPOSER_ATTEMPT_RESERVE = 1
+PLANNER_CALL = 1
 MIN_TOKENS_PER_STEP = 8_000
 PRIOR_TURNS = 30
 FULL_ANSWER_TURNS = 3
@@ -153,7 +153,6 @@ class InvestigationOrchestrator:
         self._container = container
         self._query_engine = query_engine
         self._deep_agent_runner = DeepAgentTaskRunner(container.routing_service)
-        self._legacy_specialist = LegacySpecialistRunner(container)
         self._answer_review = AnswerReview(container.routing_service, self._deep_agent_runner)
 
     def _engine(self) -> SnapshotQueryPort:
@@ -182,23 +181,6 @@ class InvestigationOrchestrator:
         dataset: str = "",
         direct: DirectAnswer | None = None,
     ) -> SpecialistOutcome:
-        if agent_runtime() == AgentRuntime.LEGACY:
-            return self._legacy_specialist.run(
-                task=task,
-                question=question,
-                run_id=run_id,
-                policy=policy,
-                generation=generation,
-                remaining_tools=remaining_tools,
-                toolbox=toolbox,
-                prior_findings=prior_findings,
-                max_model_attempts=max_model_attempts,
-                deadline=deadline,
-                on_tool=on_tool,
-                should_cancel=should_cancel,
-                token_budget=token_budget,
-                dataset=dataset,
-            )
         return self._deep_agent_runner.run(
             task=task,
             question=question,
@@ -423,13 +405,12 @@ class InvestigationOrchestrator:
             max_cost_usd=policy.hard_cost_ceiling_usd,
             finalization_reserve_tokens=limits.finalization_reserve_tokens,
         )
-        use_deep_agents = agent_runtime() == AgentRuntime.DEEP_AGENTS
         route = ExecutionRoute.DEEP if mode == RunMode.DEEP else ExecutionRoute.DIRECT_QUERY
         if isinstance(initial_plan, dict) and initial_plan.get("route") == ExecutionRoute.STANDARD.value:
             route = ExecutionRoute.STANDARD
         route_info = {"route": route.value, "route_reason": _ROUTE_REASONS.get(route, "")}
         direct = route == ExecutionRoute.DIRECT_QUERY
-        attempt_reserve = CHECK_ATTEMPT_RESERVE + (COMPOSER_ATTEMPT_RESERVE if use_deep_agents and not direct else 0)
+        attempt_reserve = CHECK_ATTEMPT_RESERVE + (0 if direct else COMPOSER_ATTEMPT_RESERVE)
         stream = AnswerStream(_emit, _filled)
         answer_check = AnswerCheck(
             dataset=card.text,
@@ -459,7 +440,7 @@ class InvestigationOrchestrator:
         plan_notes: list[str] = []
         plan_limitations: list[str] = []
         if plan is None:
-            if use_deep_agents and not direct:
+            if not direct:
                 planner_task_limit = limits.planner_task_limit
                 planner_input = {
                     "question": clean_question,
@@ -864,9 +845,8 @@ class InvestigationOrchestrator:
             final_review_verdict = verdict
             if verdict.approved or supervisor.state.replan_count >= limits.max_replans:
                 return {"action": "finish"}
-            planner_call = 1 if use_deep_agents else 0
             if not supervisor.can_accept_replan(REPLAN_TASKS) or (
-                _remaining_attempts() < REPLAN_TASKS * MIN_ATTEMPTS_PER_TASK + attempt_reserve + planner_call
+                _remaining_attempts() < REPLAN_TASKS * MIN_ATTEMPTS_PER_TASK + attempt_reserve + PLANNER_CALL
             ):
                 return {"action": "finish"}
 
@@ -876,36 +856,35 @@ class InvestigationOrchestrator:
             remediation_kind = "data_specialist"
             remediation_objective = f"Resolve these evidence gaps with new queries: {'; '.join(bounded_gaps)}"
             replan_fell_back = False
-            if use_deep_agents:
-                replan_input = {
-                    "question": question_for_agents,
-                    "gaps": bounded_gaps,
-                    "contradictions": list(bounded_items(verdict.contradictions, MAX_REVIEW_ITEMS, MAX_REVIEW_ITEM_CHARS)),
-                    "findings": dict(zip(findings, (s.text for s in composer_findings(list(findings.values()), REPLAN_FINDINGS_TOKENS).sections))),
-                }
-                try:
-                    with using_prompt(prompts.REPLAN):
-                        replan_draft, _, _ = self._deep_agent_runner.run_structured(
-                            role=AgentRole.PLANNER,
-                            system_prompt=prompts.REPLAN.text,
-                            user_prompt=json.dumps(replan_input, ensure_ascii=False, default=str),
-                            schema=REPLAN_SCHEMA,
-                            run_id=run_id,
-                            policy=policy,
-                            deadline=deadline,
-                            should_cancel=_cancelled,
-                        )
-                    decision = remediation_from_draft(replan_draft)
-                except Exception:  # noqa: BLE001
-                    logger.warning("Replanning call failed for run %s", run_id, exc_info=True)
-                    decision = None
-                if isinstance(decision, str):
-                    plan_limitations.append(f"The planner stopped remediation: {decision}")
-                    return {"action": "finish"}
-                if decision is None:
-                    replan_fell_back = True
-                else:
-                    remediation_kind, remediation_objective = decision
+            replan_input = {
+                "question": question_for_agents,
+                "gaps": bounded_gaps,
+                "contradictions": list(bounded_items(verdict.contradictions, MAX_REVIEW_ITEMS, MAX_REVIEW_ITEM_CHARS)),
+                "findings": dict(zip(findings, (s.text for s in composer_findings(list(findings.values()), REPLAN_FINDINGS_TOKENS).sections))),
+            }
+            try:
+                with using_prompt(prompts.REPLAN):
+                    replan_draft, _, _ = self._deep_agent_runner.run_structured(
+                        role=AgentRole.PLANNER,
+                        system_prompt=prompts.REPLAN.text,
+                        user_prompt=json.dumps(replan_input, ensure_ascii=False, default=str),
+                        schema=REPLAN_SCHEMA,
+                        run_id=run_id,
+                        policy=policy,
+                        deadline=deadline,
+                        should_cancel=_cancelled,
+                    )
+                decision = remediation_from_draft(replan_draft)
+            except Exception:  # noqa: BLE001
+                logger.warning("Replanning call failed for run %s", run_id, exc_info=True)
+                decision = None
+            if isinstance(decision, str):
+                plan_limitations.append(f"The planner stopped remediation: {decision}")
+                return {"action": "finish"}
+            if decision is None:
+                replan_fell_back = True
+            else:
+                remediation_kind, remediation_objective = decision
             replan_idx = supervisor.state.replan_count + 2
             existing_tasks = supervisor.state.plan.tasks if supervisor.state.plan else ()
             existing_ids = {task.task_id for task in existing_tasks}
@@ -1036,7 +1015,7 @@ class InvestigationOrchestrator:
         ):
             answer_limitations.append("The review found unresolved gaps after the available remediation steps.")
         correct: Callable[[CheckedAnswer], str] | None = None
-        if use_deep_agents and summary_parts and not cancelled and not direct:
+        if summary_parts and not cancelled and not direct:
             composer_context = composer_findings(
                 [_clean_text(text, strip=False) for text in summary_parts], review_indexes=frozenset(review_part_indexes)
             )
@@ -1150,7 +1129,7 @@ class InvestigationOrchestrator:
 
             late = _take_messages(True)
             steered = ""
-            if late and use_deep_agents and _remaining_attempts() > 1 and finish_by - time.monotonic() > CORRECTION_MIN_SECONDS:
+            if late and _remaining_attempts() > 1 and finish_by - time.monotonic() > CORRECTION_MIN_SECONDS:
                 _emit(EventType.TASK_STATUS, {"task_id": "added_messages", "status": "running"})
                 stream.rewrite()
                 try:
@@ -1168,7 +1147,7 @@ class InvestigationOrchestrator:
                     + "; ".join(f"“{m['text']}”" for m in late)
                     + ". Ask it again as a new question."
                 )
-            if use_deep_agents and not budget_limitations:
+            if not budget_limitations:
                 correct = _continue_analysis
 
         checked: CheckedAnswer | None = None

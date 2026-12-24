@@ -54,7 +54,6 @@ class TestTokenCeiling(unittest.TestCase):
     def test_hitting_the_ceiling_stops_new_work_and_still_answers_and_checks(self) -> None:
         small = dataclasses.replace(DEEP_BUDGET_LIMITS, total_tokens=360_000, concurrent_specialists=1)
         with tempfile.TemporaryDirectory() as td, patch.object(supervisor_module, "limits_for", return_value=small):
-            os.environ["AGENT_RUNTIME"] = "deepagents"
             c = build_container(artifact_root=td)
             gateway = HeavyAnalystGateway(analyst_tokens=145_000)
             c.providers.register(gateway)

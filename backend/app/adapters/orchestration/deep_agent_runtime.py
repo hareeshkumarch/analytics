@@ -20,10 +20,8 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import StructuredTool
 
 from app.adapters.orchestration.deep_agents_bridge import (
-    BoundedChildContext,
     DEFAULT_HARNESS_PROFILES,
     build_restricted_deep_agent_config,
-    compact_child_context,
     estimate_input_tokens,
 )
 from app.adapters.orchestration.structured_schemas import REVIEW_SCHEMA
@@ -454,25 +452,9 @@ class DeepAgentTaskRunner:
             allowed_tools=definitions,
             system_prompt=template.text,
         )
-        child_ctx = compact_child_context(
-            BoundedChildContext(
-                task_id=task.task_id,
-                objective=clean_task_obj,
-                snapshot_id=task.snapshot_id,
-                semantic_version_id=task.semantic_version_id,
-                approved_schema_summary={"snapshot_id": task.snapshot_id},
-                relevant_evidence_ids=task.required_inputs,
-                unresolved_contradictions=(),
-                hard_constraints=("No raw SQL", "Use Decimal for money"),
-                remaining_tool_calls=remaining_tools,
-                acceptance_criteria="; ".join(task.acceptance_criteria) or "All numbers backed by evidence_ids",
-                bounded_summary=clean_task_obj,
-            ),
-            gateway_bridge=None,
-        )
         context = specialist_context(
-            task_summary=child_ctx.bounded_summary,
-            criteria=child_ctx.acceptance_criteria,
+            task_summary=clean_task_obj,
+            criteria="; ".join(task.acceptance_criteria) or "All numbers backed by evidence_ids",
             question=clean_text(question),
             prior_findings=[(dep, str(prior_findings[dep]).strip()) for dep in task.required_inputs if prior_findings.get(dep)],
             tool_calls=remaining_tools,
