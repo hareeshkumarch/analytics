@@ -91,7 +91,7 @@ def adjusted_rows(result: QueryResult, ir: AdjustedEffectsQueryIR) -> QueryResul
 def _adjusted_notes(ir: AdjustedEffectsQueryIR, rows: list[tuple[Any, ...]], uneven: bool, mixed: int) -> list[str]:
     notes = [f"{row[0]} {row[1]}: too few rows to say what it does." for row in rows if row[10] == TOO_THIN]
     turned = [row for row in rows if row[10] == REAL and row[5] * row[6] < 0]
-    notes += [f"{row[0]} {row[1]} against {row[2]} turns around once the other factors are held equal: the plain averages point the wrong way." for row in turned]
+    notes += [f"{row[0]}, {row[1]} against {row[2]}: the difference turns around once the other factors are held equal, so the plain averages point the wrong way." for row in turned]
     if uneven:
         notes.append("The size of an effect changes with the other factors, so each figure is an average over them. Look at the combinations before acting on one.")
     if not ir.entity_field:

@@ -195,7 +195,7 @@ def _among(figure: Any, values: list[Decimal]) -> bool:
 
 
 def _grounding(case: Case, trial: Trial) -> list[str]:
-    guides = " ".join(SKILLS[item["operation"]].reads for item in trial.evidence if item.get("operation") in SKILLS)
+    guides = " ".join(SKILLS[item["operation"]].guide for item in trial.evidence if item.get("operation") in SKILLS)
     known = [*_numbers(trial.evidence), *_context(case, trial), *numbers_in(guides)]
     return [f"The figure {figure.text} is not any cell of the run's results" for figure in _figures(trial.summary) if not _among(figure, known)]
 

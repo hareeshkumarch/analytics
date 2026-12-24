@@ -44,6 +44,6 @@ def _lifetime_notes(rows: list[dict[str, Any]], ir: LifetimeValueQueryIR, group:
     if rows[0]["first_day"] == rows[0]["data_start"]:
         notes.append(
             f"The data starts on {rows[0]['data_start']}, so some of the first ones were customers before that, and their later {ir.grain}s are taken for their first. "
-            f"Set starting_from a few {ir.grain}s after it to leave them out."
+            f"Counting only those who started a few {ir.grain}s after that leaves them out."
         )
     return notes

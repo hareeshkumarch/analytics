@@ -97,7 +97,7 @@ def _held_equal(factor: str, level: str) -> Writer:
         found = results[-1]
         row = next(n for n in range(len(found["rows"])) if (raw(found, "factor", n), raw(found, "level", n)) == (factor, level))
         gap, plain = (shown(found, column, row, percent=True) for column in ("adjusted_difference", "plain_difference"))
-        return f"With deal size held equal it makes a difference of **{gap}** in the win rate, a {raw(found, 'verdict', row)} {cite(found)}. The plain gap is {plain} {cite(found)}."
+        return f"With deal size held equal the win rate differs by **{gap}** {cite(found)}: {raw(found, 'verdict', row)}. The plain gap is {plain} {cite(found)}."
 
     return write
 

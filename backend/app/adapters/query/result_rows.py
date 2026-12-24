@@ -10,7 +10,7 @@ from app.application.ports.query import QueryResult
 
 OWN_ROWS = (
     "Every row counts on its own. If one person or item has several rows, the finding looks surer than it is: "
-    "run it again with entity_field set, so each counts once."
+    "in that case compare one value for each of them."
 )
 
 

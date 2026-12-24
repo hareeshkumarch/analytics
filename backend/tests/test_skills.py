@@ -106,7 +106,7 @@ class TestCompareGroups(SkillCase):
         ask = {"operation": "compare_groups", "group_field": "variant", "groups": ["old", "new"], "metric": {"alias": "rate", "func": "avg", "field_id": "bought"}}
         by_row = self.ask({"visits": table}, **ask)
         naive = cells(by_row)[0]
-        self.assertTrue(any("entity_field" in note for note in by_row.notes))
+        self.assertTrue(any("one value for each" in note for note in by_row.notes))
         fair = cells(self.ask({"visits": table}, **ask, entity_field="user"))[0]
         self.assertEqual(naive["verdict"], "real difference")
         self.assertEqual(fair["verdict"], "no clear difference")

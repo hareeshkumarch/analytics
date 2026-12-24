@@ -16,6 +16,10 @@ class SkillFacts:
     additive: tuple[str, ...] = ()
     ranked: bool = False
 
+    @property
+    def guide(self) -> str:
+        return f"{self.reads} {self.assumes}"
+
 
 SKILLS: dict[str, SkillFacts] = {
     "compare_groups": SkillFacts(

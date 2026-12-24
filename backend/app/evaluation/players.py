@@ -81,11 +81,15 @@ class Mark:
     percent: bool
     in_word: bool
     dated: bool
-    in_points: bool
+    line: str
 
+    @property
+    def in_points(self) -> bool:
+        words = ("".join(c for c in word if c.isalpha()).casefold() for word in self.line.split())
+        return not self.percent and any(word in POINT_WORDS for word in words)
 
-def _speaks_of_points(line: str) -> bool:
-    return any("".join(c for c in word if c.isalpha()).casefold() in POINT_WORDS for word in line.split())
+    def cited_first(self, listed: list[Listed]) -> list[Listed]:
+        return sorted(listed, key=lambda result: f"[{result.name}]" not in self.line)
 
 
 def _beside_month(text: str, before: str, after: str) -> bool:
@@ -104,8 +108,7 @@ def _marked_numbers(reply: str) -> list[Mark]:
         text, closed, after = rest.partition("]")
         if colon and closed and number.isdecimal():
             line = reply[reply.rfind("\n", 0, at) + 1 :].partition("\n")[0]
-            percent = after[:1] in PERCENT_SIGNS
-            marks.append(Mark(int(number), text, percent, reply[at - 1 : at].isalpha(), _beside_month(text, reply[:at], after), not percent and _speaks_of_points(line)))
+            marks.append(Mark(int(number), text, after[:1] in PERCENT_SIGNS, reply[at - 1 : at].isalpha(), _beside_month(text, reply[:at], after), line))
         at = reply.find("[#", at + 2)
     return marks
 
@@ -159,7 +162,7 @@ def _source(mark: Mark, listed: list[Listed], context: set[Decimal]) -> dict[str
         return {"source": "name", "cells": []}
     if mark.dated:
         return {"source": "period", "cells": []}
-    if found := _from_cell(mark.text + ("%" if mark.percent else ""), listed):
+    if found := _from_cell(mark.text + ("%" if mark.percent else ""), mark.cited_first(listed)):
         return found
     plain = normal(mark.text)
     if isinstance(plain, str) or (isinstance(plain, Decimal) and plain in context):
@@ -169,7 +172,7 @@ def _source(mark: Mark, listed: list[Listed], context: set[Decimal]) -> dict[str
         return {"source": "row_count", "cells": [counted]}
     if any(plain in numbers_in(result.guide) for result in listed):
         return {"source": "dataset", "cells": []}
-    if mark.in_points and (found := _from_cell(f"{mark.text}%", listed)):
+    if mark.in_points and (found := _from_cell(f"{mark.text}%", mark.cited_first(listed))):
         return {**found, "percent": True}
     return {"source": "nothing", "cells": []}
 
