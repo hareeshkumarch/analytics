@@ -44,6 +44,7 @@ class ResultTable:
     percent: tuple[str, ...] = ()
     gaps_allowed: bool = False
     among_others: bool = False
+    extra_rows: bool = False
 
 
 @dataclass(frozen=True, slots=True)
