@@ -169,6 +169,12 @@ class TestSkillCharts(ResultCase):
             (chart,) = build_answer_charts([evidence], {evidence["evidence_id"]})
             self.assertEqual([row[0] for row in chart.rows], labels)
 
+    def test_a_change_to_a_rate_draws_the_rate(self) -> None:
+        orders = {"alias": "orders", "func": "count", "field_id": "*"}
+        _, evidence = self.ask("what_if", **QUERIES["what_if"], per=orders)
+        (chart,) = build_answer_charts([evidence], {evidence["evidence_id"]})
+        self.assertEqual((chart.y_fields, chart.currency), (("baseline_rate", "scenario_rate"), "INR"))
+
     def test_a_year_on_year_trend_draws_both_years(self) -> None:
         _, evidence = self.ask("trend", date_field="day", metric=REVENUE, grain="month", compare_year=True)
         (chart,) = build_answer_charts([evidence], {evidence["evidence_id"]})

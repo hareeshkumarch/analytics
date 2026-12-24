@@ -155,6 +155,7 @@ def skill_plays() -> dict[str, Play]:
             purpose="First-contact resolution rate with half as many chat tickets again",
             table_id="support_tickets",
             metric={"alias": "resolved", "func": "sum", "field_id": "resolved_first_contact"},
+            per={"func": "count", "field_id": "*"},
             dimension_field="channel",
             changes=[{"driver": "volume", "value": "chat", "percent": 50}],
             writer=headline("The overall first-contact resolution rate would be", "scenario_rate", ", if chat keeps resolving at its present rate.", percent=True),
