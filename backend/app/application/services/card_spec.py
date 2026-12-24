@@ -33,7 +33,6 @@ from app.domain.query_ir import (
     parse_query_ir,
 )
 from app.domain.query_parts import MAX_QUERY_ROWS, QueryIRParseError
-from app.domain.skill_ir import CompareGroupsQueryIR
 from app.domain.skills import SKILLS, key_columns
 from app.domain.timezone import business_date
 
@@ -101,9 +100,8 @@ def query_columns(ir: QueryIR, kinds: ColumnKinds) -> list[tuple[str, str]]:
             *((ir.right_table_id, c) for c in (ir.right_key, ir.right_amount_field, *(f for f in filtered if f in right))),
         ]
     named = [getattr(ir, name, "") for name in _COLUMN_FIELDS]
-    if isinstance(ir, CompareGroupsQueryIR):
-        filtered += [f.field_id for f in ir.success]
-    listed = [*getattr(ir, "group_by", ()), *getattr(ir, "select_fields", ())]
+    filtered += [f.field_id for f in getattr(ir, "success", ())]
+    listed = [*getattr(ir, "group_by", ()), *getattr(ir, "factors", ()), *getattr(ir, "select_fields", ())]
     ordered = [o.field_id for o in ir.order_by] if isinstance(ir, DetailQueryIR) else []
     measured = [m.field_id for m in metric_specs(ir) if m.field_id != ROW_COUNT_FIELD]
     return [(ir.table_id, c) for c in dict.fromkeys([*named, *listed, *ordered, *measured, *filtered]) if c]

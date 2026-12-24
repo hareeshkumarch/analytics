@@ -11,6 +11,7 @@ import pyarrow as pa
 from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.application.ports.providers import ToolCallResult
+from app.application.services.answer_check import AnswerCheck, Draft
 from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
 from app.application.services.card_executor import execute_card
 from app.application.services.card_spec import build_card_spec
@@ -39,6 +40,8 @@ QUERIES: dict[str, dict[str, Any]] = {
     "time_between": {"between": "next", "date_field": "day", "entity_field": "customer", "group_by": ["channel"]},
     "new_vs_returning": {"entity_field": "customer", "date_field": "day", "metric": REVENUE},
     "what_if": {"metric": REVENUE, "dimension_field": "channel", "changes": [{"driver": "volume", "value": "web", "percent": 10}]},
+    "adjusted_effects": {"factors": ["channel", "product"], "metric": {"alias": "revenue", "func": "avg", "field_id": "amount"}},
+    "lifetime_value": {"entity_field": "customer", "date_field": "day", "metric": REVENUE},
 }
 
 
@@ -107,14 +110,39 @@ class TestSkillEvidence(ResultCase):
                 self.assertLessEqual(set(evidence["additive_columns"]), set(evidence["columns"]))
 
     def test_every_money_column_named_in_the_facts_exists(self) -> None:
-        for operation, column in (("compare_groups", "difference"), ("concentration", "revenue"), ("rfm_segments", "average_per_entity"), ("new_vs_returning", "revenue_from_new"), ("what_if", "scenario")):
+        for operation, column in (("compare_groups", "difference"), ("concentration", "revenue"), ("rfm_segments", "average_per_entity"), ("new_vs_returning", "revenue_from_new"), ("what_if", "scenario"), ("adjusted_effects", "adjusted_difference"), ("lifetime_value", "value_so_far")):
             with self.subTest(operation):
                 self.assertEqual(self.ask(operation)[1]["currencies"][column], "INR")
 
     def test_nested_shares_and_scenarios_can_not_be_added_up(self) -> None:
-        for operation in ("concentration", "what_if", "compare_groups"):
+        for operation in ("concentration", "what_if", "compare_groups", "adjusted_effects", "lifetime_value"):
             self.assertEqual(self.ask(operation)[1]["additive_columns"], [])
         self.assertIn("revenue_from_new", self.ask("new_vs_returning")[1]["additive_columns"])
+
+    def test_the_check_reads_rates_in_points_and_knows_what_the_result_says_of_itself(self) -> None:
+        query = {**QUERIES["adjusted_effects"], "success": [{"field_id": "amount", "op": "gt", "value": 50}]}
+        del query["metric"]
+        _, first = self.ask("adjusted_effects", **query)
+        _, second = self.ask("adjusted_effects", **{**query, "factors": query["factors"][::-1]})
+        gap = Decimal(str(first["rows"][0][first["columns"].index("adjusted_difference")])) * 100
+        text = f"It is **{abs(gap):.1f}%** [{first['evidence_id']}], with a 95% range."
+        draft = Draft(text, [{**item, "rows_withheld": False} for item in (first, second)])
+        check = AnswerCheck(dataset="<dataset></dataset>", question="Does it matter?", turns=(), today=date(2026, 7, 2))
+        self.assertIn(f"how to read it: {SKILLS['adjusted_effects'].guide}", check.message(draft))
+        self.assertIn("fractions of one:", check.message(draft))
+        names = [f"{item['evidence_id']}" for item in (first, second)]
+        self.assertEqual(len(set(names)), 2)
+        same = next(row for row, values in enumerate(second["rows"]) if values[:2] == first["rows"][0][:2])
+        entry = {"baseline": [], "power_of_ten": 0, "percent": True, "reads": "fall" if gap < 0 else "value"}
+        report = {
+            "numbers": [{"number": 1, "source": "cell", "cells": [f"E2.r{same}.adjusted_difference"], **entry}, {"number": 2, "source": "dataset", "cells": [], **entry}],
+            "passages": [{"passage": n, "verdict": "right", "problem": ""} for n in range(1, len(draft.passages) + 1)],
+            "answered": "fully",
+            "missing": "",
+            "criteria": [],
+            "follow_ups": [],
+        }
+        self.assertEqual(check.read(report, draft, final=True).problems, ())
 
     def test_cautions_reach_the_model(self) -> None:
         payload, evidence = self.ask("new_vs_returning")
@@ -156,6 +184,8 @@ class TestSkillCharts(ResultCase):
             "time_between": ("bar", ("median",), None, False),
             "new_vs_returning": ("line", ("new", "returning", "lost"), None, False),
             "what_if": ("bar", ("baseline", "scenario"), "INR", False),
+            "adjusted_effects": ("bar", ("adjusted_difference", "plain_difference"), "INR", False),
+            "lifetime_value": ("line", ("value_so_far",), "INR", False),
         }
         for operation, wanted in expected.items():
             with self.subTest(operation):
@@ -174,6 +204,15 @@ class TestSkillCharts(ResultCase):
         _, evidence = self.ask("what_if", **QUERIES["what_if"], per=orders)
         (chart,) = build_answer_charts([evidence], {evidence["evidence_id"]})
         self.assertEqual((chart.y_fields, chart.currency), (("baseline_rate", "scenario_rate"), "INR"))
+
+    def test_delays_and_kinds_of_customers_have_charts_of_their_own(self) -> None:
+        metrics = QUERIES["correlation"]["metrics"][:2]
+        _, evidence = self.ask("correlation", metrics=metrics, date_field="day", grain="week", max_delay=2)
+        (chart,) = build_answer_charts([evidence], {evidence["evidence_id"]})
+        self.assertEqual([row[0] for row in chart.rows], ["same week", "1 week later", "2 weeks later"])
+        _, evidence = self.ask("lifetime_value", **QUERIES["lifetime_value"], group_by=["channel"])
+        (chart,) = build_answer_charts([evidence], {evidence["evidence_id"]})
+        self.assertEqual((chart.chart_type, {row[0] for row in chart.rows}), ("bar", {"web", "store"}))
 
     def test_a_year_on_year_trend_draws_both_years(self) -> None:
         _, evidence = self.ask("trend", date_field="day", metric=REVENUE, grain="month", compare_year=True)
@@ -199,6 +238,8 @@ class TestSkillCards(ResultCase):
             "time_between": "finished",
             "new_vs_returning": "active",
             "what_if": "scenario",
+            "adjusted_effects": "average",
+            "lifetime_value": "value_so_far",
         }
         for operation, column in columns.items():
             with self.subTest(operation):

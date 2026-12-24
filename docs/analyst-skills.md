@@ -9,12 +9,15 @@ parameter lists the model sees are generated from the parser, so the two can't d
 | Skill | A question it answers | What it needs |
 |---|---|---|
 | `compare_groups` | Does the new checkout really convert better than the old one? | `group_field`, `groups` (the one to compare against first), `metric` or `success`, `entity_field` when a person has several rows |
+| `adjusted_effects` | Does a discount still help once deals of the same size are compared? What matters most for order value? | 2 to 5 `factors`, `metric` (an average) or `success`, `entity_field` when a person has several rows |
 | `correlation` | Do weeks with more ad spend bring more signups? | 2 to 5 `metrics`, and `date_field` with `grain`, or `entity_field`, or neither for one point per row |
+| `correlation` with `max_delay` | Do more demos bring more contracts some weeks later? | exactly two `metrics`, the one that may act first in front, `date_field`, `grain` |
 | `concentration` | What share of revenue comes from the top 10% of customers? | `entity_field`, `metric`, optional `top_shares` |
 | `rfm_segments` | Which customers bought a lot and have gone quiet? | `entity_field`, `date_field`, `metric`, `order_field` when an order has several rows |
 | `bought_together` | What do people buy together? | `basket_field`, `item_field`, optional `min_baskets` |
 | `time_between` | How long does a ticket take to close? How long until the second order? | `between` (`dates`, `next`, `first_two`, `steps`) and its fields |
 | `new_vs_returning` | How many buyers were new last month, and how many did we lose? | `entity_field`, `date_field`, `grain`, optional `metric` |
+| `lifetime_value` | What does a customer bring in over the first year? | `entity_field`, `date_field`, `metric` (a sum or count), `periods`, optional `grain` and one `group_by` |
 | `what_if` | What if web orders grew 10% and prices fell 5%? | `metric`, `changes` (`driver` volume or rate, `percent`, optional `value`), optional `per` and `dimension_field` |
 | `trend` with `compare_year` | How did each month do against the same month last year? | `starting_from` for the first period shown |
 
@@ -30,7 +33,19 @@ An entity in more than one group is left out and counted; when that is more than
 **correlation.** Over time, the changes from one finished period to the next are compared, never across a gap, because two growing
 series correlate whatever they are; `correlation_of_levels` shows the plain value beside it. The interval is Fisher's, corrected for
 the number of pairs. The verdict falls back to `driven by a few extreme values` when the rank correlation disagrees by 0.3 or more,
-and to `only a shared trend` when only the levels move together. Fewer than 10 points gives `too little data`.
+and to `only a shared trend` when only the levels move together. Fewer than 10 points gives `too little data`. A series that echoes itself
+from one period to the next holds fewer independent points than it has rows, so the range uses Bartlett's effective number of them. On
+pairs of unrelated growing series that brought false alarms from 11.5% down to about 5%, the rate a 95% test should have.
+
+**correlation with max_delay.** The second metric is taken 0 to `max_delay` periods after the first, one line per delay, and the range is corrected
+for having looked at all of them. `strongest` marks one delay, and only when its link holds up; when none does, the result says so. Unrelated
+series set off a delay about 4% of the time.
+
+**adjusted_effects.** A least-squares fit with every level of every factor, so each `adjusted_difference` is what is left of the plain one once the
+other factors are held equal. Ranges use HC3 errors, which stay right when groups vary by different amounts, at 95% over all lines together. A numeric factor with
+more than 12 values is cut into five bands of equal size; text levels with fewer than 10 rows go to `(other)`. Two factors that follow from each other are refused, and
+so are dates. The notes say when an effect turns around against its plain difference and when its size changes with the other factors. It does not prove a
+cause: what is not named as a factor is not held equal.
 
 **concentration.** Every entity is ranked, not only the rows that fit in a result. The tiers are nested, so `calculate` refuses to add them up.
 Rows without an entity are left out and reported; a total that is zero or negative is refused.
@@ -48,12 +63,16 @@ not been reached is blank. Rows that end before they start are left out and coun
 **new_vs_returning.** New means the first row in the whole table. The first period has no history and is marked `first_in_data`; a period that
 is not over is marked `complete: false`.
 
+**lifetime_value.** The value so far is the sum of what a customer brings in per period since its own first row, and each period averages only
+the customers followed through all of it, so a customer from last week does not pull the first year down. It stops where fewer than 20 have been
+followed, and never carries a line further. The range counts each customer once, over all of its periods.
+
 **what_if.** A total is volume times rate per value of `dimension_field`. A change to one value moves only that part, so the blended rate moves
 with the mix. A value that is not in the data is refused. It is arithmetic on the data, not a prediction.
 
 **compare_year.** The year-ago figure of a period that is not over counts only the same days a year earlier. Days and weeks compare with 52 weeks before.
 
-`new_vs_returning`, `time_between` and `compare_year` need rows from before the period shown, so a filter on their date column is
+`new_vs_returning`, `time_between`, `lifetime_value` and `compare_year` need rows from before the period shown, so a filter on their date column is
 refused with `starting_from` as the way out. A dashboard card keeps that range rolling.
 
 Each result carries `method`, one or two sentences on what the method assumes, and `cautions` about this data (too few values, a period

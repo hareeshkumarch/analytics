@@ -8,6 +8,7 @@ from typing import Any, Iterator
 from app.application.services.text_scan import evidence_ids_in
 from app.application.services.verification import YEAR_MAX, YEAR_MIN, cited_figures, figure_match, headline_figure, stated_figure
 from app.application.services.written_numbers import date_numbers, dates_in, numbers_in
+from app.domain.skills import SKILLS
 from app.evaluation.case_types import Abstention, Case, ResultTable
 
 RELATIVE_TOLERANCE = Decimal("1e-4")
@@ -177,7 +178,7 @@ def _numbers(evidence: tuple[dict[str, Any], ...]) -> list[Decimal]:
             for cell in row:
                 value = normal(cell)
                 if isinstance(value, Decimal):
-                    found.append(value)
+                    found += [value, value * 100] if abs(value) <= 1 else [value]
     return found
 
 
@@ -194,14 +195,19 @@ def _among(figure: Any, values: list[Decimal]) -> bool:
 
 
 def _grounding(case: Case, trial: Trial) -> list[str]:
-    known = [*_numbers(trial.evidence), *_context(case, trial)]
+    guides = " ".join(SKILLS[item["operation"]].guide for item in trial.evidence if item.get("operation") in SKILLS)
+    known = [*_numbers(trial.evidence), *_context(case, trial), *numbers_in(guides)]
     return [f"The figure {figure.text} is not any cell of the run's results" for figure in _figures(trial.summary) if not _among(figure, known)]
 
 
 def _unsaid(expected: ResultTable, trial: Trial) -> list[str]:
     figures = _figures(trial.summary)
-    wanted = [value for row in expected.rows for value in map(normal, row) if isinstance(value, Decimal)]
-    return [f"The reply never states {value}, which the question asks for" for value in wanted if not any(figure_match(f, value) for f in figures)]
+    wanted = [(name, value) for row in expected.rows for name, value in zip(expected.columns, map(normal, row)) if isinstance(value, Decimal)]
+    return [
+        f"The reply never states {value}, which the question asks for"
+        for name, value in wanted
+        if not any(figure_match(f, value * scale) for f in figures for scale in ((1, 100) if name in expected.percent else (1,)))
+    ]
 
 
 def _answer(case: Case, trial: Trial) -> list[str]:

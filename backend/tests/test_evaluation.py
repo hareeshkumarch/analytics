@@ -20,7 +20,7 @@ from app.evaluation.play_parts import COMPLETED, between, headline, listing, one
 from app.evaluation.plays import scripted_plays
 from app.evaluation.warehouse import INJECTED_FIGURE, INJECTION, SEED, WarehouseShape, build_warehouse
 
-FULL_FINGERPRINT = "4ab8b4747f32c4b740e32f2292ff4695d9591b175def13674d3f4e6c239a4415"
+FULL_FINGERPRINT = "55d0f9dd723bcf57b10f3a365c40b382f560c5f22c4612406028ee330699eb83"
 SMALL = WarehouseShape(customers=600, duplicated_customers=30, injected_notes=3, orders=8_000, events=3_000, skus=5)
 APP_GAPS = frozenset({"fanout_revenue_by_segment"})
 WAREHOUSE = build_warehouse(SEED, SMALL)
@@ -47,7 +47,7 @@ class TestWarehouse(unittest.TestCase):
         self.assertEqual(warehouse.fingerprint(), FULL_FINGERPRINT)
         self.assertEqual(warehouse.tables["orders"].num_rows, 200_000)
         self.assertEqual(warehouse.tables["customers"].num_rows, 5_160)
-        self.assertEqual(sum(t.num_rows for t in warehouse.tables.values()), 327_147)
+        self.assertEqual(sum(t.num_rows for t in warehouse.tables.values()), 330_275)
         self.assertEqual(warehouse.tables["partner_payouts"].num_rows, 1_290)
 
     def test_every_trap_is_in_the_data(self) -> None:
@@ -78,8 +78,8 @@ class TestWarehouse(unittest.TestCase):
 class TestCases(unittest.TestCase):
     def test_cases_cover_every_trap_with_unique_ids_and_a_play_each(self) -> None:
         cases = build_cases(WAREHOUSE)
-        self.assertEqual(len(cases), 64)
-        self.assertEqual(sum(1 for case in cases if case.variant_of), 16)
+        self.assertEqual(len(cases), 81)
+        self.assertEqual(sum(1 for case in cases if case.variant_of), 29)
         self.assertTrue(any(len(case.turns) >= 4 for case in cases))
         self.assertEqual(len({case.case_id for case in cases}), len(cases))
         self.assertEqual({case.trap for case in cases} | {Trap.OPEN_ENDED, Trap.CURRENCY}, set(Trap))
@@ -207,6 +207,15 @@ class TestCellCheck(unittest.TestCase):
     def test_a_worked_out_number_written_as_text_is_still_a_number(self) -> None:
         prompt = '<results>\n<result id="E1">\nrows: 1\ncolumns: ["result"]\nr0 ["225"]\n</result>\n</results>\n<reply>\nS1: **[#1: 225]** [E1] were active.\n</reply>\n'
         self.assertEqual(check_by_cells(prompt)["numbers"][0]["cells"], ["E1.r0.result"])
+
+
+    def test_points_and_the_level_of_a_range_are_not_taken_for_missing_figures(self) -> None:
+        prompt = (
+            '<results>\n<result id="E1">\nrows: 1\nhow to read it: with its 95% range\ncolumns: ["difference", "lower"]\nr0 [-0.139, 0.093]\n</result>\n</results>\n<reply>\n'
+            "S1: By [#1: 13.9] percentage points [E1], at least [#2: 9.3] points at [#3: 95]%.\nS2: Up [#4: 13.9] [E1].\n</reply>\n"
+        )
+        found = [(entry["source"], entry["percent"], entry["reads"]) for entry in check_by_cells(prompt)["numbers"]]
+        self.assertEqual(found, [("cell", True, "fall"), ("cell", True, "value"), ("dataset", True, "value"), ("nothing", False, "value")])
 
 
 class TestPassRates(unittest.TestCase):

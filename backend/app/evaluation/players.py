@@ -16,6 +16,8 @@ from app.evaluation.grading import MONTHS, normal, period_numbers
 QUESTION_OPEN, QUESTION_CLOSE = "<question>\n", "\n</question>"
 RESULT_OPEN = '<result id="'
 PERCENT_SIGNS = ("%", "％", "٪")
+POINT_WORDS = ("point", "points")
+READING_GUIDE = "how to read it: "
 PLAYER_PROVIDER = ProviderId.OPENAI
 MAX_MONTH_DAY = 31
 YEAR_DIGITS = 4
@@ -47,6 +49,7 @@ class Listed:
     count: int
     columns: list[str]
     rows: list[list[Any]]
+    guide: str = ""
 
 
 def _listed_results(prompt: str) -> list[Listed]:
@@ -56,15 +59,18 @@ def _listed_results(prompt: str) -> list[Listed]:
         count = 0
         columns: list[str] = []
         rows: list[list[Any]] = []
+        guide = ""
         for line in body.partition("</result>")[0].splitlines():
             head, _, rest = line.partition(" ")
             if head == "rows:":
                 count = int(rest.partition(";")[0])
+            elif line.startswith(READING_GUIDE):
+                guide = line.removeprefix(READING_GUIDE)
             elif head == "columns:":
                 columns = json.loads(rest)
             elif head[:1] == "r" and head[1:].isdecimal():
                 rows.append(json.loads(rest))
-        listed.append(Listed(name, count, columns, rows))
+        listed.append(Listed(name, count, columns, rows, guide))
     return listed
 
 
@@ -75,6 +81,15 @@ class Mark:
     percent: bool
     in_word: bool
     dated: bool
+    line: str
+
+    @property
+    def in_points(self) -> bool:
+        words = ("".join(c for c in word if c.isalpha()).casefold() for word in self.line.split())
+        return not self.percent and any(word in POINT_WORDS for word in words)
+
+    def cited_first(self, listed: list[Listed]) -> list[Listed]:
+        return sorted(listed, key=lambda result: f"[{result.name}]" not in self.line)
 
 
 def _beside_month(text: str, before: str, after: str) -> bool:
@@ -92,7 +107,8 @@ def _marked_numbers(reply: str) -> list[Mark]:
         number, colon, rest = reply[at + 2 :].partition(": ")
         text, closed, after = rest.partition("]")
         if colon and closed and number.isdecimal():
-            marks.append(Mark(int(number), text, after[:1] in PERCENT_SIGNS, reply[at - 1 : at].isalpha(), _beside_month(text, reply[:at], after)))
+            line = reply[reply.rfind("\n", 0, at) + 1 :].partition("\n")[0]
+            marks.append(Mark(int(number), text, after[:1] in PERCENT_SIGNS, reply[at - 1 : at].isalpha(), _beside_month(text, reply[:at], after), line))
         at = reply.find("[#", at + 2)
     return marks
 
@@ -129,24 +145,35 @@ def _is_label(text: str, listed: list[Listed]) -> bool:
     return any(isinstance(value, str) and not _written_number(value) and value == text for result in listed for row in result.rows for value in row)
 
 
-def _source(mark: Mark, listed: list[Listed], context: set[Decimal]) -> dict[str, Any]:
-    if mark.in_word or _is_label(mark.text, listed):
-        return {"source": "name", "cells": []}
-    if mark.dated:
-        return {"source": "period", "cells": []}
-    figure = stated_figure(mark.text + ("%" if mark.percent else ""))
+def _from_cell(text: str, listed: list[Listed]) -> dict[str, Any] | None:
+    figure = stated_figure(text)
     for result in listed:
         for index, row in enumerate(result.rows):
             for column, value in zip(result.columns, row):
                 number = normal(value)
                 if figure is not None and isinstance(number, Decimal) and figure_match(figure, number) is not None:
-                    return {"source": "cell", "cells": [f"{result.name}.r{index}.{column}"]}
+                    fell = number < 0 and not figure.sign
+                    return {"source": "cell", "cells": [f"{result.name}.r{index}.{column}"], "reads": "fall" if fell else "value"}
+    return None
+
+
+def _source(mark: Mark, listed: list[Listed], context: set[Decimal]) -> dict[str, Any]:
+    if mark.in_word or _is_label(mark.text, listed):
+        return {"source": "name", "cells": []}
+    if mark.dated:
+        return {"source": "period", "cells": []}
+    if found := _from_cell(mark.text + ("%" if mark.percent else ""), mark.cited_first(listed)):
+        return found
     plain = normal(mark.text)
     if isinstance(plain, str) or (isinstance(plain, Decimal) and plain in context):
         return {"source": "period", "cells": []}
     counted = next((result.name for result in listed if isinstance(plain, Decimal) and plain == result.count), "")
     if counted:
         return {"source": "row_count", "cells": [counted]}
+    if any(plain in numbers_in(result.guide) for result in listed):
+        return {"source": "dataset", "cells": []}
+    if mark.in_points and (found := _from_cell(f"{mark.text}%", mark.cited_first(listed))):
+        return {**found, "percent": True}
     return {"source": "nothing", "cells": []}
 
 
@@ -156,7 +183,7 @@ def check_by_cells(prompt: str) -> dict[str, Any]:
     listed = _listed_results(prompt)
     context = numbers_in(question) | period_numbers(_unmarked(reply))
     numbers = [
-        {"number": mark.number, **_source(mark, listed, context), "baseline": [], "power_of_ten": 0, "percent": mark.percent, "reads": "value"}
+        {"number": mark.number, "percent": mark.percent, "reads": "value", **_source(mark, listed, context), "baseline": [], "power_of_ten": 0}
         for mark in _marked_numbers(reply)
     ]
     criteria = prompt.partition("<criteria>")[2].partition("</criteria>")[0]

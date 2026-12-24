@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from app.domain.query_ir import QueryIR
-from app.domain.skill_ir import CompareGroupsQueryIR, TimeBetweenQueryIR, WhatIfQueryIR
+from app.domain.skill_ir import AdjustedEffectsQueryIR, CompareGroupsQueryIR, CorrelationQueryIR, LifetimeValueQueryIR, TimeBetweenQueryIR, WhatIfQueryIR
 
 ALIAS = "{alias}"
 
@@ -15,6 +15,10 @@ class SkillFacts:
     percent: tuple[str, ...] = ()
     additive: tuple[str, ...] = ()
     ranked: bool = False
+
+    @property
+    def guide(self) -> str:
+        return f"{self.reads} {self.assumes}"
 
 
 SKILLS: dict[str, SkillFacts] = {
@@ -30,7 +34,7 @@ SKILLS: dict[str, SkillFacts] = {
             "One line per group against baseline_group: value and baseline_value are the averages (or rates), difference is value minus "
             "baseline_value with its 95% range lower to upper, size how many rows or entities stand behind each. verdict is the finding: "
             "'real difference', 'no clear difference' (not proof that they are equal), 'too little data' or 'values never vary'. Report the "
-            "verdict with the size of the difference and its range, and with size_needed per group when nothing is clear."
+            "verdict with the size of the difference and its range, and with size_needed per group when there is no clear difference."
         ),
     ),
     "correlation": SkillFacts(
@@ -42,7 +46,9 @@ SKILLS: dict[str, SkillFacts] = {
         reads=(
             "One line per pair: correlation runs from -1 to 1 with its 95% range lower to upper. With date_field it compares the changes "
             "between neighbouring finished periods, and correlation_of_levels is the plain correlation of the values, which a shared trend "
-            "inflates. rank_correlation ignores how extreme values are. Report verdict, and never word it as a cause."
+            "inflates. rank_correlation ignores how extreme values are. Report verdict, and never word it as a cause. With max_delay there is one "
+            "line per delay: other_measure is taken periods_later periods after measure, and strongest marks the delay to report; when no line is marked, "
+            "say that no delay shows a link."
         ),
     ),
     "concentration": SkillFacts(
@@ -115,6 +121,34 @@ SKILLS: dict[str, SkillFacts] = {
             "rate is the amount for each of them. The rate of (all) also moves when the mix does."
         ),
     ),
+    "adjusted_effects": SkillFacts(
+        keys=("factor", "level"),
+        money=("average", "plain_difference", "adjusted_difference", "lower", "upper"),
+        percent=("share_only_this_explains", "share_all_explain"),
+        assumes=(
+            "Only the factors named here are held equal. Anything else that differs between the groups can still be behind an effect, so it does not prove a "
+            "cause. Ranges are at 95% confidence over all lines together."
+        ),
+        reads=(
+            "One line per level of a factor against its reference level, the factor that matters most first. plain_difference compares the averages as they are; "
+            "adjusted_difference, with its range lower to upper, is what is left once the other factors are held equal, so report that one with its verdict. "
+            "share_only_this_explains is the part of all variation that no other factor here accounts for, and share_all_explain what they account for "
+            "together: when that is small, say that most of the variation comes from something else."
+        ),
+    ),
+    "lifetime_value": SkillFacts(
+        keys=("periods_followed",),
+        money=(f"{ALIAS}_in_period", "value_so_far", "lower", "upper"),
+        assumes=(
+            "Newer customers are taken to go on as the older ones did at the same age. It covers only the time anyone has been followed for, and it is "
+            "the amount measured, not profit."
+        ),
+        reads=(
+            "One line per period since a customer's own first row, per group when group_by is set. value_so_far, with its 95% range lower to upper, is what one "
+            "brings in on average from the start to the end of that period: report the line the question asks for. followed is how many have been there that "
+            "long. Dividing the whole total by everyone comes out too low, because most have not been there that long. Never carry it past the last line."
+        ),
+    ),
 }
 
 PERCENT_COLUMNS: dict[str, tuple[str, ...]] = {
@@ -124,11 +158,11 @@ PERCENT_COLUMNS: dict[str, tuple[str, ...]] = {
     "funnel": ("conversion_from_start", "conversion_from_previous"),
     **{operation: facts.percent for operation, facts in SKILLS.items()},
 }
-RATE_COLUMNS = ("value", "baseline_value", "difference", "lower", "upper")
+RATE_COLUMNS = ("value", "baseline_value", "difference", "average", "plain_difference", "adjusted_difference", "lower", "upper")
 
 
 def percent_columns(ir: QueryIR) -> tuple[str, ...]:
-    rates = RATE_COLUMNS if isinstance(ir, CompareGroupsQueryIR) and ir.success else ()
+    rates = RATE_COLUMNS if isinstance(ir, (CompareGroupsQueryIR, AdjustedEffectsQueryIR)) and ir.success else ()
     return (*PERCENT_COLUMNS.get(ir.operation, ()), *rates)
 
 
@@ -141,4 +175,8 @@ def key_columns(ir: QueryIR) -> tuple[str, ...]:
         return ir.group_by
     if isinstance(ir, WhatIfQueryIR):
         return (ir.dimension_field or "part",)
+    if isinstance(ir, LifetimeValueQueryIR):
+        return (*ir.group_by, *SKILLS[ir.operation].keys)
+    if isinstance(ir, CorrelationQueryIR) and ir.max_delay:
+        return (*SKILLS[ir.operation].keys, "periods_later")
     return SKILLS[ir.operation].keys

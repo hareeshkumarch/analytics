@@ -1,14 +1,19 @@
 from dataclasses import replace
 from typing import Any
 
-from app.adapters.query.result_rows import finite, with_rows
+from app.adapters.query.adjusted_shape import adjusted_rows
+from app.adapters.query.lifetime_shape import lifetime_rows
+from app.adapters.query.link_shape import points_link, series_link
+from app.adapters.query.result_rows import OWN_ROWS, cells, finite, with_rows
 from app.application.ports.query import QueryResult
 from app.domain.errors import QueryValidationError
-from app.domain.significance import TOO_THIN, Sample, compare_averages, compare_rates, link
+from app.domain.significance import TOO_THIN, Sample, compare_averages, compare_rates
 from app.domain.skill_ir import (
+    AdjustedEffectsQueryIR,
     CompareGroupsQueryIR,
     ConcentrationQueryIR,
     CorrelationQueryIR,
+    LifetimeValueQueryIR,
     NewVsReturningQueryIR,
     RfmSegmentsQueryIR,
     SkillQueryIR,
@@ -33,7 +38,6 @@ GROUP_COLUMNS = (
     "size_needed",
     "verdict",
 )
-LINK_COLUMNS = ("measure", "other_measure", "points", "correlation", "lower", "upper", "p_value", "rank_correlation", "verdict")
 
 
 def _compare_groups(result: QueryResult, ir: CompareGroupsQueryIR) -> QueryResult:
@@ -74,54 +78,19 @@ def _compare_groups(result: QueryResult, ir: CompareGroupsQueryIR) -> QueryResul
         if row[-1] == TOO_THIN
     ]
     if not ir.entity_field:
-        notes.append(
-            "Every row counts on its own. If one person or item has several rows, the finding looks surer than it is: "
-            "run it again with entity_field set, so each counts once."
-        )
+        notes.append(OWN_ROWS)
     mixed = int(result.rows[0][5]) if result.rows else 0
     if mixed:
         notes.append(f"{mixed:,} {ir.entity_field} values were in more than one of the groups and are left out.")
     return with_rows(result, GROUP_COLUMNS, rows, notes)
 
 
-def _correlation(result: QueryResult, ir: CorrelationQueryIR) -> QueryResult:
-    names = [metric.alias for metric in ir.metrics]
-    rows: list[tuple[Any, ...]] = []
-    for row in result.rows:
-        left, right, points = int(row[0]), int(row[1]), int(row[2])
-        correlation, ranks, levels = finite(row[3]), finite(row[4]), finite(row[5])
-        found = link(correlation, points, len(result.rows), ranks, levels)
-        rows.append(
-            (
-                names[left],
-                names[right],
-                points,
-                correlation,
-                found.lower,
-                found.upper,
-                found.p_value,
-                ranks,
-                found.verdict,
-                *((levels,) if ir.date_field else ()),
-                *row[6:],
-            )
-        )
-    columns = (*LINK_COLUMNS, *(("correlation_of_levels",) if ir.date_field else ()), *result.columns[6:])
-    unit = f"{ir.grain}-to-{ir.grain} changes" if ir.date_field else "points"
-    notes = [f"{row[0]} and {row[1]}: {row[2]} {unit} are too few to see a link." for row in rows if row[8] == TOO_THIN]
-    return with_rows(result, columns, rows, notes)
-
-
 def _noted(result: QueryResult, notes: list[str]) -> QueryResult:
     return replace(result, notes=tuple(notes))
 
 
-def _cells(result: QueryResult) -> list[dict[str, Any]]:
-    return [dict(zip(result.columns, row, strict=True)) for row in result.rows]
-
-
 def _concentration_notes(result: QueryResult, ir: ConcentrationQueryIR) -> list[str]:
-    rows = _cells(result)
+    rows = cells(result)
     if not rows:
         return []
     first, notes = rows[0], []
@@ -135,12 +104,12 @@ def _concentration_notes(result: QueryResult, ir: ConcentrationQueryIR) -> list[
 
 
 def _segment_notes(result: QueryResult) -> list[str]:
-    buyers = sum(int(row["entities"]) for row in _cells(result))
+    buyers = sum(int(row["entities"]) for row in cells(result))
     return [f"Only {buyers} were scored, so a single order can move one to another segment."] if 0 < buyers < FEW_BUYERS else []
 
 
 def _time_notes(result: QueryResult, ir: TimeBetweenQueryIR) -> list[str]:
-    rows = _cells(result)
+    rows = cells(result)
     named = [(f"{row[ir.group_by[0]]}: " if ir.group_by else "", row) for row in rows]
     notes = [f"{name}only {row['finished']} have finished, too few for a firm figure." for name, row in named if row["finished"] < FEW_FINISHED]
     notes += [
@@ -155,7 +124,7 @@ def _time_notes(result: QueryResult, ir: TimeBetweenQueryIR) -> list[str]:
 
 
 def _movement_notes(result: QueryResult, ir: NewVsReturningQueryIR) -> list[str]:
-    rows = _cells(result)
+    rows = cells(result)
     notes = []
     first = next((row for row in rows if row["first_in_data"]), None)
     if first is not None:
@@ -170,7 +139,7 @@ def shape_skill(result: QueryResult, ir: SkillQueryIR) -> QueryResult:
     if isinstance(ir, CompareGroupsQueryIR):
         return _compare_groups(result, ir)
     if isinstance(ir, CorrelationQueryIR):
-        return _correlation(result, ir)
+        return series_link(result, ir) if ir.date_field else points_link(result, ir)
     if isinstance(ir, ConcentrationQueryIR):
         return _noted(result, _concentration_notes(result, ir))
     if isinstance(ir, RfmSegmentsQueryIR):
@@ -179,4 +148,8 @@ def shape_skill(result: QueryResult, ir: SkillQueryIR) -> QueryResult:
         return _noted(result, _time_notes(result, ir))
     if isinstance(ir, NewVsReturningQueryIR):
         return _noted(result, _movement_notes(result, ir))
+    if isinstance(ir, AdjustedEffectsQueryIR):
+        return adjusted_rows(result, ir)
+    if isinstance(ir, LifetimeValueQueryIR):
+        return lifetime_rows(result, ir)
     return result

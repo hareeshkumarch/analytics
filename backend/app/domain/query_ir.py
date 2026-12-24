@@ -589,7 +589,7 @@ def _json_value(value: Any) -> Any:
     return value
 
 
-_WRITTEN_WHEN_SET = frozenset({"distinct_rows", "compare_year", "starting_from"})
+_WRITTEN_WHEN_SET = frozenset({"distinct_rows", "compare_year", "starting_from", "max_delay"})
 
 
 def query_ir_to_dict(ir: QueryIR) -> dict[str, Any]:

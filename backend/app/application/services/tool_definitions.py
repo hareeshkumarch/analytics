@@ -35,13 +35,18 @@ from app.domain.query_parts import (
 )
 from app.domain.skill_ir import (
     BETWEEN,
+    DEFAULT_LIFETIME_PERIODS,
     DEFAULT_MIN_BASKETS,
     DEFAULT_TOP_SHARES,
     DRIVERS,
     MAX_COMPARED_GROUPS,
     MAX_CORRELATED,
+    MAX_DELAY,
+    MAX_FACTORS,
+    MAX_LIFETIME_PERIODS,
     MAX_SCENARIO_CHANGES,
     MAX_TOP_SHARES,
+    MIN_FACTORS,
     TIME_UNITS,
 )
 
@@ -158,7 +163,7 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
         "metric": {
             **_METRIC,
             "description": (
-                f"{used_by('metric')}. A sum or count for concentration, rfm_segments, new_vs_returning and what_if; for compare_groups an avg, "
+                f"{used_by('metric')}. A sum or count for concentration, rfm_segments, new_vs_returning, lifetime_value and what_if; for compare_groups and adjusted_effects an avg, "
                 "or with entity_field what to work out for each entity first (sum is its total spend)."
             ),
         },
@@ -170,13 +175,16 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
         },
         "entity_field": {
             "type": "string",
-            "description": f"{used_by('entity_field')}: the column that names who or what is followed or ranked, such as customer_id.",
+            "description": f"{used_by('entity_field')}: the column that names who or what is followed or ranked, such as customer_id. Not for time_between with between dates.",
         },
         "periods": {
             "type": "integer",
             "minimum": 1,
-            "maximum": MAX_COHORT_PERIODS,
-            "description": "cohort_retention only: periods after the first to follow; default 6.",
+            "maximum": MAX_LIFETIME_PERIODS,
+            "description": (
+                f"cohort_retention: periods after the first to follow, up to {MAX_COHORT_PERIODS}; default 6. "
+                f"lifetime_value: periods since the first row to add up; default {DEFAULT_LIFETIME_PERIODS}."
+            ),
         },
         "cohorts_from": {
             "type": "string",
@@ -207,7 +215,7 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
         },
         "group_by": {
             **_STRING_LIST,
-            "description": f"{used_by('group_by')} (one column for outliers and time_between).",
+            "description": f"{used_by('group_by')} (one column for outliers, time_between and lifetime_value).",
         },
         "select_fields": {**_STRING_LIST, "description": "detail only."},
         "filters": {"type": "array", "items": _CONDITION},
@@ -235,7 +243,7 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
         "grain": {
             "type": "string",
             "enum": ["day", "week", "month", "quarter", "year"],
-            "description": f"{used_by('grain')} (default month, day for anomalies); cohort_retention and correlation take no year.",
+            "description": f"{used_by('grain')} (default month, day for anomalies); cohort_retention and correlation take no year, lifetime_value no day.",
         },
         "window": {
             "type": "integer",
@@ -276,8 +284,26 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
             "type": "array",
             "items": _CONDITION,
             "description": (
-                "compare_groups only, instead of metric: the conditions that make a row count as a yes, such as status in [\"refunded\"]; the share of yes "
+                "compare_groups and adjusted_effects, instead of metric: the conditions that make a row count as a yes, such as status in [\"refunded\"]; the share of yes "
                 "is compared. With entity_field an entity is a yes when any of its rows is. Conditions that pick the rows to look at go in filters."
+            ),
+        },
+        "factors": {
+            **_STRING_LIST,
+            "minItems": MIN_FACTORS,
+            "maxItems": MAX_FACTORS,
+            "description": (
+                f"adjusted_effects only: the {MIN_FACTORS} to {MAX_FACTORS} columns to weigh against each other, the one asked about and those that may be behind its "
+                "effect; a numeric column with many values is cut into five bands."
+            ),
+        },
+        "max_delay": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": MAX_DELAY,
+            "description": (
+                "correlation only, with date_field and exactly two metrics: the most periods the second metric may follow the first by; "
+                "put the one that may act first."
             ),
         },
         "top_shares": {
@@ -306,7 +332,7 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
         "starting_from": {
             "type": "string",
             "description": (
-                f"{used_by('starting_from')}: ISO date; show only periods, or for time_between only starts, on or after it. Use this, not a filter on "
+                f"{used_by('starting_from')}: ISO date; show only periods, or for time_between and lifetime_value only starts, on or after it. Use this, not a filter on "
                 "date_field: a date filter hides the history these need, and is rejected. For trend it goes with compare_year."
             ),
         },

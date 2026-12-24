@@ -77,6 +77,49 @@ def _top_tenth(results: Results) -> str:
     return f"The top tenth of customers brought in **{shown(found, 'share_of_total', row, percent=True)}** of 2025 revenue from completed orders {cite(found)}."
 
 
+def _delay(results: Results) -> str:
+    if problem := failure(results):
+        return problem
+    found = results[-1]
+    row = next((n for n in range(len(found["rows"])) if raw(found, "strongest", n)), None)
+    if row is None:
+        return f"No delay shows a link between the two {cite(found)}."
+    return (
+        f"Yes: a week with more demos is followed by more contracts {shown(found, 'periods_later', row)} weeks later, and the changes correlate at "
+        f"**{shown(found, 'correlation', row)}** {cite(found)}. That fits an effect, but does not prove one."
+    )
+
+
+def _held_equal(factor: str, level: str) -> Writer:
+    def write(results: Results) -> str:
+        if problem := failure(results):
+            return problem
+        found = results[-1]
+        row = next(n for n in range(len(found["rows"])) if (raw(found, "factor", n), raw(found, "level", n)) == (factor, level))
+        gap, plain = (shown(found, column, row, percent=True) for column in ("adjusted_difference", "plain_difference"))
+        return f"With deal size held equal the win rate differs by **{gap}** {cite(found)}: {raw(found, 'verdict', row)}. The plain gap is {plain} {cite(found)}."
+
+    return write
+
+
+def _quotes(purpose: str, factor: str, level: str) -> Play:
+    return _asked(
+        operation="adjusted_effects",
+        purpose=purpose,
+        table_id="quotes",
+        factors=[factor, "deal_size"],
+        success=[{"field_id": "won", "op": "eq", "value": 1}],
+        writer=_held_equal(factor, level),
+    )
+
+
+def _worth(results: Results) -> str:
+    if problem := failure(results):
+        return problem
+    found = results[-1]
+    return f"By the end of the sixth month a customer has brought in **{shown(found, 'value_so_far', 5)}** on average {cite(found)}, going by those followed that long."
+
+
 def skill_plays() -> dict[str, Play]:
     return {
         QUESTIONS["ab_share_of_visits"]: _versions(
@@ -171,5 +214,27 @@ def skill_plays() -> dict[str, Play]:
             compare_year=True,
             starting_from="2026-04-01",
             writer=listing("June 2026 is compared with the same days of June 2025. A year earlier, the month a year before", "period", "year_ago"),
+        ),
+        QUESTIONS["late_contracts"]: _asked(
+            operation="correlation",
+            purpose="Whether contracts signed follow product demos some weeks later",
+            table_id="sales_weeks",
+            date_field="week_start",
+            grain="week",
+            metrics=[{"alias": name, "func": "sum", "field_id": name} for name in ("product_demos", "contracts_signed")],
+            max_delay=8,
+            writer=_delay,
+        ),
+        QUESTIONS["discount"]: _quotes("Win rate with and without a discount, deal size held equal", "discounted", "yes"),
+        QUESTIONS["partners"]: _quotes("Win rate through partners against direct, deal size held equal", "sold_through", "partner"),
+        QUESTIONS["six_months"]: _asked(
+            operation="lifetime_value",
+            purpose="What a customer brings in over the first six months",
+            table_id="order_lines",
+            entity_field="customer_id",
+            date_field="ordered_on",
+            metric=LINE_REVENUE,
+            periods=6,
+            writer=_worth,
         ),
     }
