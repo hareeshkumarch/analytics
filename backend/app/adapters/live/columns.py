@@ -106,6 +106,10 @@ class ColumnSql:
         )
 
     @property
+    def is_float(self) -> bool:
+        return self._base in _FLOATS
+
+    @property
     def is_zoned(self) -> bool:
         return self._base == _ZONED
 

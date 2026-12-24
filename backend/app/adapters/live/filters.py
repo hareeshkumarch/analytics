@@ -21,6 +21,7 @@ _COMPARE = {
     FilterOperator.LT: "<",
     FilterOperator.LTE: "<=",
 }
+_ABOVE = frozenset({FilterOperator.GT, FilterOperator.GTE})
 _SAMENESS = frozenset({FilterOperator.EQ, FilterOperator.IN})
 
 
@@ -86,7 +87,10 @@ def _number_test(column: ColumnSql, op: FilterOperator, value: Any) -> sql.Compo
         return None
     subject = column.raw if column.compares_as_stored else column.value()
     listed = sql.SQL(", ").join(sql.Literal(one) for one in numbers)
-    return sql.SQL("{} IN ({})").format(subject, listed) if op == FilterOperator.IN else sql.SQL(f"{{}} {_COMPARE[op]} {{}}").format(subject, listed)
+    if op == FilterOperator.IN:
+        return sql.SQL("{} IN ({})").format(subject, listed)
+    test = sql.SQL(f"{{}} {_COMPARE[op]} {{}}").format(subject, listed)
+    return sql.SQL("{} AND {} <> 'NaN'").format(test, subject) if column.is_float and op in _ABOVE else test
 
 
 def _test(column: ColumnSql, wanted: FilterPredicate) -> sql.Composable | None:
