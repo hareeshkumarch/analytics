@@ -16,7 +16,6 @@ from app.domain.query_ir import (
 )
 
 ROW_COUNT_FIELD = "*"
-MAX_METRIC_FILTERS = 5
 AGGREGATE_NAMES = ("COUNT", "SUM", "AVG", "MIN", "MAX")
 DISTINCT_WORD = "DISTINCT"
 

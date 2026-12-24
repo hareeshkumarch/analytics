@@ -88,8 +88,6 @@ class ModelProfile:
     verification_date: str
     enabled: bool = True
     reasoning_effort: str | None = None
-    contract_tested: bool = False
-    live_verified: bool = False
     cached_input_price_per_1m: Decimal | None = None
     cache_write_price_per_1m: Decimal | None = None
 
@@ -116,9 +114,7 @@ class ProviderProfile:
     api_profile: ApiProfile
     endpoint_profile_id: str
     base_url: str
-    default_timeout_seconds: int = 30
     max_concurrent_requests: int = 4
-    allow_schema_egress: bool = True
     allow_raw_record_egress: bool = False
 
 

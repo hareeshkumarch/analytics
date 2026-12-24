@@ -97,7 +97,6 @@ class BigQueryConnector:
         return ExtractionCapabilities(
             transactional_snapshot=False,
             resumable_cursor=False,
-            supports_incremental=False,
         )
 
     def _client(self, config: dict[str, Any], credentials: dict[str, str]) -> Any:

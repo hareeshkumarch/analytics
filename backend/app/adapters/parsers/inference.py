@@ -141,8 +141,6 @@ def _infer_numeric(
         name=name,
         arrow_type=f"decimal128(38,{scale})",
         currency_code=currency,
-        decimal_precision=38,
-        decimal_scale=scale,
     )
     return array, schema
 
@@ -243,9 +241,7 @@ def _infer_clean_column(name: str, values: Sequence[str | None]) -> tuple[pa.Arr
             array = pc.cast(column, pa.decimal128(38, scale))
         except (pa.ArrowInvalid, OverflowError):
             return None
-        return array, ColumnSchema(
-            name=name, arrow_type=f"decimal128(38,{scale})", decimal_precision=38, decimal_scale=scale
-        )
+        return array, ColumnSchema(name=name, arrow_type=f"decimal128(38,{scale})")
 
     if pc.all(_iso_days(present)).as_py():
         try:
@@ -344,9 +340,7 @@ def _number_column(name: str, values: list[Cell]) -> tuple[pa.Array, ColumnSchem
         if max_scale <= MAX_DECIMAL_SCALE:
             scale = max(max_scale, 2)
             try:
-                return pa.array(decimals, type=pa.decimal128(38, scale)), ColumnSchema(
-                    name=name, arrow_type=f"decimal128(38,{scale})", decimal_precision=38, decimal_scale=scale
-                )
+                return pa.array(decimals, type=pa.decimal128(38, scale)), ColumnSchema(name=name, arrow_type=f"decimal128(38,{scale})")
             except (pa.ArrowInvalid, OverflowError):
                 pass
     if not has_float:

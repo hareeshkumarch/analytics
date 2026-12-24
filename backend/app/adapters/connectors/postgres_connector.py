@@ -46,7 +46,6 @@ class PostgresConnector:
         return ExtractionCapabilities(
             transactional_snapshot=True,
             resumable_cursor=False,
-            supports_incremental=False,
         )
 
     def _connect(self, config: dict[str, Any], credentials: dict[str, str]) -> Any:

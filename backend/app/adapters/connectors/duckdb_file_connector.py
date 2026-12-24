@@ -73,7 +73,6 @@ class UploadedDuckDbConnector:
         return ExtractionCapabilities(
             transactional_snapshot=True,
             resumable_cursor=False,
-            supports_incremental=False,
         )
 
     @staticmethod

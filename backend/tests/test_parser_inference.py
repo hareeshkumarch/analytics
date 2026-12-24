@@ -78,7 +78,7 @@ def test_currency_and_grouped_numbers_become_decimals(text: str, expected: Decim
     array, schema = infer_column("amount", [text, "", None])
     assert array.type == pa.decimal128(38, 2)
     assert array.to_pylist() == [expected, None, None]
-    assert (schema.arrow_type, schema.currency_code, schema.decimal_scale) == ("decimal128(38,2)", currency, 2)
+    assert (schema.arrow_type, schema.currency_code) == ("decimal128(38,2)", currency)
 
 
 def test_missing_markers_are_empty_cells_in_a_number_column() -> None:

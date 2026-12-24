@@ -42,7 +42,6 @@ class UploadedFileConnector:
         return ExtractionCapabilities(
             transactional_snapshot=False,
             resumable_cursor=False,
-            supports_incremental=False,
         )
 
     def _read_inputs(self, config: dict[str, Any]) -> list[tuple[bytes, str, str]]:

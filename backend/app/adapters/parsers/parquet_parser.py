@@ -58,15 +58,11 @@ class ParquetFileParser:
                     f"Parquet column {field.name!r} has nested type {field.type}; explicit mapping required.",
                     field_errors={field.name: "Provide nested_mappings entry or exclude column"},
                 )
-            dec_prec = field.type.precision if pa.types.is_decimal(field.type) else None
-            dec_scale = field.type.scale if pa.types.is_decimal(field.type) else None
             col_schemas.append(
                 ColumnSchema(
                     name=field.name,
                     arrow_type=str(field.type),
                     nullable=field.nullable,
-                    decimal_precision=dec_prec,
-                    decimal_scale=dec_scale,
                 )
             )
 
