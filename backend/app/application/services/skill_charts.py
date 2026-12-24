@@ -49,14 +49,20 @@ def _new_vs_returning(columns: list[str], rows: list[list[Any]]) -> ChartShape |
     return _series("line", columns, rows, lambda r: as_label(r["period"]), "period", ("new", "returning", "lost"))
 
 
+def _scenario_label(columns: list[str]) -> tuple[str, Callable[[dict[str, Any]], str]]:
+    if columns[:2] == ["column", "part"]:
+        return "part", lambda r: as_label(r["part"]) if r["column"] == r["part"] else f"{as_label(r['column'])}: {as_label(r['part'])}"
+    return columns[0], lambda r: as_label(r[columns[0]])
+
+
 def _what_if(columns: list[str], rows: list[list[Any]]) -> ChartShape | None:
-    part = columns[0]
-    return _series("bar", columns, rows, lambda r: as_label(r[part]), part, ("baseline", "scenario"))
+    part, label = _scenario_label(columns)
+    return _series("bar", columns, rows, label, part, ("baseline", "scenario"))
 
 
 def _what_if_rate(columns: list[str], rows: list[list[Any]]) -> ChartShape | None:
-    part = columns[0]
-    return _series("bar", columns, rows, lambda r: as_label(r[part]), part, ("baseline_rate", "scenario_rate"))
+    part, label = _scenario_label(columns)
+    return _series("bar", columns, rows, label, part, ("baseline_rate", "scenario_rate"))
 
 
 def _adjusted_effects(columns: list[str], rows: list[list[Any]]) -> ChartShape | None:

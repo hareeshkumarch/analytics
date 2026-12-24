@@ -141,6 +141,7 @@ class ScenarioChange:
     driver: str
     percent: float
     value: str = ""
+    field_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +151,13 @@ class WhatIfQueryIR(TableQuery):
     per: AggregateMetricSpec | None = None
     dimension_field: str = ""
     changes: tuple[ScenarioChange, ...] = field(default_factory=tuple)
+
+    def column_of(self, change: ScenarioChange) -> str:
+        return change.field_id or (self.dimension_field if change.value else "")
+
+    @property
+    def changed_columns(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys([*([self.dimension_field] if self.dimension_field else []), *(c for c in map(self.column_of, self.changes) if c)]))
 
 
 @dataclass(frozen=True, slots=True)
@@ -378,6 +386,7 @@ def _new_vs_returning(payload: dict[str, Any]) -> NewVsReturningQueryIR:
 def _scenario_change(item: Any) -> ScenarioChange:
     percent = item.get("percent") if isinstance(item, dict) else None
     value = item.get("value") or "" if isinstance(item, dict) else None
+    column = item.get("field_id") or "" if isinstance(item, dict) else None
     if (
         not isinstance(item, dict)
         or item.get("driver") not in DRIVERS
@@ -386,13 +395,16 @@ def _scenario_change(item: Any) -> ScenarioChange:
         or not MIN_SCENARIO_PERCENT <= percent <= MAX_SCENARIO_PERCENT
         or not isinstance(value, str)
         or len(value) > MAX_VALUE_CHARS
+        or not isinstance(column, str)
+        or len(column) > MAX_VALUE_CHARS
+        or (column and not value)
     ):
         raise QueryIRParseError(
             f"Each of the changes is an object with driver ({' or '.join(DRIVERS)}), percent from {MIN_SCENARIO_PERCENT} to {MAX_SCENARIO_PERCENT} "
-            "and, for one part only, value (a value of dimension_field)",
+            "and, for one part only, value with field_id, the column that holds it (dimension_field when left out)",
             failed_fields=("changes",),
         )
-    return ScenarioChange(str(item["driver"]), float(percent), value)
+    return ScenarioChange(str(item["driver"]), float(percent), value, column)
 
 
 def _what_if(payload: dict[str, Any]) -> WhatIfQueryIR:
@@ -400,11 +412,11 @@ def _what_if(payload: dict[str, Any]) -> WhatIfQueryIR:
     if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_SCENARIO_CHANGES:
         raise QueryIRParseError(f"'changes' must list 1 to {MAX_SCENARIO_CHANGES} changes to a driver", failed_fields=("changes",))
     changes = tuple(_scenario_change(item) for item in raw)
-    if len({(c.driver, c.value) for c in changes}) < len(changes):
-        raise QueryIRParseError("Two of the changes are about the same driver and value; combine them into one percent", failed_fields=("changes",))
     dimension = ident(payload, "dimension_field", required=False)
-    if any(c.value for c in changes) and not dimension:
-        raise QueryIRParseError("A change for one value needs dimension_field, the column that holds it", failed_fields=("dimension_field",))
+    if len({(c.driver, c.field_id or (dimension if c.value else ""), c.value) for c in changes}) < len(changes):
+        raise QueryIRParseError("Two of the changes are about the same driver and value; combine them into one percent", failed_fields=("changes",))
+    if any(c.value and not c.field_id for c in changes) and not dimension:
+        raise QueryIRParseError("A change for one value needs field_id or dimension_field, the column that holds it", failed_fields=("dimension_field",))
     per = None
     raw_per = payload.get("per")
     if raw_per:

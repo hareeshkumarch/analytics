@@ -68,7 +68,8 @@ the customers followed through all of it, so a customer from last week does not 
 followed, and never carries a line further. The range counts each customer once, over all of its periods.
 
 **what_if.** A total is volume times rate per value of `dimension_field`. A change to one value moves only that part, so the blended rate moves
-with the mix. A value that is not in the data is refused. It is arithmetic on the data, not a prediction.
+with the mix. A change can name its own column with `field_id`, so web orders up and North prices down go in one run: the total is worked out
+per combination of the columns used, so the two multiply in the rows they share, and each column gets its own breakdown that adds up to `(all)`. A value that is not in the data is refused. It is arithmetic on the data, not a prediction.
 
 **compare_year.** The year-ago figure of a period that is not over counts only the same days a year earlier. Days and weeks compare with 52 weeks before.
 

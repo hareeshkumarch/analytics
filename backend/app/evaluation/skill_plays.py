@@ -227,6 +227,18 @@ def skill_plays() -> dict[str, Play]:
         ),
         QUESTIONS["discount"]: _quotes("Win rate with and without a discount, deal size held equal", "discounted", "yes"),
         QUESTIONS["partners"]: _quotes("Win rate through partners against direct, deal size held equal", "sold_through", "partner"),
+        QUESTIONS["two_changes"]: _asked(
+            operation="what_if",
+            purpose="2025 revenue from completed orders with web orders up 10% and North prices down 5%, together",
+            table_id="orders",
+            metric=LINE_REVENUE,
+            filters=[one_of("status", COMPLETED), *between("order_date", "2025-01-01", "2025-12-31")],
+            changes=[
+                {"driver": "volume", "field_id": "channel", "value": "web", "percent": 10},
+                {"driver": "rate", "field_id": "region", "value": "North", "percent": -5},
+            ],
+            writer=headline("With both changes together, 2025 revenue from completed orders would have been", "scenario"),
+        ),
         QUESTIONS["six_months"]: _asked(
             operation="lifetime_value",
             purpose="What a customer brings in over the first six months",

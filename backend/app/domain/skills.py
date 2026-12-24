@@ -117,8 +117,9 @@ SKILLS: dict[str, SkillFacts] = {
             "after a price rise."
         ),
         reads=(
-            "(all) is the whole, then one line per value of dimension_field. baseline and scenario are volume times rate: volume counts the rows, or sums per, and "
-            "rate is the amount for each of them. The rate of (all) also moves when the mix does."
+            "(all) is the whole, then one line per value of dimension_field. When the changes name more than one column, column says which one each line "
+            "breaks the whole down by, and each breakdown adds up to (all); changes that meet in the same rows multiply there. baseline and scenario are "
+            "volume times rate: volume counts the rows, or sums per, and rate is the amount for each of them. The rate of (all) also moves when the mix does."
         ),
     ),
     "adjusted_effects": SkillFacts(
@@ -174,7 +175,8 @@ def key_columns(ir: QueryIR) -> tuple[str, ...]:
     if isinstance(ir, TimeBetweenQueryIR):
         return ir.group_by
     if isinstance(ir, WhatIfQueryIR):
-        return (ir.dimension_field or "part",)
+        used = ir.changed_columns
+        return ("column", "part") if len(used) > 1 else (used[0] if used else "part",)
     if isinstance(ir, LifetimeValueQueryIR):
         return (*ir.group_by, *SKILLS[ir.operation].keys)
     if isinstance(ir, CorrelationQueryIR) and ir.max_delay:

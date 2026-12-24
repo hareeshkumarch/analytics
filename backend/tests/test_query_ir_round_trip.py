@@ -209,6 +209,17 @@ QUERIES = {
     ),
     "what_if": st.one_of(
         query("what_if", table_id=NAMES, metric=TOTAL, dimension_field=NAMES, changes=changes("volume", NAMES)),
+        query(
+            "what_if",
+            table_id=NAMES,
+            metric=TOTAL,
+            changes=st.lists(
+                st.fixed_dictionaries({"driver": st.just("volume"), "percent": st.integers(-100, 1000), "field_id": NAMES, "value": NAMES}),
+                min_size=1,
+                max_size=3,
+                unique_by=lambda c: (c["driver"], c["field_id"], c["value"]),
+            ),
+        ),
         query("what_if", table_id=NAMES, metric=TOTAL, per=measured("sum", "count").map(lambda m: {**m, "alias": "per"}), changes=changes("rate", None)),
     ),
     "adjusted_effects": st.one_of(

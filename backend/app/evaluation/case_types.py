@@ -37,6 +37,7 @@ class Trap(str, Enum):
     LATE_EFFECT = "late_effect"
     MIXED_UP_CAUSES = "mixed_up_causes"
     SHORT_HISTORY = "short_history"
+    OVERLAPPING_CHANGES = "overlapping_changes"
 
 
 @dataclass(frozen=True, slots=True)
