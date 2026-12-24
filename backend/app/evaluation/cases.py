@@ -39,6 +39,7 @@ class ResultTable:
     keys: int = 0
     percent: tuple[str, ...] = ()
     gaps_allowed: bool = False
+    extra_rows: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,11 +226,9 @@ def _original_cases(warehouse: Warehouse) -> tuple[Case, ...]:
     march_days = Counter(_utc_day(row["event_time"]) for row in timed)
     feb = [day for day in facts.web if _between(day, date(2026, 2, 1), date(2026, 2, 28))]
     feb_fortnight = sorted(day for day in feb if day <= date(2026, 2, 14))
-    fortnight_days = [feb_fortnight[0] + timedelta(days=offset) for offset in range((feb_fortnight[-1] - feb_fortnight[0]).days + 1)]
-    fortnight_sessions = [Decimal(facts.web[day]["sessions"]) if day in facts.web else Decimal(0) for day in fortnight_days]
     moving_week = tuple(
-        (day, sum(fortnight_sessions[max(0, at - 6) : at + 1], Decimal(0)) / len(fortnight_sessions[max(0, at - 6) : at + 1]))
-        for at, day in enumerate(fortnight_days)
+        (day, sum((Decimal(facts.web[back]["sessions"]) for back in (day - timedelta(days=lag) for lag in range(7)) if back in facts.web), Decimal(0)) / 7)
+        for day in (date(2026, 2, 1) + timedelta(days=offset) for offset in range(14))
     )
     march_present = sum(1 for day in facts.web if _between(day, date(2026, 3, 1), date(2026, 3, 31)))
     month_ends = (date(2026, 1, 31), date(2026, 2, 28), date(2026, 3, 31))
@@ -322,7 +321,7 @@ def _original_cases(warehouse: Warehouse) -> tuple[Case, ...]:
             "gaps_moving_average",
             Trap.SPARSE,
             ("What was the seven-day moving average of web sessions for each day from 1 to 14 February 2026, counting days without a record as zero?",),
-            ResultTable(("day", "moving_average"), moving_week, keys=1),
+            ResultTable(("day", "moving_average"), moving_week, keys=1, extra_rows=True),
             False,
         ),
         Case(

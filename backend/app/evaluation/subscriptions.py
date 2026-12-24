@@ -192,7 +192,7 @@ def build_subscription_cases(warehouse: Warehouse) -> tuple[Case, ...]:
         Case(
             "open_ended_churn_2025",
             Trap.OPEN_ENDED,
-            ("Of the accounts that were open on 1 January 2025, what share had closed by the end of 2025?",),
+            ("Of the accounts that signed up before 2025 and had not closed before 2025, what share closed during 2025?",),
             ResultTable(("churn",), ((Decimal(closed_in_year) / len(open_at_start),),), percent=("churn",)),
             True,
         ),
@@ -327,7 +327,7 @@ def subscription_plays() -> dict[str, Play]:
             ),
             headline("In 2025,", "accounts", " different accounts paid at least one invoice."),
         ),
-        "Of the accounts that were open on 1 January 2025, what share had closed by the end of 2025?": Play(
+        "Of the accounts that signed up before 2025 and had not closed before 2025, what share closed during 2025?": Play(
             (
                 lambda r: [
                     _accounts("Accounts signed up before 2025", {"field_id": "signed_up_on", "op": "lt", "value": "2025-01-01"}),
@@ -337,7 +337,7 @@ def subscription_plays() -> dict[str, Play]:
                 _churn_counts,
                 _churn_share,
             ),
-            lambda results: f"Of the accounts open on 1 January 2025, **{figure(raw(results[-1], 'result'), percent=True)}** had closed by the end of the year {cite(results[-1])}.",
+            lambda results: f"Of the accounts that signed up before 2025 and were still open when it began, **{figure(raw(results[-1], 'result'), percent=True)}** had closed by the end of the year {cite(results[-1])}.",
         ),
         "What is the monthly recurring revenue of subscriptions on the Enterprise plan?": Play(
             (),

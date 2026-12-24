@@ -337,13 +337,13 @@ def _plays() -> dict[str, Play]:
                 lambda r: [
                     query(
                         operation="trend",
-                        purpose="Seven-day moving average of daily web sessions, 1 to 14 February 2026",
+                        purpose="Seven-day moving average of daily web sessions, 1 to 14 February 2026, with the six days before so each average covers a full week",
                         table_id="web_daily",
                         date_field="day",
                         metric={"alias": "sessions", "func": "sum", "field_id": "sessions"},
                         grain="day",
                         window=7,
-                        filters=between("day", "2026-02-01", "2026-02-14"),
+                        filters=between("day", "2026-01-26", "2026-02-14"),
                     )
                 ],
             ),

@@ -6,7 +6,7 @@ from itertools import product
 from typing import Any, Iterator
 
 from app.application.services.text_scan import evidence_ids_in
-from app.application.services.verification import YEAR_MAX, YEAR_MIN, cited_figures, figure_match, stated_figure
+from app.application.services.verification import YEAR_MAX, YEAR_MIN, cited_figures, figure_match, headline_figure, stated_figure
 from app.application.services.written_numbers import date_numbers, dates_in, numbers_in
 from app.evaluation.cases import Abstention, Case, ResultTable
 
@@ -121,7 +121,7 @@ def _mappings(expected: ResultTable, ref: list[tuple[Any, ...]], rows: list[tupl
         column_ok = [
             index
             for index in range(width)
-            if _fits(values, [row[index] for row in rows], name in expected.percent, expected.gaps_allowed or len(ref) == 1)
+            if _fits(values, [row[index] for row in rows], name in expected.percent, expected.gaps_allowed or expected.extra_rows or len(ref) == 1)
         ]
         if not column_ok:
             return
@@ -136,8 +136,10 @@ def _mappings(expected: ResultTable, ref: list[tuple[Any, ...]], rows: list[tupl
 
 
 def _same_rows(expected: ResultTable, ref: list[tuple[Any, ...]], projected: list[tuple[Any, ...]]) -> bool:
-    if expected.gaps_allowed:
-        keyed = {tuple(row[: expected.keys]) for row in ref}
+    keyed = {tuple(row[: expected.keys]) for row in ref}
+    if expected.extra_rows:
+        projected = [row for row in projected if tuple(row[: expected.keys]) in keyed]
+    elif expected.gaps_allowed:
         projected = [row for row in projected if tuple(row[: expected.keys]) in keyed or not all(_blank(v) for v in row[expected.keys :])]
     if len(projected) != len(ref):
         return False
@@ -202,11 +204,25 @@ def _answer(case: Case, trial: Trial) -> list[str]:
         stated = [figure.text for figure in _figures(trial.summary) if not _among(figure, _context(case, trial))]
         return [f"Expected the answer to say that {expected.missing}, but it states {', '.join(stated)}"] if stated else []
     cited = [item for item in trial.evidence if item.get("evidence_id") in trial.cited]
-    if any(table_matches(expected, list(item.get("columns") or ()), list(item.get("rows") or ())) for item in cited):
+    if any(table_matches(expected, list(item.get("columns") or ()), list(item.get("rows") or ())) for item in cited) or _headline_is_reference(expected, trial):
         return []
     shown = "; ".join(f"{item.get('evidence_id')} {item.get('columns')} {list(item.get('rows') or ())[:4]}" for item in cited) or "no cited result"
     want = [list(row) for row in expected.rows[:4]]
     return [f"No cited result equals the reference {list(expected.columns)} {want}; cited: {shown}"]
+
+
+def _headline_is_reference(expected: ResultTable, trial: Trial) -> bool:
+    found = headline_figure(trial.summary)
+    if found is None or len(expected.rows) != 1 or len(expected.columns) != 1:
+        return False
+    stated, ids = found
+    reference = normal(expected.rows[0][0])
+    targets = (reference, reference * 100) if isinstance(reference, Decimal) and expected.columns[0] in expected.percent else (reference,)
+    cells = [normal(value) for item in trial.evidence if item.get("evidence_id") in ids for row in item.get("rows") or () for value in row]
+    return any(
+        isinstance(target, Decimal) and figure_match(stated, target) is not None and any(isinstance(cell, Decimal) and close(target, cell, True) for cell in cells)
+        for target in targets
+    )
 
 
 def _trajectory(case: Case, trial: Trial) -> list[str]:
