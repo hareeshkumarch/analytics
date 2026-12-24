@@ -301,6 +301,9 @@ class TestTrend(unittest.TestCase):
             self.assertEqual(payload["rows"][-1][1:], [1099.0, 1098.5, 1.0, 1 / 1098, 1099 * 1100 / 2])
             self.assertIn("most recent 50 periods", payload["note"])
             self.assertEqual(out.evidence["rows"][-1][0][:10], days[-1].isoformat())
+            _, early = _run(_box(td, {"sales": sales}), {**self.QUERY, "grain": "day", "starting_from": "2023-03-01", "limit": 3})
+            self.assertEqual([r[0][:10] for r in early["rows"]], ["2023-03-01", "2023-03-02", "2023-03-03"])
+            self.assertIn("first 3 periods from starting_from", early["note"])
 
     def test_text_dates_are_read_in_the_business_time_zone_and_unreadable_ones_counted(self) -> None:
         sales = pa.table(

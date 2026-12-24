@@ -149,6 +149,7 @@ class TrendQueryIR:
     distinct_rows: bool = False
     compare_year: bool = False
     starting_from: str = ""
+    starting_to: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,7 +327,7 @@ SUPPORTED_KEYS: dict[str, frozenset[str]] = {
     "reconciliation_lookup": frozenset(
         {"left_table_id", "right_table_id", "left_key", "right_key", "left_amount_field", "right_amount_field"}
     ),
-    "trend": frozenset({"table_id", "date_field", "metric", "grain", "window", "compare_year", "starting_from", "lookups", "distinct_rows"}),
+    "trend": frozenset({"table_id", "date_field", "metric", "grain", "window", "compare_year", "starting_from", "starting_to", "lookups", "distinct_rows"}),
     "forecast": frozenset({"table_id", "date_field", "metric", "grain", "horizon", "lookups", "distinct_rows"}),
     "anomalies": frozenset({"table_id", "date_field", "metric", "grain", "lookups", "distinct_rows"}),
     "percentiles": frozenset({"table_id", "field_id", "percentiles", "group_by", "lookups", "distinct_rows"}),
@@ -479,6 +480,7 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
         return TrendQueryIR(
             compare_year=compare_year,
             starting_from=starting_from,
+            starting_to=ident(payload, "starting_to", required=False),
             table_id=ident(payload, "table_id"),
             date_field=ident(payload, "date_field"),
             metric=metric_spec(payload.get("metric"), "metric"),

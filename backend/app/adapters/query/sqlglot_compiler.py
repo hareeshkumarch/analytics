@@ -719,16 +719,17 @@ class SqlGlotQueryCompiler:
                 f"v - {previous} AS change, (v - {previous}) / NULLIF(ABS({previous}), 0) AS growth, "
                 f"ROW_NUMBER() OVER (ORDER BY period DESC) AS recency{running} FROM __series)",
             ]
-            shown, joined_calc, kept = "", "__calc c", f"c.recency <= {limit}"
+            shown, joined_calc, kept = "", "__calc c", "TRUE" if ir.starting_from else f"c.recency <= {limit}"
             year_columns: list[str] = []
             if ir.compare_year:
                 ctes += self._year_before(ir, tbl_sql, date_sql, agg, empty, schemas, params)
                 year_columns = ["y.year_ago", "c.v - y.year_ago AS change_on_year", "(c.v - y.year_ago) / NULLIF(ABS(y.year_ago), 0) AS growth_on_year", "y.complete"]
                 joined_calc = "__calc c JOIN __year y ON y.period = c.period"
-            if ir.starting_from:
-                start = parse_bound(ir.starting_from, "starting_from")
-                params.append(start.date() if isinstance(start, datetime) else start)
-                shown = f" AND c.period >= CAST(DATE_TRUNC('{ir.grain}', CAST(? AS DATE)) AS DATE)"
+            for bound, comparison in ((ir.starting_from, ">="), (ir.starting_to, "<=")):
+                if bound:
+                    moment = parse_bound(bound, "starting_from" if comparison == ">=" else "starting_to")
+                    params.append(moment.date() if isinstance(moment, datetime) else moment)
+                    shown += f" AND c.period {comparison} CAST(DATE_TRUNC('{ir.grain}', CAST(? AS DATE)) AS DATE)"
             sql = checked_select(
                 ctes,
                 [
@@ -742,7 +743,7 @@ class SqlGlotQueryCompiler:
                 ],
                 joined_calc,
                 kept + shown,
-                f" ORDER BY c.recency > {row_limit}, c.period LIMIT {limit}",
+                f" ORDER BY c.period LIMIT {limit}" if ir.starting_from else f" ORDER BY c.recency > {row_limit}, c.period LIMIT {limit}",
                 check_dates,
             )
             template_name = "trend_v4" if ir.compare_year else "trend_v3"
