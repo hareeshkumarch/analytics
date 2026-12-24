@@ -45,6 +45,16 @@ class PgAccountRepository:
             row = db.scalar(select(UserRow).where(UserRow.email == email))
             return (_user(row), row.password_hash) if row else None
 
+    def replace_password(self, email: str, password_hash: str) -> bool:
+        with self._sf() as db:
+            with db.begin():
+                user = db.scalar(select(UserRow).where(UserRow.email == email))
+                if user is None:
+                    return False
+                user.password_hash = password_hash
+                db.execute(delete(SessionRow).where(SessionRow.user_id == user.user_id))
+                return True
+
     def start_session(self, user_id: str, token_hash: str, lifetime: timedelta) -> None:
         now = datetime.now(timezone.utc)
         with self._sf() as db:

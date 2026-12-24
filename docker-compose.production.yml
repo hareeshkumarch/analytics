@@ -1,0 +1,134 @@
+name: stitch
+
+x-server: &server
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "5"
+
+services:
+  postgres:
+    <<: *server
+    networks: !override
+      - data
+
+  redis:
+    <<: *server
+    command: ["redis-server", "--save", "60", "1", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.production}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.production}
+    networks: !override
+      - data
+
+  migrate:
+    networks: !override
+      - data
+
+  api:
+    <<: *server
+    ports: !reset []
+    environment:
+      SIGN_IN: required
+      PUBLIC_HOST: ${STITCH_DOMAIN:?Set STITCH_DOMAIN in .env.production}
+      FORWARDED_ALLOW_IPS: "*"
+      REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.production}@redis:6379/0
+      CORS_ALLOW_ORIGINS: https://${STITCH_DOMAIN:?Set STITCH_DOMAIN in .env.production}
+    networks:
+      - internal
+      - data
+
+  worker:
+    <<: *server
+    environment:
+      REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.production}@redis:6379/0
+    networks:
+      - internal
+      - data
+
+  web:
+    <<: *server
+    ports: !reset []
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  edge:
+    <<: *server
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.production", "--adapter", "caddyfile"]
+    ports: !override
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      STITCH_DOMAIN: ${STITCH_DOMAIN:?Set STITCH_DOMAIN in .env.production}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    depends_on: !override
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+
+  backup:
+    <<: *server
+    image: postgres:16-alpine
+    entrypoint: ["sh", "/opt/backup.sh"]
+    command: ["schedule"]
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGDATABASE: analytics_poc
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
+      BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-2}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      STITCH_VERSION: ${STITCH_VERSION:-unknown}
+    volumes:
+      - ./infra/backup/backup.sh:/opt/backup.sh:ro
+      - ./backups/server:/backups
+      - artifact_data:/data/artifacts:ro
+    healthcheck:
+      test: ["CMD", "test", "!", "-e", "/tmp/backup-failed"]
+      interval: 10s
+      timeout: 5s
+      retries: 1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - data
+
+  prometheus:
+    <<: *server
+    volumes:
+      - prometheus_data:/prometheus
+
+  grafana:
+    <<: *server
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_DISABLE_LOGIN_FORM: "false"
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env.production}
+
+volumes:
+  caddy_data:
+  caddy_config:
+  prometheus_data:
+
+networks:
+  data:
+    internal: true

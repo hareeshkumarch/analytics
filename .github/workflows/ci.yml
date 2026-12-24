@@ -103,6 +103,21 @@ jobs:
           name: trap-warehouse-report
           path: backend/eval/reports
 
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck --severity=warning stitch infra/backup/backup.sh
+      - name: Start the production setup, sign in, back up, restore and restart
+        run: python3 scripts/server/rehearsal.py
+      - name: Container logs
+        if: failure()
+        run: docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.production.yml logs --tail 200
+      - name: Stop it
+        if: always()
+        run: docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.production.yml down --volumes || true
+
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 20
