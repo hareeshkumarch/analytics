@@ -18,6 +18,7 @@ from app.adapters.query.sql_text import (
 from app.domain.errors import QueryValidationError
 from app.domain.query_parts import AggregateFunction
 from app.domain.skill_ir import (
+    CYCLES,
     AdjustedEffectsQueryIR,
     BoughtTogetherQueryIR,
     CompareGroupsQueryIR,
@@ -25,6 +26,7 @@ from app.domain.skill_ir import (
     CorrelationQueryIR,
     NewVsReturningQueryIR,
     RfmSegmentsQueryIR,
+    SeasonPatternQueryIR,
     SkillQueryIR,
     TimeBetweenQueryIR,
     WhatIfQueryIR,
@@ -422,6 +424,27 @@ def _new_vs_returning(ir: NewVsReturningQueryIR, scope: SkillScope, limit: int, 
     )
 
 
+def _season_pattern(ir: SeasonPatternQueryIR, scope: SkillScope) -> str:
+    require_total(ir.metric, "season_pattern")
+    grain = CYCLES[ir.cycle]
+    step = f"INTERVAL {GRAIN_STEP[grain]}"
+    date_sql, ctes = scope.date(ir.date_field)
+    check_dates = bool(ctes)
+    value = scope.measure(ir.metric, "metric")
+    kept = keep_where(scope.where(ir.filters), f"{date_sql} IS NOT NULL")
+    ctes += [
+        f"__dated AS (SELECT CAST({date_sql} AS DATE) AS day, {value} AS v FROM {scope.source}{kept})",
+        f"__span AS (SELECT MIN(day) AS first_day, MAX(day) AS last_day, {one_row_per_period('day', grain)} AS whole FROM __dated)",
+        f"__sums AS (SELECT CAST(DATE_TRUNC('{grain}', day) AS DATE) AS period, COALESCE({total(ir.metric, 'v')}, 0) AS v FROM __dated GROUP BY 1)",
+        f"__whole AS (SELECT s.period FROM __sums s CROSS JOIN __span n WHERE n.whole OR (s.period >= n.first_day "
+        f"AND CAST(s.period + {step} - INTERVAL 1 DAY AS DATE) <= n.last_day))",
+        f"__periods AS (SELECT CAST(UNNEST(generate_series(MIN(period), MAX(period), {step})) AS DATE) AS period FROM __whole)",
+        "__series AS (SELECT LIST(p.period ORDER BY p.period) AS periods, LIST(CAST(COALESCE(s.v, 0) AS DOUBLE) ORDER BY p.period) AS v "
+        "FROM __periods p LEFT JOIN __sums s ON s.period = p.period)",
+    ]
+    return checked_select(ctes, ["s.periods", "s.v", "n.first_day", "n.last_day"], "__series s CROSS JOIN __span n", "TRUE", "", check_dates)
+
+
 def _what_if(ir: WhatIfQueryIR, scope: SkillScope, limit: int) -> str:
     require_total(ir.metric, "what_if")
     if ir.per is None and ir.metric.func == AggregateFunction.COUNT and any(c.driver == "rate" for c in ir.changes):
@@ -485,6 +508,8 @@ def compile_skill(ir: SkillQueryIR, scope: SkillScope) -> SkillSql:
         sql = _what_if(ir, scope, limit)
     elif isinstance(ir, AdjustedEffectsQueryIR):
         sql = adjusted_effects(ir, scope)
+    elif isinstance(ir, SeasonPatternQueryIR):
+        sql = _season_pattern(ir, scope)
     else:
         sql = lifetime_value(ir, scope)
     return SkillSql(sql, f"{ir.operation}_v1", row_limit)

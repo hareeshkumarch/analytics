@@ -35,6 +35,7 @@ from app.domain.query_parts import (
 )
 from app.domain.skill_ir import (
     BETWEEN,
+    CYCLES,
     DEFAULT_LIFETIME_PERIODS,
     DEFAULT_MIN_BASKETS,
     DEFAULT_TOP_SHARES,
@@ -338,6 +339,11 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
         },
         "starting_to": {"type": "string", "description": f"{used_by('starting_to')}: ISO date; show only periods or starts on or before it."},
         "compare_year": {"type": "boolean", "description": "trend only: compare each period with the same one a year earlier."},
+        "cycle": {
+            "type": "string",
+            "enum": list(CYCLES),
+            "description": "season_pattern only: the repeating cycle to test, day_of_week (default), month_of_year or quarter_of_year.",
+        },
         "per": {
             "type": "object",
             "description": "what_if only: what the metric is divided by to get its rate, such as sum of visits. Set it when the question is about the rate, as a count of * for a rate per row: the chart then draws the rate, not the total.",

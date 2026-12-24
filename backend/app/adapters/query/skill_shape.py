@@ -5,6 +5,7 @@ from app.adapters.query.adjusted_shape import adjusted_rows
 from app.adapters.query.lifetime_shape import lifetime_rows
 from app.adapters.query.link_shape import points_link, series_link
 from app.adapters.query.result_rows import OWN_ROWS, cells, finite, with_rows
+from app.adapters.query.season_shape import season_rows
 from app.application.ports.query import QueryResult
 from app.domain.errors import QueryValidationError
 from app.domain.significance import TOO_THIN, Sample, compare_averages, compare_rates
@@ -16,6 +17,7 @@ from app.domain.skill_ir import (
     LifetimeValueQueryIR,
     NewVsReturningQueryIR,
     RfmSegmentsQueryIR,
+    SeasonPatternQueryIR,
     SkillQueryIR,
     TimeBetweenQueryIR,
 )
@@ -152,4 +154,6 @@ def shape_skill(result: QueryResult, ir: SkillQueryIR) -> QueryResult:
         return adjusted_rows(result, ir)
     if isinstance(ir, LifetimeValueQueryIR):
         return lifetime_rows(result, ir)
+    if isinstance(ir, SeasonPatternQueryIR):
+        return season_rows(result, ir)
     return result
