@@ -40,6 +40,12 @@ MAX_SCENARIO_CHANGES = 10
 MIN_SCENARIO_PERCENT = -100
 MAX_SCENARIO_PERCENT = 1000
 MAX_VALUE_CHARS = 200
+MAX_DELAY = 24
+MIN_FACTORS = 2
+MAX_FACTORS = 5
+LIFETIME_GRAINS = ("week", "month", "quarter", "year")
+DEFAULT_LIFETIME_PERIODS = 12
+MAX_LIFETIME_PERIODS = 36
 _COUNT_ROWS = AggregateMetricSpec("rows", AggregateFunction.COUNT, "*")
 _TOTAL = AggregateMetricSpec("value", AggregateFunction.SUM, "")
 
@@ -72,6 +78,7 @@ class CorrelationQueryIR(TableQuery):
     date_field: str = ""
     grain: str = ""
     entity_field: str = ""
+    max_delay: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,6 +152,28 @@ class WhatIfQueryIR(TableQuery):
     changes: tuple[ScenarioChange, ...] = field(default_factory=tuple)
 
 
+@dataclass(frozen=True, slots=True)
+class AdjustedEffectsQueryIR(TableQuery):
+    operation: Literal["adjusted_effects"] = "adjusted_effects"
+    factors: tuple[str, ...] = ()
+    metric: AggregateMetricSpec | None = None
+    success: tuple[FilterPredicate, ...] = ()
+    entity_field: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class LifetimeValueQueryIR(TableQuery):
+    operation: Literal["lifetime_value"] = "lifetime_value"
+    entity_field: str = ""
+    date_field: str = ""
+    metric: AggregateMetricSpec = _TOTAL
+    grain: str = "month"
+    periods: int = DEFAULT_LIFETIME_PERIODS
+    group_by: tuple[str, ...] = ()
+    starting_from: str = ""
+    starting_to: str = ""
+
+
 SkillQueryIR = Union[
     CompareGroupsQueryIR,
     CorrelationQueryIR,
@@ -154,6 +183,8 @@ SkillQueryIR = Union[
     TimeBetweenQueryIR,
     NewVsReturningQueryIR,
     WhatIfQueryIR,
+    AdjustedEffectsQueryIR,
+    LifetimeValueQueryIR,
 ]
 
 
@@ -191,19 +222,24 @@ def _common(payload: dict[str, Any], default_limit: int) -> dict[str, Any]:
     }
 
 
-def _compare_groups(payload: dict[str, Any]) -> CompareGroupsQueryIR:
+def _outcome(payload: dict[str, Any], operation: str) -> tuple[AggregateMetricSpec | None, tuple[FilterPredicate, ...], str]:
     success = filter_list(payload, "success")
     entity = ident(payload, "entity_field", required=False)
     has_metric = payload.get("metric") not in (None, {})
     if has_metric == bool(success):
         raise QueryIRParseError(
-            "compare_groups takes either metric (compare averages) or success (compare how often its conditions hold), and exactly one of them",
+            f"{operation} takes either metric (compare averages) or success (compare how often its conditions hold), and exactly one of them",
             failed_fields=("metric", "success"),
         )
-    metric = None
-    if has_metric:
-        per_entity = (*_ADDS_UP, AggregateFunction.AVG, AggregateFunction.MIN, AggregateFunction.MAX)
-        metric = _added_up(payload, "compare_groups with entity_field" if entity else "compare_groups without entity_field", per_entity if entity else (AggregateFunction.AVG,))
+    if not has_metric:
+        return None, success, entity
+    per_entity = (*_ADDS_UP, AggregateFunction.AVG, AggregateFunction.MIN, AggregateFunction.MAX)
+    named = f"{operation} {'with' if entity else 'without'} entity_field"
+    return _added_up(payload, named, per_entity if entity else (AggregateFunction.AVG,)), success, entity
+
+
+def _compare_groups(payload: dict[str, Any]) -> CompareGroupsQueryIR:
+    metric, success, entity = _outcome(payload, "compare_groups")
     return CompareGroupsQueryIR(
         **_common(payload, MAX_QUERY_ROWS),
         group_field=ident(payload, "group_field"),
@@ -232,12 +268,18 @@ def _correlation(payload: dict[str, Any]) -> CorrelationQueryIR:
         )
     if payload.get("grain") and not date_field:
         raise QueryIRParseError("'grain' goes with date_field", failed_fields=("grain",))
+    delay = number_between(payload, "max_delay", 0, MAX_DELAY, 0)
+    if delay and (not date_field or len(metrics) != MIN_CORRELATED):
+        raise QueryIRParseError(
+            "max_delay needs date_field and exactly two metrics: first the one that may act, then the one that may follow", failed_fields=("max_delay", "metrics")
+        )
     return CorrelationQueryIR(
         **_common(payload, MAX_QUERY_ROWS),
         metrics=metrics,
         date_field=date_field,
         grain=choice(payload, "grain", CORRELATION_GRAINS, "month") if date_field else "",
         entity_field=entity,
+        max_delay=delay,
     )
 
 
@@ -288,6 +330,13 @@ _TIME_BETWEEN_NEEDS: dict[str, tuple[str, ...]] = {
 _TIME_BETWEEN_PARTS = ("end_date_field", "entity_field", "step_field", "steps", "order_field")
 
 
+def _one_group(payload: dict[str, Any], operation: str) -> tuple[str, ...]:
+    groups = payload.get("group_by") or []
+    if not isinstance(groups, list) or len(groups) > 1 or not all(isinstance(g, str) and g for g in groups):
+        raise QueryIRParseError(f"{operation} accepts at most one group_by column", failed_fields=("group_by",))
+    return tuple(groups)
+
+
 def _time_between(payload: dict[str, Any]) -> TimeBetweenQueryIR:
     between = choice(payload, "between", BETWEEN, "")
     needed = _TIME_BETWEEN_NEEDS[between]
@@ -298,9 +347,6 @@ def _time_between(payload: dict[str, Any]) -> TimeBetweenQueryIR:
     extra = tuple(key for key in _TIME_BETWEEN_PARTS if payload.get(key) and key not in allowed)
     if extra:
         raise QueryIRParseError(f"time_between with between {between!r} does not use {', '.join(extra)}", failed_fields=extra)
-    groups = payload.get("group_by") or []
-    if not isinstance(groups, list) or len(groups) > 1 or not all(isinstance(g, str) and g for g in groups):
-        raise QueryIRParseError("time_between accepts at most one group_by column", failed_fields=("group_by",))
     return TimeBetweenQueryIR(
         **_common(payload, DEFAULT_LIST_ROWS),
         between=between,
@@ -310,7 +356,7 @@ def _time_between(payload: dict[str, Any]) -> TimeBetweenQueryIR:
         order_field=ident(payload, "order_field", required=False),
         step_field=ident(payload, "step_field", required=False),
         steps=_values(payload, "steps", 2, 2, "values of step_field, the start first") if between == "steps" else (),
-        group_by=tuple(groups),
+        group_by=_one_group(payload, "time_between"),
         unit=choice(payload, "unit", TIME_UNITS, "day"),
         starting_from=ident(payload, "starting_from", required=False),
         starting_to=ident(payload, "starting_to", required=False),
@@ -371,6 +417,28 @@ def _what_if(payload: dict[str, Any]) -> WhatIfQueryIR:
     return WhatIfQueryIR(**_common(payload, MAX_QUERY_ROWS), metric=metric, per=per, dimension_field=dimension, changes=changes)
 
 
+def _adjusted_effects(payload: dict[str, Any]) -> AdjustedEffectsQueryIR:
+    metric, success, entity = _outcome(payload, "adjusted_effects")
+    factors = _values(payload, "factors", MIN_FACTORS, MAX_FACTORS, "columns, each one factor")
+    if entity in factors or (metric is not None and metric.field_id in factors):
+        raise QueryIRParseError("A factor can't be entity_field or the column that is measured", failed_fields=("factors",))
+    return AdjustedEffectsQueryIR(**_common(payload, MAX_QUERY_ROWS), factors=factors, metric=metric, success=success, entity_field=entity)
+
+
+def _lifetime_value(payload: dict[str, Any]) -> LifetimeValueQueryIR:
+    return LifetimeValueQueryIR(
+        **_common(payload, MAX_QUERY_ROWS),
+        entity_field=ident(payload, "entity_field"),
+        date_field=ident(payload, "date_field"),
+        metric=_added_up(payload, "lifetime_value", _ADDS_UP),
+        grain=choice(payload, "grain", LIFETIME_GRAINS, "month"),
+        periods=number_between(payload, "periods", 1, MAX_LIFETIME_PERIODS, DEFAULT_LIFETIME_PERIODS),
+        group_by=_one_group(payload, "lifetime_value"),
+        starting_from=ident(payload, "starting_from", required=False),
+        starting_to=ident(payload, "starting_to", required=False),
+    )
+
+
 SKILL_PARSERS: dict[str, Callable[[dict[str, Any]], SkillQueryIR]] = {
     "compare_groups": _compare_groups,
     "correlation": _correlation,
@@ -380,12 +448,14 @@ SKILL_PARSERS: dict[str, Callable[[dict[str, Any]], SkillQueryIR]] = {
     "time_between": _time_between,
     "new_vs_returning": _new_vs_returning,
     "what_if": _what_if,
+    "adjusted_effects": _adjusted_effects,
+    "lifetime_value": _lifetime_value,
 }
 
 _TABLE_KEYS = frozenset({"table_id", "lookups", "distinct_rows"})
 SKILL_KEYS: dict[str, frozenset[str]] = {
     "compare_groups": _TABLE_KEYS | {"group_field", "groups", "metric", "success", "entity_field"},
-    "correlation": _TABLE_KEYS | {"metrics", "date_field", "grain", "entity_field"},
+    "correlation": _TABLE_KEYS | {"metrics", "date_field", "grain", "entity_field", "max_delay"},
     "concentration": _TABLE_KEYS | {"entity_field", "metric", "top_shares"},
     "rfm_segments": _TABLE_KEYS | {"entity_field", "date_field", "metric", "order_field", "as_of"},
     "bought_together": _TABLE_KEYS | {"basket_field", "item_field", "min_baskets"},
@@ -405,4 +475,6 @@ SKILL_KEYS: dict[str, frozenset[str]] = {
     },
     "new_vs_returning": _TABLE_KEYS | {"entity_field", "date_field", "grain", "metric", "starting_from", "starting_to"},
     "what_if": _TABLE_KEYS | {"metric", "per", "dimension_field", "changes"},
+    "adjusted_effects": _TABLE_KEYS | {"factors", "metric", "success", "entity_field"},
+    "lifetime_value": _TABLE_KEYS | {"entity_field", "date_field", "grain", "metric", "periods", "group_by", "starting_from", "starting_to"},
 }

@@ -50,7 +50,8 @@ OPERATIONS: dict[str, str] = {
     ),
     "correlation": (
         "whether two to five measures move together, as in 'do more visits go with more sales?': one point per period (date_field and grain), per entity_field "
-        "value, or per row. Not for the reason behind one change (explain_change)."
+        "value, or per row. max_delay also looks for a delayed effect, as in 'does ad spend bring signups some weeks later?'. Not for the reason behind one "
+        "change (explain_change)."
     ),
     "concentration": "how much of a total rests on the largest few, as in 'what share comes from the top 10% of customers?', and how many make up 80%.",
     "rfm_segments": "which kinds of customers there are: scores each entity_field value on how recently, how often and how much it bought, and sorts them into six segments.",
@@ -67,6 +68,14 @@ OPERATIONS: dict[str, str] = {
     "what_if": (
         "what a total would be if a driver changed, as in 'what if web orders grew 10% and the price fell 5%?': the total is volume times rate, per value of "
         "dimension_field; everything else stays as it is."
+    ),
+    "adjusted_effects": (
+        "how much each of several factors matters while the others are held equal, as in 'is chat still better once severity is the same?' or 'which matters "
+        "most for order value: region, channel or discount?'. Use it instead of compare_groups when something else may set the groups apart."
+    ),
+    "lifetime_value": (
+        "what a customer is worth: the average total per entity_field value after 1, 2, 3 and more periods since its own first row, counting each only for as "
+        "long as it has been followed, as in 'what does a customer bring in over the first year?'; group_by compares kinds of customers."
     ),
 }
 

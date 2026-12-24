@@ -16,11 +16,30 @@ from app.domain.query_parts import (
     FilterPredicate,
     QueryIRParseError,
 )
-from app.domain.skill_ir import CompareGroupsQueryIR, ConcentrationQueryIR, CorrelationQueryIR, RfmSegmentsQueryIR, WhatIfQueryIR
+from app.domain.skill_ir import (
+    AdjustedEffectsQueryIR,
+    CompareGroupsQueryIR,
+    ConcentrationQueryIR,
+    CorrelationQueryIR,
+    LifetimeValueQueryIR,
+    RfmSegmentsQueryIR,
+    WhatIfQueryIR,
+)
 
 ROW_COUNT_FIELD = "*"
 AGGREGATE_NAMES = ("COUNT", "SUM", "AVG", "MIN", "MAX")
 DISTINCT_WORD = "DISTINCT"
+_ONE_METRIC = (
+    ComparePeriodsQueryIR,
+    ContributionBreakdownQueryIR,
+    *SERIES_IRS,
+    CompareGroupsQueryIR,
+    AdjustedEffectsQueryIR,
+    ConcentrationQueryIR,
+    RfmSegmentsQueryIR,
+    LifetimeValueQueryIR,
+    WhatIfQueryIR,
+)
 
 
 def _aggregate_parts(expression: str) -> tuple[str, str] | None:
@@ -247,7 +266,7 @@ def resolve_metric_refs(ir: QueryIR, semantics: dict[str, Any] | None) -> tuple[
     ids = list(dict.fromkeys(used))
     if isinstance(ir, (AggregateQueryIR, CorrelationQueryIR)):
         return replace(ir, metrics=tuple(resolved), filters=filters), ids
-    if isinstance(ir, (ComparePeriodsQueryIR, ContributionBreakdownQueryIR, *SERIES_IRS, CompareGroupsQueryIR, ConcentrationQueryIR, RfmSegmentsQueryIR, WhatIfQueryIR)):
+    if isinstance(ir, _ONE_METRIC):
         return replace(ir, metric=resolved[0], filters=filters), ids
     return ir, ids
 

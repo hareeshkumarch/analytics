@@ -4,7 +4,8 @@ from dataclasses import asdict, replace
 from datetime import date, datetime, time
 from typing import Any
 
-from app.adapters.query.skill_sql import SkillScope, compile_skill
+from app.adapters.query.skill_scope import SkillScope
+from app.adapters.query.skill_sql import compile_skill
 from app.adapters.query.sql_text import (
     GRAIN_STEP,
     as_timestamp,
@@ -48,7 +49,7 @@ from app.domain.query_parts import (
 )
 from app.domain.skill_ir import SkillQueryIR, TableQuery
 
-COMPILER_VERSION = "1.6.0"
+COMPILER_VERSION = "1.7.0"
 
 _FORBIDDEN_FUNCTIONS = {
     "read_csv",

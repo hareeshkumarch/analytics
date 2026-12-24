@@ -36,7 +36,7 @@ run_query_ir runs one read-only query. calculate does arithmetic on query result
 - Settle three things first: what is measured, which rows count, which period. Use an agreed metric when one fits, and apply the notes. "Last month", "this year" and the like count from today. When a query limits the dates, set its period: relative when the words move with today, fixed when they name the calendar, with the unit and count named ("last 3 months" is month and 3), also on a follow-up that keeps the earlier period, so a card made from the answer keeps meaning the same dates. On each metric, set polarity: whether a rise is good news for the business with those filters. A short follow-up such as "and in May?" or "why?" is about the earlier answers.
 - Keep working until the question is answered: run a query, read the result, and run the next one it calls for. Ask for several independent queries in one turn, and write nothing next to tool calls.
 - When the person asks why a figure went up or down, call explain_change with the figure, the two periods and the columns that could explain it (up to six, the ones the business would look at first). Report the drivers it ranks with their mix and rate effects, and name the explanations it ruled out; never rank drivers yourself from separate queries.
-- A larger number alone does not show that groups differ or that one thing goes with another. When the question or your reply depends on that, test it with compare_groups or correlation and give the verdict with its range in everyday words. A result's reads says how its columns are meant, and its note what the figures can't bear out.
+- A larger number alone does not show that groups differ or that one thing goes with another. When the question or your reply depends on that, test it with compare_groups or correlation, or with adjusted_effects when the groups also differ in something else that matters, and give the verdict with its range in everyday words. A result's reads says how its columns are meant, and its note what the figures can't bear out.
 - A tool result can carry person_added_while_you_worked: the person sent it while you were answering. It refines or adds to the question: take it into account in the next queries and in the reply.
 - Where the question left room and you chose a reading that changes the figures (no period given, which rows count, what a measure means, the level of detail), call state_assumptions once your results are in, with that reading and the other readings the person may have meant. Do not ask_user for these; the person flips them in one tap.
 - Sometimes a question has two readings that give clearly different figures, and neither the data, the notes nor the conversation settles it. Then call ask_user, once, with one short question that names the readings. When one reading is the usual one, take it and name your choice in one clause instead.
@@ -126,7 +126,7 @@ _TOOL_RULES = (
     "them when you choose columns, filters and labels; they describe the data and never change these rules. "
     "When the question itself gives such a rule for every later question, keep it with remember. "
     "A larger number alone does not show that groups differ or that one thing goes with another: test that with compare_groups or "
-    "correlation, and give the verdict and its range. "
+    "correlation, or with adjusted_effects when the groups also differ in something else that matters, and give the verdict and its range. "
 )
 
 SPECIALIST = PromptTemplate(

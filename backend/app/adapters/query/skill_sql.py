@@ -1,12 +1,12 @@
-from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import datetime
 from itertools import combinations
-from typing import Any
 
+from app.adapters.query.adjusted_sql import adjusted_effects
+from app.adapters.query.lifetime_sql import lifetime_value
+from app.adapters.query.skill_scope import SkillScope, keep_where, require_total, starting_days, stop_when, total, whole_history
 from app.adapters.query.sql_text import (
     GRAIN_STEP,
-    GUARD_START,
     as_timestamp,
     checked_select,
     day_after,
@@ -15,10 +15,10 @@ from app.adapters.query.sql_text import (
     quote_ident,
     sql_text,
 )
-from app.domain.column_types import column_kind
 from app.domain.errors import QueryValidationError
-from app.domain.query_parts import AggregateFunction, AggregateMetricSpec, FilterOperator, FilterPredicate
+from app.domain.query_parts import AggregateFunction
 from app.domain.skill_ir import (
+    AdjustedEffectsQueryIR,
     BoughtTogetherQueryIR,
     CompareGroupsQueryIR,
     ConcentrationQueryIR,
@@ -45,23 +45,6 @@ SEGMENTS = (
     "smaller buyers gone quiet",
 )
 _LISTED = (BoughtTogetherQueryIR, TimeBetweenQueryIR, NewVsReturningQueryIR)
-_DATE_BOUNDS = frozenset({FilterOperator.GT, FilterOperator.GTE, FilterOperator.LT, FilterOperator.LTE, FilterOperator.EQ, FilterOperator.IN})
-_ADDS_UP = (AggregateFunction.SUM, AggregateFunction.COUNT)
-
-
-@dataclass(frozen=True, slots=True)
-class SkillScope:
-    source: str
-    params: list[Any]
-    field: Callable[[str], str]
-    arrow_type: Callable[[str], str]
-    where: Callable[[tuple[FilterPredicate, ...]], str]
-    date: Callable[[str], tuple[str, list[str]]]
-    measure: Callable[[AggregateMetricSpec, str], str]
-    max_rows: int
-
-    def kind(self, field: str) -> str:
-        return column_kind(self.arrow_type(field))
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,43 +52,6 @@ class SkillSql:
     sql: str
     template_name: str
     row_limit: int
-
-
-def _guard(condition: str, message: str) -> str:
-    return f"CASE WHEN {condition} THEN error({sql_text(GUARD_START + message)}) ELSE TRUE END"
-
-
-def _kept(where_sql: str, *conditions: str) -> str:
-    asked = " AND ".join(conditions)
-    return f"{where_sql} AND {asked}" if where_sql else f" WHERE {asked}"
-
-
-def _total(metric: AggregateMetricSpec, column: str) -> str:
-    if metric.func == AggregateFunction.COUNT_DISTINCT:
-        return f"COUNT(DISTINCT {column})"
-    return f"{metric.func.value.upper()}({column})"
-
-
-def _require_total(metric: AggregateMetricSpec, operation: str, key: str = "metric") -> None:
-    if metric.func not in _ADDS_UP:
-        raise QueryValidationError(f"{operation} needs a sum or a count, not {metric.func.value}", failed_fields=(key,))
-
-
-def _whole_history(filters: tuple[FilterPredicate, ...], date_field: str, operation: str) -> None:
-    if any(f.field_id == date_field and f.op in _DATE_BOUNDS for f in filters):
-        raise QueryValidationError(
-            f"{operation} has to read the whole history of {date_field!r}: a date filter hides earlier or later rows and gives wrong figures. "
-            "Drop that filter and set starting_from and starting_to to choose what is shown.",
-            failed_fields=("filters", date_field),
-        )
-
-
-def _starting_days(ir: TimeBetweenQueryIR | NewVsReturningQueryIR) -> tuple[date | datetime | None, date | datetime | None]:
-    start = parse_bound(ir.starting_from, "starting_from") if ir.starting_from else None
-    end = parse_bound(ir.starting_to, "starting_to") if ir.starting_to else None
-    if start is not None and end is not None and as_timestamp(start) > as_timestamp(end):
-        raise QueryValidationError("starting_from must not be after starting_to", failed_fields=("starting_from", "starting_to"))
-    return start, end
 
 
 def _compare_groups(ir: CompareGroupsQueryIR, scope: SkillScope) -> str:
@@ -130,7 +76,7 @@ def _compare_groups(ir: CompareGroupsQueryIR, scope: SkillScope) -> str:
     wanted = f"{group} IN ({', '.join('?' for _ in ir.groups)})"
     where_sql = scope.where(ir.filters)
     scope.params.extend(ir.groups)
-    kept = _kept(where_sql, wanted, *([f"{entity} IS NOT NULL"] if entity else []))
+    kept = keep_where(where_sql, wanted, *([f"{entity} IS NOT NULL"] if entity else []))
     ctes = [f"__rows AS (SELECT {group} AS grp, {f'{entity} AS entity, ' if entity else ''}{value} AS v FROM {scope.source}{kept})"]
     mixed = "0"
     if entity:
@@ -140,7 +86,7 @@ def _compare_groups(ir: CompareGroupsQueryIR, scope: SkillScope) -> str:
             "__mixed AS (SELECT COUNT(*) FILTER (WHERE kinds > 1) AS mixed, COUNT(*) AS everyone FROM __units)",
         ]
         mixed = "(SELECT mixed FROM __mixed)"
-        guard = _guard(
+        guard = stop_when(
             "(SELECT mixed * 10 > everyone FROM __mixed)",
             f"more than a tenth of the {ir.entity_field} values appear in more than one of these groups, so the groups are not separate and this "
             "test does not hold. Pick groups that each value belongs to only once, or compare plain averages with aggregate.",
@@ -164,64 +110,49 @@ def _correlation(ir: CorrelationQueryIR, scope: SkillScope) -> str:
     columns = [scope.measure(metric, "metrics") for metric in ir.metrics]
 
     def totals(of: list[str]) -> str:
-        return ", ".join(f"CAST({_total(metric, column)} AS DOUBLE) AS {name}" for metric, column, name in zip(ir.metrics, of, measures, strict=True))
+        return ", ".join(f"CAST({total(metric, column)} AS DOUBLE) AS {name}" for metric, column, name in zip(ir.metrics, of, measures, strict=True))
 
-    check_dates = False
-    ctes: list[str] = []
-    tested, raw = "__points", ""
     if ir.date_field:
         date_sql, ctes = scope.date(ir.date_field)
         check_dates = bool(ctes)
         step = GRAIN_STEP[ir.grain]
-        where_sql = scope.where(ir.filters)
-        kept = _kept(where_sql, f"{date_sql} IS NOT NULL")
+        rows = keep_where(scope.where(ir.filters), f"{date_sql} IS NOT NULL")
         ctes += [
-            f"__dated AS (SELECT CAST({date_sql} AS DATE) AS day, {', '.join(f'{c} AS c{n}' for n, c in enumerate(columns, 1))} FROM {scope.source}{kept})",
+            f"__dated AS (SELECT CAST({date_sql} AS DATE) AS day, {', '.join(f'{c} AS c{n}' for n, c in enumerate(columns, 1))} FROM {scope.source}{rows})",
             f"__span AS (SELECT MIN(day) AS first_day, MAX(day) AS last_day, {one_row_per_period('day', ir.grain)} AS whole FROM __dated)",
-            f"__points AS (SELECT CAST(DATE_TRUNC('{ir.grain}', day) AS DATE) AS at, {totals([f'c{n}' for n in range(1, len(columns) + 1)])} FROM __dated GROUP BY 1 "
-            f"HAVING CAST(DATE_TRUNC('{ir.grain}', MIN(day)) AS DATE) >= (SELECT first_day FROM __span) "
+            f"__points AS (SELECT DATE_DIFF('{ir.grain}', DATE '2000-01-03', DATE_TRUNC('{ir.grain}', day)) AS at, {totals([f'c{n}' for n in range(1, len(columns) + 1)])} "
+            f"FROM __dated GROUP BY 1 HAVING CAST(DATE_TRUNC('{ir.grain}', MIN(day)) AS DATE) >= (SELECT first_day FROM __span) "
             f"AND ((SELECT whole FROM __span) OR CAST(DATE_TRUNC('{ir.grain}', MIN(day)) + INTERVAL {step} - INTERVAL 1 DAY AS DATE) <= (SELECT last_day FROM __span)))",
-            f"__changes AS (SELECT {', '.join(f'{m} - LAG({m}) OVER (ORDER BY at) AS {m}' for m in measures)}, "
-            f"CAST(LAG(at) OVER (ORDER BY at) + INTERVAL {step} AS DATE) = at AS follows FROM __points)",
-            f"__moves AS (SELECT {', '.join(measures)} FROM __changes WHERE follows)",
+            f"__series AS (SELECT {', '.join(f'LIST({name} ORDER BY at) AS {name}' for name in ('at', *measures))} FROM __points)",
         ]
-        tested, raw = "__moves", "__points"
-    elif ir.entity_field:
+        return checked_select(ctes, [f"s.{name}" for name in ("at", *measures)], "__series s", "TRUE", "", check_dates)
+    if ir.entity_field:
         entity = scope.field(ir.entity_field)
-        kept = _kept(scope.where(ir.filters), f"{entity} IS NOT NULL")
-        ctes = [f"__points AS (SELECT {totals(columns)} FROM {scope.source}{kept} GROUP BY {entity})"]
+        rows = keep_where(scope.where(ir.filters), f"{entity} IS NOT NULL")
+        ctes = [f"__points AS (SELECT {totals(columns)} FROM {scope.source}{rows} GROUP BY {entity})"]
     else:
         picked = ", ".join(f"CAST({column} AS DOUBLE) AS {name}" for column, name in zip(columns, measures, strict=True))
         ctes = [f"__points AS (SELECT {picked} FROM {scope.source}{scope.where(ir.filters)})"]
-    pairs = list(combinations(range(len(measures)), 2))
     found: list[str] = []
-    for number, (left, right) in enumerate(pairs):
+    for number, (left, right) in enumerate(combinations(range(len(measures)), 2)):
         x, y = measures[left], measures[right]
-        present = f"{x} IS NOT NULL AND {y} IS NOT NULL"
         ctes.append(
             f"__ranked{number} AS (SELECT {x} AS x, {y} AS y, "
             + ", ".join(f"RANK() OVER (ORDER BY {m}) + (COUNT(*) OVER (PARTITION BY {m}) - 1) / 2.0 AS r{axis}" for m, axis in ((x, "x"), (y, "y")))
-            + f" FROM {tested} WHERE {present})"
+            + f" FROM __points WHERE {x} IS NOT NULL AND {y} IS NOT NULL)"
         )
-        levels = f"(SELECT CORR({y}, {x}) FROM {raw} WHERE {present})" if raw else "NULL"
-        found.append(
-            f"SELECT {left} AS left_at, {right} AS right_at, COUNT(*) AS points, CORR(y, x) AS correlation, CORR(ry, rx) AS ranks, "
-            f"{levels} AS levels FROM __ranked{number}"
-        )
-    ctes.append(f"__pairs AS ({' UNION ALL '.join(found)})")
-    return checked_select(
-        ctes, ["p.left_at", "p.right_at", "p.points", "p.correlation", "p.ranks", "p.levels"], "__pairs p", "TRUE", " ORDER BY p.left_at, p.right_at", check_dates
-    )
+        found.append(f"SELECT {left} AS left_at, {right} AS right_at, COUNT(*) AS points, CORR(y, x) AS correlation, CORR(ry, rx) AS ranks FROM __ranked{number}")
+    return f"WITH {', '.join(ctes)} {' UNION ALL '.join(found)} ORDER BY left_at, right_at"
 
 
 def _concentration(ir: ConcentrationQueryIR, scope: SkillScope) -> str:
-    _require_total(ir.metric, "concentration")
+    require_total(ir.metric, "concentration")
     entity = scope.field(ir.entity_field)
-    value = _total(ir.metric, scope.measure(ir.metric, "metric"))
+    value = total(ir.metric, scope.measure(ir.metric, "metric"))
     where_sql = scope.where(ir.filters)
     alias = quote_ident(ir.metric.alias)
     tiers = " UNION ALL ".join(f"SELECT CAST({share} AS DOUBLE) AS top_share" for share in ir.top_shares)
-    enough = _guard(
+    enough = stop_when(
         "(SELECT MAX(everything) <= 0 FROM __ranked)",
         "the total is zero or negative, so shares of it mean nothing. Leave out returns or measure something that is not negative.",
     )
@@ -242,13 +173,13 @@ def _concentration(ir: ConcentrationQueryIR, scope: SkillScope) -> str:
 
 
 def _rfm_segments(ir: RfmSegmentsQueryIR, scope: SkillScope) -> str:
-    _require_total(ir.metric, "rfm_segments")
+    require_total(ir.metric, "rfm_segments")
     entity = scope.field(ir.entity_field)
     date_sql, ctes = scope.date(ir.date_field)
     check_dates = bool(ctes)
     value = scope.measure(ir.metric, "metric")
     order = scope.field(ir.order_field) if ir.order_field else "NULL"
-    kept = _kept(scope.where(ir.filters), f"{date_sql} IS NOT NULL", f"{entity} IS NOT NULL")
+    kept = keep_where(scope.where(ir.filters), f"{date_sql} IS NOT NULL", f"{entity} IS NOT NULL")
     as_of = "(SELECT MAX(day) FROM __base)"
     if ir.as_of:
         bound = parse_bound(ir.as_of, "as_of")
@@ -263,7 +194,7 @@ def _rfm_segments(ir: RfmSegmentsQueryIR, scope: SkillScope) -> str:
         f"__base AS (SELECT {entity} AS entity, CAST({date_sql} AS DATE) AS day, {order} AS order_key, {value} AS v FROM {scope.source}{kept})",
         f"__now AS (SELECT {as_of} AS day)",
         f"__buyers AS (SELECT b.entity, MAX(b.day) AS last_day, {'COUNT(DISTINCT b.order_key)' if ir.order_field else 'COUNT(*)'} AS orders, "
-        f"{_total(ir.metric, 'b.v')} AS v FROM __base b JOIN __now n ON b.day <= n.day GROUP BY b.entity)",
+        f"{total(ir.metric, 'b.v')} AS v FROM __base b JOIN __now n ON b.day <= n.day GROUP BY b.entity)",
         f"__scored AS (SELECT entity, last_day, orders, COALESCE(v, 0) AS v, {score('last_day')} AS recency, {score('orders')} AS frequency, "
         f"{score('COALESCE(v, 0)')} AS money FROM __buyers)",
         f"__placed AS (SELECT *, CASE WHEN recency >= {TOP_SCORE} AND {big} THEN 1 WHEN recency >= {TOP_SCORE} THEN 2 "
@@ -296,8 +227,8 @@ def _rfm_segments(ir: RfmSegmentsQueryIR, scope: SkillScope) -> str:
 
 def _bought_together(ir: BoughtTogetherQueryIR, scope: SkillScope, limit: int) -> str:
     basket, item = scope.field(ir.basket_field), scope.field(ir.item_field)
-    kept = _kept(scope.where(ir.filters), f"{basket} IS NOT NULL", f"{item} IS NOT NULL")
-    guard = _guard(
+    kept = keep_where(scope.where(ir.filters), f"{basket} IS NOT NULL", f"{item} IS NOT NULL")
+    guard = stop_when(
         f"(SELECT SUM(size * (size - 1) / 2) > {MAX_BASKET_PAIRS} FROM (SELECT COUNT(*) AS size FROM __lines GROUP BY basket))",
         f"the baskets hold more than {MAX_BASKET_PAIRS:,} pairs. Use a coarser item_field such as a category, or filter to fewer baskets.",
     )
@@ -338,20 +269,20 @@ def _spans(ir: TimeBetweenQueryIR, scope: SkillScope) -> tuple[list[str], bool]:
     if ir.between == "dates":
         raw_end = scope.field(ir.end_date_field)
         end_sql = raw_end if scope.kind(ir.end_date_field) == "date" else f"TRY_CAST({raw_end} AS TIMESTAMPTZ)"
-        kept = _kept(scope.where(ir.filters), f"{start_sql} IS NOT NULL")
+        kept = keep_where(scope.where(ir.filters), f"{start_sql} IS NOT NULL")
         ctes += [
             f"__seen AS (SELECT GREATEST(MAX({start_sql}), COALESCE(MAX({end_sql}), MAX({start_sql}))) AS until FROM {scope.source})",
             f"__spans AS (SELECT {group} AS grp, {start_sql} AS started, {end_sql} AS ended, {raw_end} IS NOT NULL AND {end_sql} IS NULL AS unreadable "
             f"FROM {scope.source}{kept})",
         ]
         return ctes, check_dates
-    _whole_history(ir.filters, ir.date_field, "time_between")
+    whole_history(ir.filters, ir.date_field, "time_between")
     entity = scope.field(ir.entity_field)
     if ir.between == "steps":
         step = f"CAST({scope.field(ir.step_field)} AS VARCHAR)"
         where_sql = scope.where(ir.filters)
         scope.params.extend(ir.steps)
-        kept = _kept(where_sql, f"{start_sql} IS NOT NULL", f"{entity} IS NOT NULL", f"{step} IN (?, ?)")
+        kept = keep_where(where_sql, f"{start_sql} IS NOT NULL", f"{entity} IS NOT NULL", f"{step} IN (?, ?)")
         scope.params.append(ir.steps[0])
         ctes += [
             f"__events AS (SELECT {entity} AS entity, {start_sql} AS at, {step} AS step, {group} AS grp FROM {scope.source}{kept})",
@@ -362,7 +293,7 @@ def _spans(ir: TimeBetweenQueryIR, scope: SkillScope) -> tuple[list[str], bool]:
         ]
         scope.params.append(ir.steps[1])
         return ctes, check_dates
-    kept = _kept(scope.where(ir.filters), f"{start_sql} IS NOT NULL", f"{entity} IS NOT NULL")
+    kept = keep_where(scope.where(ir.filters), f"{start_sql} IS NOT NULL", f"{entity} IS NOT NULL")
     if ir.order_field:
         order = scope.field(ir.order_field)
         events = f"SELECT {entity} AS entity, MIN({start_sql}) AS at, MIN({group}) AS grp, {order} AS tie FROM {scope.source}{kept} AND {order} IS NOT NULL GROUP BY {entity}, {order}"
@@ -380,7 +311,7 @@ def _spans(ir: TimeBetweenQueryIR, scope: SkillScope) -> tuple[list[str], bool]:
 
 
 def _time_between(ir: TimeBetweenQueryIR, scope: SkillScope, limit: int) -> str:
-    start, end = _starting_days(ir)
+    start, end = starting_days(ir)
     ctes, check_dates = _spans(ir, scope)
     bounds = []
     if start is not None:
@@ -434,14 +365,14 @@ def _time_between(ir: TimeBetweenQueryIR, scope: SkillScope, limit: int) -> str:
 
 
 def _new_vs_returning(ir: NewVsReturningQueryIR, scope: SkillScope, limit: int, row_limit: int) -> str:
-    _require_total(ir.metric, "new_vs_returning")
-    _whole_history(ir.filters, ir.date_field, "new_vs_returning")
-    start, end = _starting_days(ir)
+    require_total(ir.metric, "new_vs_returning")
+    whole_history(ir.filters, ir.date_field, "new_vs_returning")
+    start, end = starting_days(ir)
     entity = scope.field(ir.entity_field)
     date_sql, ctes = scope.date(ir.date_field)
     check_dates = bool(ctes)
     value = scope.measure(ir.metric, "metric")
-    kept = _kept(scope.where(ir.filters), f"{date_sql} IS NOT NULL", f"{entity} IS NOT NULL")
+    kept = keep_where(scope.where(ir.filters), f"{date_sql} IS NOT NULL", f"{entity} IS NOT NULL")
     step = f"INTERVAL {GRAIN_STEP[ir.grain]}"
     shown = []
     for bound, test in ((start, ">="), (end, "<=")):
@@ -452,7 +383,7 @@ def _new_vs_returning(ir: NewVsReturningQueryIR, scope: SkillScope, limit: int, 
     ctes += [
         f"__base AS (SELECT {entity} AS entity, CAST({date_sql} AS DATE) AS day, {value} AS v FROM {scope.source}{kept})",
         f"__span AS (SELECT MAX(day) AS last_day, {one_row_per_period('day', ir.grain)} AS whole FROM __base)",
-        f"__acts AS (SELECT entity, CAST(DATE_TRUNC('{ir.grain}', day) AS DATE) AS period, COALESCE({_total(ir.metric, 'v')}, 0) AS v FROM __base GROUP BY 1, 2)",
+        f"__acts AS (SELECT entity, CAST(DATE_TRUNC('{ir.grain}', day) AS DATE) AS period, COALESCE({total(ir.metric, 'v')}, 0) AS v FROM __base GROUP BY 1, 2)",
         "__marked AS (SELECT period, v, LAG(period) OVER (PARTITION BY entity ORDER BY period) AS before, "
         "LEAD(period) OVER (PARTITION BY entity ORDER BY period) AS after FROM __acts)",
         f"__here AS (SELECT period, COUNT(*) AS active, COUNT(*) FILTER (WHERE before IS NULL) AS new_ones, "
@@ -492,12 +423,12 @@ def _new_vs_returning(ir: NewVsReturningQueryIR, scope: SkillScope, limit: int, 
 
 
 def _what_if(ir: WhatIfQueryIR, scope: SkillScope, limit: int) -> str:
-    _require_total(ir.metric, "what_if")
+    require_total(ir.metric, "what_if")
     if ir.per is None and ir.metric.func == AggregateFunction.COUNT and any(c.driver == "rate" for c in ir.changes):
         raise QueryValidationError("A plain count has no rate to change: change its volume, or set per to what it is divided by", failed_fields=("changes", "per"))
     part = f"CAST({scope.field(ir.dimension_field)} AS VARCHAR)" if ir.dimension_field else "NULL"
-    amount = _total(ir.metric, scope.measure(ir.metric, "metric"))
-    volume = _total(ir.per, scope.measure(ir.per, "per")) if ir.per else "COUNT(*)"
+    amount = total(ir.metric, scope.measure(ir.metric, "metric"))
+    volume = total(ir.per, scope.measure(ir.per, "per")) if ir.per else "COUNT(*)"
     where_sql = scope.where(ir.filters)
 
     def factor(driver: str) -> str:
@@ -523,7 +454,7 @@ def _what_if(ir: WhatIfQueryIR, scope: SkillScope, limit: int) -> str:
     guards = []
     for value in dict.fromkeys(c.value for c in ir.changes if c.value):
         scope.params.append(value)
-        guards.append(_guard("(SELECT COUNT(*) FROM __parts WHERE part = ?) = 0", f"no row has {value!r} in {ir.dimension_field}, so nothing would change. Use a value as the dataset spells it."))
+        guards.append(stop_when("(SELECT COUNT(*) FROM __parts WHERE part = ?) = 0", f"no row has {value!r} in {ir.dimension_field}, so nothing would change. Use a value as the dataset spells it."))
     name = quote_ident(ir.dimension_field or "part")
     return (
         f"WITH {', '.join(ctes)} SELECT part AS {name}, amount AS baseline, new_amount AS scenario, new_amount - amount AS change, "
@@ -550,6 +481,10 @@ def compile_skill(ir: SkillQueryIR, scope: SkillScope) -> SkillSql:
         sql = _time_between(ir, scope, limit)
     elif isinstance(ir, NewVsReturningQueryIR):
         sql = _new_vs_returning(ir, scope, limit, row_limit)
-    else:
+    elif isinstance(ir, WhatIfQueryIR):
         sql = _what_if(ir, scope, limit)
+    elif isinstance(ir, AdjustedEffectsQueryIR):
+        sql = adjusted_effects(ir, scope)
+    else:
+        sql = lifetime_value(ir, scope)
     return SkillSql(sql, f"{ir.operation}_v1", row_limit)
