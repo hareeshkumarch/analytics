@@ -114,9 +114,8 @@ def _needed(spread: float, difference: float, tests: int) -> int | None:
 
 def compare_averages(sample: Sample, baseline: Sample, tests: int = 1) -> Comparison:
     difference = sample.mean - baseline.mean
-    needed = _needed(sample.variance + baseline.variance, difference, tests)
     if min(sample.size, baseline.size) < MIN_GROUP_SIZE:
-        return Comparison(difference, None, None, None, TOO_THIN, needed)
+        return Comparison(difference, None, None, None, TOO_THIN, None)
     parts = sample.variance / sample.size, baseline.variance / baseline.size
     squared = sum(parts)
     if not squared:
@@ -126,7 +125,7 @@ def compare_averages(sample: Sample, baseline: Sample, tests: int = 1) -> Compar
     reach = t_critical((1 - CONFIDENCE) / tests, freedom) * error
     lower, upper = difference - reach, difference + reach
     p_value = min(1.0, tests * t_two_sided(difference / error, freedom))
-    return Comparison(difference, lower, upper, p_value, _verdict(lower, upper), needed)
+    return Comparison(difference, lower, upper, p_value, _verdict(lower, upper), _needed(sample.variance + baseline.variance, difference, tests))
 
 
 def _wilson(successes: float, size: int, z: float) -> tuple[float, float]:
@@ -139,17 +138,16 @@ def _wilson(successes: float, size: int, z: float) -> tuple[float, float]:
 def compare_rates(sample: Sample, baseline: Sample, tests: int = 1) -> Comparison:
     p1, p0, n1, n0 = sample.mean, baseline.mean, sample.size, baseline.size
     difference = p1 - p0
-    needed = _needed(p1 * (1 - p1) + p0 * (1 - p0), difference, tests)
     pooled = (p1 * n1 + p0 * n0) / (n1 + n0) if n1 + n0 else 0.0
     if min(n1, n0) * min(pooled, 1 - pooled) < MIN_EXPECTED_OUTCOMES:
-        return Comparison(difference, None, None, None, TOO_THIN, needed)
+        return Comparison(difference, None, None, None, TOO_THIN, None)
     z = _NORMAL.inv_cdf(1 - (1 - CONFIDENCE) / tests / 2)
     (low1, high1), (low0, high0) = _wilson(p1 * n1, n1, z), _wilson(p0 * n0, n0, z)
     lower = difference - math.sqrt((p1 - low1) ** 2 + (high0 - p0) ** 2)
     upper = difference + math.sqrt((high1 - p1) ** 2 + (p0 - low0) ** 2)
     error = math.sqrt(pooled * (1 - pooled) * (1 / n1 + 1 / n0))
     p_value = min(1.0, tests * 2 * _NORMAL.cdf(-abs(difference) / error))
-    return Comparison(difference, lower, upper, p_value, _verdict(lower, upper), needed)
+    return Comparison(difference, lower, upper, p_value, _verdict(lower, upper), _needed(p1 * (1 - p1) + p0 * (1 - p0), difference, tests))
 
 
 def _strength(correlation: float) -> str:

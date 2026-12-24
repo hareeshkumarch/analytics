@@ -98,6 +98,7 @@ def _compared(rows: Iterable[dict[str, Any]], measure: str, version: str) -> Res
         ("version", "average", "old_average", "difference", "visitors", "verdict"),
         ((version, fmean(one), fmean(other), fmean(one) - fmean(other), len(one), _verdict(one, other)),),
         keys=1,
+        extra_rows=True,
     )
 
 

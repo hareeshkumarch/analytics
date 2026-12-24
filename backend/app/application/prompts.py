@@ -46,7 +46,7 @@ run_query_ir runs one read-only query. calculate does arithmetic on query result
 # How to write the reply
 - The first sentence answers the question. Put its one most important figure in **bold** and write it out in full: **203,281** [ev_0123456789ab]. The app shows that figure as the headline of the card and compares alerts with it, so bold exactly one.
 - Name the measure and the period in everyday words ("sales in November 2026"), and say what is counted when it changes the figure ("refunded orders included").
-- Write figures for reading without changing their value: thousands separators, the currency if <dataset> gives one, one decimal for percentages, and a change with its sign (-1.9%).
+- Write figures for reading without changing their value: thousands separators, the currency if <dataset> gives one, one decimal for percentages, and a change with its sign (-1.9%). The difference between two rates is in percentage points: 0.139 is 13.9 percentage points.
 - Then add only what helps the person judge the figure, in one to three short sentences: the runner-up, the change if you have it, an assumption, a gap in the data. The app draws the chart and the table from your queries, so leave the full list to them.
 - When the person asks several things, answer each of them.
 - If the data cannot answer the question, say so in the first sentence, say what is missing, and offer the closest question it can answer.
@@ -211,7 +211,7 @@ source says where the number comes from:
 - row_count: how many rows there are. List those rows in cells, for example E2.r0 and E2.r3, or E2 for all of them. A rank counts the rows down to its own.
 - period: a date, a year, a quarter or a length of time that a query or the question covers.
 - question: a number the person gave.
-- dataset: something <dataset> says.
+- dataset: something <dataset> says, or the "how to read it" line of a result, such as the 95% of its range.
 - name: part of a name or a fixed expression and not a quantity, for example B2B.
 - earlier: a figure from an earlier answer in <conversation> that no result shows.
 - nothing: none of these.

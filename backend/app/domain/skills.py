@@ -30,7 +30,7 @@ SKILLS: dict[str, SkillFacts] = {
             "One line per group against baseline_group: value and baseline_value are the averages (or rates), difference is value minus "
             "baseline_value with its 95% range lower to upper, size how many rows or entities stand behind each. verdict is the finding: "
             "'real difference', 'no clear difference' (not proof that they are equal), 'too little data' or 'values never vary'. Report the "
-            "verdict with the size of the difference and its range, and with size_needed per group when nothing is clear."
+            "verdict with the size of the difference and its range, and with size_needed per group when there is no clear difference."
         ),
     ),
     "correlation": SkillFacts(

@@ -46,23 +46,25 @@ OPERATIONS: dict[str, str] = {
     "compare_groups": (
         "whether a difference between groups is real or could be chance, as in an A/B test or 'do partner orders really get refunded more?': compares groups of "
         "group_field with the first of `groups`, on an average (metric) or on how often something holds (success), with a 95% range and a verdict. Set "
-        "entity_field whenever one person or account can have several rows, because their rows are not independent."
+        "entity_field whenever one person or account can have several rows, because their rows are not independent. For each person's own rate, such as the share "
+        "of their visits with a sale, take the avg of the 0/1 column as metric."
     ),
     "correlation": (
-        "whether two to five measures move together, as in 'do more visits go with more sales?': one point per period (date_field and grain), per entity_field "
-        "value, or per row. max_delay also looks for a delayed effect, as in 'does ad spend bring signups some weeks later?'. Not for the reason behind one "
+        "whether two to five measures move together, as in 'do more visits go with more sales?': one point per period (date_field and grain; compares the "
+        "changes from one to the next, so a shared trend is no link), per entity_field value, or per row. max_delay looks for a delayed effect, as in 'does ad "
+        "spend bring signups some weeks later?', and covers the same period too. Not for the reason behind one "
         "change (explain_change)."
     ),
     "concentration": "how much of a total rests on the largest few, as in 'what share comes from the top 10% of customers?', and how many make up 80%.",
     "rfm_segments": "which kinds of customers there are: scores each entity_field value on how recently, how often and how much it bought, and sorts them into six segments.",
-    "bought_together": "which items go together: pairs of item_field values found in the same basket_field value (an order, or a customer), ranked by how far they beat chance.",
+    "bought_together": "which items go together: pairs of item_field values found in the same basket_field value (an order, or a customer), ranked by how far they beat chance. Leave the items unfiltered, because all baskets set what chance would give.",
     "time_between": (
         "how long something takes, counting the ones still waiting. between dates: from date_field to end_date_field of the same row (opened to closed). "
-        "next: from each row of an entity to its next (time between orders). first_two: from the first to the second. steps: from an entity's first row of "
+        "next: from each row of an entity to its next (time between orders). first_two: from the first to the second, so it says when customers come back at all. steps: from an entity's first row of "
         "steps[0] to its next row of steps[1]."
     ),
     "new_vs_returning": (
-        "how many customers are new, returning, back after a gap or lost in each period, and how much of the metric comes from new ones. For following one "
+        "how many customers are new, returning, back after a gap or lost in each period, and, with a metric, how much of it comes from new ones. For following one "
         "starting group over time use cohort_retention."
     ),
     "what_if": (

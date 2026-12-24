@@ -175,7 +175,7 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
         },
         "entity_field": {
             "type": "string",
-            "description": f"{used_by('entity_field')}: the column that names who or what is followed or ranked, such as customer_id.",
+            "description": f"{used_by('entity_field')}: the column that names who or what is followed or ranked, such as customer_id. Not for time_between with between dates.",
         },
         "periods": {
             "type": "integer",

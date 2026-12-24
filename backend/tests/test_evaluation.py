@@ -209,6 +209,15 @@ class TestCellCheck(unittest.TestCase):
         self.assertEqual(check_by_cells(prompt)["numbers"][0]["cells"], ["E1.r0.result"])
 
 
+    def test_points_and_the_level_of_a_range_are_not_taken_for_missing_figures(self) -> None:
+        prompt = (
+            '<results>\n<result id="E1">\nrows: 1\nhow to read it: with its 95% range\ncolumns: ["difference", "lower"]\nr0 [-0.139, 0.093]\n</result>\n</results>\n<reply>\n'
+            "S1: By [#1: 13.9] percentage points [E1], at least [#2: 9.3] points at [#3: 95]%.\nS2: Up [#4: 13.9] [E1].\n</reply>\n"
+        )
+        found = [(entry["source"], entry["percent"], entry["reads"]) for entry in check_by_cells(prompt)["numbers"]]
+        self.assertEqual(found, [("cell", True, "fall"), ("cell", True, "value"), ("dataset", True, "value"), ("nothing", False, "value")])
+
+
 class TestPassRates(unittest.TestCase):
     def test_pass_hat_k_needs_every_trial_and_pass_at_k_one(self) -> None:
         def record(case_id: str, passed: bool) -> suite.TrialRecord:
