@@ -20,6 +20,7 @@ from app.domain.query_ir import (
 )
 from app.domain.query_parts import MAX_QUERY_ROWS, AggregateFunction, FilterOperator
 from app.domain.skill_ir import (
+    CYCLES,
     CORRELATION_GRAINS,
     LIFETIME_GRAINS,
     MAX_COMPARED_GROUPS,
@@ -226,6 +227,7 @@ QUERIES = {
         group_by=st.lists(NAMES, min_size=1, max_size=1),
         starting_from=DATES,
     ),
+    "season_pattern": query("season_pattern", table_id=NAMES, date_field=NAMES, metric=TOTAL, cycle=st.sampled_from(sorted(CYCLES))),
 }
 
 

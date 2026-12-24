@@ -35,6 +35,7 @@ MAX_MIN_BASKETS = 1_000_000
 BETWEEN = ("dates", "next", "first_two", "steps")
 TIME_UNITS = ("day", "hour")
 MOVEMENT_GRAINS = ("day", "week", "month", "quarter", "year")
+CYCLES = {"day_of_week": "day", "month_of_year": "month", "quarter_of_year": "quarter"}
 DRIVERS = ("volume", "rate")
 MAX_SCENARIO_CHANGES = 10
 MIN_SCENARIO_PERCENT = -100
@@ -138,6 +139,14 @@ class NewVsReturningQueryIR(TableQuery):
 
 
 @dataclass(frozen=True, slots=True)
+class SeasonPatternQueryIR(TableQuery):
+    operation: Literal["season_pattern"] = "season_pattern"
+    date_field: str = ""
+    cycle: str = "day_of_week"
+    metric: AggregateMetricSpec = _COUNT_ROWS
+
+
+@dataclass(frozen=True, slots=True)
 class ScenarioChange:
     driver: str
     percent: float
@@ -186,6 +195,7 @@ SkillQueryIR = Union[
     WhatIfQueryIR,
     AdjustedEffectsQueryIR,
     LifetimeValueQueryIR,
+    SeasonPatternQueryIR,
 ]
 
 
@@ -393,6 +403,15 @@ def _new_vs_returning(payload: dict[str, Any]) -> NewVsReturningQueryIR:
     )
 
 
+def _season_pattern(payload: dict[str, Any]) -> SeasonPatternQueryIR:
+    return SeasonPatternQueryIR(
+        **_common(payload, MAX_QUERY_ROWS),
+        date_field=ident(payload, "date_field"),
+        cycle=choice(payload, "cycle", tuple(CYCLES), "day_of_week"),
+        metric=_added_up(payload, "season_pattern", _ADDS_UP) if payload.get("metric") else _COUNT_ROWS,
+    )
+
+
 def _scenario_change(item: Any) -> ScenarioChange:
     percent = item.get("percent") if isinstance(item, dict) else None
     value = item.get("value") or "" if isinstance(item, dict) else None
@@ -463,6 +482,7 @@ SKILL_PARSERS: dict[str, Callable[[dict[str, Any]], SkillQueryIR]] = {
     "what_if": _what_if,
     "adjusted_effects": _adjusted_effects,
     "lifetime_value": _lifetime_value,
+    "season_pattern": _season_pattern,
 }
 
 _TABLE_KEYS = frozenset({"table_id", "lookups", "distinct_rows"})
@@ -490,4 +510,5 @@ SKILL_KEYS: dict[str, frozenset[str]] = {
     "what_if": _TABLE_KEYS | {"metric", "per", "dimension_field", "changes"},
     "adjusted_effects": _TABLE_KEYS | {"factors", "metric", "success", "entity_field"},
     "lifetime_value": _TABLE_KEYS | {"entity_field", "date_field", "grain", "metric", "periods", "group_by", "starting_from", "starting_to"},
+    "season_pattern": _TABLE_KEYS | {"date_field", "cycle", "metric"},
 }

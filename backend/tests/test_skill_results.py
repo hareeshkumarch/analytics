@@ -42,6 +42,7 @@ QUERIES: dict[str, dict[str, Any]] = {
     "what_if": {"metric": REVENUE, "dimension_field": "channel", "changes": [{"driver": "volume", "value": "web", "percent": 10}]},
     "adjusted_effects": {"factors": ["channel", "product"], "metric": {"alias": "revenue", "func": "avg", "field_id": "amount"}},
     "lifetime_value": {"entity_field": "customer", "date_field": "day", "metric": REVENUE},
+    "season_pattern": {"date_field": "day", "metric": REVENUE},
 }
 
 

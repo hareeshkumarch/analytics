@@ -48,7 +48,7 @@ class SameFactor(ValueError):
         self.factor = factor
 
 
-def _inverse(matrix: Matrix, owners: Sequence[int]) -> Matrix:
+def invert(matrix: Matrix, owners: Sequence[int]) -> Matrix:
     size = len(matrix)
     work = [[*row, *(1.0 if at == other else 0.0 for other in range(size))] for at, row in enumerate(matrix)]
     scale = [matrix[at][at] for at in range(size)]
@@ -88,7 +88,7 @@ def _fit(cells: Sequence[Cell], factors: Sequence[int], references: Sequence[str
             totals[one] += cell.size * cell.mean
             for other in on:
                 square[one][other] += cell.size
-    inverse = _inverse(square, [column[0] for column in columns])
+    inverse = invert(square, [column[0] for column in columns])
     weights = [sum(value * amount for value, amount in zip(row, totals, strict=True)) for row in inverse]
     missed = [cell.mean - sum(weights[at] for at in on) for cell, on in zip(cells, chosen, strict=True)]
     return _Fit(columns, inverse, weights, chosen, missed)

@@ -44,6 +44,8 @@ QUESTIONS = {
     "discount": "Does giving a discount help us win a quote, once quotes of the same deal size are compared with each other?",
     "partners": "Do quotes sold through a partner really win less often than direct ones, or is that only because partners bring in bigger deals?",
     "six_months": "In the order lines, how much does a customer bring in on average over the first six months after their first order?",
+    "busy_days": "Do more people come into the shop on some days of the week than on others, or is that only day-to-day noise?",
+    "weekday_revenue": "In the order lines, is revenue higher on some days of the week, or does it only look that way because sales keep growing?",
 }
 REWORDED = {
     "ab_seconds": "Did the new checkout really speed people up, and by how many seconds? Go by the average time of each visitor.",
@@ -71,6 +73,8 @@ REWORDED = {
     "late_contracts": "How long after a week with many product demos do we see it in contracts signed, if at all?",
     "discount": "With deal size held equal, by how many percentage points does a discount move the chance that a quote is won?",
     "six_months": "What is the average customer in the order lines worth to us in revenue by the time they have been with us for half a year?",
+    "busy_days": "Is there a real weekly rhythm in shop footfall, and which day stands out?",
+    "weekday_revenue": "Does order-line revenue really follow a weekly pattern once the growth is allowed for?",
 }
 
 
@@ -264,6 +268,8 @@ def skill_cases(warehouse: Warehouse) -> tuple[Case, ...]:
         "discount": (Trap.MIXED_UP_CAUSES, lambda: _held_equal(_same_size(quotes, "discounted", "yes"), "real difference")),
         "partners": (Trap.MIXED_UP_CAUSES, lambda: _held_equal(_same_size(quotes, "sold_through", "partner"), "no clear difference")),
         "six_months": (Trap.SHORT_HISTORY, lambda: ResultTable(("value",), ((_worth(lines, 6),),), among_others=True)),
+        "busy_days": (Trap.REAL_EFFECT, lambda: ResultTable(("part", "verdict"), (("Saturday", "real pattern"),), keys=1, among_others=True)),
+        "weekday_revenue": (Trap.SHARED_TREND, lambda: ResultTable(("verdict",), (("no clear pattern",),), among_others=True)),
     }
     cases = [Case(f"skill_{name}", trap, (QUESTIONS[name],), expect(), False) for name, (trap, expect) in build.items()]
     by_id = {case.case_id: case for case in cases}

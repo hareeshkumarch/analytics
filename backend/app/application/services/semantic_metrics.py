@@ -23,6 +23,7 @@ from app.domain.skill_ir import (
     CorrelationQueryIR,
     LifetimeValueQueryIR,
     RfmSegmentsQueryIR,
+    SeasonPatternQueryIR,
     WhatIfQueryIR,
 )
 
@@ -38,6 +39,7 @@ _ONE_METRIC = (
     ConcentrationQueryIR,
     RfmSegmentsQueryIR,
     LifetimeValueQueryIR,
+    SeasonPatternQueryIR,
     WhatIfQueryIR,
 )
 

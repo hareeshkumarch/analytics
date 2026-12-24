@@ -18,6 +18,7 @@ parameter lists the model sees are generated from the parser, so the two can't d
 | `time_between` | How long does a ticket take to close? How long until the second order? | `between` (`dates`, `next`, `first_two`, `steps`) and its fields |
 | `new_vs_returning` | How many buyers were new last month, and how many did we lose? | `entity_field`, `date_field`, `grain`, optional `metric` |
 | `lifetime_value` | What does a customer bring in over the first year? | `entity_field`, `date_field`, `metric` (a sum or count), `periods`, optional `grain` and one `group_by` |
+| `season_pattern` | Do we sell more on weekends? | `date_field`, `metric` (a sum or count), `cycle`: `day_of_week`, `month_of_year` or `quarter_of_year` |
 | `what_if` | What if web orders grew 10% and prices fell 5%? | `metric`, `changes` (`driver` volume or rate, `percent`, optional `value`), optional `per` and `dimension_field` |
 | `trend` with `compare_year` | How did each month do against the same month last year? | `starting_from` for the first period shown |
 
@@ -66,6 +67,8 @@ is not over is marked `complete: false`.
 **lifetime_value.** The value so far is the sum of what a customer brings in per period since its own first row, and each period averages only
 the customers followed through all of it, so a customer from last week does not pull the first year down. It stops where fewer than 20 have been
 followed, and never carries a line further. The range counts each customer once, over all of its periods.
+
+**season_pattern.** Each day, month or quarter is added up, with 0 where there are no rows, and a first or last period that is not whole is left out. A line for the trend and one term per part of the cycle are fitted together, after one Cochrane–Orcutt step that allows for neighbouring periods moving together; the F test of the cycle terms gives the p value. effect is each part against the average, and the parts add up to 0. It needs two full cycles. On simulated series with no cycle, with or without a trend and an echo, about 1 in 20 is marked as a pattern, as it should be.
 
 **what_if.** A total is volume times rate per value of `dimension_field`. A change to one value moves only that part, so the blended rate moves
 with the mix. A value that is not in the data is refused. It is arithmetic on the data, not a prediction.
