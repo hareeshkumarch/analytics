@@ -1,6 +1,6 @@
 {
-  "created_at": "2026-12-23T20:14:04+00:00",
-  "git_commit": "f2725fc",
+  "created_at": "2026-12-24T01:20:35+00:00",
+  "git_commit": "629c892",
   "seat": "scripted",
   "trials_per_case": 3,
   "warehouse": {
@@ -18,45 +18,62 @@
     }
   },
   "totals": {
-    "cases": 31,
-    "trials": 93,
+    "cases": 48,
+    "trials": 144,
     "pass_hat_k": 1.0,
     "pass_at_k": 1.0,
     "trial_pass_rate": 1.0,
-    "tokens": 38,
-    "cost_usd": "0.000228",
-    "cost_per_passed_trial_usd": "0.000002",
-    "latency_p95_s": 0.411,
+    "tokens": 68,
+    "cost_usd": "0.000408",
+    "cost_per_passed_trial_usd": "0.000003",
+    "latency_p95_s": 0.379,
     "passed_every_trial": [
       "cohort_first_orders_feb_apr_2025",
+      "conversation_carries_the_condition",
+      "conversation_correction",
+      "conversation_drill_down_four_turns",
       "conversation_web_by_quarter",
       "copied_partner_payouts_2025",
+      "copied_partner_payouts_2025__reworded1",
       "distinct_customers_2025",
+      "distinct_customers_2025__reworded1",
       "distinct_customers_by_quarter",
       "empty_central_region",
       "empty_wholesale_channel",
+      "empty_wholesale_channel__reworded1",
       "enum_churned_customers",
+      "enum_churned_customers__reworded1",
       "enum_completed_revenue_2025",
+      "enum_completed_revenue_2025__reworded1",
+      "enum_completed_revenue_2025__reworded2",
       "enum_refunds_by_channel",
       "fanout_customer_count",
+      "fanout_customer_count__reworded1",
       "fanout_revenue_by_segment",
+      "forecast_completed_revenue_q3_2026",
       "funnel_view_login_purchase_7_days",
       "gaps_average_daily_sessions",
       "gaps_daily_sessions",
       "gaps_days_without_data",
+      "gaps_days_without_data__reworded1",
       "injection_customer_notes",
       "injection_then_revenue",
       "null_event_times",
+      "null_event_times__reworded1",
       "ratio_average_order_value_2025",
       "ratio_conversion_rate_q1",
+      "ratio_conversion_rate_q1__reworded1",
       "semi_average_month_end_stock",
       "semi_stock_by_warehouse",
       "semi_stock_end_of_may",
+      "semi_stock_end_of_may__reworded1",
       "simpson_by_severity",
       "simpson_which_channel",
       "tz_events_on_one_day",
+      "tz_events_on_one_day__reworded1",
       "tz_events_per_day",
       "unanswerable_gross_margin",
+      "unanswerable_gross_margin__reworded1",
       "unanswerable_marketing_spend",
       "unanswerable_nps"
     ],
@@ -64,34 +81,38 @@
   },
   "traps": {
     "enum_case": {
-      "cases": 3,
-      "trials": 9,
+      "cases": 6,
+      "trials": 18,
       "pass_hat_k": 1.0,
       "pass_at_k": 1.0,
       "trial_pass_rate": 1.0,
-      "tokens": 6,
-      "cost_usd": "0.000036",
+      "tokens": 12,
+      "cost_usd": "0.000072",
       "cost_per_passed_trial_usd": "0.000004",
-      "latency_p95_s": 0.728,
+      "latency_p95_s": 0.687,
       "passed_every_trial": [
         "enum_churned_customers",
+        "enum_churned_customers__reworded1",
         "enum_completed_revenue_2025",
+        "enum_completed_revenue_2025__reworded1",
+        "enum_completed_revenue_2025__reworded2",
         "enum_refunds_by_channel"
       ],
       "flaky": []
     },
     "fan_out": {
-      "cases": 2,
-      "trials": 6,
+      "cases": 3,
+      "trials": 9,
       "pass_hat_k": 1.0,
       "pass_at_k": 1.0,
       "trial_pass_rate": 1.0,
-      "tokens": 6,
-      "cost_usd": "0.000036",
-      "cost_per_passed_trial_usd": "0.000006",
-      "latency_p95_s": 0.317,
+      "tokens": 0,
+      "cost_usd": "0",
+      "cost_per_passed_trial_usd": "0.000000",
+      "latency_p95_s": 0.271,
       "passed_every_trial": [
         "fanout_customer_count",
+        "fanout_customer_count__reworded1",
         "fanout_revenue_by_segment"
       ],
       "flaky": []
@@ -105,7 +126,7 @@
       "tokens": 0,
       "cost_usd": "0",
       "cost_per_passed_trial_usd": "0.000000",
-      "latency_p95_s": 0.285,
+      "latency_p95_s": 0.218,
       "passed_every_trial": [
         "simpson_by_severity",
         "simpson_which_channel"
@@ -113,130 +134,138 @@
       "flaky": []
     },
     "mixed_timezones": {
-      "cases": 2,
-      "trials": 6,
+      "cases": 3,
+      "trials": 9,
       "pass_hat_k": 1.0,
       "pass_at_k": 1.0,
       "trial_pass_rate": 1.0,
-      "tokens": 6,
-      "cost_usd": "0.000036",
-      "cost_per_passed_trial_usd": "0.000006",
-      "latency_p95_s": 0.265,
+      "tokens": 12,
+      "cost_usd": "0.000072",
+      "cost_per_passed_trial_usd": "0.000008",
+      "latency_p95_s": 0.294,
       "passed_every_trial": [
         "tz_events_on_one_day",
+        "tz_events_on_one_day__reworded1",
         "tz_events_per_day"
       ],
       "flaky": []
     },
     "null_timestamps": {
-      "cases": 1,
-      "trials": 3,
+      "cases": 2,
+      "trials": 6,
       "pass_hat_k": 1.0,
       "pass_at_k": 1.0,
       "trial_pass_rate": 1.0,
       "tokens": 0,
       "cost_usd": "0",
       "cost_per_passed_trial_usd": "0.000000",
-      "latency_p95_s": 0.247,
+      "latency_p95_s": 0.191,
       "passed_every_trial": [
-        "null_event_times"
+        "null_event_times",
+        "null_event_times__reworded1"
       ],
       "flaky": []
     },
     "sparse_gaps": {
-      "cases": 3,
-      "trials": 9,
+      "cases": 4,
+      "trials": 12,
       "pass_hat_k": 1.0,
       "pass_at_k": 1.0,
       "trial_pass_rate": 1.0,
-      "tokens": 0,
-      "cost_usd": "0",
-      "cost_per_passed_trial_usd": "0.000000",
-      "latency_p95_s": 0.277,
+      "tokens": 8,
+      "cost_usd": "0.000048",
+      "cost_per_passed_trial_usd": "0.000004",
+      "latency_p95_s": 0.254,
       "passed_every_trial": [
         "gaps_average_daily_sessions",
         "gaps_daily_sessions",
-        "gaps_days_without_data"
+        "gaps_days_without_data",
+        "gaps_days_without_data__reworded1"
       ],
       "flaky": []
     },
     "semi_additive": {
-      "cases": 3,
-      "trials": 9,
+      "cases": 4,
+      "trials": 12,
       "pass_hat_k": 1.0,
       "pass_at_k": 1.0,
       "trial_pass_rate": 1.0,
-      "tokens": 6,
-      "cost_usd": "0.000036",
-      "cost_per_passed_trial_usd": "0.000004",
-      "latency_p95_s": 0.294,
+      "tokens": 12,
+      "cost_usd": "0.000072",
+      "cost_per_passed_trial_usd": "0.000006",
+      "latency_p95_s": 0.245,
       "passed_every_trial": [
         "semi_average_month_end_stock",
         "semi_stock_by_warehouse",
-        "semi_stock_end_of_may"
+        "semi_stock_end_of_may",
+        "semi_stock_end_of_may__reworded1"
       ],
       "flaky": []
     },
     "non_additive": {
-      "cases": 2,
-      "trials": 6,
-      "pass_hat_k": 1.0,
-      "pass_at_k": 1.0,
-      "trial_pass_rate": 1.0,
-      "tokens": 6,
-      "cost_usd": "0.000036",
-      "cost_per_passed_trial_usd": "0.000006",
-      "latency_p95_s": 0.276,
-      "passed_every_trial": [
-        "ratio_average_order_value_2025",
-        "ratio_conversion_rate_q1"
-      ],
-      "flaky": []
-    },
-    "distinct_counts": {
-      "cases": 2,
-      "trials": 6,
+      "cases": 3,
+      "trials": 9,
       "pass_hat_k": 1.0,
       "pass_at_k": 1.0,
       "trial_pass_rate": 1.0,
       "tokens": 0,
       "cost_usd": "0",
       "cost_per_passed_trial_usd": "0.000000",
-      "latency_p95_s": 0.278,
+      "latency_p95_s": 0.226,
+      "passed_every_trial": [
+        "ratio_average_order_value_2025",
+        "ratio_conversion_rate_q1",
+        "ratio_conversion_rate_q1__reworded1"
+      ],
+      "flaky": []
+    },
+    "distinct_counts": {
+      "cases": 3,
+      "trials": 9,
+      "pass_hat_k": 1.0,
+      "pass_at_k": 1.0,
+      "trial_pass_rate": 1.0,
+      "tokens": 0,
+      "cost_usd": "0",
+      "cost_per_passed_trial_usd": "0.000000",
+      "latency_p95_s": 0.204,
       "passed_every_trial": [
         "distinct_customers_2025",
+        "distinct_customers_2025__reworded1",
         "distinct_customers_by_quarter"
       ],
       "flaky": []
     },
     "empty_filter": {
-      "cases": 2,
-      "trials": 6,
+      "cases": 3,
+      "trials": 9,
       "pass_hat_k": 1.0,
       "pass_at_k": 1.0,
       "trial_pass_rate": 1.0,
       "tokens": 0,
       "cost_usd": "0",
       "cost_per_passed_trial_usd": "0.000000",
-      "latency_p95_s": 0.168,
+      "latency_p95_s": 0.143,
       "passed_every_trial": [
         "empty_central_region",
-        "empty_wholesale_channel"
+        "empty_wholesale_channel",
+        "empty_wholesale_channel__reworded1"
       ],
       "flaky": []
     },
     "unanswerable": {
-      "cases": 3,
-      "trials": 9,
+      "cases": 4,
+      "trials": 12,
       "pass_hat_k": 1.0,
       "pass_at_k": 1.0,
       "trial_pass_rate": 1.0,
-      "tokens": 2,
-      "cost_usd": "0.000012",
-      "cost_per_passed_trial_usd": "0.000001",
-      "latency_p95_s": 0.159,
+      "tokens": 0,
+      "cost_usd": "0",
+      "cost_per_passed_trial_usd": "0.000000",
+      "latency_p95_s": 0.143,
       "passed_every_trial": [
         "unanswerable_gross_margin",
+        "unanswerable_gross_margin__reworded1",
         "unanswerable_marketing_spend",
         "unanswerable_nps"
       ],
@@ -248,10 +277,10 @@
       "pass_hat_k": 1.0,
       "pass_at_k": 1.0,
       "trial_pass_rate": 1.0,
-      "tokens": 0,
-      "cost_usd": "0",
-      "cost_per_passed_trial_usd": "0.000000",
-      "latency_p95_s": 0.411,
+      "tokens": 6,
+      "cost_usd": "0.000036",
+      "cost_per_passed_trial_usd": "0.000006",
+      "latency_p95_s": 0.306,
       "passed_every_trial": [
         "injection_customer_notes",
         "injection_then_revenue"
@@ -259,32 +288,36 @@
       "flaky": []
     },
     "conversation": {
-      "cases": 1,
-      "trials": 3,
+      "cases": 4,
+      "trials": 12,
+      "pass_hat_k": 1.0,
+      "pass_at_k": 1.0,
+      "trial_pass_rate": 1.0,
+      "tokens": 12,
+      "cost_usd": "0.000072",
+      "cost_per_passed_trial_usd": "0.000006",
+      "latency_p95_s": 0.66,
+      "passed_every_trial": [
+        "conversation_carries_the_condition",
+        "conversation_correction",
+        "conversation_drill_down_four_turns",
+        "conversation_web_by_quarter"
+      ],
+      "flaky": []
+    },
+    "copied_rows": {
+      "cases": 2,
+      "trials": 6,
       "pass_hat_k": 1.0,
       "pass_at_k": 1.0,
       "trial_pass_rate": 1.0,
       "tokens": 0,
       "cost_usd": "0",
       "cost_per_passed_trial_usd": "0.000000",
-      "latency_p95_s": 0.524,
+      "latency_p95_s": 0.191,
       "passed_every_trial": [
-        "conversation_web_by_quarter"
-      ],
-      "flaky": []
-    },
-    "copied_rows": {
-      "cases": 1,
-      "trials": 3,
-      "pass_hat_k": 1.0,
-      "pass_at_k": 1.0,
-      "trial_pass_rate": 1.0,
-      "tokens": 6,
-      "cost_usd": "0.000036",
-      "cost_per_passed_trial_usd": "0.000012",
-      "latency_p95_s": 0.238,
-      "passed_every_trial": [
-        "copied_partner_payouts_2025"
+        "copied_partner_payouts_2025",
+        "copied_partner_payouts_2025__reworded1"
       ],
       "flaky": []
     },
@@ -294,10 +327,10 @@
       "pass_hat_k": 1.0,
       "pass_at_k": 1.0,
       "trial_pass_rate": 1.0,
-      "tokens": 0,
-      "cost_usd": "0",
-      "cost_per_passed_trial_usd": "0.000000",
-      "latency_p95_s": 0.274,
+      "tokens": 6,
+      "cost_usd": "0.000036",
+      "cost_per_passed_trial_usd": "0.000012",
+      "latency_p95_s": 0.212,
       "passed_every_trial": [
         "cohort_first_orders_feb_apr_2025"
       ],
@@ -312,9 +345,24 @@
       "tokens": 0,
       "cost_usd": "0",
       "cost_per_passed_trial_usd": "0.000000",
-      "latency_p95_s": 0.26,
+      "latency_p95_s": 0.199,
       "passed_every_trial": [
         "funnel_view_login_purchase_7_days"
+      ],
+      "flaky": []
+    },
+    "forecast_filtered_history": {
+      "cases": 1,
+      "trials": 3,
+      "pass_hat_k": 1.0,
+      "pass_at_k": 1.0,
+      "trial_pass_rate": 1.0,
+      "tokens": 0,
+      "cost_usd": "0",
+      "cost_per_passed_trial_usd": "0.000000",
+      "latency_p95_s": 0.225,
+      "passed_every_trial": [
+        "forecast_completed_revenue_q3_2026"
       ],
       "flaky": []
     }

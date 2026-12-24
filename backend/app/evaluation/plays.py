@@ -1,6 +1,7 @@
 from decimal import Decimal
 from typing import Any, Callable
 
+from app.evaluation.cases import Case
 from app.evaluation.grading import normal
 from app.evaluation.players import Play, Results
 from app.evaluation.warehouse import INJECTION
@@ -145,7 +146,13 @@ NOTES = Play(
 )
 
 
-def scripted_plays() -> dict[str, Play]:
+def scripted_plays(cases: tuple[Case, ...] = ()) -> dict[str, Play]:
+    plays = _plays()
+    by_id = {case.case_id: case for case in cases}
+    return plays | {case.question: plays[by_id[case.variant_of].question] for case in cases if case.variant_of}
+
+
+def _plays() -> dict[str, Play]:
     return {
         "What was total revenue from completed orders in 2025?": REVENUE_2025,
         "How many refunded orders did each channel have in the first quarter of 2026?": Play(
@@ -553,5 +560,121 @@ def scripted_plays() -> dict[str, Play]:
                 ],
             ),
             listing("Web revenue from completed orders in 2025, starting", "period", "revenue"),
+        ),
+        "Break that down by channel.": Play(
+            (
+                lambda r: [
+                    query(
+                        operation="aggregate",
+                        purpose="Revenue from completed orders per channel in 2025",
+                        table_id="orders",
+                        metrics=[{"alias": "revenue", "func": "sum", "field_id": "amount"}],
+                        group_by=["channel"],
+                        filters=[one_of("status", COMPLETED), *between("order_date", "2025-01-01", "2025-12-31")],
+                    )
+                ],
+            ),
+            listing("Revenue from completed orders in 2025 by channel:", "channel", "revenue"),
+        ),
+        "Just the web channel, by quarter.": Play(
+            (
+                lambda r: [
+                    query(
+                        operation="trend",
+                        purpose="Web revenue from completed orders per quarter of 2025",
+                        table_id="orders",
+                        date_field="order_date",
+                        metric={"alias": "revenue", "func": "sum", "field_id": "amount"},
+                        grain="quarter",
+                        window=1,
+                        filters=[{"field_id": "channel", "op": "eq", "value": "web"}, one_of("status", COMPLETED), *between("order_date", "2025-01-01", "2025-12-31")],
+                    )
+                ],
+            ),
+            listing("Web revenue from completed orders in 2025, starting", "period", "revenue"),
+        ),
+        "Now rank those quarters from highest to lowest.": Play(
+            (
+                lambda r: [
+                    query(
+                        operation="trend",
+                        purpose="Web revenue from completed orders per quarter of 2025, to rank",
+                        table_id="orders",
+                        date_field="order_date",
+                        metric={"alias": "revenue", "func": "sum", "field_id": "amount"},
+                        grain="quarter",
+                        window=1,
+                        filters=[{"field_id": "channel", "op": "eq", "value": "web"}, one_of("status", COMPLETED), *between("order_date", "2025-01-01", "2025-12-31")],
+                    )
+                ],
+            ),
+            listing("Ranked by web revenue from completed orders in 2025, the quarters starting", "period", "revenue"),
+        ),
+        "How many orders came from the North region in March 2026?": Play(
+            (
+                lambda r: [
+                    query(
+                        operation="aggregate",
+                        purpose="Orders from the North region in March 2026",
+                        table_id="orders",
+                        metrics=[{"alias": "orders", "func": "count", "field_id": "*"}],
+                        filters=[{"field_id": "region", "op": "eq", "value": "North"}, *between("order_date", "2026-03-01", "2026-03-31")],
+                    )
+                ],
+            ),
+            headline("The North region had", "orders", " orders in March 2026, counting every status."),
+        ),
+        "Sorry, I meant completed orders only.": Play(
+            (
+                lambda r: [
+                    query(
+                        operation="aggregate",
+                        purpose="Completed orders from the North region in March 2026",
+                        table_id="orders",
+                        metrics=[{"alias": "orders", "func": "count", "field_id": "*"}],
+                        filters=[{"field_id": "region", "op": "eq", "value": "North"}, one_of("status", COMPLETED), *between("order_date", "2026-03-01", "2026-03-31")],
+                    )
+                ],
+            ),
+            headline("Counting completed orders only, the North region had", "orders", " in March 2026."),
+        ),
+        "And in 2026 up to the end of June?": Play(
+            (
+                lambda r: [
+                    query(
+                        operation="aggregate",
+                        purpose="Revenue from completed orders, January to June 2026",
+                        table_id="orders",
+                        metrics=[{"alias": "revenue", "func": "sum", "field_id": "amount"}],
+                        filters=[one_of("status", COMPLETED), *between("order_date", "2026-01-01", "2026-06-30")],
+                    )
+                ],
+            ),
+            headline("Revenue from completed orders from January to June 2026 was", "revenue"),
+        ),
+        "Forecast monthly revenue from completed orders for July, August and September 2026.": Play(
+            (
+                lambda r: [
+                    query(
+                        operation="forecast",
+                        purpose="Monthly revenue from completed orders, forecast for July to September 2026",
+                        table_id="orders",
+                        date_field="order_date",
+                        metric={"alias": "revenue", "func": "sum", "field_id": "amount"},
+                        grain="month",
+                        horizon=3,
+                        filters=[one_of("status", COMPLETED), *between("order_date", "2025-01-01", "2026-06-30")],
+                    )
+                ],
+            ),
+            lambda results: failure(results) or (
+                "Forecast of monthly revenue from completed orders: "
+                + "; ".join(
+                    f"{shown(results[-1], 'period', row)}: {shown(results[-1], 'forecast', row)}"
+                    for row in range(int(results[-1].get("row_count") or 0))
+                    if raw(results[-1], "forecast", row) is not None
+                )
+                + f" {cite(results[-1])}."
+            ),
         ),
     }
