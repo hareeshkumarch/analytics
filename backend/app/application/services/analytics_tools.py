@@ -1087,7 +1087,9 @@ class AnalyticsToolbox:
             )
         if is_trend and truncated:
             notes.append(
-                f"These are the most recent {len(shown)} periods. For earlier ones use a coarser grain or a date filter."
+                f"These are the first {len(shown)} periods from starting_from. For later ones move starting_from on or use a coarser grain."
+                if getattr(ir, "starting_from", "")
+                else f"These are the most recent {len(shown)} periods. For earlier ones use a coarser grain or starting_from."
             )
         elif requested_cut:
             notes.append(

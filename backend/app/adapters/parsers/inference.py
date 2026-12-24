@@ -1,6 +1,6 @@
 import unicodedata
 from dataclasses import replace
-from datetime import datetime, time
+from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Callable, NamedTuple, Sequence, TypeVar
 
@@ -39,6 +39,12 @@ AMBIGUOUS_DATE_NOTE = (
     "Set date_order to day_first or month_first when importing to read it as dates."
 )
 
+MIXED_ZONE_NOTE = (
+    "Some times in this column carry a time zone offset and some don't, so the ones without can't be placed on the "
+    "same clock and the column was kept as text. Give every time an offset, or none, to read it as times."
+)
+
+
 class _Amount(NamedTuple):
     value: Decimal
     scale: int
@@ -68,7 +74,10 @@ def _moment(parts: DateParts, month_first: bool) -> datetime:
         month, day = (first, second) if month_first else (second, first)
     micros = int(parts.micros.ljust(6, "0"))
     clock = (int(parts.hour or 0), int(parts.minute or 0), int(parts.sec or 0), micros)
-    return datetime(year, month, day, *clock)
+    if parts.offset_minutes is None:
+        return datetime(year, month, day, *clock)
+    zone = timezone(timedelta(minutes=parts.offset_minutes))
+    return datetime(year, month, day, *clock, tzinfo=zone).astimezone(timezone.utc)
 
 
 def _parse_each(parse: Callable[[str], T | None], texts: list[str | None]) -> list[T | None] | None:
@@ -162,6 +171,11 @@ def _infer_temporal(name: str, texts: list[str | None], date_order: str | None) 
         moments = [None if m is None else _moment(m, month_first) for m in matches]
     except ValueError:
         return None
+    zoned = {m.tzinfo is not None for m in moments if m is not None}
+    if zoned == {True}:
+        return _typed(name, moments, pa.timestamp("us", tz="UTC"))
+    if zoned == {False, True}:
+        return MIXED_ZONE_NOTE
     if all(m is None or m.time() == time.min for m in moments):
         return _typed(name, [None if m is None else m.date() for m in moments], pa.date32())
     return _typed(name, moments, pa.timestamp("us"))

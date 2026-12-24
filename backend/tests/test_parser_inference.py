@@ -177,7 +177,7 @@ def test_date_times_become_timestamps() -> None:
 
 @pytest.mark.parametrize(
     "values",
-    [["31/10/2026", "10/31/2026"], ["31/02/2026"], ["31/10/26"], ["31/10-2026"], ["2026-10-31T15:45:00Z"]],
+    [["31/10/2026", "10/31/2026"], ["31/02/2026"], ["31/10/26"], ["31/10-2026"], ["2026-10-31T15:45:00+25:00"]],
 )
 def test_conflicting_or_unsupported_dates_stay_strings(values: list[str]) -> None:
     assert infer_column("paid_on", values)[1].arrow_type == "string"
@@ -361,3 +361,14 @@ def test_xlsx_ignores_formatted_empty_cells_keeps_equals_text_and_names_sheets_a
     assert [p.table_name for p in parsed] == ["book__Q1 Sales", "book__Q1 Sales_2"]
     assert parsed[0].arrow_table.column_names == ["region", "note"]
     assert parsed[0].arrow_table["note"].to_pylist() == ["=not a formula", "ok"]
+
+
+def test_times_with_an_offset_become_instants_and_mixed_ones_stay_text() -> None:
+    zoned, schema = infer_column("at", ["2026-03-09T10:00:00+05:30", "2026-03-09 23:30:00Z", "2026-03-10T01:00:00-0800", None])
+    assert zoned.type == pa.timestamp("us", tz="UTC")
+    assert [m.isoformat() if m else None for m in zoned.to_pylist()] == ["2026-03-09T04:30:00+00:00", "2026-03-09T23:30:00+00:00", "2026-03-10T09:00:00+00:00", None]
+    mixed, kept = infer_column("at", ["2026-03-09T10:00:00+05:30", "2026-03-09 10:00:00"])
+    assert mixed.type == pa.string()
+    assert "time zone offset" in (kept.note or "")
+    hyphens, _ = infer_column("day", ["2026-03-09", "2026-03-10"])
+    assert hyphens.type == pa.date32()

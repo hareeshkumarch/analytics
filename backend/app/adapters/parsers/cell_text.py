@@ -16,6 +16,8 @@ CURRENCY_MARKS = (
     ("gbp", "GBP"),
 )
 DATE_SEPARATORS = ("/", ".", "-")
+MAX_OFFSET_HOURS = 14
+MINUTES_PER_HOUR = 60
 MAX_MICROS_DIGITS = 6
 
 
@@ -39,6 +41,7 @@ class DateParts(NamedTuple):
     minute: str
     sec: str
     micros: str
+    offset_minutes: int | None = None
 
 
 def _ascii_one_to_nine(character: str) -> bool:
@@ -131,12 +134,41 @@ def _loose_day(text: str) -> tuple[str, str, str, int] | None:
     return text[:first_end], text[first_end + 1 : second_end], text[second_end + 1 : year_end], year_end
 
 
+def _offset_minutes(sign: str, digits: str) -> int | None:
+    if sign not in ("+", "-") or not digits.isdecimal() or len(digits) not in (2, 4):
+        return None
+    hours, minutes = int(digits[:2]), int(digits[2:] or 0)
+    if hours > MAX_OFFSET_HOURS or minutes >= MINUTES_PER_HOUR:
+        return None
+    return (hours * MINUTES_PER_HOUR + minutes) * (1 if sign == "+" else -1)
+
+
+def _without_offset(text: str, day_end: int) -> tuple[str, int | None]:
+    clock = text[day_end + 1 :]
+    if len(text) <= day_end or text[day_end] not in ("T", " ") or ":" not in clock:
+        return text, None
+    if text.endswith(("Z", "z")):
+        return text[:-1].rstrip(), 0
+    for size in (6, 5, 3):
+        sign, tail = text[-size : -size + 1], text[-size + 1 :]
+        if size == 6 and tail[2:3] != ":":
+            continue
+        offset = _offset_minutes(sign, tail.replace(":", "", 1) if size == 6 else tail)
+        if offset is not None and len(text) - size > day_end + 1:
+            return text[:-size].rstrip(), offset
+    return text, None
+
+
 def date_parts(text: str) -> DateParts | None:
     iso = _iso_day(text)
-    if iso is not None and (clock := _time_parts(text, iso[3])) is not None:
-        return DateParts(iso[0], iso[1], iso[2], "", "", "", *clock)
+    if iso is not None:
+        body, offset = _without_offset(text, iso[3])
+        if (clock := _time_parts(body, iso[3])) is not None:
+            return DateParts(iso[0], iso[1], iso[2], "", "", "", *clock, offset)
     loose = _loose_day(text)
-    if loose is not None and (clock := _time_parts(text, loose[3])) is not None:
-        return DateParts("", "", "", loose[0], loose[1], loose[2], *clock)
+    if loose is not None:
+        body, offset = _without_offset(text, loose[3])
+        if (clock := _time_parts(body, loose[3])) is not None:
+            return DateParts("", "", "", loose[0], loose[1], loose[2], *clock, offset)
     return None
 

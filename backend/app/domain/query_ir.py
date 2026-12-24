@@ -149,6 +149,7 @@ class TrendQueryIR:
     distinct_rows: bool = False
     compare_year: bool = False
     starting_from: str = ""
+    starting_to: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,7 +327,7 @@ SUPPORTED_KEYS: dict[str, frozenset[str]] = {
     "reconciliation_lookup": frozenset(
         {"left_table_id", "right_table_id", "left_key", "right_key", "left_amount_field", "right_amount_field"}
     ),
-    "trend": frozenset({"table_id", "date_field", "metric", "grain", "window", "compare_year", "starting_from", "lookups", "distinct_rows"}),
+    "trend": frozenset({"table_id", "date_field", "metric", "grain", "window", "compare_year", "starting_from", "starting_to", "lookups", "distinct_rows"}),
     "forecast": frozenset({"table_id", "date_field", "metric", "grain", "horizon", "lookups", "distinct_rows"}),
     "anomalies": frozenset({"table_id", "date_field", "metric", "grain", "lookups", "distinct_rows"}),
     "percentiles": frozenset({"table_id", "field_id", "percentiles", "group_by", "lookups", "distinct_rows"}),
@@ -476,11 +477,10 @@ def parse_query_ir(payload: dict[str, Any]) -> QueryIR:
         if not isinstance(compare_year, bool):
             raise QueryIRParseError("'compare_year' must be true or false", failed_fields=("compare_year",))
         starting_from = ident(payload, "starting_from", required=False)
-        if starting_from and not compare_year:
-            raise QueryIRParseError("'starting_from' goes with compare_year; otherwise filter the dates", failed_fields=("starting_from",))
         return TrendQueryIR(
             compare_year=compare_year,
             starting_from=starting_from,
+            starting_to=ident(payload, "starting_to", required=False),
             table_id=ident(payload, "table_id"),
             date_field=ident(payload, "date_field"),
             metric=metric_spec(payload.get("metric"), "metric"),
