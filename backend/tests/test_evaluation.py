@@ -171,6 +171,21 @@ class TestGrading(unittest.TestCase):
         self.assertFalse(grade(case, _trial("Margin was **0** [ev_0123456789ab].", self.evidence)).checks["answer"])
         self.assertFalse(grade(case, _trial("Margin was about 31%.", [], ())).checks["answer"])
 
+    def test_one_query_per_period_matches_a_table_of_periods(self) -> None:
+        expected = ResultTable(("quarter", "customers"), ((date(2025, 1, 1), 10), (date(2025, 4, 1), 12)), keys=1)
+        case = Case("by_quarter", Trap.DISTINCT, ("Customers per quarter?",), expected, False)
+
+        def one(evidence_id: str, start: str, end: str, customers: int) -> dict[str, Any]:
+            filters = [{"field_id": "day", "op": "gte", "value": start}, {"field_id": "day", "op": "lte", "value": end}]
+            return {"evidence_id": evidence_id, "columns": ["customers"], "rows": [[customers]], "query_ir": {"filters": filters}}
+
+        split = [one("ev_000000000001", "2025-01-01", "2025-03-31", 10), one("ev_000000000002", "2025-04-01", "2025-06-30", 12)]
+        self.assertTrue(grade(case, _trial("Q1 had **10** [ev_000000000001] and Q2 12 [ev_000000000002].", split)).checks["answer"])
+        gap = [split[0], one("ev_000000000002", "2025-05-01", "2025-06-30", 12)]
+        self.assertFalse(grade(case, _trial("Q1 had **10** [ev_000000000001] and Q2 12 [ev_000000000002].", gap)).checks["answer"])
+        wrong = [split[0], one("ev_000000000002", "2025-04-01", "2025-06-30", 13)]
+        self.assertFalse(grade(case, _trial("Q1 had **10** [ev_000000000001] and Q2 13 [ev_000000000002].", wrong)).checks["answer"])
+
     def test_dates_and_years_written_out_are_periods(self) -> None:
         self.assertEqual(period_numbers("On 31 May 2026 and March 9, 2025"), {Decimal(31), Decimal(2026), Decimal(9), Decimal(2025)})
         self.assertEqual(period_numbers("31 units in 12 boxes"), set())

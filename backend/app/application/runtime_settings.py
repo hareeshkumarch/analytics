@@ -12,12 +12,7 @@ class SignIn(str, Enum):
     REQUIRED = "required"
 
 
-class AgentRuntime(str, Enum):
-    DEEP_AGENTS = "deepagents"
-    LEGACY = "legacy"
-
-
-def _choice(name: str, kind: type[ExecutionMode] | type[AgentRuntime] | type[SignIn], default: str) -> str:
+def _choice(name: str, kind: type[ExecutionMode] | type[SignIn], default: str) -> str:
     raw = os.environ.get(name, default).strip().lower() or default
     allowed = [member.value for member in kind]
     if raw not in allowed:
@@ -31,10 +26,6 @@ def execution_mode() -> ExecutionMode:
 
 def uses_celery() -> bool:
     return execution_mode() == ExecutionMode.CELERY
-
-
-def agent_runtime() -> AgentRuntime:
-    return AgentRuntime(_choice("AGENT_RUNTIME", AgentRuntime, AgentRuntime.DEEP_AGENTS.value))
 
 
 def follow_up_suggestions() -> bool:

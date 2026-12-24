@@ -302,7 +302,7 @@ class TestRestartAndRefresh(unittest.TestCase):
             container.providers.register(RestartGateway())
             container.routing_service._api_keys[ProviderId.OPENAI] = "test-only-key"
             app2 = create_app(container, session_factory=sf)
-            with patch.dict(os.environ, {"RUN_EXECUTION_MODE": "inline", "AGENT_RUNTIME": "deepagents"}):
+            with patch.dict(os.environ, {"RUN_EXECUTION_MODE": "inline"}):
                 with TestClient(app2) as client:
                     deadline = time.monotonic() + 10
                     while time.monotonic() < deadline:

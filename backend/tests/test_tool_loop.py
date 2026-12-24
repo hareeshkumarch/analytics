@@ -201,16 +201,6 @@ class TestMessageFormat(unittest.TestCase):
 
 
 class TestToolLoop(unittest.TestCase):
-    def setUp(self) -> None:
-        self._agent_runtime = os.environ.get("AGENT_RUNTIME")
-        os.environ["AGENT_RUNTIME"] = "legacy"
-
-    def tearDown(self) -> None:
-        if self._agent_runtime is None:
-            os.environ.pop("AGENT_RUNTIME", None)
-        else:
-            os.environ["AGENT_RUNTIME"] = self._agent_runtime
-
     def test_evidence_records_the_currency_of_summed_money_columns(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             c = build_container(artifact_root=td)
@@ -289,9 +279,9 @@ class TestToolLoop(unittest.TestCase):
                 emit_event=events.append,
             )
             tool_events = [e for e in events if e.type.value == "tool.result"]
-            self.assertEqual([(e.payload["tool"], e.payload["ok"]) for e in tool_events], [("run_query_ir", False), ("run_query_ir", True)])
+            self.assertEqual(sorted((e.payload["tool"], e.payload["ok"]) for e in tool_events), [("run_query_ir", False), ("run_query_ir", True)])
             self.assertEqual((ans.summary_markdown, ans.outcome), ("North leads.", "success"))
-            ev = tool_events[1].payload["evidence_id"]
+            ev = next(e.payload["evidence_id"] for e in tool_events if e.payload["ok"])
             self.assertEqual(ans.claims[0].evidence_ids, (ev,))
             self.assertEqual(len(ans.charts), 1)
             chart = ans.charts[0]
@@ -306,7 +296,7 @@ class TestToolLoop(unittest.TestCase):
             assistant = [m for m in second.messages if m.get("role") == "assistant"][0]
             self.assertEqual(assistant["provider_state"]["continuation"], {"note": "x"})
 
-    def test_final_round_disables_tools_and_model_is_pinned(self) -> None:
+    def test_final_round_disables_tools(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             c = build_container(artifact_root=td)
             gw = AlwaysToolsGateway()
@@ -325,10 +315,7 @@ class TestToolLoop(unittest.TestCase):
             analyst = [r for r in gw.requests if r.role.value == "data_specialist"]
             self.assertEqual(analyst[-1].tool_choice, "none")
             self.assertTrue(all(r.tool_choice is None for r in analyst[:-1]))
-            first_model = analyst[0].model_id
-            self.assertTrue(all(r.model_id for r in analyst[1:]))
             self.assertEqual(analyst[0].max_output_tokens, 12_000)
-            self.assertEqual(first_model, "")
 
     def test_low_token_budget_forces_an_answer_round(self) -> None:
         from decimal import Decimal
@@ -347,7 +334,6 @@ class TestToolLoop(unittest.TestCase):
             )
             seed = QUICK_BUDGET_LIMITS.total_tokens - QUICK_BUDGET_LIMITS.finalization_reserve_tokens - 30_000
             c.budget_ledger.reserve("run_tokens", "seed", "seed", seed, Decimal("0"), False, None)
-            os.environ["AGENT_RUNTIME"] = "deepagents"
             ans = InvestigationOrchestrator(c).execute_local(
                 run_id="run_tokens", workspace_id="ws1", question="q", mode=RunMode.QUICK,
                 snapshot_id="snap1", snapshot=_publish_orders(c),

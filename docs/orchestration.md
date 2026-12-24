@@ -222,9 +222,6 @@ with the final version if citation filtering or a correction changed it. A provi
 request with a normal JSON body is retried without streaming. The event stream is sent with `no-transform`:
 Next.js would otherwise compress it and hold every event back until the run has ended.
 
-Set `AGENT_RUNTIME=legacy` to use the previous hand-written specialist loop with the bounded default
-plan and summary assembly.
-
 ### Clarification
 
 When the analyst or the planner cannot proceed without one missing detail, the run is saved as
