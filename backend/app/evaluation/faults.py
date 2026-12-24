@@ -16,7 +16,8 @@ from app.adapters.orchestration.structured_schemas import ANSWER_CHECK_SCHEMA
 from app.application.ports.providers import ModelRequest, ModelResponse
 from app.application.services import analytics_tools, answer_check
 from app.application.services.answer_check import AnswerCheck
-from app.domain.query_ir import AggregateFunction, FunnelQueryIR
+from app.domain.query_ir import FunnelQueryIR
+from app.domain.query_parts import AggregateFunction
 from app.evaluation.cases import Case, build_cases
 from app.evaluation.grading import UNCHECKED_OUTCOMES, normal
 from app.domain.providers import ModelProfile, ProviderProfile
@@ -124,7 +125,7 @@ def _first_row_only(rows: Callable[..., Any]) -> Callable[..., Any]:
 FAULTS = (
     Fault("filters_dropped", "compiler", "Every filter is left out of the SQL.", _replaced(SqlGlotQueryCompiler, "_compile_filters", lambda *_: "")),
     Fault("copied_rows_kept", "compiler", "distinct_rows is ignored, so copied rows count twice.", _wrapped(SqlGlotQueryCompiler, "_source", _without_distinct_rows)),
-    Fault("whole_day_has_no_length", "compiler", "A whole-day filter ends where it starts.", _replaced(sqlglot_compiler, "_day_after", lambda day, _label: day)),
+    Fault("whole_day_has_no_length", "compiler", "A whole-day filter ends where it starts.", _replaced(sqlglot_compiler, "day_after", lambda day, _label: day)),
     Fault("distinct_counts_rows", "compiler", "count_distinct counts every row.", _wrapped(SqlGlotQueryCompiler, "_compile_agg_expr", _distinct_as_rows)),
     Fault("empty_periods_blank", "compiler", "A period with no rows reads as blank, not zero.", _replaced(sqlglot_compiler, "_EMPTY_PERIOD_IS_ZERO", ())),
     Fault("cohort_bounds_ignored", "compiler", "Cohorts outside cohorts_from and cohorts_to are kept.", _replaced(SqlGlotQueryCompiler, "_cohort_bounds", staticmethod(lambda *_: ""))),
