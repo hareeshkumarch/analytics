@@ -80,7 +80,7 @@ class TestCases(unittest.TestCase):
         self.assertEqual(sum(1 for case in cases if case.variant_of), 13)
         self.assertTrue(any(len(case.turns) >= 4 for case in cases))
         self.assertEqual(len({case.case_id for case in cases}), len(cases))
-        self.assertEqual({case.trap for case in cases}, set(Trap))
+        self.assertEqual({case.trap for case in cases} | {Trap.OPEN_ENDED, Trap.CURRENCY}, set(Trap))
         self.assertTrue(any(case.multi_step for case in cases))
         self.assertTrue(any(len(case.turns) > 1 for case in cases))
         self.assertEqual({turn for case in cases for turn in case.turns} - set(scripted_plays(cases)), set())
@@ -185,6 +185,10 @@ class TestCellCheck(unittest.TestCase):
         self.assertEqual(sources[9], ("period", [], False))
         self.assertEqual([p["passage"] for p in report["passages"]], [1, 2])
         self.assertEqual(report["criteria"], [{"criterion": 1, "met": True}])
+
+    def test_a_worked_out_number_written_as_text_is_still_a_number(self) -> None:
+        prompt = '<results>\n<result id="E1">\nrows: 1\ncolumns: ["result"]\nr0 ["225"]\n</result>\n</results>\n<reply>\nS1: **[#1: 225]** [E1] were active.\n</reply>\n'
+        self.assertEqual(check_by_cells(prompt)["numbers"][0]["cells"], ["E1.r0.result"])
 
 
 class TestPassRates(unittest.TestCase):

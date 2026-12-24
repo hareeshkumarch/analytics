@@ -17,6 +17,7 @@
 - A provider's model in the seat (needs its key in the environment): `make eval EVAL_ARGS="--seat model --model gpt-6.1-terra"`
 - An agent or a person in the seat: `MAX_ACTIVE_RUNS=8 make eval EVAL_ARGS="--seat bridge --bridge /tmp/seat --parallel 8"`, then answer each file in `/tmp/seat/asks/` with a file of the same name in `/tmp/seat/answers/`
 - A few cases: `make eval EVAL_ARGS="--only simpson_which_channel tz_events_per_day"`
+- The held-out subscriptions warehouse: `make eval EVAL_ARGS="--warehouse subscriptions"`
 - Save a report that did not regress as the new baseline: `make eval EVAL_ARGS="--update-baseline"`
 - Break each part of the app on purpose and check the suite notices: `make eval-faults EVAL_ARGS="--parallel 4"`, or one fault with `--only cohort_bounds_ignored`
 

@@ -246,7 +246,7 @@ def arithmetic(operation: str, numbers: list[Decimal]) -> Decimal:
     if baseline == 0:
         raise DivisionByZero
     return (
-        current / baseline if operation == "ratio" else (current - baseline) / abs(baseline) * 100
+        current / baseline if operation in ("ratio", "convert") else (current - baseline) / abs(baseline) * 100
     )
 
 
@@ -319,6 +319,7 @@ def calculated_evidence(
     purpose: str,
     snapshot_id: Any,
     sealed: bool = False,
+    adds_up: bool = False,
 ) -> dict[str, Any]:
     result_text = plain_number(arithmetic(operation, [Decimal(item["value"]) for item in operands]))
     formula = f"{operation}(" + ", ".join(_operand_text(item) for item in operands) + ")"
@@ -347,7 +348,7 @@ def calculated_evidence(
         "rows_withheld": sealed,
         "inputs": inputs,
         **({"constants": constants} if constants else {}),
-        "additive_columns": ["result"] if operation in _ADDING_OPERATIONS else [],
+        "additive_columns": ["result"] if operation in _ADDING_OPERATIONS or (operation == "convert" and adds_up) else [],
     }
 
 

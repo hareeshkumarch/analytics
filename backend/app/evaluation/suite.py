@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from fastapi.testclient import TestClient
 
@@ -21,8 +21,10 @@ from app.domain.events import EventType
 from app.domain.limits import ERROR_DETAIL_CHARS, RunBudgetLimits
 from app.evaluation.cases import Case, Trap, build_cases
 from app.evaluation.grading import Grade, Trial, cited_ids, grade
-from app.evaluation.players import PLAYER_PROVIDER, BridgeSeat, ScriptedSeat, Seat
+from app.evaluation.players import PLAYER_PROVIDER, BridgeSeat, Play, ScriptedSeat, Seat
 from app.evaluation.plays import scripted_plays
+from app.evaluation.subscriptions import build_subscription_cases, build_subscriptions, subscription_plays
+from app.evaluation.subscriptions import SEED as SUBSCRIPTIONS_SEED
 from app.evaluation.warehouse import SEED, Warehouse, build_warehouse
 
 REPORT_SCHEMA_VERSION = 3
@@ -33,6 +35,20 @@ DEFAULT_REPORT_DIR = Path("eval/reports")
 DEFAULT_BASELINE_DIR = Path("eval/baselines")
 SEATS = ("scripted", "bridge", "model")
 BRIDGE_ACTIVE_SECONDS = 3_600
+
+
+@dataclass(frozen=True, slots=True)
+class Dataset:
+    seed: int
+    build: Callable[[int], Warehouse]
+    cases: Callable[[Warehouse], tuple[Case, ...]]
+    plays: Callable[[tuple[Case, ...]], dict[str, Play]]
+
+
+DATASETS = {
+    "trap_warehouse": Dataset(SEED, build_warehouse, build_cases, scripted_plays),
+    "subscriptions": Dataset(SUBSCRIPTIONS_SEED, build_subscriptions, build_subscription_cases, lambda _cases: subscription_plays()),
+}
 
 
 @dataclass(slots=True)
@@ -56,20 +72,20 @@ class TrialRecord:
 
 
 def import_warehouse(client: TestClient, warehouse: Warehouse, folder: Path) -> str:
-    path = warehouse.write_duckdb(folder / "trap_warehouse.duckdb")
+    path = warehouse.write_duckdb(folder / f"{warehouse.title.lower().replace(' ', '_')}.duckdb")
     upload = client.post(f"{BASE}/uploads", content=path.read_bytes())
     if upload.status_code != 201:
-        raise SystemExit(f"Could not upload the trap warehouse: {upload.text[:ERROR_DETAIL_CHARS]}")
+        raise SystemExit(f"Could not upload {warehouse.title}: {upload.text[:ERROR_DETAIL_CHARS]}")
     extracted = client.post(
         f"{BASE}/connectors/extract",
-        json={"family": "uploaded_duckdb", "config": {"upload_id": upload.json()["upload_id"]}, "display_name": "Trap warehouse"},
+        json={"family": "uploaded_duckdb", "config": {"upload_id": upload.json()["upload_id"]}, "display_name": warehouse.title},
     )
     if extracted.status_code != 201:
-        raise SystemExit(f"Could not import the trap warehouse: {extracted.text[:ERROR_DETAIL_CHARS]}")
+        raise SystemExit(f"Could not import {warehouse.title}: {extracted.text[:ERROR_DETAIL_CHARS]}")
     snapshot, semantics = extracted.json()["snapshot"], extracted.json()["semantics"]
     approved = client.post(f"{BASE}/semantics/{snapshot['snapshot_id']}/approve", json={"expected_version": int(semantics["version"])})
     if approved.status_code != 200:
-        raise SystemExit(f"Could not approve the trap warehouse definitions: {approved.text[:ERROR_DETAIL_CHARS]}")
+        raise SystemExit(f"Could not approve the {warehouse.title} definitions: {approved.text[:ERROR_DETAIL_CHARS]}")
     return str(snapshot["snapshot_id"])
 
 
@@ -196,7 +212,7 @@ def build_report(warehouse: Warehouse, cases: tuple[Case, ...], records: list[Tr
         "git_commit": _git_commit(),
         "seat": seat,
         "trials_per_case": trials,
-        "warehouse": {"seed": warehouse.seed, "fingerprint": warehouse.fingerprint(), "rows": {n: t.num_rows for n, t in warehouse.tables.items()}},
+        "warehouse": {"title": warehouse.title, "seed": warehouse.seed, "fingerprint": warehouse.fingerprint(), "rows": {n: t.num_rows for n, t in warehouse.tables.items()}},
         "prompt_versions": {t.template_id: t.version for t in ALL_TEMPLATES},
         "totals": pass_rates(records),
         "traps": by_trap,
@@ -238,7 +254,7 @@ def regressions(report: dict[str, Any], baseline: dict[str, Any] | None) -> list
 def render_markdown(report: dict[str, Any], regressed: list[str]) -> str:
     totals = report["totals"]
     lines = [
-        "# Trap-warehouse evaluation",
+        f"# {report['warehouse']['title']} evaluation",
         "",
         SEAT_NOTES[report["seat"]],
         *(["The answer check is played by a cell matcher, so wording is not judged by a second model."] if report["seat"] != "model" else []),
@@ -277,14 +293,14 @@ def render_markdown(report: dict[str, Any], regressed: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _seat(name: str, bridge: Path | None, cases: tuple[Case, ...]) -> Seat | None:
+def _seat(name: str, bridge: Path | None, plays: dict[str, Play]) -> Seat | None:
     if name == "model":
         return None
     if name == "bridge":
         if bridge is None:
             raise SystemExit("--bridge needs a folder for the seat's asks and answers")
         return BridgeSeat(bridge)
-    return ScriptedSeat(scripted_plays(cases))
+    return ScriptedSeat(plays)
 
 
 @contextmanager
@@ -335,31 +351,33 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only", nargs="*", help="Case ids to run")
     parser.add_argument("--trials", type=int, default=TRIALS)
     parser.add_argument("--parallel", type=int, default=1, help="Trials run at once; MAX_ACTIVE_RUNS must allow as many")
-    parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument("--seed", type=int, help="Seed for the warehouse; default is the one its baseline was made with")
     parser.add_argument("--out", type=Path, default=DEFAULT_REPORT_DIR)
-    parser.add_argument("--baseline", type=Path, help="Baseline report; default eval/baselines/trap_warehouse_<seat>.json")
+    parser.add_argument("--warehouse", choices=sorted(DATASETS), default="trap_warehouse", help="Which seeded warehouse to ask; subscriptions is held out from the plays the harness was tuned on")
+    parser.add_argument("--baseline", type=Path, help="Baseline report; default eval/baselines/<warehouse>_<seat>.json")
     parser.add_argument("--update-baseline", action="store_true", help="Save the report as the new baseline unless it regressed")
     args = parser.parse_args(argv)
 
-    warehouse = build_warehouse(args.seed)
-    cases = tuple(case for case in build_cases(warehouse) if not args.only or case.case_id in args.only)
+    dataset = DATASETS[args.warehouse]
+    warehouse = dataset.build(dataset.seed if args.seed is None else args.seed)
+    cases = tuple(case for case in dataset.cases(warehouse) if not args.only or case.case_id in args.only)
     if not cases:
         parser.error("No case matches --only")
     with ExitStack() as stack:
         if args.seat == "bridge":
             stack.enter_context(patient_runs(BRIDGE_ACTIVE_SECONDS))
         td = stack.enter_context(tempfile.TemporaryDirectory())
-        client = stack.enter_context(_client(_seat(args.seat, args.bridge, cases), Path(td)))
+        client = stack.enter_context(_client(_seat(args.seat, args.bridge, dataset.plays(cases)), Path(td)))
         if args.seat == "model" and args.model:
             route_model(client, args.model)
         records = run_suite(client, warehouse, cases, Path(td), args.trials, args.parallel)
     report = build_report(warehouse, cases, records, args.seat, args.trials)
-    baseline_path = args.baseline or DEFAULT_BASELINE_DIR / f"trap_warehouse_{args.seat}.json"
+    baseline_path = args.baseline or DEFAULT_BASELINE_DIR / f"{args.warehouse}_{args.seat}.json"
     baseline = json.loads(baseline_path.read_text(encoding="utf-8")) if baseline_path.exists() else None
     regressed = regressions(report, baseline)
     markdown = render_markdown(report, regressed)
     args.out.mkdir(parents=True, exist_ok=True)
-    name = f"trap_warehouse_{args.seat}_{report['created_at'].replace(':', '').replace('-', '').replace('+0000', 'Z')}"
+    name = f"{args.warehouse}_{args.seat}_{report['created_at'].replace(':', '').replace('-', '').replace('+0000', 'Z')}"
     (args.out / f"{name}.json").write_text(json.dumps(report, indent=2, default=str) + "\n", encoding="utf-8")
     (args.out / f"{name}.md").write_text(markdown, encoding="utf-8")
     if args.update_baseline and not regressed:

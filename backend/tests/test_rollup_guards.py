@@ -37,6 +37,41 @@ class TestRollupGuards(unittest.TestCase):
             again = self._sum(box, total.evidence["evidence_id"], "result", 1)
             self.assertFalse(again.is_error, again.content)
 
+    def test_converted_amounts_add_up_but_ratios_do_not(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            box = lookup_box(td)
+            summed = box.execute(ToolCallResult("c", "run_query_ir", BY_SEGMENT))
+            rate = {"number": 83.25, "label": "rupees per US dollar"}
+            converted = [
+                box.execute(
+                    ToolCallResult(
+                        "c", "calculate", {"operation": operation, "purpose": "In dollars", "values": [{"evidence_id": summed.evidence["evidence_id"], "row": row, "column": "revenue"}, rate]}
+                    )
+                ).evidence
+                for operation in ("convert", "ratio")
+                for row in range(2)
+            ]
+            self.assertEqual([item["additive_columns"] for item in converted], [["result"], ["result"], [], []])
+            self.assertEqual(converted[0]["rows"], converted[2]["rows"])
+            total = self._sum(box, converted[0]["evidence_id"], "result", 1)
+            both = box.execute(
+                ToolCallResult("c", "calculate", {"operation": "sum", "purpose": "Both", "values": [{"evidence_id": item["evidence_id"], "row": 0, "column": "result"} for item in converted[:2]]})
+            )
+            self.assertFalse(total.is_error or both.is_error, both.content)
+            refused = box.execute(
+                ToolCallResult("c", "calculate", {"operation": "sum", "purpose": "Both", "values": [{"evidence_id": item["evidence_id"], "row": 0, "column": "result"} for item in converted[2:]]})
+            )
+            self.assertEqual(json.loads(refused.content)["code"], "NON_ADDITIVE_ROLLUP")
+            averaged = box.execute(
+                ToolCallResult("c", "run_query_ir", {**BY_SEGMENT, "purpose": "Typical order", "metrics": [{"alias": "typical", "func": "avg", "field_id": "amount"}]})
+            )
+            typical = box.execute(
+                ToolCallResult(
+                    "c", "calculate", {"operation": "convert", "purpose": "In dollars", "values": [{"evidence_id": averaged.evidence["evidence_id"], "row": 0, "column": "typical"}, rate]}
+                )
+            )
+            self.assertEqual(typical.evidence["additive_columns"], [])
+
 
 class TestFixedNumbers(unittest.TestCase):
     def _calc(self, box, operation: str, values: list):
