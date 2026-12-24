@@ -5,7 +5,7 @@ import { ConnectorLogo, logoIdForFamily } from "@/components/ConnectorLogo";
 import { EmptyState, FilterChips, Notice, SearchInput, Skeleton, btn, cx, navActiveCls, navIdleCls } from "@/components/ui";
 import { errorMessage } from "@/lib/api/client";
 import { familyLabel } from "@/lib/connectors";
-import { SnapshotSummary, datasetLabel, datasetTables, relativeTime } from "@/lib/workspace";
+import { SnapshotSummary, datasetLabel, datasetTables, relativeTime, rowCount } from "@/lib/workspace";
 
 type StatusFilter = "all" | "draft" | "approved";
 
@@ -106,8 +106,8 @@ export function DatasetList({
                       </span>
                     )}
                     <span className="mt-0.5 block truncate text-xs text-secondary">
-                      {s.display_name ? `${datasetTables(s)} · ` : ""}v{s.version} · {s.total_rows.toLocaleString()} rows ·{" "}
-                      {relativeTime(s.created_at)}
+                      {s.display_name ? `${datasetTables(s)} · ` : ""}v{s.version} · {rowCount(s)} ·{" "}
+                      {s.live ? "live" : relativeTime(s.created_at)}
                     </span>
                   </span>
                 </button>

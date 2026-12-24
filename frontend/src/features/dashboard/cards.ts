@@ -40,7 +40,14 @@ export function cardKind(pin: PinOut): "figure" | "chart" | "table" | "set" {
 }
 
 const ACTIVE_RUN = new Set(["queued", "running", "awaiting_input"]);
+const LIVE_LOOK_MS = 60_000;
+
 export const isUpdating = (pin: PinOut): boolean => Boolean(pin.latest_run_status && ACTIVE_RUN.has(pin.latest_run_status));
+
+export function nextLook(pins: PinOut[], followed: boolean): number | false {
+  if (!followed && pins.some((pin) => pin.card_building || isUpdating(pin))) return 5_000;
+  return pins.some((pin) => pin.snapshot?.live) ? LIVE_LOOK_MS : false;
+}
 
 export function shownSnapshotId(pin: PinOut): string | null {
   return pin.card?.result?.snapshot_id ?? pin.shown_run?.snapshot_id ?? null;

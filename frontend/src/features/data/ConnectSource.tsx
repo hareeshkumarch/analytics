@@ -17,8 +17,9 @@ import {
   needsProbe,
   sourceDisplayName,
   toPayload,
+  withPorts,
 } from "@/lib/connectors";
-import { datasetLabel, useHealth } from "@/lib/workspace";
+import { datasetLabel, rowCount, useHealth } from "@/lib/workspace";
 import { ConnectorCatalog } from "@/features/data/ConnectorCatalog";
 import { FileSource, useFileSource } from "@/features/data/FileSource";
 import { SourceForm } from "@/features/data/SourceForm";
@@ -26,6 +27,13 @@ import { StepProgress } from "@/features/data/StepProgress";
 import { TableSelector, tableMeta } from "@/features/data/TableSelector";
 import { FlowError, FlowPhase, useSourceFlow } from "@/features/data/useSourceFlow";
 import { scrollBehavior } from "@/lib/motion";
+
+type ReadMode = "import" | "live";
+
+const READ_MODES: { mode: ReadMode; label: string; help: string }[] = [
+  { mode: "import", label: "Import a copy", help: "Answers stay the same until you import again. The login is used once and not kept." },
+  { mode: "live", label: "Read it live", help: "Every answer reads the database as it is then. The login is kept, encrypted, so use one that can only read." },
+];
 
 const PASTED_DISPLAY_NAME = "Pasted data";
 
@@ -45,8 +53,8 @@ function clearSecrets(def: ConnectorDef, values: Values): Values {
   return next;
 }
 
-function statusText(phase: FlowPhase, error: FlowError | null, probe: boolean, tableCount: number, isFile: boolean): string {
-  if (error) return phase === "tables" ? "The import didn't finish." : "Couldn't read this source.";
+function statusText(phase: FlowPhase, error: FlowError | null, probe: boolean, tableCount: number, isFile: boolean, live: boolean): string {
+  if (error) return phase === "tables" ? (live ? "The database isn't connected yet." : "The import didn't finish.") : "Couldn't read this source.";
   switch (phase) {
     case "details":
       return isFile ? "Nothing is saved until you import it." : "Nothing is copied until you choose the tables.";
@@ -55,12 +63,44 @@ function statusText(phase: FlowPhase, error: FlowError | null, probe: boolean, t
     case "discovering":
       return probe ? "Connected. Reading the list of tables…" : "Reading tables…";
     case "tables":
-      return `Found ${tableCount} table${tableCount === 1 ? "" : "s"}. Choose what to import.`;
+      return `Found ${tableCount} table${tableCount === 1 ? "" : "s"}. Choose what to use.`;
     case "importing":
-      return "Importing a copy. Large sources can take a minute.";
+      return live ? "Reading how the tables are built…" : "Importing a copy. Large sources can take a minute.";
     case "done":
-      return "Imported. Check what Ask can count, then approve it.";
+      return `${live ? "Connected" : "Imported"}. Check what Ask can count, then approve it.`;
   }
+}
+
+function ReadModeChoice({ value, disabled, onChange }: { value: ReadMode; disabled: boolean; onChange: (mode: ReadMode) => void }) {
+  const name = useId();
+  return (
+    <fieldset disabled={disabled} className="min-w-0 space-y-2">
+      <legend className="mb-2 text-sm font-medium text-body">How should Stitch read it?</legend>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {READ_MODES.map(({ mode, label, help }) => (
+          <label
+            key={mode}
+            className={cx("flex cursor-pointer items-start gap-3 rounded-lg border px-3.5 py-3", value === mode ? "border-accent" : "border-border")}
+          >
+            <input
+              type="radio"
+              name={name}
+              checked={value === mode}
+              aria-describedby={`${name}-${mode}`}
+              onChange={() => onChange(mode)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-focus"
+            />
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-ink">{label}</span>
+              <span id={`${name}-${mode}`} className="mt-0.5 block text-xs leading-snug text-secondary">
+                {help}
+              </span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
 }
 
 function FlowErrorNotice({ error, fieldKeys }: { error: FlowError; fieldKeys: Set<string> }) {
@@ -95,6 +135,7 @@ export interface ReimportTarget {
   label: string;
   values: Record<string, FieldValue>;
   selectedTables: string[];
+  live: boolean;
   nonce: number;
 }
 
@@ -124,7 +165,7 @@ function formValues(def: ConnectorDef, values: Values): Record<string, FieldValu
 }
 
 function SourceSetup({
-  def,
+  def: listed,
   reimport,
   onBack,
   onSwitch,
@@ -136,13 +177,18 @@ function SourceSetup({
   onSwitch: (id: ConnectorId) => void;
   onImported: (snapshotId: string) => void;
 }) {
+  const health = useHealth().data;
+  const def = withPorts(listed, health?.database_ports?.[listed.family]);
+  const canBeLive = Boolean(health?.live_connectors?.includes(def.family));
   const isFile = def.family === "uploaded_file";
   const probe = needsProbe(def);
   const nameId = useId();
-  const maxBytes = useHealth().data?.limits?.max_uploaded_file_bytes;
+  const maxBytes = health?.limits?.max_uploaded_file_bytes;
   const file = useFileSource(maxBytes);
   const [values, setValues] = useState<Values>(() => prefilledValues(def, reimport?.values));
   const [showErrors, setShowErrors] = useState(false);
+  const [mode, setMode] = useState<ReadMode>(reimport?.live ? "live" : "import");
+  const live = canBeLive && mode === "live";
   const [tableName, setTableName] = useState("");
   const formRef = useRef<HTMLFormElement>(null);
   const flow = useSourceFlow((res) => {
@@ -174,7 +220,7 @@ function SourceSetup({
     { key: "details", label: isFile ? "Choose a file" : "Enter details" },
     ...(probe ? [{ key: "probe", label: "Test connection" }] : []),
     { key: "tables", label: isFile ? "Check what's in it" : "Choose tables" },
-    { key: "import", label: "Import" },
+    { key: "import", label: live ? "Connect" : "Import" },
     { key: "approve", label: "Approve" },
   ];
   const current = steps.findIndex((s) => s.key === STEP_BY_PHASE[flow.phase]);
@@ -199,7 +245,7 @@ function SourceSetup({
   function submitImport(e: React.FormEvent) {
     e.preventDefault();
     if (flow.busy || importCount === 0 || renameError) return;
-    void flow.importTables(single ? tableName.trim() : undefined, {
+    void flow.addTables(live, single ? tableName.trim() : undefined, {
       source_id: reimport?.sourceId,
       form: { connector_id: def.id, values: isFile ? {} : formValues(def, values) },
       display_name: isFile ? (file.draft.file?.name ?? PASTED_DISPLAY_NAME) : sourceDisplayName(def, values),
@@ -240,12 +286,12 @@ function SourceSetup({
           {isFile
             ? "Choose the updated file. It's saved as the next version of this dataset."
             : def.fields.some((f) => f.secret)
-              ? "The saved settings are filled in. Enter the credentials again; they're never stored."
+              ? "The saved settings are filled in. Enter the login again to go on."
               : "The saved settings are filled in. Check them, then read the tables again."}
         </Notice>
       )}
 
-      <StepProgress steps={steps} current={current} busy={flow.busy} status={statusText(flow.phase, flow.error, probe, flow.tables.length, isFile)} />
+      <StepProgress steps={steps} current={current} busy={flow.busy} status={statusText(flow.phase, flow.error, probe, flow.tables.length, isFile, live)} />
 
       {flow.error && (
         <FlowErrorNotice
@@ -306,13 +352,18 @@ function SourceSetup({
           ) : (
             <TableSelector tables={flow.tables} selected={flow.selected} onChange={flow.setSelected} disabled={flow.busy} />
           )}
+          {canBeLive && <ReadModeChoice value={mode} disabled={flow.busy} onChange={setMode} />}
           <div className="flex flex-wrap items-center gap-2">
             <button type="submit" className={btn.primary} disabled={flow.busy || importCount === 0 || Boolean(renameError)}>
               {flow.phase === "importing" && <Spinner />}
-              {flow.phase === "importing" ? "Importing…" : `Import ${importCount} table${importCount === 1 ? "" : "s"}`}
+              {flow.phase === "importing"
+                ? live
+                  ? "Connecting…"
+                  : "Importing…"
+                : `${live ? "Connect" : "Import"} ${importCount} table${importCount === 1 ? "" : "s"}${live ? " live" : ""}`}
             </button>
             <button type="button" className={btn.ghost} onClick={flow.back}>
-              {flow.phase === "importing" ? "Cancel import" : "Edit details"}
+              {flow.phase === "importing" ? (live ? "Cancel" : "Cancel import") : "Edit details"}
             </button>
           </div>
         </form>
@@ -321,14 +372,14 @@ function SourceSetup({
       {flow.phase === "done" && flow.result && (
         <Notice
           tone="ok"
-          title={`Imported ${datasetLabel(flow.result.snapshot)} as version ${flow.result.snapshot.version}`}
+          title={`${flow.result.snapshot.live ? "Connected" : "Imported"} ${datasetLabel(flow.result.snapshot)} as version ${flow.result.snapshot.version}`}
           action={
             <button type="button" className={btn.secondary} onClick={flow.back}>
-              Import again
+              {flow.result.snapshot.live ? "Connect again" : "Import again"}
             </button>
           }
         >
-          {flow.result.snapshot.total_rows.toLocaleString()} rows in {flow.result.snapshot.tables.length} table
+          {rowCount(flow.result.snapshot)} in {flow.result.snapshot.tables.length} table
           {flow.result.snapshot.tables.length === 1 ? "" : "s"}. {def.fields.some((f) => f.secret) ? "Credentials were cleared from this form. " : ""}
           Check what Ask can count under Datasets, then approve it.
         </Notice>
@@ -379,7 +430,7 @@ export function ConnectSource({
           <div className="min-w-0">
             <h2 className={sectionTitleCls}>Add data</h2>
             <p className="mt-1 max-w-prose text-xs text-secondary">
-              Stitch keeps its own copy and only reads it. A password or key you enter is used once and not stored.
+              Stitch only ever reads your data. It keeps its own copy and doesn&apos;t store the login, unless you choose to read a database live.
             </p>
           </div>
           <ConnectorCatalog onSelect={setSelectedId} onSampleImported={offerSample ? (snap) => onImported(snap.snapshot_id) : undefined} />

@@ -501,7 +501,7 @@ export const CONNECTORS: ConnectorDef[] = [
     sublabel: "Copy tables from a PostgreSQL database",
     category: "databases",
     authSummary: "Database username and password",
-    note: "Use a read-only database user. The password is sent for this import and never stored.",
+    note: "Use a read-only database user. An import uses the password once and doesn't keep it; reading live keeps it encrypted.",
     fields: postgresFields({ hostPlaceholder: "db.internal.example" }),
     keywords: ["postgres", "pg", "sql", "timescale"],
   },
@@ -910,6 +910,26 @@ export function toPayload(def: ConnectorDef, values: Values): SourcePayload {
   }
   if (def.buildConfig) Object.assign(config, def.buildConfig(values));
   return { family: def.family, config, credentials };
+}
+
+export function withPorts(def: ConnectorDef, ports: number[] | undefined): ConnectorDef {
+  if (!ports?.length) return def;
+  const allowed = ports.map(String);
+  const listed = allowed.join(", ");
+  const fields = def.fields.map((f) =>
+    f.key !== "port"
+      ? f
+      : allowed.length === 1
+        ? { ...f, defaultValue: allowed[0], help: `Fixed: the server only allows port ${listed}.` }
+        : {
+            ...f,
+            defaultValue: allowed[0],
+            readOnly: false,
+            help: `The server allows these ports: ${listed}.`,
+            validate: (value: string) => (allowed.includes(value) ? null : `Use one of these ports: ${listed}.`),
+          },
+  );
+  return { ...def, fields };
 }
 
 export function missingRequired(def: ConnectorDef, values: Values): string[] {

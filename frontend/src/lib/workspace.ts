@@ -24,6 +24,8 @@ export interface RunLimits {
 interface HealthResponse {
   status: string;
   connectors: string[];
+  live_connectors?: string[];
+  database_ports?: Record<string, number[]>;
   providers: string[];
   limits?: Record<string, number>;
   run_limits?: Record<string, RunLimits>;
@@ -65,6 +67,11 @@ export function useServerDown(): boolean {
 export type ColumnDetail = ColumnDetailOut;
 
 export type SnapshotSummary = SnapshotOut;
+
+export function rowCount(s: Pick<SnapshotSummary, "total_rows" | "table_details">): string {
+  const estimated = (s.table_details ?? []).some((table) => table.row_count_estimated);
+  return `${estimated ? "about " : ""}${s.total_rows.toLocaleString()} rows`;
+}
 
 export function dataThrough(day: string): string {
   return `data through ${dateFormats("day", [day]).medium(day)}`;

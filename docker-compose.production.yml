@@ -36,6 +36,7 @@ services:
       PUBLIC_HOST: ${STITCH_DOMAIN:?Set STITCH_DOMAIN in .env.production}
       FORWARDED_ALLOW_IPS: "*"
       REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.production}@redis:6379/0
+      PRIVATE_DATABASE_HOSTS: ${PRIVATE_DATABASE_HOSTS-}
       CORS_ALLOW_ORIGINS: https://${STITCH_DOMAIN:?Set STITCH_DOMAIN in .env.production}
     networks:
       - internal
@@ -45,6 +46,7 @@ services:
     <<: *server
     environment:
       REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.production}@redis:6379/0
+      PRIVATE_DATABASE_HOSTS: ${PRIVATE_DATABASE_HOSTS-}
     networks:
       - internal
       - data

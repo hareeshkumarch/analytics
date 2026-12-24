@@ -8,7 +8,7 @@ import { Badge, Segmented, Spinner, coarseSquareCls, coarseTallCls, cx } from "@
 import type { SnapshotOut } from "@/lib/api/types";
 import { PRESET_OPTIONS, type RoutingPreset } from "@/lib/routing";
 import type { RunMode } from "@/lib/types";
-import { datasetLabel, datasetTables } from "@/lib/workspace";
+import { datasetLabel, datasetTables, rowCount } from "@/lib/workspace";
 
 const composerCardCls =
   "bg-popover shadow-composer focus-within:shadow-composer-focus";
@@ -189,7 +189,7 @@ export function AskComposer({
                     value: s.snapshot_id,
                     label: `${datasetLabel(s)} · v${s.version}`,
                     sublabel: s.approved
-                      ? `${s.display_name ? `${datasetTables(s)} · ` : ""}${s.total_rows.toLocaleString()} rows`
+                      ? `${s.display_name ? `${datasetTables(s)} · ` : ""}${rowCount(s)}${s.live ? " · live" : ""}`
                       : "Needs approval on the Data page",
                     badge: s.approved ? undefined : "Draft",
                     disabled: !s.approved,

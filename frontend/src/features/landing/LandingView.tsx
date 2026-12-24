@@ -290,7 +290,7 @@ export function LandingView() {
                   </div>
                   <div>
                     <dt className="font-medium text-ink">Stays here</dt>
-                    <dd className="mt-0.5 text-body">The imported copy of your data, and your keys, stored encrypted</dd>
+                    <dd className="mt-0.5 text-body">Any imported copy of your data, and your keys and saved logins, stored encrypted</dd>
                   </div>
                 </dl>
               </TrustCard>

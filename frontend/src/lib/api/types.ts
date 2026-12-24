@@ -62,6 +62,7 @@ export type RunOut = Schemas["RunOut"];
 export type RunPageOut = Schemas["RunPageOut"];
 export type RunUsageOut = Schemas["RunUsageOut"];
 export type SnapshotOut = Schemas["SnapshotOut"];
+export type LiveCheckOut = Schemas["LiveCheckOut"];
 export type ToolUsageOut = Schemas["ToolUsageOut"];
 export type UsageOut = Schemas["UsageOut"];
 export type WorkspaceSettingsOut = Schemas["WorkspaceSettingsOut"];
