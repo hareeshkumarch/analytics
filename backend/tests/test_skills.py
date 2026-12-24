@@ -104,7 +104,9 @@ class TestCompareGroups(SkillCase):
     def test_repeat_visits_of_a_person_are_not_independent(self) -> None:
         table = self.visits()
         ask = {"operation": "compare_groups", "group_field": "variant", "groups": ["old", "new"], "metric": {"alias": "rate", "func": "avg", "field_id": "bought"}}
-        naive = cells(self.ask({"visits": table}, **ask))[0]
+        by_row = self.ask({"visits": table}, **ask)
+        naive = cells(by_row)[0]
+        self.assertTrue(any("entity_field" in note for note in by_row.notes))
         fair = cells(self.ask({"visits": table}, **ask, entity_field="user"))[0]
         self.assertEqual(naive["verdict"], "real difference")
         self.assertEqual(fair["verdict"], "no clear difference")
@@ -178,6 +180,17 @@ class TestCorrelation(SkillCase):
         row = cells(self.ask({"t": table.take(kept)}, operation="correlation", metrics=self.METRICS, date_field="day", grain="month"))[0]
         self.assertEqual(row["points"], 9)
         self.assertEqual(row["verdict"], "too little data")
+
+    def test_a_table_with_one_row_per_period_has_no_unfinished_one(self) -> None:
+        monday = date(2026, 1, 5)
+        days = [monday + timedelta(days=7 * n) for n in range(15)]
+        table = pa.table({"week": days, "spend": [float(n * n % 7) for n in range(15)], "signups": [float(n * 5 % 11) for n in range(15)], "who": ["a"] * 15})
+        metrics = [{"alias": name, "func": "sum", "field_id": name} for name in ("spend", "signups")]
+        self.assertEqual(cells(self.ask({"w": table}, operation="correlation", metrics=metrics, date_field="week", grain="week"))[0]["points"], 14)
+        counted = cells(self.ask({"w": table}, operation="new_vs_returning", entity_field="who", date_field="week", grain="week"))
+        self.assertTrue(all(row["complete"] for row in counted))
+        monthly = cells(self.ask({"w": table}, operation="new_vs_returning", entity_field="who", date_field="week", grain="month"))
+        self.assertFalse(monthly[-1]["complete"])
 
     def test_one_extreme_value_does_not_make_a_link(self) -> None:
         rng = random.Random(1)

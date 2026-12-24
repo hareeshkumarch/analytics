@@ -21,6 +21,10 @@ def checked_select(ctes: list[str], columns: list[str], source: str, keep: str, 
     return f"WITH {', '.join(ctes)} SELECT {', '.join(columns)} FROM {source} WHERE {keep}{tail}"
 
 
+def one_row_per_period(day_sql: str, grain: str) -> str:
+    return f"BOOL_AND({day_sql} = CAST(DATE_TRUNC('{grain}', {day_sql}) AS DATE))"
+
+
 def quote_ident(ident: str) -> str:
     return '"' + ident.replace('"', '""') + '"'
 

@@ -2,7 +2,7 @@ from collections.abc import Collection, Iterable
 from typing import Any
 
 from app.application.services.chart_points import ChartShape, Row, as_label, as_number
-from app.application.services.skill_charts import SKILL_CHARTS
+from app.application.services.skill_charts import SKILL_CHARTS, skill_chart
 from app.domain.formats import is_iso_moment, without_control_runs
 from app.domain.models import ChartSpec
 
@@ -122,7 +122,7 @@ def _chart_for(evidence: dict[str, Any]) -> ChartSpec | None:
     if operation not in CHARTABLE_OPERATIONS or not rows:
         return None
     if operation in SKILL_CHARTS:
-        shape = SKILL_CHARTS[str(operation)](columns, rows)
+        shape = skill_chart(str(operation), evidence.get("query_ir") or {}, columns, rows)
     elif operation == "distribution":
         shape = _distribution(columns, rows)
     elif operation == "compare_periods":

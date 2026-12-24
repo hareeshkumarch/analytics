@@ -81,7 +81,7 @@ export function RerunFigures({
   );
 }
 
-export function RerunNotes({ notes, writtenAt, writtenText }: { notes: string[]; writtenAt: string | null; writtenText: string }) {
+export function CardNotes({ notes, writtenAt, writtenText }: { notes: string[]; writtenAt: string | null; writtenText: string }) {
   if (notes.length === 0 && !writtenText) return null;
   const writtenOn = writtenAt ? new Date(writtenAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : null;
   return (

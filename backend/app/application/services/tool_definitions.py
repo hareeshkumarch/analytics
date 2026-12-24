@@ -314,7 +314,7 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
         "compare_year": {"type": "boolean", "description": "trend only: compare each period with the same one a year earlier."},
         "per": {
             "type": "object",
-            "description": "what_if only: what the metric is divided by to get its rate, such as sum of visits; unset, the rate is the amount per row.",
+            "description": "what_if only: what the metric is divided by to get its rate, such as sum of visits. Set it when the question is about the rate, as a count of * for a rate per row: the chart then draws the rate, not the total.",
             "properties": {"func": {"type": "string", "enum": ["sum", "count"]}, "field_id": {"type": "string"}},
             "required": ["func", "field_id"],
         },

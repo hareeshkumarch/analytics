@@ -53,6 +53,11 @@ def _what_if(columns: list[str], rows: list[list[Any]]) -> ChartShape | None:
     return _series("bar", columns, rows, lambda r: as_label(r[part]), part, ("baseline", "scenario"))
 
 
+def _what_if_rate(columns: list[str], rows: list[list[Any]]) -> ChartShape | None:
+    part = columns[0]
+    return _series("bar", columns, rows, lambda r: as_label(r[part]), part, ("baseline_rate", "scenario_rate"))
+
+
 def _funnel(columns: list[str], rows: list[list[Any]]) -> ChartShape | None:
     return _series("bar", columns, rows, lambda r: as_label(r["step"]), "step", ("entities",))
 
@@ -68,3 +73,8 @@ SKILL_CHARTS: dict[str, Callable[[list[str], list[list[Any]]], ChartShape | None
     "what_if": _what_if,
     "funnel": _funnel,
 }
+
+
+def skill_chart(operation: str, query: dict[str, Any], columns: list[str], rows: list[list[Any]]) -> ChartShape | None:
+    draw = _what_if_rate if operation == "what_if" and query.get("per") else SKILL_CHARTS[operation]
+    return draw(columns, rows)

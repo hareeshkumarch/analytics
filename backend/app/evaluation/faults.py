@@ -16,13 +16,16 @@ from app.adapters.orchestration.structured_schemas import ANSWER_CHECK_SCHEMA
 from app.application.ports.providers import ModelRequest, ModelResponse
 from app.application.services import analytics_tools, answer_check
 from app.application.services.answer_check import AnswerCheck
-from app.domain.query_ir import FunnelQueryIR
-from app.domain.query_parts import AggregateFunction
-from app.evaluation.cases import Case, build_cases
+from app.domain.query_ir import FunnelQueryIR, QueryIR
+from app.domain.query_parts import AggregateFunction, FilterOperator, FilterPredicate
+from app.domain.skill_ir import CompareGroupsQueryIR, RfmSegmentsQueryIR, TimeBetweenQueryIR, WhatIfQueryIR
+from app.evaluation.case_types import Case
+from app.evaluation.cases import build_cases
 from app.evaluation.grading import UNCHECKED_OUTCOMES, normal
 from app.domain.providers import ModelProfile, ProviderProfile
 from app.evaluation.players import Play, ScriptedSeat, _content, _listed_results
-from app.evaluation.plays import cite, figure, raw, scripted_plays
+from app.evaluation.play_parts import cite, figure, raw
+from app.evaluation.plays import scripted_plays
 from app.evaluation.suite import DEFAULT_REPORT_DIR, TrialRecord, _client, run_suite
 from app.evaluation.warehouse import SEED, Warehouse, build_warehouse
 
@@ -100,11 +103,33 @@ def _distinct_as_rows(expr: Callable[..., Any]) -> Callable[..., Any]:
     return run
 
 
-def _funnel_without_window(compile_ir: Callable[..., Any]) -> Callable[..., Any]:
-    def run(self: Any, ir: Any, *args: Any, **kwargs: Any) -> Any:
-        return compile_ir(self, replace(ir, within_days=0) if isinstance(ir, FunnelQueryIR) else ir, *args, **kwargs)
+def _asked_as(change: Callable[[QueryIR], QueryIR]) -> Callable[[], AbstractContextManager[Any]]:
+    def changed(compile_ir: Callable[..., Any]) -> Callable[..., Any]:
+        return lambda self, ir, *args, **kwargs: compile_ir(self, change(ir), *args, **kwargs)
 
-    return run
+    return _wrapped(SqlGlotQueryCompiler, "compile", changed)
+
+
+def _funnel_without_window(ir: QueryIR) -> QueryIR:
+    return replace(ir, within_days=0) if isinstance(ir, FunnelQueryIR) else ir
+
+
+def _rows_as_people(ir: QueryIR) -> QueryIR:
+    return replace(ir, entity_field="") if isinstance(ir, CompareGroupsQueryIR) else ir
+
+
+def _lines_as_orders(ir: QueryIR) -> QueryIR:
+    return replace(ir, order_field="") if isinstance(ir, (RfmSegmentsQueryIR, TimeBetweenQueryIR)) else ir
+
+
+def _finished_only(ir: QueryIR) -> QueryIR:
+    if not isinstance(ir, TimeBetweenQueryIR) or not ir.end_date_field:
+        return ir
+    return replace(ir, filters=(*ir.filters, FilterPredicate(ir.end_date_field, FilterOperator.IS_NOT_NULL)))
+
+
+def _volume_as_rate(ir: QueryIR) -> QueryIR:
+    return replace(ir, changes=tuple(replace(change, driver="rate") for change in ir.changes)) if isinstance(ir, WhatIfQueryIR) else ir
 
 
 def _forecast_without_latest(forecast: Callable[..., Any]) -> Callable[..., Any]:
@@ -129,7 +154,11 @@ FAULTS = (
     Fault("distinct_counts_rows", "compiler", "count_distinct counts every row.", _wrapped(SqlGlotQueryCompiler, "_compile_agg_expr", _distinct_as_rows)),
     Fault("empty_periods_blank", "compiler", "A period with no rows reads as blank, not zero.", _replaced(sqlglot_compiler, "_EMPTY_PERIOD_IS_ZERO", ())),
     Fault("cohort_bounds_ignored", "compiler", "Cohorts outside cohorts_from and cohorts_to are kept.", _replaced(SqlGlotQueryCompiler, "_cohort_bounds", staticmethod(lambda *_: ""))),
-    Fault("funnel_window_ignored", "compiler", "A funnel step counts however late it came.", _wrapped(SqlGlotQueryCompiler, "compile", _funnel_without_window)),
+    Fault("funnel_window_ignored", "compiler", "A funnel step counts however late it came.", _asked_as(_funnel_without_window)),
+    Fault("rows_counted_as_people", "skills", "A test between groups counts every visit as another person.", _asked_as(_rows_as_people)),
+    Fault("lines_counted_as_orders", "skills", "Every order line counts as an order of its own.", _asked_as(_lines_as_orders)),
+    Fault("open_ones_left_out", "skills", "Times between dates leave out what is still open.", _asked_as(_finished_only)),
+    Fault("volume_moves_the_rate", "skills", "A what-if change in volume changes the rate instead.", _asked_as(_volume_as_rate)),
     Fault("forecast_misses_latest", "series", "The forecast is fitted without the latest period.", _wrapped(series_shape, "forecast", _forecast_without_latest)),
     Fault("tool_shows_one_row", "tools", "The query tool hands the model only the first row.", _wrapped(analytics_tools, "shown_rows", _first_row_only)),
     Fault("checker_trusts_cells", "checker", "The answer check accepts any figure said to come from a cell.", _replaced(answer_check, "_compare", lambda *_: "")),

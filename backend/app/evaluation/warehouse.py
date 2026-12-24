@@ -9,6 +9,8 @@ from typing import Any
 import duckdb
 import pyarrow as pa
 
+from app.evaluation.skill_tables import skill_tables
+
 SEED = 20261223
 FIRST_DAY = date(2025, 1, 1)
 LAST_DAY = date(2026, 6, 30)
@@ -298,5 +300,6 @@ def build_warehouse(seed: int = SEED, shape: WarehouseShape = WarehouseShape()) 
         "region_monthly": _region_monthly(orders),
         "support_tickets": _tickets(rng),
         "partner_payouts": _payouts(rng, shape),
+        **skill_tables(seed),
     }
     return Warehouse(seed, shape, tables)
