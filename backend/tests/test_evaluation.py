@@ -185,6 +185,10 @@ class TestGrading(unittest.TestCase):
         self.assertFalse(grade(case, _trial("Q1 had **10** [ev_000000000001] and Q2 12 [ev_000000000002].", gap)).checks["answer"])
         wrong = [split[0], one("ev_000000000002", "2025-04-01", "2025-06-30", 13)]
         self.assertFalse(grade(case, _trial("Q1 had **10** [ev_000000000001] and Q2 13 [ev_000000000002].", wrong)).checks["answer"])
+        alone = split[:1]
+        self.assertFalse(grade(case, _trial("Q1 had **10** [ev_000000000001].", alone)).checks["answer"])
+        swapped = [one("ev_000000000001", "2025-01-01", "2025-03-31", 12), one("ev_000000000002", "2025-04-01", "2025-06-30", 10)]
+        self.assertFalse(grade(case, _trial("Q1 had **12** [ev_000000000001] and Q2 10 [ev_000000000002].", swapped)).checks["answer"])
 
     def test_dates_and_years_written_out_are_periods(self) -> None:
         self.assertEqual(period_numbers("On 31 May 2026 and March 9, 2025"), {Decimal(31), Decimal(2026), Decimal(9), Decimal(2025)})
