@@ -72,7 +72,7 @@ async function openDetails(page: Page) {
 test("a PostgreSQL database can be read live instead of imported", async ({ page }) => {
   const sent = await mockApi(page);
   const add = await openDetails(page);
-  await expect(add.getByLabel("Port")).toHaveAttribute("readonly", "");
+  await expect(add.getByLabel("Port", { exact: true })).toHaveAttribute("readonly", "");
   await add.getByRole("button", { name: "Test connection" }).click();
   await expect(add.getByRole("radio", { name: "Import a copy" })).toBeChecked();
   await expect(add.getByRole("button", { name: "Import 1 table" })).toBeVisible();
@@ -90,10 +90,10 @@ test("a PostgreSQL database can be read live instead of imported", async ({ page
 test("the port can be changed only when the server allows more than one", async ({ page }) => {
   await mockApi(page, { ports: [5432, 6543] });
   const add = await openDetails(page);
-  await add.getByLabel("Port").fill("9999");
+  await add.getByLabel("Port", { exact: true }).fill("9999");
   await add.getByRole("button", { name: "Test connection" }).click();
   await expect(add.getByText("Use one of these ports: 5432, 6543.")).toBeVisible();
-  await add.getByLabel("Port").fill("6543");
+  await add.getByLabel("Port", { exact: true }).fill("6543");
   await add.getByRole("button", { name: "Test connection" }).click();
   await expect(add.getByRole("radio", { name: "Read it live" })).toBeVisible();
 });
