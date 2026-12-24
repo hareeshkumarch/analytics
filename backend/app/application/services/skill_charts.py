@@ -88,6 +88,10 @@ def _lifetime_value(columns: list[str], rows: list[list[Any]]) -> ChartShape | N
     return _series("bar", columns, [row for row in rows if row[at] == shared], lambda r: as_label(r[group]), f"{group}, first {shared} periods", ("value_so_far",))
 
 
+def _season_pattern(columns: list[str], rows: list[list[Any]]) -> ChartShape | None:
+    return _series("bar", columns, rows, lambda r: str(r["part"]), "part", ("effect",))
+
+
 def _funnel(columns: list[str], rows: list[list[Any]]) -> ChartShape | None:
     return _series("bar", columns, rows, lambda r: as_label(r["step"]), "step", ("entities",))
 
@@ -103,6 +107,7 @@ SKILL_CHARTS: dict[str, Draw] = {
     "what_if": _what_if,
     "adjusted_effects": _adjusted_effects,
     "lifetime_value": _lifetime_value,
+    "season_pattern": _season_pattern,
     "funnel": _funnel,
 }
 

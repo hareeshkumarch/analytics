@@ -48,6 +48,8 @@ QUESTIONS = {
         "What would 2025 revenue from completed orders have been if web orders had been 10% higher and prices in the North region 5% lower, "
         "both at once?"
     ),
+    "busy_days": "Do more people come into the shop on some days of the week than on others, or is that only day-to-day noise?",
+    "weekday_revenue": "In the order lines, is revenue higher on some days of the week, or does it only look that way because sales keep growing?",
 }
 REWORDED = {
     "ab_seconds": "Did the new checkout really speed people up, and by how many seconds? Go by the average time of each visitor.",
@@ -76,6 +78,8 @@ REWORDED = {
     "discount": "With deal size held equal, by how many percentage points does a discount move the chance that a quote is won?",
     "six_months": "What is the average customer in the order lines worth to us in revenue by the time they have been with us for half a year?",
     "two_changes": "If we had sold 10% more on the web and cut North prices by 5% in 2025, what would completed-order revenue have come to?",
+    "busy_days": "Is there a real weekly rhythm in shop footfall, and which day stands out?",
+    "weekday_revenue": "Does order-line revenue really follow a weekly pattern once the growth is allowed for?",
 }
 
 
@@ -282,6 +286,8 @@ def skill_cases(warehouse: Warehouse) -> tuple[Case, ...]:
         "partners": (Trap.MIXED_UP_CAUSES, lambda: _held_equal(_same_size(quotes, "sold_through", "partner"), "no clear difference")),
         "six_months": (Trap.SHORT_HISTORY, lambda: ResultTable(("value",), ((_worth(lines, 6),),), among_others=True)),
         "two_changes": (Trap.OVERLAPPING_CHANGES, lambda: _both_changes(warehouse.rows("orders"))),
+        "busy_days": (Trap.REAL_EFFECT, lambda: ResultTable(("part", "verdict"), (("Saturday", "real pattern"),), keys=1, among_others=True)),
+        "weekday_revenue": (Trap.SHARED_TREND, lambda: ResultTable(("verdict",), (("no clear pattern",),), among_others=True)),
     }
     cases = [Case(f"skill_{name}", trap, (QUESTIONS[name],), expect(), False) for name, (trap, expect) in build.items()]
     by_id = {case.case_id: case for case in cases}

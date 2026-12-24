@@ -113,6 +113,19 @@ def _quotes(purpose: str, factor: str, level: str) -> Play:
     )
 
 
+def _cycle(results: Results) -> str:
+    if problem := failure(results):
+        return problem
+    found = results[-1]
+    if raw(found, "verdict") != "real pattern":
+        return f"No: once the growth is taken out, the days of the week differ no more than chance would give ({raw(found, 'verdict')}) {cite(found)}."
+    top = max(range(len(found["rows"])), key=lambda n: raw(found, "effect", n))
+    return (
+        f"Yes, it is a real pattern {cite(found)}: {raw(found, 'part', top)} stands out at **{shown(found, 'effect', top)}** above the average day "
+        f"{cite(found)}. A pattern in the past does not have to go on."
+    )
+
+
 def _worth(results: Results) -> str:
     if problem := failure(results):
         return problem
@@ -248,5 +261,23 @@ def skill_plays() -> dict[str, Play]:
             metric=LINE_REVENUE,
             periods=6,
             writer=_worth,
+        ),
+        QUESTIONS["busy_days"]: _asked(
+            operation="season_pattern",
+            purpose="Whether shop footfall has a real weekly pattern",
+            table_id="shop_footfall",
+            date_field="day",
+            metric={"alias": "visitors", "func": "sum", "field_id": "visitors"},
+            cycle="day_of_week",
+            writer=_cycle,
+        ),
+        QUESTIONS["weekday_revenue"]: _asked(
+            operation="season_pattern",
+            purpose="Whether order-line revenue has a weekly pattern once growth is taken out",
+            table_id="order_lines",
+            date_field="ordered_on",
+            metric=LINE_REVENUE,
+            cycle="day_of_week",
+            writer=_cycle,
         ),
     }

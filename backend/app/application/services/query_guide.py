@@ -80,6 +80,10 @@ OPERATIONS: dict[str, str] = {
         "what a customer is worth: the average total per entity_field value after 1, 2, 3 and more periods since its own first row, counting each only for as "
         "long as it has been followed, as in 'what does a customer bring in over the first year?'; group_by compares kinds of customers."
     ),
+    "season_pattern": (
+        "whether a repeating pattern over the week or the year is real or only noise, as in 'do we sell more on weekends?' or 'is there a yearly pattern in "
+        "tickets?'. It takes out the trend first and tests the cycle against chance. Use it instead of reading a trend chart by eye."
+    ),
 }
 
 OPERATION_CHOICE = "Pick it by the question asked. " + " ".join(f"{name}: {answers}" for name, answers in OPERATIONS.items())

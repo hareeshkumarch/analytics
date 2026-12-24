@@ -17,6 +17,7 @@ from app.bootstrap.container import build_container
 from app.domain.errors import QueryValidationError
 from app.domain.query_ir import parse_query_ir, query_ir_to_dict
 from app.domain.query_parts import QueryIRParseError
+from app.domain.seasons import NO_PATTERN, REAL_PATTERN, season_test
 from app.domain.significance import Sample, compare_averages, compare_rates, link, t_critical, t_two_sided
 
 SUM_AMOUNT = {"alias": "revenue", "func": "sum", "field_id": "amount"}
@@ -550,6 +551,69 @@ class TestTextDates(SkillCase):
         table = pa.table({"start": [datetime(2026, 1, 1, 8), datetime(2026, 1, 1, 9)], "end": [datetime(2026, 1, 1, 10), datetime(2026, 1, 2, 9)]})
         row = cells(self.ask({"t": table}, operation="time_between", between="dates", date_field="start", end_date_field="end", unit="hour"))[0]
         self.assertEqual(row["average_finished"], 13.0)
+
+
+def daily(days: int, lift: dict[int, float], growth: float, seed: int, start: date = date(2026, 1, 5)) -> pa.Table:
+    rng = random.Random(seed)
+    rows = []
+    for at in range(days):
+        day = start + timedelta(days=at)
+        for _ in range(rng.randint(3, 6)):
+            rows.append((day, round(20 + growth * at + lift.get(day.weekday(), 0.0) + rng.gauss(0, 6), 2)))
+    return pa.table({"day": [r[0] for r in rows], "amount": [r[1] for r in rows]})
+
+
+class TestSeasonPattern(SkillCase):
+    def pattern(self, table: pa.Table, **query: Any) -> QueryResult:
+        return self.ask({"sales": table}, operation="season_pattern", date_field="day", metric={"alias": "revenue", "func": "sum", "field_id": "amount"}, **query)
+
+    def test_a_weekend_lift_is_found_on_a_growing_series(self) -> None:
+        result = self.pattern(daily(84, {5: 25.0, 6: 25.0}, 0.4, 3))
+        rows = {row["part"]: row for row in cells(result)}
+        self.assertEqual(list(rows), ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"])
+        self.assertEqual({row["verdict"] for row in rows.values()}, {REAL_PATTERN})
+        weekend = [rows[name]["effect"] for name in ("Saturday", "Sunday")]
+        self.assertTrue(all(effect > 0 for effect in weekend))
+        self.assertTrue(all(rows[name]["effect"] < 0 for name in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")))
+        self.assertAlmostEqual(sum(row["effect"] for row in rows.values()), 0.0, places=6)
+        self.assertEqual({row["periods"] for row in rows.values()}, {12})
+
+    def test_a_growing_series_without_a_cycle_shows_none(self) -> None:
+        rows = cells(self.pattern(daily(84, {}, 0.4, 5)))
+        self.assertEqual({row["verdict"] for row in rows}, {NO_PATTERN})
+
+    def test_two_full_cycles_are_needed(self) -> None:
+        message = self.refused({"sales": daily(13, {5: 25.0}, 0.0, 1)}, "cycle", operation="season_pattern", date_field="day")
+        self.assertIn("two full weeks", message)
+
+    def test_a_part_month_at_either_end_is_left_out(self) -> None:
+        table = daily(800, {}, 0.0, 2, start=date(2024, 1, 15))
+        result = self.pattern(table, cycle="month_of_year")
+        notes = " ".join(result.notes)
+        self.assertIn("The first month in the data is not whole", notes)
+        self.assertIn("The last month in the data is not over", notes)
+        self.assertEqual(sum(row["periods"] for row in cells(result)), 25)
+
+    def test_an_average_is_refused(self) -> None:
+        self.refused({"sales": daily(30, {}, 0.0, 1)}, "metric", operation="season_pattern", date_field="day", metric={"alias": "a", "func": "avg", "field_id": "amount"})
+
+    def test_chance_marks_about_one_series_in_twenty(self) -> None:
+        for echo, growth in ((0.0, 0.0), (0.6, 0.5)):
+            rng, found = random.Random(9), 0
+            for _ in range(300):
+                values, noise = [], 0.0
+                for at in range(70):
+                    noise = echo * noise + rng.gauss(0, 1)
+                    values.append(50 + growth * at + noise)
+                found += season_test(values, [at % 7 for at in range(70)], 7).verdict == REAL_PATTERN
+            self.assertLess(abs(found / 300 - 0.05), 0.035, (echo, growth))
+
+    def test_the_effects_match_an_ordinary_fit_when_nothing_echoes(self) -> None:
+        values = [10 + 0.5 * at + (4 if at % 4 == 1 else 0) - (2 if at % 4 == 3 else 0) for at in range(16)]
+        season = season_test(values, [at % 4 for at in range(16)], 4)
+        self.assertEqual([round(part.effect, 6) for part in season.parts], [-0.5, 3.5, -0.5, -2.5])
+        self.assertAlmostEqual(season.trend, 0.5)
+        self.assertLess(season.p_value or 1.0, 1e-10)
 
 
 if __name__ == "__main__":

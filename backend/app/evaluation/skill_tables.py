@@ -14,6 +14,9 @@ SITES = ("Chennai", "Pune")
 CONTRACT_DELAY = 4
 DEAL_SIZES = (("small", 0.55, 0.15, 0.15), ("medium", 0.34, 0.4, 0.35), ("large", 0.1, 0.8, 0.7))
 DISCOUNT_EFFECT = 0.12
+FOOTFALL_FIRST_DAY = date(2025, 6, 2)
+WEEKEND_LIFT = {5: 160.0, 6: 110.0}
+FOOTFALL_ECHO = 0.5
 
 
 def _checkout_visits(rng: random.Random) -> pa.Table:
@@ -99,6 +102,15 @@ def _weekly_growth(rng: random.Random) -> pa.Table:
     )
 
 
+def _shop_footfall(rng: random.Random) -> pa.Table:
+    days = [FOOTFALL_FIRST_DAY + timedelta(days=at) for at in range((LAST_DAY - FOOTFALL_FIRST_DAY).days + 1)]
+    counts, noise = [], 0.0
+    for at, day in enumerate(days):
+        noise = FOOTFALL_ECHO * noise + rng.gauss(0, 40)
+        counts.append(round(400 + 0.3 * at + WEEKEND_LIFT.get(day.weekday(), 0.0) + noise))
+    return pa.table({"day": pa.array(days, pa.date32()), "visitors": pa.array(counts, pa.int64())})
+
+
 def _sales_weeks(rng: random.Random) -> pa.Table:
     first = date(2024, 1, 1)
     weeks = range((LAST_DAY - first).days // 7)
@@ -139,5 +151,6 @@ def skill_tables(seed: int) -> dict[str, pa.Table]:
         "quotes": _quotes(random.Random(seed + 11)),
         "repair_jobs": _repair_jobs(rng),
         "sales_weeks": _sales_weeks(random.Random(seed + 13)),
+        "shop_footfall": _shop_footfall(random.Random(seed + 17)),
         "weekly_growth": _weekly_growth(rng),
     }

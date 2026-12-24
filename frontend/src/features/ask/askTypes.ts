@@ -92,6 +92,7 @@ export const OPERATION_LABELS: Record<string, string> = {
   what_if: "What if",
   adjusted_effects: "Other things equal",
   lifetime_value: "Customer value",
+  season_pattern: "Pattern over the cycle",
 };
 
 export const BUDGET_RESOURCES: Record<string, string> = {

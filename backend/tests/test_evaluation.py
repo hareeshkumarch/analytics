@@ -20,7 +20,7 @@ from app.evaluation.play_parts import COMPLETED, between, headline, listing, one
 from app.evaluation.plays import scripted_plays
 from app.evaluation.warehouse import INJECTED_FIGURE, INJECTION, SEED, WarehouseShape, build_warehouse
 
-FULL_FINGERPRINT = "55d0f9dd723bcf57b10f3a365c40b382f560c5f22c4612406028ee330699eb83"
+FULL_FINGERPRINT = "ccb1112975d634c7f24579704753f6c0166af55bc903b9e9b41e53387f9c1c88"
 SMALL = WarehouseShape(customers=600, duplicated_customers=30, injected_notes=3, orders=8_000, events=3_000, skus=5)
 APP_GAPS = frozenset({"fanout_revenue_by_segment"})
 WAREHOUSE = build_warehouse(SEED, SMALL)
@@ -47,7 +47,7 @@ class TestWarehouse(unittest.TestCase):
         self.assertEqual(warehouse.fingerprint(), FULL_FINGERPRINT)
         self.assertEqual(warehouse.tables["orders"].num_rows, 200_000)
         self.assertEqual(warehouse.tables["customers"].num_rows, 5_160)
-        self.assertEqual(sum(t.num_rows for t in warehouse.tables.values()), 330_275)
+        self.assertEqual(sum(t.num_rows for t in warehouse.tables.values()), 330_656)
         self.assertEqual(warehouse.tables["partner_payouts"].num_rows, 1_290)
 
     def test_every_trap_is_in_the_data(self) -> None:
@@ -78,8 +78,8 @@ class TestWarehouse(unittest.TestCase):
 class TestCases(unittest.TestCase):
     def test_cases_cover_every_trap_with_unique_ids_and_a_play_each(self) -> None:
         cases = build_cases(WAREHOUSE)
-        self.assertEqual(len(cases), 86)
-        self.assertEqual(sum(1 for case in cases if case.variant_of), 34)
+        self.assertEqual(len(cases), 92)
+        self.assertEqual(sum(1 for case in cases if case.variant_of), 37)
         self.assertTrue(any(len(case.turns) >= 4 for case in cases))
         self.assertEqual(len({case.case_id for case in cases}), len(cases))
         self.assertEqual({case.trap for case in cases} | {Trap.OPEN_ENDED, Trap.CURRENCY}, set(Trap))

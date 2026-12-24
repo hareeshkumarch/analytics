@@ -150,6 +150,20 @@ SKILLS: dict[str, SkillFacts] = {
             "long. Dividing the whole total by everyone comes out too low, because most have not been there that long. Never carry it past the last line."
         ),
     ),
+    "season_pattern": SkillFacts(
+        keys=("part",),
+        money=("effect",),
+        percent=("relative_effect",),
+        assumes=(
+            "The trend is taken out first, and periods next to each other that move together are allowed for. A pattern in the past does not have to "
+            "go on, and a holiday or a one-off push can make one part look stronger than it usually is."
+        ),
+        reads=(
+            "One line per part of the cycle: effect is how far that part sits above or below the average once the trend is out, relative_effect the same "
+            "as a share of the average, periods how many periods fell on it. verdict is for the cycle as a whole: 'real pattern' when chance can't explain "
+            "it (p_value under 0.05), 'no clear pattern' (not proof there is none) or 'values never vary'. Report the verdict, then the parts that stand out."
+        ),
+    ),
 }
 
 PERCENT_COLUMNS: dict[str, tuple[str, ...]] = {
