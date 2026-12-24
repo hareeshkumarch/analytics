@@ -14,7 +14,7 @@ Stitch is an AI analytics workspace: import files or databases, approve the metr
 - #174: `compare_groups` with `per` tests a ratio of two totals, such as revenue per session, with the delta method over entities (part of #155; its eval case is still to add).
 - #176: a CI job, `journey`, starts the real app with the scripted seat and walks one person's path in a browser at desktop and phone size: sign up, import, approve, ask, follow up, export, pin, edit a dashboard, add a viewer and open the dashboard as that viewer. Screenshots are kept on each run. Viewers no longer see editing that the server refuses (part of #152).
 - #177: `season_pattern` tests whether a weekly or yearly pattern is real, with the trend taken out and neighbouring periods that move together allowed for (#156).
-- This pull request: `what_if` changes in more than one column at once, multiplied where they meet, with one breakdown per column (#154).
+- #179: `what_if` changes in more than one column at once, multiplied where they meet, with one breakdown per column (#154).
 - #170, #173 and #178: this file.
 
 ## Not yet proven
