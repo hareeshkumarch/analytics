@@ -28,6 +28,8 @@ class Trap(str, Enum):
     COHORT = "cohort_first_period"
     FUNNEL = "funnel_order"
     FORECAST = "forecast_filtered_history"
+    OPEN_ENDED = "open_ended_intervals"
+    CURRENCY = "mixed_currencies"
 
 
 @dataclass(frozen=True, slots=True)

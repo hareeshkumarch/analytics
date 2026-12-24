@@ -358,8 +358,9 @@ CALCULATE_TOOL = ToolDefinition(
     name="calculate",
     description=(
         "Compute a figure from values already returned by run_query_ir, so derived numbers are traceable. "
-        "operation is sum, difference (a - b), ratio (a / b) or percent_change ((a - b) / |b| * 100, a = current, "
-        "b = baseline, so a loss shrinking from -100 to -50 is +50). Each value names an evidence_id, a 0-based row in that result and a column, "
+        "operation is sum, difference (a - b), ratio (a / b), percent_change ((a - b) / |b| * 100, a = current, "
+        "b = baseline, so a loss shrinking from -100 to -50 is +50) or convert (a / b where b is how many of a's units make one "
+        "of the new unit, such as rupees per US dollar: the result is still an amount, so converted amounts can be summed). Each value names an evidence_id, a 0-based row in that result and a column, "
         'or is a fixed number: {"days": {"start", "end"}} counts the calendar days from start to end inclusive (February 2026 is 28), '
         'and {"number", "label"} is any other fixed number with what it is, such as 7 days in a week. Average per day in February: '
         "ratio of February's total and its days. Returns a new evidence_id to cite. Never do arithmetic in text instead."
@@ -369,7 +370,7 @@ CALCULATE_TOOL = ToolDefinition(
         "properties": {
             "operation": {
                 "type": "string",
-                "enum": ["sum", "difference", "ratio", "percent_change"],
+                "enum": ["sum", "difference", "ratio", "percent_change", "convert"],
             },
             "purpose": {"type": "string"},
             "values": {
@@ -603,7 +604,7 @@ STATE_ASSUMPTIONS_TOOL = ToolDefinition(
     strict=False,
 )
 QUERY_TOOLS = (RUN_QUERY_TOOL, CALCULATE_TOOL, EXPLAIN_CHANGE_TOOL)
-PAIRWISE_OPERATIONS = ("difference", "ratio", "percent_change")
+PAIRWISE_OPERATIONS = ("difference", "ratio", "percent_change", "convert")
 CALCULATED_PREFIX = "calculate_"
 MAX_CALCULATE_REFS = 50
 MAX_CONSTANT_DAYS = 3660

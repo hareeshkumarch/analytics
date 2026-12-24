@@ -649,7 +649,7 @@ class AnalyticsToolbox:
         if operation not in ("sum", *PAIRWISE_OPERATIONS) or not isinstance(refs, list) or not 1 <= len(refs) <= MAX_CALCULATE_REFS:
             return self._invalid(
                 CALCULATE_TOOL.name,
-                "Give an operation (sum, difference, ratio, percent_change) and 1-50 values.",
+                f"Give an operation ({', '.join(('sum', *PAIRWISE_OPERATIONS))}) and 1-50 values.",
                 failed_fields=("operation", "values"),
             )
         if operation in PAIRWISE_OPERATIONS and len(refs) != PAIRWISE_REFS:
@@ -660,7 +660,8 @@ class AnalyticsToolbox:
             )
         inputs: list[dict[str, Any]] = []
         sealed = False
-        for ref in refs:
+        adds_up = False
+        for position, ref in enumerate(refs):
             if isinstance(ref, dict) and "evidence_id" not in ref and ("days" in ref or "number" in ref):
                 try:
                     inputs.append(constant_operand(ref))
@@ -698,6 +699,7 @@ class AnalyticsToolbox:
                 )
             inputs.append({"evidence_id": ref["evidence_id"], "row": row, "column": column, "value": str(number)})
             sealed = sealed or bool(source["rows_withheld"])
+            adds_up = adds_up or (position == 0 and column in source.get("additive_columns", ()))
         try:
             evidence = calculated_evidence(
                 operation,
@@ -705,6 +707,7 @@ class AnalyticsToolbox:
                 purpose=str(arguments.get("purpose") or "")[:PUBLIC_ERROR_CHARS],
                 snapshot_id=self.snapshot.get("snapshot_id"),
                 sealed=sealed,
+                adds_up=adds_up,
             )
         except (DivisionByZero, InvalidOperation):
             return self._invalid(

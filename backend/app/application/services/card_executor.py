@@ -61,7 +61,7 @@ NO_DATA = "No data"
 NO_BASELINE = "n/a"
 ASK_AGAIN = "Ask the question again to rebuild this card."
 _KIND_TEXT: dict[ColumnKind, str] = {"number": "a number", "date": "a date", "boolean": "true or false", "text": "text"}
-_PAIR_SIGNS = {"difference": "−", "ratio": "÷", "percent_change": "vs"}
+_PAIR_SIGNS = {"difference": "−", "ratio": "÷", "percent_change": "vs", "convert": "÷"}
 _SPAN_TEXT = {"all": "total", "first": "total of the top {count}", "last": "total of the last {count}"}
 _VAGUE_NAMES = frozenset({"total", "value", "result", "metric", "sum", "count", "average", "avg", "min", "max"})
 

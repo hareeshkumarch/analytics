@@ -115,8 +115,13 @@ def _numbered_lines(text: str, prefix: str, separator: str) -> list[int]:
     return found
 
 
+def _written_number(value: str) -> bool:
+    number = normal(value)
+    return isinstance(number, Decimal) and str(number) == value
+
+
 def _is_label(text: str, listed: list[Listed]) -> bool:
-    return any(isinstance(value, str) and value == text for result in listed for row in result.rows for value in row)
+    return any(isinstance(value, str) and not _written_number(value) and value == text for result in listed for row in result.rows for value in row)
 
 
 def _source(mark: Mark, listed: list[Listed], context: set[Decimal]) -> dict[str, Any]:
