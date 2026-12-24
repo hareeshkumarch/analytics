@@ -62,5 +62,5 @@ Where work stands and how to carry it on: [docs/handoff.md](docs/handoff.md).
 - **A run against real models.** The trap suite runs in CI with a scripted analyst and has been run with an agent in the model's seat; the `model` seat and a nightly run need a provider key.
 - **A server and a domain.** The production setup is ready ([`docs/deploy.md`](docs/deploy.md)); where it runs is for the owner to choose.
 - **Single sign-on.** Accounts use email and password; SSO needs an identity provider to connect.
-- **Live warehouses.** Data comes from imported snapshots; live, read-only queries against warehouses are not built.
+- **Live MySQL and BigQuery.** PostgreSQL can be read live; other databases and warehouses are imported.
 - **Newer versions of multi-table uploads.** A spreadsheet's sheets import under prefixed table names, so a newer upload of a multi-table source doesn't line up with the cards built on it.

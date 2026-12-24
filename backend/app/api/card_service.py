@@ -1,6 +1,8 @@
 import asyncio
 import logging
+import math
 import threading
+import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
@@ -13,6 +15,7 @@ from app.application.services.card_spec import as_moment, build_card_spec, part_
 from app.application.services.verification import answer_headline, figure_match
 from app.domain.cards import CardCompare, CardSpec, DatesMode
 from app.domain.errors import DomainError, WriteConflictError, public_message
+from app.domain.live import is_live
 from app.domain.models import RunStatus
 from app.domain.query_parts import FilterPredicate
 from app.domain.timezone import business_date
@@ -21,6 +24,8 @@ if TYPE_CHECKING:
     from app.api.context import ApiContext
 
 logger = logging.getLogger(__name__)
+
+LIVE_CARD_SECONDS = 60
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +56,7 @@ class CardService:
     def __init__(self, ctx: "ApiContext") -> None:
         self._ctx = ctx
         self._state = ctx.app.state
+        self._live_tries: dict[str, float] = {}
 
     def cards_for(self, workspace_id: str, shown: Mapping[str, ShownAnswer]) -> dict[str, dict[str, Any]]:
         cards, unbuilt = self.cached(workspace_id, shown)
@@ -78,7 +84,26 @@ class CardService:
             logger.exception("Could not build the card of pin %s", pin_id)
             return None
 
-    def behind_the_calendar(self, workspace_id: str, cards: Mapping[str, dict[str, Any]]) -> list[str]:
+    def out_of_date(self, workspace_id: str, cards: Mapping[str, dict[str, Any]], snapshots: Sequence[dict[str, Any]]) -> list[str]:
+        return list(dict.fromkeys([*self._behind_the_calendar(workspace_id, cards), *self._live_and_old(cards, snapshots)]))
+
+    def _live_and_old(self, cards: Mapping[str, dict[str, Any]], snapshots: Sequence[dict[str, Any]]) -> list[str]:
+        rerunnable = {pin_id: card for pin_id, card in cards.items() if card["spec"] is not None and card["result"] is not None}
+        newest: dict[str, dict[str, Any]] = {}
+        for snapshot in snapshots:
+            if snapshot.get("approved"):
+                newest.setdefault(str(snapshot["source_id"]), snapshot)
+        now, moment = datetime.now(timezone.utc), time.monotonic()
+        old = []
+        for pin_id, card in rerunnable.items():
+            read = as_moment(card["result"]["executed_at"])
+            tried = self._live_tries.get(card["card_id"], -math.inf)
+            if is_live(newest.get(card["source_id"])) and (now - read).total_seconds() > LIVE_CARD_SECONDS and moment - tried > LIVE_CARD_SECONDS:
+                self._live_tries[card["card_id"]] = moment
+                old.append(pin_id)
+        return old
+
+    def _behind_the_calendar(self, workspace_id: str, cards: Mapping[str, dict[str, Any]]) -> list[str]:
         today = business_date(datetime.now(timezone.utc), self._zone(workspace_id))
         return [
             pin_id
@@ -121,6 +146,8 @@ class CardService:
         except DomainError as exc:
             logger.warning("Could not repeat the queries of run %s: %s", run["run_id"], exc)
             return None
+        if is_live(snapshot):
+            return baseline
         repeats = _repeats_the_part(evidence, part, baseline) if part else _repeats_the_answer(run, baseline)
         return baseline if repeats else None
 
@@ -133,7 +160,8 @@ class CardService:
         except DomainError as exc:
             self._state.repo_cards.record_error(card["card_id"], public_message(exc))
             raise
-        stored = self._store(card, snapshot["snapshot_id"], trigger, run)
+        stored = self._confirm(card, snapshot["snapshot_id"], run) if is_live(snapshot) and trigger == "open" else None
+        stored = stored or self._store(card, snapshot["snapshot_id"], trigger, run)
         if stored is None:
             raise _changed_meanwhile()
         return stored
@@ -198,6 +226,12 @@ class CardService:
             business_timezone=zone,
             **options,
         )
+
+    def _confirm(self, card: dict[str, Any], snapshot_id: str, run: CardRun) -> dict[str, Any] | None:
+        confirmed: dict[str, Any] | None = self._state.repo_cards.confirm_result(
+            card, snapshot_id=snapshot_id, as_of=run.result["as_of"], result_hash=run.result_hash, duration_ms=run.duration_ms
+        )
+        return confirmed
 
     def _store(self, card: dict[str, Any], snapshot_id: str, trigger: str, run: CardRun) -> dict[str, Any] | None:
         stored: dict[str, Any] | None = self._state.repo_cards.add_result(

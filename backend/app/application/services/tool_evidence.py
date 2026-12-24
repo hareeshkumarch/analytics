@@ -303,6 +303,7 @@ def query_evidence(
         "metric_ids": matched_metric_ids(ir, semantics),
         "business_timezone": business_timezone,
         "cache_hit": result.cache_hit,
+        **({"read_at": result.read_at, "live_reads": list(result.live_reads)} if result.read_at else {}),
         "columns": list(result.columns),
         "rows": json.loads(
             json.dumps(

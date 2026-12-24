@@ -35,6 +35,12 @@ class DataLimits:
     connector_max_attempts: int = 4
     connector_backoff_cap_seconds: float = 30.0
     database_read_timeout_seconds: int = 30
+    live_read_timeout_seconds: int = 30
+    live_max_rows: int = 2_000_000
+    live_max_bytes: int = 256 * 1024 * 1024
+    live_connections_per_source: int = 4
+    live_facts_seconds: int = 300
+    live_sample_rows: int = 100_000
     warehouse_max_tables: int = 1_000
     warehouse_page_size: int = 1_000
 
@@ -213,5 +219,14 @@ def global_limits_from_env() -> GlobalLimits:
     )
 
 
-DEFAULT_DATA_LIMITS = DataLimits()
+def data_limits_from_env() -> DataLimits:
+    base = DataLimits()
+    return replace(
+        base,
+        live_read_timeout_seconds=_positive_int_env("LIVE_QUERY_TIMEOUT_SECONDS", base.live_read_timeout_seconds),
+        live_max_rows=_positive_int_env("LIVE_QUERY_MAX_ROWS", base.live_max_rows),
+    )
+
+
+DEFAULT_DATA_LIMITS = data_limits_from_env()
 DEFAULT_GLOBAL_LIMITS = global_limits_from_env()

@@ -31,6 +31,7 @@ from app.domain.errors import (
     QueryValidationError,
     VersionConflictError,
 )
+from app.domain.live import is_live
 from app.domain.limits import (
     DEFAULT_DATA_LIMITS,
     MAX_DATASET_NOTES,
@@ -129,7 +130,7 @@ def register(ctx: ApiContext) -> APIRouter:
         table = _table_or_first(snap, table)
 
         def compute() -> list[dict[str, Any]]:
-            arrow_table = _get_query_engine().load_table(snap, table)
+            arrow_table, is_sampled = _get_query_engine().sample(snap, table)
             return [
                 {
                     "column_name": profile.column_name,
@@ -140,10 +141,10 @@ def register(ctx: ApiContext) -> APIRouter:
                     "max_value": profile.max_value,
                     "is_sampled": profile.is_sampled,
                 }
-                for profile in profile_arrow_table(arrow_table, is_sampled=bool(snap.get("is_sampled", False)))
+                for profile in profile_arrow_table(arrow_table, is_sampled=is_sampled)
             ]
 
-        columns, _ = column_profiles.get_or_compute((snapshot_id, table), compute)
+        columns = compute() if is_live(snap) else column_profiles.get_or_compute((snapshot_id, table), compute)[0]
         return {"snapshot_id": snapshot_id, "table": table, "columns": columns}
 
     @router.get("/api/v1/workspaces/{workspace_id}/snapshots/{snapshot_id}/preview")
@@ -306,6 +307,10 @@ def register(ctx: ApiContext) -> APIRouter:
         for artifact_id in (removed.get("table_artifacts") or {}).values():
             c.artifacts.delete(str(artifact_id))
         app.state.repo_quota.release_workspace_bytes(workspace_id, int(removed.get("total_normalized_bytes") or 0))
+        if is_live(removed) and not any(
+            is_live(s) and s["source_id"] == existing["source_id"] for s in app.state.repo_snapshots.list_snapshots(workspace_id)
+        ):
+            ctx.live_connections.forget(workspace_id, str(existing["source_id"]))
         app.state.snapshots.pop(snapshot_id, None)
         app.state.semantics.pop(snapshot_id, None)
         _get_query_engine().forget_snapshot(snapshot_id)

@@ -61,7 +61,7 @@ from app.api.support import (
     MAX_RUN_LOCKS,
     all_workspaces_daily_quota,
 )
-from app.api.routes import auth, cards, connectors, dashboards, exports, members, pins, runs, settings, snapshots, system, usage
+from app.api.routes import auth, cards, connectors, dashboards, exports, live, members, pins, runs, settings, snapshots, system, usage
 from app.api.access import needed_role
 from app.api.routes.auth import session_hash
 from app.domain.roles import ROLE_DUTIES, Role, allows
@@ -378,6 +378,6 @@ def create_app(
         app.state.startup_hooks.append(listener.start)
         app.state.shutdown_hooks.append(listener.stop)
     run_service.register(ctx)
-    for area in (auth, members, system, connectors, snapshots, settings, runs, dashboards, pins, cards, exports, usage):
+    for area in (auth, members, system, connectors, live, snapshots, settings, runs, dashboards, pins, cards, exports, usage):
         app.include_router(area.register(ctx))
     return app

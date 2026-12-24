@@ -79,9 +79,11 @@ def register(ctx: ApiContext) -> APIRouter:
             return None
         return str(latest["status"])
 
-    def _cards_later(workspace_id: str, answers: dict[str, ShownAnswer], later: BackgroundTasks) -> dict[str, dict[str, Any]]:
+    def _cards_later(
+        workspace_id: str, answers: dict[str, ShownAnswer], later: BackgroundTasks, snapshots: list[dict[str, Any]]
+    ) -> dict[str, dict[str, Any]]:
         cards, unbuilt = ctx.cards.cached(workspace_id, answers)
-        behind = ctx.cards.behind_the_calendar(workspace_id, {pin_id: card for pin_id, card in cards.items() if pin_id not in unbuilt})
+        behind = ctx.cards.out_of_date(workspace_id, {pin_id: card for pin_id, card in cards.items() if pin_id not in unbuilt}, snapshots)
         claimed = warmer.claim([*unbuilt, *behind])
         if claimed:
             builds = {pin_id: answers[pin_id] for pin_id in unbuilt if pin_id in claimed}
@@ -99,7 +101,7 @@ def register(ctx: ApiContext) -> APIRouter:
         elif later is None:
             cards = ctx.cards.cards_for(workspace_id, answers)
         else:
-            cards = _cards_later(workspace_id, answers, later)
+            cards = _cards_later(workspace_id, answers, later, snapshots)
         working = warmer.working()
         described = []
         for pin in pins:

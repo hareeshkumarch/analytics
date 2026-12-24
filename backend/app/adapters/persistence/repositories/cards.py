@@ -150,6 +150,22 @@ class PgCardRepository:
                 db.execute(update(CardResultRow).where(CardResultRow.result_id.in_(old)).values(evidence_json=None))
                 return _card_result_from_row(stored)
 
+    def confirm_result(self, card: dict[str, Any], *, snapshot_id: str, as_of: str, result_hash: str, duration_ms: int) -> dict[str, Any] | None:
+        with self._sf() as db:
+            with db.begin():
+                row = db.get(DashboardCardRow, card["card_id"], with_for_update=True)
+                shown = db.get(CardResultRow, row.result_id) if row is not None and row.result_id else None
+                if row is None or shown is None or row.spec_version != card["spec_version"]:
+                    return None
+                same = (shown.snapshot_id, shown.spec_version, shown.result_hash, shown.result_json.get("as_of")) == (
+                    snapshot_id, row.spec_version, result_hash, as_of
+                )
+                if not same:
+                    return None
+                shown.executed_at, shown.duration_ms = datetime.now(timezone.utc), duration_ms
+                row.error_text, row.updated_at = None, shown.executed_at
+                return _card_result_from_row(shown)
+
     def record_error(self, card_id: str, message: str) -> None:
         with self._sf() as db:
             with db.begin():

@@ -1,6 +1,6 @@
 import unittest
 
-from app.api.routes.connectors import MAX_SOURCE_SUFFIX_CHARS, scoped_source_id
+from app.api.dataset_versions import MAX_SOURCE_SUFFIX_CHARS, scoped_source_id
 
 
 class TestScopedSourceIds(unittest.TestCase):

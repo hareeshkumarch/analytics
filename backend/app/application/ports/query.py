@@ -33,6 +33,8 @@ class QueryResult:
     cache_hit: bool = False
     compiler_version: str = ""
     notes: tuple[str, ...] = ()
+    read_at: str = ""
+    live_reads: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
