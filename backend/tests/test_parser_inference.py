@@ -367,7 +367,8 @@ def test_times_with_an_offset_become_instants_and_mixed_ones_stay_text() -> None
     zoned, schema = infer_column("at", ["2026-03-09T10:00:00+05:30", "2026-03-09 23:30:00Z", "2026-03-10T01:00:00-0800", None])
     assert zoned.type == pa.timestamp("us", tz="UTC")
     assert [m.isoformat() if m else None for m in zoned.to_pylist()] == ["2026-03-09T04:30:00+00:00", "2026-03-09T23:30:00+00:00", "2026-03-10T09:00:00+00:00", None]
-    mixed, _ = infer_column("at", ["2026-03-09T10:00:00+05:30", "2026-03-09 10:00:00"])
+    mixed, kept = infer_column("at", ["2026-03-09T10:00:00+05:30", "2026-03-09 10:00:00"])
     assert mixed.type == pa.string()
+    assert "time zone offset" in (kept.note or "")
     hyphens, _ = infer_column("day", ["2026-03-09", "2026-03-10"])
     assert hyphens.type == pa.date32()

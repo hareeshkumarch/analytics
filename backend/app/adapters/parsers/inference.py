@@ -39,6 +39,12 @@ AMBIGUOUS_DATE_NOTE = (
     "Set date_order to day_first or month_first when importing to read it as dates."
 )
 
+MIXED_ZONE_NOTE = (
+    "Some times in this column carry a time zone offset and some don't, so the ones without can't be placed on the "
+    "same clock and the column was kept as text. Give every time an offset, or none, to read it as times."
+)
+
+
 class _Amount(NamedTuple):
     value: Decimal
     scale: int
@@ -169,7 +175,7 @@ def _infer_temporal(name: str, texts: list[str | None], date_order: str | None) 
     if zoned == {True}:
         return _typed(name, moments, pa.timestamp("us", tz="UTC"))
     if zoned == {False, True}:
-        return None
+        return MIXED_ZONE_NOTE
     if all(m is None or m.time() == time.min for m in moments):
         return _typed(name, [None if m is None else m.date() for m in moments], pa.date32())
     return _typed(name, moments, pa.timestamp("us"))
