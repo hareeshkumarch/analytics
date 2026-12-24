@@ -11,16 +11,14 @@ from app.domain.query_ir import (
     MAX_FUNNEL_STEPS,
     MAX_FUNNEL_WINDOW_DAYS,
     MAX_PERCENTILES,
-    MAX_QUERY_ROWS,
     MAX_FORECAST_HORIZON,
     MAX_TREND_WINDOW,
     SUPPORTED_KEYS,
     TREND_GRAINS,
-    AggregateFunction,
-    FilterOperator,
     parse_query_ir,
     query_ir_to_dict,
 )
+from app.domain.query_parts import MAX_QUERY_ROWS, AggregateFunction, FilterOperator
 
 NAMES = st.text(st.characters(categories=("L", "N"), include_characters="_ ()₹.-"), min_size=1, max_size=20).filter(lambda s: s.strip() == s)
 DATES = st.dates().map(lambda d: d.isoformat())

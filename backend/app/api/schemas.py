@@ -25,17 +25,19 @@ from app.domain.providers import ProviderId, RoutingPreset
 from app.domain.query_ir import (
     DEFAULT_BUCKETS,
     MAX_BUCKETS,
-    AggregateFunction,
-    AggregateMetricSpec,
     AggregateQueryIR,
     ComparePeriodsQueryIR,
     ContributionBreakdownQueryIR,
     DetailQueryIR,
     DistributionQueryIR,
-    FilterOperator,
-    FilterPredicate,
     QueryIR,
     ReconciliationLookupQueryIR,
+)
+from app.domain.query_parts import (
+    AggregateFunction,
+    AggregateMetricSpec,
+    FilterOperator,
+    FilterPredicate,
     SortSpec,
 )
 

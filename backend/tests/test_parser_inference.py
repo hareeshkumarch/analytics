@@ -18,12 +18,8 @@ from app.application.services.profiling import propose_metrics_from_schema
 from app.domain.errors import SecurityPolicyError, ValidationError
 from app.domain.limits import DEFAULT_DATA_LIMITS
 from app.domain.models import TableSchema
-from app.domain.query_ir import (
-    AggregateFunction,
-    AggregateMetricSpec,
-    AggregateQueryIR,
-    ComparePeriodsQueryIR,
-)
+from app.domain.query_ir import AggregateQueryIR, ComparePeriodsQueryIR
+from app.domain.query_parts import AggregateFunction, AggregateMetricSpec
 
 CSV_TEXT = 'name,amount\nCafé – Señor,"₹1,23,456.78"\nNaïve Traders,Rs 250\n'
 

@@ -24,16 +24,13 @@ from app.application.services.semantic_metrics import (
 )
 from app.bootstrap.container import build_container
 from app.domain.errors import QueryValidationError
-from app.domain.query_ir import (
+from app.domain.query_ir import AggregateQueryIR, TrendQueryIR, parse_query_ir, query_ir_to_dict
+from app.domain.query_parts import (
     AggregateFunction as F,
     AggregateMetricSpec,
-    AggregateQueryIR,
     FilterOperator,
     FilterPredicate,
     QueryIRParseError,
-    TrendQueryIR,
-    parse_query_ir,
-    query_ir_to_dict,
 )
 
 ROWS = [

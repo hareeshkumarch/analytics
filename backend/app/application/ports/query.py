@@ -2,7 +2,8 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from app.domain.models import TableSchema
-from app.domain.query_ir import Lookup, QueryIR
+from app.domain.query_ir import QueryIR
+from app.domain.query_parts import Lookup
 
 
 @dataclass(frozen=True, slots=True)
@@ -14,7 +15,6 @@ class CompiledQuery:
     operation: str
     template_name: str
     row_limit: int
-    shape: tuple[str, int, str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +32,7 @@ class QueryResult:
     units: dict[str, str] = field(default_factory=dict)
     cache_hit: bool = False
     compiler_version: str = ""
+    notes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

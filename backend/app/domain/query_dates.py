@@ -5,7 +5,8 @@ from typing import Any
 
 from app.domain.column_types import ColumnKind
 from app.domain.formats import date_bound, is_end_of_day, is_midnight
-from app.domain.query_ir import ComparePeriodsQueryIR, FilterOperator, FilterPredicate, QueryIR
+from app.domain.query_ir import ComparePeriodsQueryIR, QueryIR
+from app.domain.query_parts import FilterOperator, FilterPredicate
 
 _LOWER = (FilterOperator.GTE, FilterOperator.GT, FilterOperator.EQ)
 _UPPER = (FilterOperator.LTE, FilterOperator.LT, FilterOperator.EQ)

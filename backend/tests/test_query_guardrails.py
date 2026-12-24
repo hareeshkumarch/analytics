@@ -7,12 +7,10 @@ from app.adapters.query.duckdb_executor import DuckDbQueryExecutor
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.domain.errors import QueryValidationError
 from app.domain.models import ColumnSchema, TableSchema
-from app.domain.query_ir import (
+from app.domain.query_ir import AggregateQueryIR, ComparePeriodsQueryIR, DetailQueryIR
+from app.domain.query_parts import (
     AggregateFunction,
     AggregateMetricSpec,
-    AggregateQueryIR,
-    ComparePeriodsQueryIR,
-    DetailQueryIR,
     FilterOperator,
     FilterPredicate,
 )

@@ -22,8 +22,6 @@ from app.application.services.tool_definitions import (
 from app.application.services.why_changed import ALL_SEGMENTS, DimensionVerdict, Kind, drivers
 from app.domain.query_ir import (
     SERIES_IRS,
-    AggregateFunction,
-    AggregateMetricSpec,
     ComparePeriodsQueryIR,
     DistributionQueryIR,
     ForecastQueryIR,
@@ -32,6 +30,7 @@ from app.domain.query_ir import (
     QueryIR,
     query_ir_to_dict,
 )
+from app.domain.query_parts import AggregateFunction, AggregateMetricSpec
 
 _COUNTING = frozenset({AggregateFunction.COUNT, AggregateFunction.COUNT_DISTINCT})
 _ADDING = frozenset({AggregateFunction.SUM, AggregateFunction.COUNT})

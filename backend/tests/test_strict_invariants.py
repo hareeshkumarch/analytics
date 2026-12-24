@@ -46,12 +46,14 @@ from app.domain.providers import (
     RoutingPreset,
 )
 from app.domain.query_ir import (
-    AggregateFunction,
-    AggregateMetricSpec,
     ComparePeriodsQueryIR,
     ContributionBreakdownQueryIR,
     DetailQueryIR,
     DistributionQueryIR,
+)
+from app.domain.query_parts import (
+    AggregateFunction,
+    AggregateMetricSpec,
     FilterOperator,
     FilterPredicate,
 )

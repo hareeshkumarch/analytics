@@ -23,17 +23,16 @@ from app.domain.periods import (
 )
 from app.domain.query_dates import DateRange, query_date_ranges
 from app.domain.query_ir import (
-    MAX_QUERY_ROWS,
     AggregateQueryIR,
     ComparePeriodsQueryIR,
     ContributionBreakdownQueryIR,
     DetailQueryIR,
     QueryIR,
-    QueryIRParseError,
     ReconciliationLookupQueryIR,
     SERIES_IRS,
     parse_query_ir,
 )
+from app.domain.query_parts import MAX_QUERY_ROWS, QueryIRParseError
 from app.domain.timezone import business_date
 
 MAX_FIGURES = 4

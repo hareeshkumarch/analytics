@@ -97,22 +97,24 @@ from app.domain.limits import (
     ROW_LEVEL_SHEET_REPEATS,
 )
 from app.domain.query_ir import (
-    MAX_QUERY_ROWS,
     SERIES_IRS,
-    AggregateFunction,
-    AggregateMetricSpec,
     AggregateQueryIR,
     ComparePeriodsQueryIR,
     DistributionQueryIR,
-    FilterOperator,
-    FilterPredicate,
-    Lookup,
     OutliersQueryIR,
     PercentilesQueryIR,
     QueryIR,
-    QueryIRParseError,
     ReconciliationLookupQueryIR,
     parse_query_ir,
+)
+from app.domain.query_parts import (
+    MAX_QUERY_ROWS,
+    AggregateFunction,
+    AggregateMetricSpec,
+    FilterOperator,
+    FilterPredicate,
+    Lookup,
+    QueryIRParseError,
 )
 from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE, business_date
 

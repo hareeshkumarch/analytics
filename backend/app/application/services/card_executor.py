@@ -38,12 +38,9 @@ from app.domain.models import Answer
 from app.domain.periods import RelativePeriod, describe_range, describe_unit
 from app.domain.query_dates import DateRange, query_date_ranges, with_date_range
 from app.domain.query_ir import (
-    MAX_QUERY_ROWS,
     ComparePeriodsQueryIR,
-    FilterPredicate,
     PercentilesQueryIR,
     QueryIR,
-    QueryIRParseError,
     SERIES_IRS,
     AnomaliesQueryIR,
     ForecastQueryIR,
@@ -51,6 +48,7 @@ from app.domain.query_ir import (
     parse_query_ir,
     query_ir_to_dict,
 )
+from app.domain.query_parts import MAX_QUERY_ROWS, FilterPredicate, QueryIRParseError
 from app.domain.timezone import business_date
 
 MAX_TABLE_ROWS = 5

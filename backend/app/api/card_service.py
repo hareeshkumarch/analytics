@@ -14,7 +14,7 @@ from app.application.services.verification import answer_headline, figure_match
 from app.domain.cards import CardCompare, CardSpec, DatesMode
 from app.domain.errors import DomainError, WriteConflictError, public_message
 from app.domain.models import RunStatus
-from app.domain.query_ir import FilterPredicate
+from app.domain.query_parts import FilterPredicate
 from app.domain.timezone import business_date
 
 if TYPE_CHECKING:

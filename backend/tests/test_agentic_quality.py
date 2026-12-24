@@ -28,7 +28,8 @@ from app.bootstrap.container import build_container
 from app.domain.errors import ProviderError, SecurityPolicyError
 from app.domain.models import RunMode
 from app.domain.providers import AgentRole, ApiProfile, ModelCapabilities, ModelProfile, ProviderId, ProviderProfile
-from app.domain.query_ir import QueryIRParseError, parse_query_ir
+from app.domain.query_ir import parse_query_ir
+from app.domain.query_parts import QueryIRParseError
 from tests.support import played_check
 from tests.test_tool_loop import QUERY, ToolCallingGateway, _publish_orders
 

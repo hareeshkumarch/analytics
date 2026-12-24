@@ -25,6 +25,8 @@ from app.domain.query_ir import (
     MAX_FUNNEL_STEPS,
     MAX_FUNNEL_WINDOW_DAYS,
     MAX_FORECAST_HORIZON,
+)
+from app.domain.query_parts import (
     MAX_LOOKUPS,
     MAX_PERIOD_COUNT,
     AggregateFunction,

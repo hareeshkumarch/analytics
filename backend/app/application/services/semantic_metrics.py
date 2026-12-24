@@ -3,16 +3,18 @@ from dataclasses import replace
 from typing import Any, Sequence
 
 from app.domain.query_ir import (
-    AggregateFunction,
-    AggregateMetricSpec,
     AggregateQueryIR,
     ComparePeriodsQueryIR,
     ContributionBreakdownQueryIR,
+    QueryIR,
+    SERIES_IRS,
+)
+from app.domain.query_parts import (
+    AggregateFunction,
+    AggregateMetricSpec,
     FilterOperator,
     FilterPredicate,
-    QueryIR,
     QueryIRParseError,
-    SERIES_IRS,
 )
 
 ROW_COUNT_FIELD = "*"
