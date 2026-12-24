@@ -8,6 +8,7 @@ POWER = 0.8
 MIN_GROUP_SIZE = 10
 MIN_EXPECTED_OUTCOMES = 5
 MIN_CORRELATION_POINTS = 10
+FEWEST_INDEPENDENT = 4
 WEAK_LINK = 0.1
 MODERATE_LINK = 0.3
 STRONG_LINK = 0.6
@@ -79,6 +80,10 @@ def t_two_sided(t: float, freedom: float) -> float:
     return _beta_share(freedom / 2.0, 0.5, freedom / (freedom + t * t))
 
 
+def f_upper(ratio: float, between: float, within: float) -> float:
+    return _beta_share(within / 2.0, between / 2.0, within / (within + between * ratio))
+
+
 def _solve(rises: Callable[[float], float], target: float, low: float, high: float) -> float:
     for _ in range(_BISECTIONS):
         middle = (low + high) / 2.0
@@ -109,9 +114,8 @@ def _needed(spread: float, difference: float, tests: int) -> int | None:
 
 def compare_averages(sample: Sample, baseline: Sample, tests: int = 1) -> Comparison:
     difference = sample.mean - baseline.mean
-    needed = _needed(sample.variance + baseline.variance, difference, tests)
     if min(sample.size, baseline.size) < MIN_GROUP_SIZE:
-        return Comparison(difference, None, None, None, TOO_THIN, needed)
+        return Comparison(difference, None, None, None, TOO_THIN, None)
     parts = sample.variance / sample.size, baseline.variance / baseline.size
     squared = sum(parts)
     if not squared:
@@ -121,7 +125,7 @@ def compare_averages(sample: Sample, baseline: Sample, tests: int = 1) -> Compar
     reach = t_critical((1 - CONFIDENCE) / tests, freedom) * error
     lower, upper = difference - reach, difference + reach
     p_value = min(1.0, tests * t_two_sided(difference / error, freedom))
-    return Comparison(difference, lower, upper, p_value, _verdict(lower, upper), needed)
+    return Comparison(difference, lower, upper, p_value, _verdict(lower, upper), _needed(sample.variance + baseline.variance, difference, tests))
 
 
 def _wilson(successes: float, size: int, z: float) -> tuple[float, float]:
@@ -134,17 +138,16 @@ def _wilson(successes: float, size: int, z: float) -> tuple[float, float]:
 def compare_rates(sample: Sample, baseline: Sample, tests: int = 1) -> Comparison:
     p1, p0, n1, n0 = sample.mean, baseline.mean, sample.size, baseline.size
     difference = p1 - p0
-    needed = _needed(p1 * (1 - p1) + p0 * (1 - p0), difference, tests)
     pooled = (p1 * n1 + p0 * n0) / (n1 + n0) if n1 + n0 else 0.0
     if min(n1, n0) * min(pooled, 1 - pooled) < MIN_EXPECTED_OUTCOMES:
-        return Comparison(difference, None, None, None, TOO_THIN, needed)
+        return Comparison(difference, None, None, None, TOO_THIN, None)
     z = _NORMAL.inv_cdf(1 - (1 - CONFIDENCE) / tests / 2)
     (low1, high1), (low0, high0) = _wilson(p1 * n1, n1, z), _wilson(p0 * n0, n0, z)
     lower = difference - math.sqrt((p1 - low1) ** 2 + (high0 - p0) ** 2)
     upper = difference + math.sqrt((high1 - p1) ** 2 + (p0 - low0) ** 2)
     error = math.sqrt(pooled * (1 - pooled) * (1 / n1 + 1 / n0))
     p_value = min(1.0, tests * 2 * _NORMAL.cdf(-abs(difference) / error))
-    return Comparison(difference, lower, upper, p_value, _verdict(lower, upper), needed)
+    return Comparison(difference, lower, upper, p_value, _verdict(lower, upper), _needed(p1 * (1 - p1) + p0 * (1 - p0), difference, tests))
 
 
 def _strength(correlation: float) -> str:
@@ -153,16 +156,19 @@ def _strength(correlation: float) -> str:
     return f"{strength}, {'same direction' if correlation > 0 else 'opposite directions'}"
 
 
-def link(correlation: float | None, points: int, tests: int = 1, ranks: float | None = None, levels: float | None = None) -> Link:
-    if points < MIN_CORRELATION_POINTS:
+def link(
+    correlation: float | None, points: int, tests: int = 1, ranks: float | None = None, levels: float | None = None, independent: float | None = None
+) -> Link:
+    counted = points if independent is None else independent
+    if points < MIN_CORRELATION_POINTS or counted <= FEWEST_INDEPENDENT:
         return Link(None, None, None, TOO_THIN)
     if correlation is None or not math.isfinite(correlation):
         return Link(None, None, None, NO_SPREAD)
     bounded = max(-1 + 1e-12, min(1 - 1e-12, correlation))
-    reach = _NORMAL.inv_cdf(1 - (1 - CONFIDENCE) / tests / 2) / math.sqrt(points - 3)
+    reach = _NORMAL.inv_cdf(1 - (1 - CONFIDENCE) / tests / 2) / math.sqrt(counted - 3)
     lower, upper = math.tanh(math.atanh(bounded) - reach), math.tanh(math.atanh(bounded) + reach)
-    t = bounded * math.sqrt((points - 2) / (1 - bounded * bounded))
-    p_value = min(1.0, tests * t_two_sided(t, points - 2))
+    t = bounded * math.sqrt((counted - 2) / (1 - bounded * bounded))
+    p_value = min(1.0, tests * t_two_sided(t, counted - 2))
     real = lower > 0 or upper < 0
     if real and ranks is not None and abs(correlation - ranks) >= RANK_GAP:
         verdict = "driven by a few extreme values"

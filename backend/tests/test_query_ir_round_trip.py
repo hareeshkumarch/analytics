@@ -19,7 +19,18 @@ from app.domain.query_ir import (
     query_ir_to_dict,
 )
 from app.domain.query_parts import MAX_QUERY_ROWS, AggregateFunction, FilterOperator
-from app.domain.skill_ir import CORRELATION_GRAINS, MAX_COMPARED_GROUPS, MAX_TOP_SHARES, MOVEMENT_GRAINS, TIME_UNITS
+from app.domain.skill_ir import (
+    CORRELATION_GRAINS,
+    LIFETIME_GRAINS,
+    MAX_COMPARED_GROUPS,
+    MAX_DELAY,
+    MAX_FACTORS,
+    MAX_LIFETIME_PERIODS,
+    MAX_TOP_SHARES,
+    MIN_FACTORS,
+    MOVEMENT_GRAINS,
+    TIME_UNITS,
+)
 
 NAMES = st.text(st.characters(categories=("L", "N"), include_characters="_ ()₹.-"), min_size=1, max_size=20).filter(lambda s: s.strip() == s)
 DATES = st.dates().map(lambda d: d.isoformat())
@@ -67,6 +78,7 @@ def changes(driver: str, value: st.SearchStrategy[str] | None) -> st.SearchStrat
 
 TOTAL = measured("sum", "count")
 GROUPS = st.lists(NAMES, min_size=2, max_size=MAX_COMPARED_GROUPS, unique=True)
+FACTORS = st.lists(NAMES, min_size=MIN_FACTORS, max_size=MAX_FACTORS, unique=True)
 
 QUERIES = {
     "aggregate": query(
@@ -150,6 +162,7 @@ QUERIES = {
     ),
     "correlation": st.one_of(
         query("correlation", table_id=NAMES, metrics=several(METRIC), date_field=NAMES, grain=st.sampled_from(CORRELATION_GRAINS)),
+        query("correlation", table_id=NAMES, metrics=several(METRIC).filter(lambda m: len(m) == 2), date_field=NAMES, max_delay=st.integers(1, MAX_DELAY)),
         query("correlation", table_id=NAMES, metrics=several(METRIC), entity_field=NAMES),
         query("correlation", table_id=NAMES, metrics=several(measured("avg"))),
     ),
@@ -197,6 +210,21 @@ QUERIES = {
     "what_if": st.one_of(
         query("what_if", table_id=NAMES, metric=TOTAL, dimension_field=NAMES, changes=changes("volume", NAMES)),
         query("what_if", table_id=NAMES, metric=TOTAL, per=measured("sum", "count").map(lambda m: {**m, "alias": "per"}), changes=changes("rate", None)),
+    ),
+    "adjusted_effects": st.one_of(
+        query("adjusted_effects", table_id=NAMES, factors=FACTORS, metric=measured("avg")),
+        query("adjusted_effects", table_id=NAMES, factors=FACTORS, success=st.lists(FILTER, min_size=1, max_size=2)),
+    ).filter(lambda q: (q.get("metric") or {}).get("field_id") not in q["factors"] and q.get("entity_field") not in q["factors"]),
+    "lifetime_value": query(
+        "lifetime_value",
+        table_id=NAMES,
+        entity_field=NAMES,
+        date_field=NAMES,
+        metric=TOTAL,
+        grain=st.sampled_from(LIFETIME_GRAINS),
+        periods=st.integers(1, MAX_LIFETIME_PERIODS),
+        group_by=st.lists(NAMES, min_size=1, max_size=1),
+        starting_from=DATES,
     ),
 }
 

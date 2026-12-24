@@ -11,6 +11,9 @@ POPULAR = (("carry bag", 0.62), ("coffee beans", 0.55), ("filter papers", 0.3), 
 OTHER_PRODUCTS = ("grinder", "kettle", "milk frother", "scale", "storage jar", "syrup", "tea tin", "tumbler")
 PAIR = ("descaler", "espresso machine")
 SITES = ("Chennai", "Pune")
+CONTRACT_DELAY = 4
+DEAL_SIZES = (("small", 0.55, 0.15, 0.15), ("medium", 0.34, 0.4, 0.35), ("large", 0.1, 0.8, 0.7))
+DISCOUNT_EFFECT = 0.12
 
 
 def _checkout_visits(rng: random.Random) -> pa.Table:
@@ -96,11 +99,45 @@ def _weekly_growth(rng: random.Random) -> pa.Table:
     )
 
 
+def _sales_weeks(rng: random.Random) -> pa.Table:
+    first = date(2024, 1, 1)
+    weeks = range((LAST_DAY - first).days // 7)
+    demos = [round(80 + 1.1 * week + rng.gauss(0, 11)) for week in range(-CONTRACT_DELAY, len(weeks))]
+    contracts = [round(4 + 0.12 * week + 0.42 * (demos[week] - 1.1 * (week - CONTRACT_DELAY)) + rng.gauss(0, 2.6)) for week in weeks]
+    return pa.table(
+        {
+            "week_start": pa.array([first + timedelta(days=7 * week) for week in weeks], pa.date32()),
+            "product_demos": pa.array(demos[CONTRACT_DELAY:], pa.int64()),
+            "contracts_signed": pa.array(contracts, pa.int64()),
+        }
+    )
+
+
+def _quotes(rng: random.Random) -> pa.Table:
+    rows = []
+    for _ in range(3_000):
+        size, base, discounted_share, partner_share = rng.choice(DEAL_SIZES)
+        discounted = rng.random() < discounted_share
+        partner = rng.random() < partner_share
+        rows.append((size, "partner" if partner else "direct", "yes" if discounted else "no", int(rng.random() < base + DISCOUNT_EFFECT * discounted)))
+    return pa.table(
+        {
+            "quote_id": [f"Q{number:05d}" for number in range(1, len(rows) + 1)],
+            "deal_size": [row[0] for row in rows],
+            "sold_through": [row[1] for row in rows],
+            "discounted": [row[2] for row in rows],
+            "won": pa.array([row[3] for row in rows], pa.int64()),
+        }
+    )
+
+
 def skill_tables(seed: int) -> dict[str, pa.Table]:
     rng = random.Random(seed + 1)
     return {
         "checkout_visits": _checkout_visits(random.Random(seed + 7)),
         "order_lines": _order_lines(rng),
+        "quotes": _quotes(random.Random(seed + 11)),
         "repair_jobs": _repair_jobs(rng),
+        "sales_weeks": _sales_weeks(random.Random(seed + 13)),
         "weekly_growth": _weekly_growth(rng),
     }

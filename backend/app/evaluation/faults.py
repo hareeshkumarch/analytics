@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from app.adapters.query import series_shape, sqlglot_compiler
+from app.adapters.query import link_shape, series_shape, skill_sql, sqlglot_compiler
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.adapters.orchestration.structured_schemas import ANSWER_CHECK_SCHEMA
 from app.application.ports.providers import ModelRequest, ModelResponse
@@ -18,7 +18,7 @@ from app.application.services import analytics_tools, answer_check
 from app.application.services.answer_check import AnswerCheck
 from app.domain.query_ir import FunnelQueryIR, QueryIR
 from app.domain.query_parts import AggregateFunction, FilterOperator, FilterPredicate
-from app.domain.skill_ir import CompareGroupsQueryIR, RfmSegmentsQueryIR, TimeBetweenQueryIR, WhatIfQueryIR
+from app.domain.skill_ir import AdjustedEffectsQueryIR, CompareGroupsQueryIR, RfmSegmentsQueryIR, TimeBetweenQueryIR, WhatIfQueryIR
 from app.evaluation.case_types import Case
 from app.evaluation.cases import build_cases
 from app.evaluation.grading import UNCHECKED_OUTCOMES, normal
@@ -128,8 +128,20 @@ def _finished_only(ir: QueryIR) -> QueryIR:
     return replace(ir, filters=(*ir.filters, FilterPredicate(ir.end_date_field, FilterOperator.IS_NOT_NULL)))
 
 
+def _one_factor(ir: QueryIR) -> QueryIR:
+    return replace(ir, factors=ir.factors[:1]) if isinstance(ir, AdjustedEffectsQueryIR) else ir
+
+
 def _volume_as_rate(ir: QueryIR) -> QueryIR:
     return replace(ir, changes=tuple(replace(change, driver="rate") for change in ir.changes)) if isinstance(ir, WhatIfQueryIR) else ir
+
+
+def _same_period_only(lined_up: Callable[..., Any]) -> Callable[..., Any]:
+    return lambda first, second, _delay=0: lined_up(first, second)
+
+
+def _newcomers_followed_in_full(lifetime_value: Callable[..., str]) -> Callable[..., str]:
+    return lambda ir, scope: lifetime_value(ir, scope).replace("LEAST(followed,", "GREATEST(followed,")
 
 
 def _forecast_without_latest(forecast: Callable[..., Any]) -> Callable[..., Any]:
@@ -159,6 +171,9 @@ FAULTS = (
     Fault("lines_counted_as_orders", "skills", "Every order line counts as an order of its own.", _asked_as(_lines_as_orders)),
     Fault("open_ones_left_out", "skills", "Times between dates leave out what is still open.", _asked_as(_finished_only)),
     Fault("volume_moves_the_rate", "skills", "A what-if change in volume changes the rate instead.", _asked_as(_volume_as_rate)),
+    Fault("delay_ignored", "skills", "Every delay is worked out from the same period.", _wrapped(link_shape, "lined_up", _same_period_only)),
+    Fault("other_factors_ignored", "skills", "An adjusted effect is the plain difference between averages.", _asked_as(_one_factor)),
+    Fault("newcomers_followed_in_full", "skills", "Customer value counts new customers for months they have not lived yet.", _wrapped(skill_sql, "lifetime_value", _newcomers_followed_in_full)),
     Fault("forecast_misses_latest", "series", "The forecast is fitted without the latest period.", _wrapped(series_shape, "forecast", _forecast_without_latest)),
     Fault("tool_shows_one_row", "tools", "The query tool hands the model only the first row.", _wrapped(analytics_tools, "shown_rows", _first_row_only)),
     Fault("checker_trusts_cells", "checker", "The answer check accepts any figure said to come from a cell.", _replaced(answer_check, "_compare", lambda *_: "")),

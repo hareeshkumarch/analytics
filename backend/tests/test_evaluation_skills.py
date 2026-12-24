@@ -2,7 +2,7 @@ import unittest
 from typing import Any
 
 from app.evaluation.case_types import ResultTable
-from app.evaluation.play_parts import COMPLETED, between, cite, headline, one_of, query, raw, shown
+from app.evaluation.play_parts import COMPLETED, between, calculate, cite, headline, one_of, query, raw, shown
 from app.evaluation.players import Play, Results
 from app.evaluation.plays import scripted_plays
 from app.evaluation.skill_cases import QUESTIONS
@@ -27,6 +27,17 @@ def _by_visit(version: str, measure: str) -> Play:
         metric={"alias": measure, "func": "avg", "field_id": measure},
     )
     return Play((lambda results: [ask],), write)
+
+
+def _by_quote(column: str, level: str, other: str) -> Play:
+    return _asked(
+        "difference",
+        operation="compare_groups",
+        table_id="quotes",
+        group_field=column,
+        groups=[other, level],
+        success=[{"field_id": "won", "op": "eq", "value": 1}],
+    )
 
 
 REVENUE = {"alias": "revenue", "func": "sum", "field_id": "amount"}
@@ -93,6 +104,30 @@ NAIVE = {
         previous_start="2025-04-01",
         previous_end="2025-06-30",
     ),
+    "late_contracts": _asked(
+        "correlation",
+        operation="correlation",
+        table_id="sales_weeks",
+        date_field="week_start",
+        grain="week",
+        metrics=[{"alias": name, "func": "sum", "field_id": name} for name in ("product_demos", "contracts_signed")],
+    ),
+    "discount": _by_quote("discounted", "yes", "no"),
+    "partners": _by_quote("sold_through", "partner", "direct"),
+    "six_months": Play(
+        (
+            lambda results: [
+                query(
+                    purpose="naive",
+                    operation="aggregate",
+                    table_id="order_lines",
+                    metrics=[REVENUE, {"alias": "customers", "func": "count_distinct", "field_id": "customer_id"}],
+                )
+            ],
+            lambda results: [calculate(results, "ratio", "naive", (0, 0, "revenue"), (0, 0, "customers"))],
+        ),
+        headline("A customer is worth", "result"),
+    ),
 }
 
 
@@ -111,6 +146,15 @@ class TestSkillTraps(unittest.TestCase):
             assert isinstance(expected, ResultTable)
             self.assertEqual(expected.rows[0][-1], verdict)
             self.assertIn("By visit it is a real difference", found[case_id][0].answer)
+
+    def test_deal_size_turns_a_discount_around_and_explains_the_partner_gap(self) -> None:
+        found = _run({QUESTIONS[name]: NAIVE[name] for name in ("discount", "partners")}, ["skill_discount", "skill_partners"])
+        for case_id, verdict in (("skill_discount", "real difference"), ("skill_partners", "no clear difference")):
+            expected = CASES[case_id].expect
+            assert isinstance(expected, ResultTable)
+            self.assertEqual(expected.rows[0][-1], verdict)
+            self.assertIn("**-", found[case_id][0].answer)
+        self.assertGreater(CASES["skill_discount"].expect.rows[0][0], 0.05)
 
     def test_the_lines_of_one_order_share_its_day(self) -> None:
         days: dict[str, set[Any]] = {}

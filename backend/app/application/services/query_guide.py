@@ -46,27 +46,38 @@ OPERATIONS: dict[str, str] = {
     "compare_groups": (
         "whether a difference between groups is real or could be chance, as in an A/B test or 'do partner orders really get refunded more?': compares groups of "
         "group_field with the first of `groups`, on an average (metric) or on how often something holds (success), with a 95% range and a verdict. Set "
-        "entity_field whenever one person or account can have several rows, because their rows are not independent."
+        "entity_field whenever one person or account can have several rows, because their rows are not independent. For each person's own rate, such as the share "
+        "of their visits with a sale, take the avg of the 0/1 column as metric."
     ),
     "correlation": (
-        "whether two to five measures move together, as in 'do more visits go with more sales?': one point per period (date_field and grain), per entity_field "
-        "value, or per row. Not for the reason behind one change (explain_change)."
+        "whether two to five measures move together, as in 'do more visits go with more sales?': one point per period (date_field and grain; compares the "
+        "changes from one to the next, so a shared trend is no link), per entity_field value, or per row. max_delay looks for a delayed effect, as in 'does ad "
+        "spend bring signups some weeks later?', and covers the same period too. Not for the reason behind one "
+        "change (explain_change)."
     ),
     "concentration": "how much of a total rests on the largest few, as in 'what share comes from the top 10% of customers?', and how many make up 80%.",
     "rfm_segments": "which kinds of customers there are: scores each entity_field value on how recently, how often and how much it bought, and sorts them into six segments.",
-    "bought_together": "which items go together: pairs of item_field values found in the same basket_field value (an order, or a customer), ranked by how far they beat chance.",
+    "bought_together": "which items go together: pairs of item_field values found in the same basket_field value (an order, or a customer), ranked by how far they beat chance. Leave the items unfiltered, because all baskets set what chance would give.",
     "time_between": (
         "how long something takes, counting the ones still waiting. between dates: from date_field to end_date_field of the same row (opened to closed). "
-        "next: from each row of an entity to its next (time between orders). first_two: from the first to the second. steps: from an entity's first row of "
+        "next: from each row of an entity to its next (time between orders). first_two: from the first to the second, so it says when customers come back at all. steps: from an entity's first row of "
         "steps[0] to its next row of steps[1]."
     ),
     "new_vs_returning": (
-        "how many customers are new, returning, back after a gap or lost in each period, and how much of the metric comes from new ones. For following one "
+        "how many customers are new, returning, back after a gap or lost in each period, and, with a metric, how much of it comes from new ones. For following one "
         "starting group over time use cohort_retention."
     ),
     "what_if": (
         "what a total would be if a driver changed, as in 'what if web orders grew 10% and the price fell 5%?': the total is volume times rate, per value of "
         "dimension_field; everything else stays as it is."
+    ),
+    "adjusted_effects": (
+        "how much each of several factors matters while the others are held equal, as in 'is chat still better once severity is the same?' or 'which matters "
+        "most for order value: region, channel or discount?'. Use it instead of compare_groups when something else may set the groups apart."
+    ),
+    "lifetime_value": (
+        "what a customer is worth: the average total per entity_field value after 1, 2, 3 and more periods since its own first row, counting each only for as "
+        "long as it has been followed, as in 'what does a customer bring in over the first year?'; group_by compares kinds of customers."
     ),
 }
 

@@ -21,6 +21,7 @@ from app.application.services.verification import written_style
 from app.application.services.text_utils import as_data, clean_single_line
 from app.application.services.written_numbers import Figure, date_numbers, dates_in, figure_at, lengths_between, numbers_in
 from app.domain.models import AnswerFigure, CriterionResult, RunOutcome
+from app.domain.skills import SKILLS
 
 MAX_NUMBERS = 150
 RESULTS_CHARS = 90_000
@@ -217,6 +218,10 @@ class Draft:
         elif rows and not with_rows:
             counted += "; the rows are not shown to you"
         lines = [f'<result id="{name}">', f"query: {asked}", counted]
+        if item.get("operation") in SKILLS:
+            lines.append(f"how to read it: {SKILLS[item['operation']].guide}")
+        if item.get("percent_columns"):
+            lines.append(f"fractions of one: {as_data(item['percent_columns'])}")
         if item.get("currencies"):
             lines.append(f"currency: {as_data(item['currencies'])}")
         lines.append(f"columns: {as_data(columns)}")
@@ -277,7 +282,8 @@ class Draft:
     def shows(self, evidence_ids: Iterable[str], figure: Figure, power: int) -> bool:
         items = [self.results[name] for name in map(self._names.get, evidence_ids) if name in self._listed]
         numbers = (cell_number(value) for item in items for row in item["rows"] for value in row)
-        return any(figure.rounds(abs(number), power) for number in numbers if number is not None)
+        scales = (1, 100) if figure.percent else (1,)
+        return any(figure.rounds(abs(number) * scale, power) for number in numbers if number is not None for scale in scales)
 
     def facts(self) -> set[Decimal]:
         known: set[Decimal] = set()
@@ -286,7 +292,8 @@ class Draft:
             cells = [(c, v) for row in item["rows"] for c, v in zip(item["columns"], row) if v is not None] if name in self._listed else []
             texts = [str(v) for c, v in cells if c in keys or cell_number(v) is None]
             dates = dates_in("\n".join(texts))
-            known |= numbers_in("\n".join([as_data(query), *map(str, item.get("columns") or ()), *texts]))
+            guide = [SKILLS[item["operation"]].guide] if item.get("operation") in SKILLS else []
+            known |= numbers_in("\n".join([as_data(query), *map(str, item.get("columns") or ()), *texts, *guide]))
             known |= lengths_between(dates_in(as_data(query))) | lengths_between([min(dates), max(dates)] if dates else [])
         return known
 

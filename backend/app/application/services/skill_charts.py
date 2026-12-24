@@ -3,6 +3,7 @@ from typing import Any
 
 from app.application.services.chart_points import ChartShape, Row, as_label, as_number
 
+Draw = Callable[[list[str], list[list[Any]]], ChartShape | None]
 BASELINE_COLUMNS = ("group_value", "baseline_group", "value", "baseline_value")
 
 
@@ -58,11 +59,34 @@ def _what_if_rate(columns: list[str], rows: list[list[Any]]) -> ChartShape | Non
     return _series("bar", columns, rows, lambda r: as_label(r[part]), part, ("baseline_rate", "scenario_rate"))
 
 
+def _adjusted_effects(columns: list[str], rows: list[list[Any]]) -> ChartShape | None:
+    return _series("bar", columns, rows, lambda r: f"{as_label(r['factor'])}: {as_label(r['level'])} against {as_label(r['reference'])}", "factor", ("adjusted_difference", "plain_difference"))
+
+
+def _delays(grain: str) -> Draw:
+    def label(record: dict[str, Any]) -> str:
+        late = record["periods_later"]
+        return f"{late} {grain}{'' if late == 1 else 's'} later" if late else f"same {grain}"
+
+    return lambda columns, rows: _series("bar", columns, rows, label, "delay", ("correlation",))
+
+
+def _lifetime_value(columns: list[str], rows: list[list[Any]]) -> ChartShape | None:
+    group, at = columns[0], columns.index("periods_followed")
+    if not at:
+        return _series("line", columns, rows, lambda r: str(r["periods_followed"]), "periods_followed", ("value_so_far",))
+    reached: dict[Any, int] = {}
+    for row in rows:
+        reached[row[0]] = max(reached.get(row[0], 0), int(row[at]))
+    shared = min(reached.values())
+    return _series("bar", columns, [row for row in rows if row[at] == shared], lambda r: as_label(r[group]), f"{group}, first {shared} periods", ("value_so_far",))
+
+
 def _funnel(columns: list[str], rows: list[list[Any]]) -> ChartShape | None:
     return _series("bar", columns, rows, lambda r: as_label(r["step"]), "step", ("entities",))
 
 
-SKILL_CHARTS: dict[str, Callable[[list[str], list[list[Any]]], ChartShape | None]] = {
+SKILL_CHARTS: dict[str, Draw] = {
     "compare_groups": _compare_groups,
     "correlation": _correlation,
     "concentration": _concentration,
@@ -71,10 +95,16 @@ SKILL_CHARTS: dict[str, Callable[[list[str], list[list[Any]]], ChartShape | None
     "time_between": _time_between,
     "new_vs_returning": _new_vs_returning,
     "what_if": _what_if,
+    "adjusted_effects": _adjusted_effects,
+    "lifetime_value": _lifetime_value,
     "funnel": _funnel,
 }
 
 
 def skill_chart(operation: str, query: dict[str, Any], columns: list[str], rows: list[list[Any]]) -> ChartShape | None:
-    draw = _what_if_rate if operation == "what_if" and query.get("per") else SKILL_CHARTS[operation]
+    draw = SKILL_CHARTS[operation]
+    if operation == "what_if" and query.get("per"):
+        draw = _what_if_rate
+    elif operation == "correlation" and query.get("max_delay"):
+        draw = _delays(query["grain"])
     return draw(columns, rows)
