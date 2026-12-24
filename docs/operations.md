@@ -18,6 +18,7 @@
 - An agent or a person in the seat: `MAX_ACTIVE_RUNS=8 make eval EVAL_ARGS="--seat bridge --bridge /tmp/seat --parallel 8"`, then answer each file in `/tmp/seat/asks/` with a file of the same name in `/tmp/seat/answers/`
 - A few cases: `make eval EVAL_ARGS="--only simpson_which_channel tz_events_per_day"`
 - Save a report that did not regress as the new baseline: `make eval EVAL_ARGS="--update-baseline"`
+- Break each part of the app on purpose and check the suite notices: `make eval-faults EVAL_ARGS="--parallel 4"`, or one fault with `--only cohort_bounds_ignored`
 
 CI runs the scripted seat on every push and pull request against the committed baseline; update that baseline in the same change when a fix makes a case pass. The `Evaluation` workflow runs the model seat nightly, on demand, and on pull requests that change prompts, services, orchestration, providers, the query layer, the evaluation code or the model config. Only its runs on `main` update its cached baseline. It is skipped, with a notice, when no provider key secret (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`) is available, which includes pull requests from forks.
 

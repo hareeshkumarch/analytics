@@ -1,7 +1,7 @@
 # Evaluation & Verification Matrix
 
 ## Trap-warehouse evaluation (`backend/app/evaluation/`)
-The evaluation asks 31 questions of a seeded, frozen warehouse and grades every answer by code. Nothing is scored by spotting words.
+The evaluation asks 49 questions of a seeded, frozen warehouse and grades every answer by code. Nothing is scored by spotting words.
 
 **The warehouse** (`warehouse.py`, seed 20261223, about 293,000 rows, fingerprint checked by a test) is imported through the app's own DuckDB upload:
 
@@ -18,7 +18,7 @@ The evaluation asks 31 questions of a seeded, frozen warehouse and grades every 
 | `orders` (cohorts) | | Customers are grouped by their first completed order; filtering dates to February to April 2025 instead of picking cohorts with `cohorts_from` turns 4,272 January customers into new ones |
 | `app_events` (funnel) | | Of 2,993 users who viewed, 618 logged in afterwards and 25 then purchased within 7 days of the first view; counting distinct users per event type gives 2,845 and 1,907, and dropping the window gives 2,668 and 1,064 |
 
-**The cases** (`cases.py`) cover every trap, single-step and multi-step, two of them over two turns, plus filters that match nothing and questions the data can't answer. Each reference answer is computed in Python from the generated rows, independently of the query engine.
+**The cases** (`cases.py`) cover every trap, single-step and multi-step, plus filters that match nothing and questions the data can't answer. Six are conversations of two to four turns: a drill-down, a correction ("Sorry, I meant completed orders only"), and follow-ups that have to carry the earlier condition. Thirteen are rewordings of twelve questions (`variant_of`); the report gives their pass rate and names any question whose answer changes with its wording. In the scripted seat a rewording replays its original's play, so it checks the pipeline and grading; only the bridge and model seats show whether the wording is read the same way. Each reference answer is computed in Python from the generated rows, independently of the query engine.
 
 **Grading** (`grading.py`), all deterministic:
 - answer: a result cited in the reply must equal the reference table: columns matched by their values whatever their names, rows in any order, relative tolerance 1e-4, rates also accepted in percent. A question the data can't answer passes only when the reply states no figure.
@@ -34,6 +34,8 @@ Each case runs three times. **pass^3** counts the cases that passed every trial,
 - `model`: the routed provider model answers and checks; needs a key.
 
 Results from the scripted and bridge seats say how the harness handles correct and careful answers, not how a provider's model does.
+
+**Fault injection** (`faults.py`, `make eval-faults`) checks that the suite would notice a broken app. Each fault breaks one part on purpose: filters dropped, `distinct_rows` ignored, whole-day filters with no length, `count_distinct` counting rows, empty periods left blank, cohort bounds ignored, the funnel window ignored, a forecast fitted without its latest period, the query tool showing one row, and two holes in the answer check. The scripted suite runs once per fault. Two probes per run write a figure 10% off: one where the checking seat finds no source for it, one where it claims a cell. The app must flag both, so a fault in the answer check shows even though every normal case still passes. The run fails if any fault goes unnoticed or if the clean run is not clean. CI runs it on every pull request.
 
 ## Connector & Provider Verification Status
 - **Covered by unit tests (`backend/tests/`)**: CSV, TSV, XLSX, JSON/NDJSON, Parquet and Arrow parsers; SQLite and DuckDB file imports; file-from-link downloads (redirects, token scoping, size cap, HTML rejection); REST pagination modes; LocalArtifactStore; QueryIR + AST validation; Decimal INR reconciliation; provider contract adapters; CircuitBreakerManager; AtomicBudgetLedger; restricted tool manifest; DeterministicSupervisor DAG/reducer; the tool loop; CSV/HTML/PDF/DOCX exports; FastAPI `/api/v1` endpoints; CredentialCipher; persistence across restarts.
