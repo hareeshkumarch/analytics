@@ -75,8 +75,6 @@ class ArrowIpcFileParser:
                     name=field.name,
                     arrow_type=str(field.type),
                     nullable=field.nullable,
-                    decimal_precision=field.type.precision if pa.types.is_decimal(field.type) else None,
-                    decimal_scale=field.type.scale if pa.types.is_decimal(field.type) else None,
                 )
             )
 

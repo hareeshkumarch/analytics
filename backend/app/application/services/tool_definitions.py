@@ -625,7 +625,6 @@ class ToolSpec:
     timeout_seconds: int
     max_inline_rows: int
     max_inline_bytes: int
-    retry_class: str
     max_argument_bytes: int = 16_384
 
 
@@ -633,7 +632,7 @@ _INLINE_BYTES = DEFAULT_GLOBAL_LIMITS.max_model_tool_result_bytes
 TOOL_SPECS: dict[str, ToolSpec] = {
     spec.definition.name: spec
     for spec in (
-        ToolSpec(INSPECT_SCHEMA_TOOL, "1", ToolEffect.READ, 5, 0, _INLINE_BYTES, "idempotent"),
+        ToolSpec(INSPECT_SCHEMA_TOOL, "1", ToolEffect.READ, 5, 0, _INLINE_BYTES),
         ToolSpec(
             RUN_QUERY_TOOL,
             "1",
@@ -641,9 +640,8 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             DEFAULT_GLOBAL_LIMITS.query_timeout_seconds,
             MAX_ROWS_TO_MODEL,
             _INLINE_BYTES,
-            "idempotent",
         ),
-        ToolSpec(CALCULATE_TOOL, "1", ToolEffect.COMPUTE, 5, 1, _INLINE_BYTES, "idempotent"),
+        ToolSpec(CALCULATE_TOOL, "1", ToolEffect.COMPUTE, 5, 1, _INLINE_BYTES),
         ToolSpec(
             EXPLAIN_CHANGE_TOOL,
             "1",
@@ -651,7 +649,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             DEFAULT_GLOBAL_LIMITS.query_timeout_seconds,
             MAX_ROWS_TO_MODEL,
             _INLINE_BYTES,
-            "idempotent",
         ),
         ToolSpec(
             PROPOSE_DASHBOARD_TOOL,
@@ -660,7 +657,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             5,
             0,
             _INLINE_BYTES,
-            "idempotent",
             max_argument_bytes=8_192,
         ),
         ToolSpec(
@@ -670,7 +666,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             5,
             0,
             _INLINE_BYTES,
-            "deduplicated",
             max_argument_bytes=2_048,
         ),
         ToolSpec(
@@ -680,7 +675,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             5,
             0,
             _INLINE_BYTES,
-            "idempotent",
             max_argument_bytes=512,
         ),
         ToolSpec(
@@ -690,7 +684,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             5,
             0,
             _INLINE_BYTES,
-            "versioned",
             max_argument_bytes=16_384,
         ),
         ToolSpec(
@@ -700,7 +693,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             5,
             0,
             _INLINE_BYTES,
-            "idempotent",
             max_argument_bytes=4_096,
         ),
     )

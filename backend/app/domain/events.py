@@ -5,14 +5,11 @@ from enum import Enum
 
 class EventType(str, Enum):
     RUN_STATUS = "run.status"
-    RUN_PROGRESS = "run.progress"
     PLAN_UPDATED = "plan.updated"
     TASK_STATUS = "task.status"
     ROUTE_SELECTED = "route.selected"
     TOOL_RESULT = "tool.result"
-    MODEL_ATTEMPT = "model.attempt"
     CLARIFICATION_REQUIRED = "clarification.required"
-    ARTIFACT_READY = "artifact.ready"
     ANSWER_DELTA = "answer.delta"
     ANSWER_RESET = "answer.reset"
     RUN_FINISHED = "run.finished"

@@ -42,7 +42,6 @@ class UploadedSqliteConnector:
         return ExtractionCapabilities(
             transactional_snapshot=True,
             resumable_cursor=False,
-            supports_incremental=False,
         )
 
     def _validate_consistent_export(self, db_path: Path) -> None:

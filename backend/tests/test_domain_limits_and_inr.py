@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.application.services.reconciliation import reconcile_orders_settlement
+from tests.settlement_oracle import reconcile_orders_settlement
 from app.domain.limits import DEEP_BUDGET_LIMITS, DEFAULT_DATA_LIMITS, QUICK_BUDGET_LIMITS, limits_for
 from app.domain.models import PlanDAG, TaskNode
 

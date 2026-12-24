@@ -169,7 +169,6 @@ class RestJsonConnector:
         return ExtractionCapabilities(
             transactional_snapshot=False,
             resumable_cursor=False,
-            supports_incremental=False,
         )
 
     def _validate_config(self, config: dict[str, Any]) -> tuple[str, str]:

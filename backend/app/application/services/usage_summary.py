@@ -35,9 +35,6 @@ def summarize_usage(runs: list[tuple[str, str, str]], totals: dict[str, dict[str
     }
 
 
-USAGE_SORT_KEYS = ("when", "calls", "tokens", "cost")
-
-
 def _created(row: dict[str, Any]) -> datetime:
     try:
         value = datetime.fromisoformat(str(row.get("created_at") or ""))
