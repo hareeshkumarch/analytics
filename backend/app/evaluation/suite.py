@@ -24,6 +24,7 @@ from app.evaluation.cases import build_cases
 from app.evaluation.grading import Grade, Trial, cited_ids, grade
 from app.evaluation.players import PLAYER_PROVIDER, BridgeSeat, Play, ScriptedSeat, Seat
 from app.evaluation.plays import scripted_plays
+from app.evaluation.replay import RecordingSeat, ReplaySeat, merged_summary
 from app.evaluation.subscriptions import build_subscription_cases, build_subscriptions, subscription_plays
 from app.evaluation.subscriptions import SEED as SUBSCRIPTIONS_SEED
 from app.evaluation.warehouse import SEED, Warehouse, build_warehouse
@@ -34,8 +35,9 @@ WORKSPACE = "ws_eval"
 BASE = f"/api/v1/workspaces/{WORKSPACE}"
 DEFAULT_REPORT_DIR = Path("eval/reports")
 DEFAULT_BASELINE_DIR = Path("eval/baselines")
-SEATS = ("scripted", "bridge", "model")
+SEATS = ("scripted", "bridge", "replay", "model")
 BRIDGE_ACTIVE_SECONDS = 3_600
+MAX_LISTED_CHANGES = 10
 
 
 @dataclass(frozen=True, slots=True)
@@ -240,6 +242,10 @@ SEAT_NOTES = {
         f"Each run may take {BRIDGE_ACTIVE_SECONDS} seconds instead of its usual limit, because the seat answers slower than a model; "
         "call, query and token budgets are unchanged."
     ),
+    "replay": (
+        "Answers are replayed from a recording of an earlier run: the same replies, checks included, against this build of the app. "
+        "Requests that differ from the recorded ones are counted below, because a recorded reply may no longer fit them."
+    ),
     "model": "Answers come from the routed provider model, which also checks each answer.",
 }
 
@@ -277,6 +283,19 @@ def render_markdown(report: dict[str, Any], regressed: list[str]) -> str:
             if report["wordings"]["groups"]
             else []
         ),
+        *(
+            [
+                f"Replayed {report['replay']['calls']} recorded replies from {report['replay']['recording']} · requests that changed since the recording: "
+                f"{len(report['replay']['changed_requests'])} · recorded replies not asked for: {report['replay']['unused_replies']}",
+                *(
+                    f"- {change['role']} call {change['call'] + 1} on “{change['question']}”: {', '.join(change['changed'])} changed"
+                    for change in report["replay"]["changed_requests"][:MAX_LISTED_CHANGES]
+                ),
+                "",
+            ]
+            if report.get("replay")
+            else []
+        ),
         *(f"**Regression:** {case} passed every trial in the baseline and no longer does." for case in regressed),
         *([""] if regressed else []),
         "| Trap | Cases | pass^k | pass@k |",
@@ -294,14 +313,15 @@ def render_markdown(report: dict[str, Any], regressed: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _seat(name: str, bridge: Path | None, plays: dict[str, Play]) -> Seat | None:
-    if name == "model":
+def _seat(args: argparse.Namespace, plays: dict[str, Play]) -> Seat | None:
+    if args.seat == "model":
+        if args.record:
+            raise SystemExit("--record works with the scripted and bridge seats")
         return None
-    if name == "bridge":
-        if bridge is None:
-            raise SystemExit("--bridge needs a folder for the seat's asks and answers")
-        return BridgeSeat(bridge)
-    return ScriptedSeat(plays)
+    if args.seat == "bridge" and args.bridge is None:
+        raise SystemExit("--bridge needs a folder for the seat's asks and answers")
+    seat = BridgeSeat(args.bridge) if args.seat == "bridge" else ScriptedSeat(plays)
+    return RecordingSeat(seat, args.record) if args.record else seat
 
 
 @contextmanager
@@ -344,10 +364,25 @@ def route_model(client: TestClient, model: str) -> None:
         raise SystemExit(f"Model {model!r} is not enabled for any role")
 
 
+def _answer(args: argparse.Namespace, seat: Seat | None, warehouse: Warehouse, cases: tuple[Case, ...]) -> list[TrialRecord]:
+    if not cases:
+        return []
+    with ExitStack() as stack:
+        if args.seat == "bridge":
+            stack.enter_context(patient_runs(BRIDGE_ACTIVE_SECONDS))
+        td = stack.enter_context(tempfile.TemporaryDirectory())
+        client = stack.enter_context(_client(seat, Path(td)))
+        if args.seat == "model" and args.model:
+            route_model(client, args.model)
+        return run_suite(client, warehouse, cases, Path(td), args.trials, args.parallel)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.evaluation", description="Run the trap-warehouse cases and grade every trial.")
     parser.add_argument("--seat", choices=SEATS, default="scripted", help="Who answers in the model's seat")
     parser.add_argument("--bridge", type=Path, help="Folder where the bridge seat writes asks and reads answers")
+    parser.add_argument("--record", type=Path, help="Write every reply of the scripted or bridge seat to this JSONL file, to replay later")
+    parser.add_argument("--replay", type=Path, nargs="+", help="Recordings that the replay seat answers from, each replayed on its own with the cases it recorded")
     parser.add_argument("--model", help="Model id from config/models.yaml to route every role to in the model seat; default is the workspace routing")
     parser.add_argument("--only", nargs="*", help="Case ids to run")
     parser.add_argument("--trials", type=int, default=TRIALS)
@@ -361,18 +396,23 @@ def main(argv: list[str] | None = None) -> int:
 
     dataset = DATASETS[args.warehouse]
     warehouse = dataset.build(dataset.seed if args.seed is None else args.seed)
-    cases = tuple(case for case in dataset.cases(warehouse) if not args.only or case.case_id in args.only)
+    every_case = dataset.cases(warehouse)
+    cases = tuple(case for case in every_case if not args.only or case.case_id in args.only)
     if not cases:
         parser.error("No case matches --only")
-    with ExitStack() as stack:
-        if args.seat == "bridge":
-            stack.enter_context(patient_runs(BRIDGE_ACTIVE_SECONDS))
-        td = stack.enter_context(tempfile.TemporaryDirectory())
-        client = stack.enter_context(_client(_seat(args.seat, args.bridge, dataset.plays(cases)), Path(td)))
-        if args.seat == "model" and args.model:
-            route_model(client, args.model)
-        records = run_suite(client, warehouse, cases, Path(td), args.trials, args.parallel)
+    if args.seat == "replay":
+        if not args.replay or not all(path.exists() for path in args.replay):
+            raise SystemExit("--replay needs recordings made with --record")
+        replays = [ReplaySeat(path) for path in args.replay]
+        records = [record for replay in replays for record in _answer(args, replay, warehouse, tuple(c for c in cases if c.case_id in replay.cases))]
+    else:
+        if args.record:
+            args.record.parent.mkdir(parents=True, exist_ok=True)
+            args.record.write_text(json.dumps({"cases": [case.case_id for case in cases]}) + "\n", encoding="utf-8")
+        records = _answer(args, _seat(args, dataset.plays(every_case)), warehouse, cases)
     report = build_report(warehouse, cases, records, args.seat, args.trials)
+    if args.seat == "replay":
+        report["replay"] = merged_summary(replays)
     baseline_path = args.baseline or DEFAULT_BASELINE_DIR / f"{args.warehouse}_{args.seat}.json"
     baseline = json.loads(baseline_path.read_text(encoding="utf-8")) if baseline_path.exists() else None
     regressed = regressions(report, baseline)

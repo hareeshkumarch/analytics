@@ -17,6 +17,8 @@ QUESTION_OPEN, QUESTION_CLOSE = "<question>\n", "\n</question>"
 RESULT_OPEN = '<result id="'
 PERCENT_SIGNS = ("%", "％", "٪")
 PLAYER_PROVIDER = ProviderId.OPENAI
+MAX_MONTH_DAY = 31
+YEAR_DIGITS = 4
 
 
 def _content(message: dict[str, Any]) -> str:
@@ -75,9 +77,12 @@ class Mark:
     dated: bool
 
 
-def _beside_month(before: str, after: str) -> bool:
-    words = [*before.split()[-1:], *after.split()[:1]]
-    return any("".join(c for c in word if c.isalpha()).casefold() in MONTHS for word in words)
+def _beside_month(text: str, before: str, after: str) -> bool:
+    number = normal(text)
+    if not isinstance(number, Decimal) or not (1 <= number <= MAX_MONTH_DAY or YEAR_DIGITS == len(text)):
+        return False
+    words = [word.casefold() for word in before.split()[-1:]] + ["".join(c for c in word if c.isalpha()).casefold() for word in after.split()[:1]]
+    return any(word in MONTHS for word in words)
 
 
 def _marked_numbers(reply: str) -> list[Mark]:
@@ -87,7 +92,7 @@ def _marked_numbers(reply: str) -> list[Mark]:
         number, colon, rest = reply[at + 2 :].partition(": ")
         text, closed, after = rest.partition("]")
         if colon and closed and number.isdecimal():
-            marks.append(Mark(int(number), text, after[:1] in PERCENT_SIGNS, reply[at - 1 : at].isalpha(), _beside_month(reply[:at], after)))
+            marks.append(Mark(int(number), text, after[:1] in PERCENT_SIGNS, reply[at - 1 : at].isalpha(), _beside_month(text, reply[:at], after)))
         at = reply.find("[#", at + 2)
     return marks
 
@@ -229,9 +234,9 @@ class BridgeSeat(Seat):
             "conversation": conversation.strip(),
             "instructions": _content(request.messages[0]) if request.messages else "",
             "brief": _content(request.messages[1]) if len(request.messages) > 1 else "",
-            "tools": [tool.name for tool in request.tools or ()],
+            "tools": [{"name": tool.name, "description": tool.description, "parameters": tool.parameters_schema} for tool in request.tools or ()],
             "turns": [
-                {"role": m.get("role"), "content": _content(m)[:6000], "tool_calls": m.get("tool_calls") or []}
+                {"role": m.get("role"), "content": _content(m), "tool_calls": m.get("tool_calls") or []}
                 for m in request.messages[2:]
             ],
         }
