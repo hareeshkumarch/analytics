@@ -4,17 +4,22 @@
 
 Stitch is an AI analytics workspace: import files or databases, approve the metric definitions, ask questions in chat, and pin checked answers to dashboards. The backend is FastAPI with DuckDB/SQLGlot queries and a LangGraph deep-agent harness; the frontend is Next.js. Every figure in an answer is checked against query results before it is shown. See the README for the feature list and `docs/` for each part.
 
-## Open branches
+## Merged on Dec 24
+
+- #168: live, read-only PostgreSQL queries.
+- #169: a server setup with HTTPS, backups and a deploy guide ([`docs/deploy.md`](deploy.md)).
+- #142: the old analysis engine and its `AGENT_RUNTIME` setting are removed (#151).
+- #172: the grader reads one query per period as a table of periods, so the customers-by-quarter blind miss passes (part of #153).
+- #170: this file.
+
+## Open pull requests
 
 | Branch | Pull request | What it holds | Issues | State |
 |---|---|---|---|---|
-| `claude/stitch-gaps` | #141 | Distinct counts in period comparisons, trend `starting_from` without a year comparison, merged spreadsheet cells, times with offsets, re-uploaded workbooks keep their table names, merged-cell memory guard | #150 | Unit tests green; CI's blind replay fails on three recorded answers (two time-zone cases and the web-by-quarter follow-up) because the tools now behave differently. Re-record those three cases, or merge `claude/trend-window` into it first. |
-| `claude/trend-window` | none | On top of #141: a trend with `starting_from` keeps the first periods from that date, and trend takes `starting_to` | #150 | Work in progress, not run in CI |
-| `claude/drop-legacy-engine` | #142 | Removes the old analysis engine and the `AGENT_RUNTIME` setting | #151 | One test compares two tool calls in a fixed order and failed in CI; sort before comparing, then rerun |
-| `claude/period-split-grading` | none | The grader reads one query per period as a table of periods; the customers-by-quarter blind miss passes on replay | #153 | Ready for a pull request |
-| `feat/live-postgres-queries` | | Live, read-only Postgres queries | #143 to #145 | See that branch |
+| `claude/stitch-gaps` | #141 | Distinct counts in period comparisons; trend `starting_from` and `starting_to` on their own; merged spreadsheet cells, kept as bounds; times with offsets; re-uploaded workbooks keep their table names; three blind answers re-recorded for the new trend rules | #150 | All backend tests pass locally; merge when CI is green |
+| `claude/live-postgres-screens` | #171 | Connect PostgreSQL live from the Data page and show live data | #144, #145 | Draft; not yet tried in a browser |
 
-Not started: #152 (end-to-end run in a browser), #154 to #156 (skills), #157 (large files), #158 and #159 (checker calibration, shadow replay).
+Not started: #152 (end-to-end run in a browser), #154 to #156 (skills), #157 (large files), #158 and #159 (checker calibration, shadow replay). #153 still wants tests for a missing and a swapped quarter.
 
 ## Run, test and deploy
 
@@ -22,7 +27,7 @@ Not started: #152 (end-to-end run in a browser), #154 to #156 (skills), #157 (la
 - Backend checks: `cd backend && ruff check app tests && mypy app && python -m pytest`.
 - Frontend checks: `cd frontend && npx tsc --noEmit && npx vitest run`.
 - Evals: `make eval` (scripted seat, trap warehouse), `make eval EVAL_ARGS="--warehouse subscriptions"`, `make eval-faults`. Details in `docs/evaluation.md`.
-- Deploy: see `docs/deploy.md` where it exists; otherwise the Compose file is the reference setup.
+- Deploy: follow [`docs/deploy.md`](deploy.md).
 
 ## Real-model evals
 
