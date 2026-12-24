@@ -33,6 +33,9 @@ export interface EvidenceRecord {
   rows: unknown[][];
   currencies?: Record<string, string>;
   additive_columns?: string[];
+  percent_columns?: string[];
+  method?: string;
+  cautions?: string[];
   inputs?: { evidence_id: string; row: number; column: string; value: string }[];
   constants?: { position: number; value: string; label: string }[];
 }
@@ -48,6 +51,8 @@ function formatInput(value: string): string {
   return asNumber(value)?.toLocaleString(undefined, { maximumFractionDigits: 4 }) ?? value;
 }
 
+const percentFormat = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
+
 const SUMMED_OPERATIONS = new Set(["aggregate", "contribution_breakdown", "trend", "detail"]);
 
 interface Column {
@@ -57,8 +62,9 @@ interface Column {
   summable: boolean;
 }
 
-export function describeColumns(ev: Pick<EvidenceRecord, "columns" | "rows" | "currencies" | "additive_columns">): Column[] {
+export function describeColumns(ev: Pick<EvidenceRecord, "columns" | "rows" | "currencies" | "additive_columns" | "percent_columns">): Column[] {
   const additive = new Set(ev.additive_columns ?? []);
+  const percent = new Set(ev.percent_columns ?? []);
   return ev.columns.map((name, c) => {
     const values = ev.rows.map((row) => row[c]).filter((v) => v !== null && v !== undefined);
     const numbers = values.map(asNumber);
@@ -73,6 +79,8 @@ export function describeColumns(ev: Pick<EvidenceRecord, "columns" | "rows" | "c
     const format = (value: unknown) => {
       if (value === null || value === undefined) return "—";
       const number = numeric ? asNumber(value) : null;
+      if (typeof value === "boolean") return value ? "Yes" : "No";
+      if (number !== null && percent.has(name)) return percentFormat.format(number);
       if (number !== null) return money ? money.format(number) : number.toLocaleString(undefined, { maximumFractionDigits: 4 });
       return dates ? dates.medium(String(value)) : String(value);
     };
@@ -208,6 +216,17 @@ export function EvidencePanel({
                     </HScroll>
                   )}
                 </section>
+
+                {ev.method && (
+                  <section aria-label="What to keep in mind">
+                    <h3 className={eyebrowCls}>What to keep in mind</h3>
+                    <ul className="mt-2 space-y-1.5 text-sm text-body">
+                      {[...(ev.cautions ?? []), ev.method].map((note) => (
+                        <li key={note}>{note}</li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
 
                 {ev.inputs && ev.inputs.length > 0 && (
                   <section aria-label="What it was worked out from">

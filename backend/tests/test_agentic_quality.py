@@ -90,7 +90,7 @@ class TestQueryValidation(unittest.TestCase):
 
     def test_the_tool_description_lists_each_operations_parameters_with_examples(self) -> None:
         text = RUN_QUERY_TOOL.description
-        for needle in ("compare_periods: table_id, date_field", "anything else is rejected", '"operation": "aggregate"', "count counts the rows"):
+        for needle in ("compare_periods: table_id, current_end", "anything else is rejected", '"operation": "aggregate"', "count counts the rows"):
             self.assertIn(needle, text)
 
 

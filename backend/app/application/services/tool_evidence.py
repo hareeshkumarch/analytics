@@ -30,6 +30,7 @@ from app.domain.query_ir import (
     QueryIR,
     query_ir_to_dict,
 )
+from app.domain.skills import SKILLS, named, percent_columns
 from app.domain.query_parts import AggregateFunction, AggregateMetricSpec
 
 _COUNTING = frozenset({AggregateFunction.COUNT, AggregateFunction.COUNT_DISTINCT})
@@ -71,7 +72,11 @@ def _metric_currencies(ir: QueryIR, snapshot: dict[str, Any]) -> dict[str, str]:
         for m in specs
         if m.func not in _COUNTING and m.field_id in currency_of
     }
-    if isinstance(ir, ComparePeriodsQueryIR):
+    if ir.operation in SKILLS:
+        base = next(iter(found.values()), None)
+        alias = metric.alias if isinstance(metric, AggregateMetricSpec) else ""
+        found = {column: base for column in named(SKILLS[ir.operation].money, alias)}
+    elif isinstance(ir, ComparePeriodsQueryIR):
         found = {
             column: found.get(ir.metric.alias) for column in ("current_value", "previous_value")
         }
@@ -86,6 +91,8 @@ def _metric_currencies(ir: QueryIR, snapshot: dict[str, Any]) -> dict[str, str]:
                 "lower",
                 "upper",
                 "expected",
+                "year_ago",
+                "change_on_year",
             )
         }
     elif (
@@ -132,6 +139,12 @@ def copied_rows_notes(evidence: list[dict[str, Any]], cited: Iterable[str]) -> l
     ]
 
 
+def method_notes(evidence: Iterable[dict[str, Any]], cited: Iterable[str]) -> list[str]:
+    wanted = set(cited)
+    used = [item for item in evidence if item.get("evidence_id") in wanted]
+    return list(dict.fromkeys(note for item in used for note in (*(item.get("cautions") or ()), item.get("method")) if note))
+
+
 def _additive_columns(ir: QueryIR) -> list[str]:
     metric = getattr(ir, "metric", None)
     specs = [
@@ -139,6 +152,8 @@ def _additive_columns(ir: QueryIR) -> list[str]:
         *([metric] if isinstance(metric, AggregateMetricSpec) else []),
     ]
     additive = [m.alias for m in specs if m.func in _ADDING]
+    if ir.operation in SKILLS:
+        return named(SKILLS[ir.operation].additive, additive[0]) if additive else []
     if isinstance(ir, ForecastQueryIR):
         return [*additive, "forecast"] if additive else []
     if isinstance(ir, ComparePeriodsQueryIR):
@@ -271,6 +286,9 @@ def query_evidence(
         "operation": ir.operation,
         "purpose": ir.purpose,
         "currencies": _metric_currencies(ir, snapshot),
+        "percent_columns": [column for column in percent_columns(ir) if column in result.columns],
+        "method": SKILLS[ir.operation].assumes if ir.operation in SKILLS else "",
+        "cautions": list(result.notes),
         "additive_columns": _additive_columns(ir),
         "query_ir": query,
         "query_ir_hash": result.query_ir_hash,

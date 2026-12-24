@@ -107,6 +107,7 @@ class ChartOut(ApiResponse):
     rows: list[list[str | float | None]]
     truncated: bool = False
     currency: str | None = None
+    percent: bool = False
 
 
 class CriterionOut(ApiResponse):
@@ -287,6 +288,7 @@ class CardTableOut(ApiResponse):
     rows: list[list[Any]]
     row_count: int
     currencies: dict[str, str]
+    percent_columns: list[str] = []
     evidence_id: str
 
 

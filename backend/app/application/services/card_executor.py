@@ -9,7 +9,7 @@ from typing import Any
 
 from app.application.ports.query import SnapshotQueryPort
 from app.application.services.tool_definitions import MAX_ROWS_TO_MODEL
-from app.application.services.tool_evidence import calculated_evidence, cell_number, query_evidence
+from app.application.services.tool_evidence import calculated_evidence, cell_number, method_notes, query_evidence
 from app.application.services.card_spec import (
     ColumnKinds,
     as_moment,
@@ -368,6 +368,7 @@ class CardExecution:
             "rows": evidence["rows"][: MAX_LONE_TABLE_ROWS if alone else MAX_TABLE_ROWS],
             "row_count": evidence["row_count"],
             "currencies": evidence["currencies"],
+            "percent_columns": evidence["percent_columns"],
             "evidence_id": evidence["evidence_id"],
         }
 
@@ -541,6 +542,7 @@ def execute_card(
     kpi = comparison.build()
     charted = [execution.sources[key].evidence for key in spec["charts"]]
     definitions = execution.definitions()
+    shown = [source.evidence for source in execution.sources.values()]
     result_json = {
         "as_of": today.isoformat(),
         "semantic_version_id": str((semantics or {}).get("semantic_version_id") or ""),
@@ -551,9 +553,13 @@ def execute_card(
         "tables": [execution.table(key) for key in spec["tables"]],
         "periods": execution.periods(),
         "definitions": definitions,
-        "notes": [*execution.stale_data_note(comparison.data_ends), *_definition_changes(previous_definitions or {}, definitions)],
+        "notes": [
+            *execution.stale_data_note(comparison.data_ends),
+            *method_notes(shown, {str(e["evidence_id"]) for e in shown}),
+            *_definition_changes(previous_definitions or {}, definitions),
+        ],
         "unfiltered": unfiltered,
-        "evidence": [source.evidence for source in execution.sources.values()],
+        "evidence": shown,
     }
     return CardRun(
         json.loads(json.dumps(result_json, default=str)), _result_hash(execution.sources), int((clock() - started) * 1000)

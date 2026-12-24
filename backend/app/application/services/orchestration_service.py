@@ -51,7 +51,7 @@ from app.application.ports.tools import ToolExecution
 from app.application.prompts import using_prompt
 from app.application.services.tool_definitions import INSPECT_SCHEMA_TOOL, PROPOSE_DASHBOARD_TOOL, QUERY_TOOLS, STATE_ASSUMPTIONS_TOOL
 from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
-from app.application.services.tool_evidence import copied_rows_notes
+from app.application.services.tool_evidence import copied_rows_notes, method_notes
 from app.application.services.answer_check import AnswerCheck, CheckedAnswer, Draft, conclude, correction_request
 from app.application.services.answer_stream import AnswerStream
 from app.application.services.dashboard_desk import DashboardDesk
@@ -1185,7 +1185,8 @@ class InvestigationOrchestrator:
             cancelled = _cancelled()
         if checked is not None:
             answer_limitations.extend(problem.for_reader() for problem in checked.problems[:MAX_PROBLEMS_SHOWN])
-        answer_limitations.extend(copied_rows_notes(run_evidence, evidence_ids_in(answer_markdown)))
+        cited_now = evidence_ids_in(answer_markdown)
+        answer_limitations.extend([*copied_rows_notes(run_evidence, cited_now), *method_notes(run_evidence, cited_now)])
 
         review: str | None = None
         if mode == RunMode.DEEP:

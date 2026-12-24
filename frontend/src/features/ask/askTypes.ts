@@ -82,6 +82,14 @@ export const OPERATION_LABELS: Record<string, string> = {
   anomalies: "Unusual periods",
   cohort_retention: "Cohort retention",
   funnel: "Funnel",
+  compare_groups: "Is the difference real",
+  correlation: "Moving together",
+  concentration: "Share of the largest",
+  rfm_segments: "Customer segments",
+  bought_together: "Bought together",
+  time_between: "Time between",
+  new_vs_returning: "New and returning",
+  what_if: "What if",
 };
 
 export const BUDGET_RESOURCES: Record<string, string> = {

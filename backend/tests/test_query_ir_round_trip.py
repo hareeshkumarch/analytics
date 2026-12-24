@@ -19,6 +19,7 @@ from app.domain.query_ir import (
     query_ir_to_dict,
 )
 from app.domain.query_parts import MAX_QUERY_ROWS, AggregateFunction, FilterOperator
+from app.domain.skill_ir import CORRELATION_GRAINS, MAX_COMPARED_GROUPS, MAX_TOP_SHARES, MOVEMENT_GRAINS, TIME_UNITS
 
 NAMES = st.text(st.characters(categories=("L", "N"), include_characters="_ ()₹.-"), min_size=1, max_size=20).filter(lambda s: s.strip() == s)
 DATES = st.dates().map(lambda d: d.isoformat())
@@ -50,6 +51,22 @@ def query(operation: str, **fields: st.SearchStrategy[Any]) -> st.SearchStrategy
         optional={"filters": st.lists(FILTER, max_size=3), "limit": st.integers(1, MAX_QUERY_ROWS)},
     )
 
+
+def measured(*functions: str) -> st.SearchStrategy[dict[str, Any]]:
+    return st.fixed_dictionaries({"alias": NAMES, "func": st.sampled_from(functions), "field_id": NAMES})
+
+
+def several(one: st.SearchStrategy[dict[str, Any]]) -> st.SearchStrategy[list[dict[str, Any]]]:
+    return st.lists(one, min_size=2, max_size=3, unique_by=lambda m: m["alias"])
+
+
+def changes(driver: str, value: st.SearchStrategy[str] | None) -> st.SearchStrategy[list[dict[str, Any]]]:
+    fields: dict[str, st.SearchStrategy[Any]] = {"driver": st.just(driver), "percent": st.integers(-100, 1000)}
+    return st.lists(st.fixed_dictionaries({**fields, **({"value": value} if value is not None else {})}), min_size=1, max_size=1 if value is None else 3, unique_by=lambda c: c.get("value"))
+
+
+TOTAL = measured("sum", "count")
+GROUPS = st.lists(NAMES, min_size=2, max_size=MAX_COMPARED_GROUPS, unique=True)
 
 QUERIES = {
     "aggregate": query(
@@ -125,6 +142,61 @@ QUERIES = {
         steps=st.lists(NAMES, min_size=2, max_size=MAX_FUNNEL_STEPS, unique=True),
         date_field=NAMES,
         within_days=st.integers(0, MAX_FUNNEL_WINDOW_DAYS),
+    ),
+    "compare_groups": st.one_of(
+        query("compare_groups", table_id=NAMES, group_field=NAMES, groups=GROUPS, metric=measured("avg")),
+        query("compare_groups", table_id=NAMES, group_field=NAMES, groups=GROUPS, entity_field=NAMES, metric=measured("sum", "count", "avg", "min", "max")),
+        query("compare_groups", table_id=NAMES, group_field=NAMES, groups=GROUPS, entity_field=NAMES, success=st.lists(FILTER, min_size=1, max_size=2)),
+    ),
+    "correlation": st.one_of(
+        query("correlation", table_id=NAMES, metrics=several(METRIC), date_field=NAMES, grain=st.sampled_from(CORRELATION_GRAINS)),
+        query("correlation", table_id=NAMES, metrics=several(METRIC), entity_field=NAMES),
+        query("correlation", table_id=NAMES, metrics=several(measured("avg"))),
+    ),
+    "concentration": query(
+        "concentration",
+        table_id=NAMES,
+        entity_field=NAMES,
+        metric=TOTAL,
+        top_shares=st.lists(st.integers(1, 99).map(lambda n: n / 100), min_size=1, max_size=MAX_TOP_SHARES),
+    ),
+    "rfm_segments": query("rfm_segments", table_id=NAMES, entity_field=NAMES, date_field=NAMES, metric=TOTAL, order_field=NAMES, as_of=DATES),
+    "bought_together": query("bought_together", table_id=NAMES, basket_field=st.just("order"), item_field=st.just("item"), min_baskets=st.integers(1, 50)),
+    "time_between": st.one_of(
+        query("time_between", table_id=NAMES, between=st.just("dates"), date_field=NAMES, end_date_field=NAMES, unit=st.sampled_from(TIME_UNITS)),
+        query(
+            "time_between",
+            table_id=NAMES,
+            between=st.sampled_from(["next", "first_two"]),
+            date_field=NAMES,
+            entity_field=NAMES,
+            order_field=NAMES,
+            starting_from=DATES,
+            starting_to=DATES,
+            group_by=st.lists(NAMES, max_size=1),
+        ),
+        query(
+            "time_between",
+            table_id=NAMES,
+            between=st.just("steps"),
+            date_field=NAMES,
+            entity_field=NAMES,
+            step_field=NAMES,
+            steps=st.lists(NAMES, min_size=2, max_size=2, unique=True),
+        ),
+    ),
+    "new_vs_returning": query(
+        "new_vs_returning",
+        table_id=NAMES,
+        entity_field=NAMES,
+        date_field=NAMES,
+        grain=st.sampled_from(MOVEMENT_GRAINS),
+        metric=TOTAL,
+        starting_from=DATES,
+    ),
+    "what_if": st.one_of(
+        query("what_if", table_id=NAMES, metric=TOTAL, dimension_field=NAMES, changes=changes("volume", NAMES)),
+        query("what_if", table_id=NAMES, metric=TOTAL, per=measured("sum", "count").map(lambda m: {**m, "alias": "per"}), changes=changes("rate", None)),
     ),
 }
 

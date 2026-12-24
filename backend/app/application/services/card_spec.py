@@ -33,14 +33,29 @@ from app.domain.query_ir import (
     parse_query_ir,
 )
 from app.domain.query_parts import MAX_QUERY_ROWS, QueryIRParseError
+from app.domain.skill_ir import CompareGroupsQueryIR
+from app.domain.skills import SKILLS, key_columns
 from app.domain.timezone import business_date
 
 MAX_FIGURES = 4
 MAX_TABLES = 2
 MIN_ROWS_FOR_EXTREME = 3
-CHANGE_COLUMNS = frozenset({"change", "growth"})
+CHANGE_COLUMNS = frozenset({"change", "growth", "change_on_year", "growth_on_year", "difference", "relative_difference"})
 CHANGE_OPERATIONS = frozenset({f"{CALCULATED_PREFIX}difference", f"{CALCULATED_PREFIX}percent_change"})
 CURRENCY_SIGNS = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥"}
+
+_COLUMN_FIELDS = (
+    "date_field",
+    "end_date_field",
+    "field_id",
+    "dimension_field",
+    "entity_field",
+    "step_field",
+    "group_field",
+    "order_field",
+    "basket_field",
+    "item_field",
+)
 
 ColumnKinds = dict[str, dict[str, ColumnKind]]
 
@@ -85,7 +100,9 @@ def query_columns(ir: QueryIR, kinds: ColumnKinds) -> list[tuple[str, str]]:
             *((ir.left_table_id, c) for c in (ir.left_key, ir.left_amount_field, *(f for f in filtered if f in left or f not in right))),
             *((ir.right_table_id, c) for c in (ir.right_key, ir.right_amount_field, *(f for f in filtered if f in right))),
         ]
-    named = [getattr(ir, name, "") for name in ("date_field", "field_id", "dimension_field", "entity_field", "step_field")]
+    named = [getattr(ir, name, "") for name in _COLUMN_FIELDS]
+    if isinstance(ir, CompareGroupsQueryIR):
+        filtered += [f.field_id for f in ir.success]
     listed = [*getattr(ir, "group_by", ()), *getattr(ir, "select_fields", ())]
     ordered = [o.field_id for o in ir.order_by] if isinstance(ir, DetailQueryIR) else []
     measured = [m.field_id for m in metric_specs(ir) if m.field_id != ROW_COUNT_FIELD]
@@ -103,6 +120,8 @@ def group_columns(ir: QueryIR) -> tuple[str, ...]:
         return (ir.dimension_field,)
     if isinstance(ir, ReconciliationLookupQueryIR):
         return ("match_key",)
+    if ir.operation in SKILLS:
+        return key_columns(ir)
     if ir.operation == "outliers":
         return ("group_value",) if ir.group_by else ()
     if ir.operation == "cohort_retention":
@@ -347,7 +366,7 @@ def _date_slots(irs: Sequence[QueryIR], kinds: ColumnKinds, today: date, frames:
             if pair:
                 add(index, current, pair[0])
                 add(index, previous, pair[1])
-        for found in (r for r in ranges if r.target == "filters"):
+        for found in (r for r in ranges if r.target not in ("current", "previous")):
             candidates = match_period(found.start, found.end, today, frames)
             if candidates:
                 add(index, found, candidates[0].period)

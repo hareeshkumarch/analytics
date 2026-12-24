@@ -22,7 +22,7 @@ from app.domain.query_parts import (
     row_limit,
     time_frame,
 )
-from app.domain.skill_ir import SKILL_KEYS, SKILL_PARSERS, ScenarioChange, SkillQueryIR
+from app.domain.skill_ir import SKILL_KEYS, SKILL_PARSERS, NewVsReturningQueryIR, ScenarioChange, SkillQueryIR
 
 DEFAULT_BUCKETS = 10
 MAX_BUCKETS = 100
@@ -258,7 +258,7 @@ class FunnelQueryIR:
 
 
 SeriesQueryIR = Union[ForecastQueryIR, AnomaliesQueryIR]
-SERIES_IRS = (TrendQueryIR, ForecastQueryIR, AnomaliesQueryIR)
+SERIES_IRS = (TrendQueryIR, ForecastQueryIR, AnomaliesQueryIR, NewVsReturningQueryIR)
 
 QueryIR = Union[
     AggregateQueryIR,

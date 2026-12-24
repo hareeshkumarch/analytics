@@ -8,6 +8,8 @@ from app.domain.formats import date_bound, is_end_of_day, is_midnight
 from app.domain.query_ir import ComparePeriodsQueryIR, QueryIR
 from app.domain.query_parts import FilterOperator, FilterPredicate
 
+STARTING = "starting"
+_STARTING_FIELDS = (("starting_from", "starting_to"), ("cohorts_from", "cohorts_to"))
 _LOWER = (FilterOperator.GTE, FilterOperator.GT, FilterOperator.EQ)
 _UPPER = (FilterOperator.LTE, FilterOperator.LT, FilterOperator.EQ)
 _SHIFT = {FilterOperator.GT: 1, FilterOperator.LT: -1}
@@ -63,6 +65,13 @@ def query_date_ranges(ir: QueryIR, kinds: Mapping[str, ColumnKind]) -> tuple[lis
                 complete = False
             else:
                 ranges.append(DateRange(target, start, end))
+    for first, last in _STARTING_FIELDS:
+        start_text, end_text = str(getattr(ir, first, "")), str(getattr(ir, last, ""))
+        if start_text or end_text:
+            start = _included_day(start_text, FilterOperator.GTE) if start_text else None
+            end = _included_day(end_text, FilterOperator.LTE) if end_text else None
+            complete = complete and bool(start) == bool(start_text) and bool(end) == bool(end_text)
+            ranges.append(DateRange(STARTING, start, end))
     by_field: dict[str, DateRange] = {}
     for index, item in enumerate(ir.filters):
         if not _about_dates(item, kinds, ir.period.column if ir.period else ""):
@@ -96,6 +105,12 @@ def with_date_range(ir: QueryIR, moved: DateRange) -> QueryIR:
             previous_start=_moved_bound(ir.previous_start, FilterOperator.GTE, start),
             previous_end=_moved_bound(ir.previous_end, FilterOperator.LTE, end),
         )
+    if moved.target == STARTING:
+        for name, day in (field for pair in _STARTING_FIELDS for field in zip(pair, (start, end))):
+            if day is not None and str(getattr(ir, name, "")):
+                changed: dict[str, Any] = {name: day.isoformat()}
+                ir = replace(ir, **changed)
+        return ir
     filters = list(ir.filters)
     for index, day in ((moved.lower, start), (moved.upper, end)):
         if index is not None and day is not None:

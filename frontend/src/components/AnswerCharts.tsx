@@ -28,7 +28,13 @@ export interface NumberFormats {
 
 export type DateLabels = ReturnType<typeof dateFormats>;
 
-function numberFormats(currency: string | null | undefined, whole: boolean): NumberFormats {
+const percentFormats: NumberFormats = {
+  axis: new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 }),
+  value: new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 }),
+};
+
+function numberFormats(currency: string | null | undefined, whole: boolean, percent: boolean): NumberFormats {
+  if (percent) return percentFormats;
   if (!currency) return { axis: compact, value: full };
   try {
     return {
@@ -56,7 +62,7 @@ function ChartCard({
   const openEvidence = useContext(EvidenceContext);
   const [showData, setShowData] = useState(false);
   const whole = chart.rows.every((row) => row.slice(1).every((v) => typeof v !== "number" || Number.isInteger(v)));
-  const formats = useMemo(() => numberFormats(chart.currency, whole), [chart.currency, whole]);
+  const formats = useMemo(() => numberFormats(chart.currency, whole, chart.percent ?? false), [chart.currency, whole, chart.percent]);
   const palette = [useThemeColor("data-1", "#257DE0"), useThemeColor("data-2", "#C2652A"), useThemeColor("data-3", "#B0407A")];
   const colorFor = (idx: number) => palette[Math.min(idx, palette.length - 1)];
   const keys = chart.y_fields.map((_, i) => `s${i}`);

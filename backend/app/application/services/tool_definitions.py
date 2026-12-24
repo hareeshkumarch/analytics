@@ -4,6 +4,7 @@ from typing import Any
 
 from app.application.ports.providers import ToolDefinition
 from app.application.services.dashboard_desk import EDIT_DASHBOARD_TOOL, READ_DASHBOARD_TOOL
+from app.application.services.query_guide import COMMON_PARAMETERS, OPERATION_CHOICE, OPERATIONS, PARAMETER_LIST, used_by
 from app.domain.limits import (
     ASSUMPTION_TOPICS,
     CARD_TITLE_CHARS,
@@ -31,6 +32,17 @@ from app.domain.query_parts import (
     MAX_PERIOD_COUNT,
     AggregateFunction,
     FilterOperator,
+)
+from app.domain.skill_ir import (
+    BETWEEN,
+    DEFAULT_MIN_BASKETS,
+    DEFAULT_TOP_SHARES,
+    DRIVERS,
+    MAX_COMPARED_GROUPS,
+    MAX_CORRELATED,
+    MAX_SCENARIO_CHANGES,
+    MAX_TOP_SHARES,
+    TIME_UNITS,
 )
 
 MAX_ROWS_TO_MODEL = 50
@@ -65,53 +77,31 @@ _METRIC = {
     "required": ["alias"],
 }
 
+_CONDITION = {
+    "type": "object",
+    "properties": {
+        "field_id": {"type": "string"},
+        "op": {"type": "string", "enum": [o.value for o in FilterOperator]},
+        "value": {
+            "anyOf": [
+                {"type": "string"},
+                {"type": "number"},
+                {"type": "boolean"},
+                {"type": "array", "items": {"type": "string"}},
+            ],
+            "description": "Omit for is_null / is_not_null; a list for 'in'. On a date column a date-only value means that whole day.",
+        },
+    },
+    "required": ["field_id", "op"],
+}
+
 RUN_QUERY_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "operation": {
             "type": "string",
-            "enum": [
-                "aggregate",
-                "detail",
-                "compare_periods",
-                "contribution_breakdown",
-                "distribution",
-                "reconciliation_lookup",
-                "trend",
-                "forecast",
-                "anomalies",
-                "percentiles",
-                "outliers",
-                "cohort_retention",
-                "funnel",
-            ],
-            "description": (
-                "aggregate: metrics grouped by columns. detail: raw rows. compare_periods: one metric for two "
-                "date ranges; an empty range is 0 for sum and count, and calculate gives the change. contribution_breakdown: one metric per value of a dimension, largest first, with share as a fraction of the total over every value. "
-                "distribution: for a numeric column, a histogram with `buckets` bins plus min/max/avg/count; for other "
-                "columns, min/max/count/distinct count. reconciliation_lookup: join two tables on a key "
-                "and compare amount totals, largest variance first, with mismatched_keys and keys_compared counted over every key; "
-                "each filter applies to whichever table has that column. "
-                "trend: one metric per day, week, month, quarter or year, every period from the first to the last (a period "
-                "with no rows is 0 for sum and count, null otherwise), with its moving average over `window` periods, the "
-                "change from the period before, and growth as a fraction of the size of the period before (0.18 means +18%); "
-                "for sum and count it also gives running_total, the total from the first period up to that one; "
-                "when there are more periods than fit, the most recent are kept. "
-                "percentiles: chosen percentiles of a numeric column (median is 0.5), overall or per group. "
-                "forecast: the metric per period like trend, then `horizon` periods ahead with lower and upper bounds (95%), the "
-                "method picked by testing each on the latest periods, and its backtest_error (mean absolute error as a share of the "
-                "values). anomalies: the metric per period with the value expected from the 12 periods before, how many standard "
-                "deviations it lies away (score) and unusual when that is 3 or more; the first 6 periods have too little history. "
-                "outliers: how many values of a numeric column lie beyond 1.5 interquartile ranges, with the bounds. "
-                "cohort_retention: groups each entity_field value (a customer, a user) by the period of its first row, then for "
-                "that period and each of the next `periods` periods counts how many of them have a row again: one line per "
-                "cohort and period_number (0 is the first period), with cohort_size, active_count and retention as a fraction "
-                "of cohort_size (0.4 means 40%); periods not reached yet are left out. "
-                "funnel: counts the entity_field values that reach each of `steps` in order, where a step is a value of "
-                "step_field: an entity reaches a step at its earliest row of that step on or after the time it reached the step "
-                "before, and within `within_days` of its first step when that is set. One line per step with entities, "
-                "conversion_from_start and conversion_from_previous as fractions (0.25 means 25%)."
-            ),
+            "enum": list(OPERATIONS),
+            "description": OPERATION_CHOICE,
         },
         "purpose": {"type": "string", "description": "One sentence: what this query is for."},
         "period": {
@@ -160,10 +150,17 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
                 "required": ["table_id", "on", "key"],
             },
         },
-        "metrics": {"type": "array", "items": _METRIC, "description": "aggregate only."},
+        "metrics": {
+            "type": "array",
+            "items": _METRIC,
+            "description": f"{used_by('metrics')}. For correlation the 2 to {MAX_CORRELATED} measures to compare; per row each uses func avg.",
+        },
         "metric": {
             **_METRIC,
-            "description": "compare_periods, contribution_breakdown, trend, forecast and anomalies.",
+            "description": (
+                f"{used_by('metric')}. A sum or count for concentration, rfm_segments, new_vs_returning and what_if; for compare_groups an avg, "
+                "or with entity_field what to work out for each entity first (sum is its total spend)."
+            ),
         },
         "horizon": {
             "type": "integer",
@@ -173,7 +170,7 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
         },
         "entity_field": {
             "type": "string",
-            "description": "cohort_retention and funnel: the column that names who returns or moves through the steps, such as customer_id.",
+            "description": f"{used_by('entity_field')}: the column that names who or what is followed or ranked, such as customer_id.",
         },
         "periods": {
             "type": "integer",
@@ -194,13 +191,13 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
         },
         "step_field": {
             "type": "string",
-            "description": "funnel only: the column whose values name the steps, such as event_type.",
+            "description": "funnel, and time_between steps: the column whose values name the steps, such as event_type.",
         },
         "steps": {
             **_STRING_LIST,
             "minItems": 2,
             "maxItems": MAX_FUNNEL_STEPS,
-            "description": "funnel only: values of step_field in the order they must happen, such as [\"view\", \"purchase\"].",
+            "description": "Values of step_field in the order they must happen, such as [\"view\", \"purchase\"]: 2 or more for funnel, exactly 2 for time_between steps.",
         },
         "within_days": {
             "type": "integer",
@@ -210,29 +207,10 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
         },
         "group_by": {
             **_STRING_LIST,
-            "description": "aggregate, compare_periods, percentiles and outliers (one column for outliers).",
+            "description": f"{used_by('group_by')} (one column for outliers and time_between).",
         },
         "select_fields": {**_STRING_LIST, "description": "detail only."},
-        "filters": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "field_id": {"type": "string"},
-                    "op": {"type": "string", "enum": [o.value for o in FilterOperator]},
-                    "value": {
-                        "anyOf": [
-                            {"type": "string"},
-                            {"type": "number"},
-                            {"type": "boolean"},
-                            {"type": "array", "items": {"type": "string"}},
-                        ],
-                        "description": "Omit for is_null / is_not_null; a list for 'in'. On a date column a date-only value means that whole day.",
-                    },
-                },
-                "required": ["field_id", "op"],
-            },
-        },
+        "filters": {"type": "array", "items": _CONDITION},
         "order_by": {
             "type": "array",
             "items": {
@@ -250,14 +228,14 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
         "date_field": {
             "type": "string",
             "description": (
-                "compare_periods, trend, forecast, anomalies, cohort_retention and funnel. A text column is read as ISO dates, honouring any time zone offset; "
+                f"{used_by('date_field')}. For time_between dates it is the start. A text column is read as ISO dates, honouring any time zone offset; "
                 "unreadable_dates then counts the rows whose date could not be read, which are left out."
             ),
         },
         "grain": {
             "type": "string",
             "enum": ["day", "week", "month", "quarter", "year"],
-            "description": "trend, forecast and anomalies (default month, day for anomalies); cohort_retention takes day, week, month or quarter.",
+            "description": f"{used_by('grain')} (default month, day for anomalies); cohort_retention and correlation take no year.",
         },
         "window": {
             "type": "integer",
@@ -284,9 +262,77 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
             "type": "string",
             "description": "ISO date, compare_periods only: the last day included.",
         },
-        "dimension_field": {"type": "string", "description": "contribution_breakdown only."},
+        "dimension_field": {"type": "string", "description": "contribution_breakdown, and what_if: the column that splits the total."},
         "field_id": {"type": "string", "description": "distribution, percentiles and outliers."},
         "buckets": {"type": "integer", "description": f"distribution only, 1-{MAX_BUCKETS}."},
+        "group_field": {"type": "string", "description": "compare_groups only: the column that says which group a row belongs to."},
+        "groups": {
+            **_STRING_LIST,
+            "minItems": 2,
+            "maxItems": MAX_COMPARED_GROUPS,
+            "description": "compare_groups only: values of group_field, first the one to compare against (the old version, the usual channel).",
+        },
+        "success": {
+            "type": "array",
+            "items": _CONDITION,
+            "description": (
+                "compare_groups only, instead of metric: the conditions that make a row count as a yes, such as status in [\"refunded\"]; the share of yes "
+                "is compared. With entity_field an entity is a yes when any of its rows is. Conditions that pick the rows to look at go in filters."
+            ),
+        },
+        "top_shares": {
+            "type": "array",
+            "items": {"type": "number"},
+            "description": f"concentration only: up to {MAX_TOP_SHARES} fractions, 0.1 for the top 10%; default {list(DEFAULT_TOP_SHARES)}.",
+        },
+        "order_field": {
+            "type": "string",
+            "description": (
+                "rfm_segments and time_between next or first_two: the column that names one order, needed when an order has several rows, so its lines "
+                "count as one purchase."
+            ),
+        },
+        "as_of": {"type": "string", "description": "rfm_segments only: ISO date to score on; default the newest date in the rows, which is what to use unless asked."},
+        "basket_field": {"type": "string", "description": "bought_together only: the column that names a basket, such as order_id."},
+        "item_field": {"type": "string", "description": "bought_together only: the column that names an item or category in it."},
+        "min_baskets": {
+            "type": "integer",
+            "minimum": 1,
+            "description": f"bought_together only: leave out pairs found in fewer baskets; default {DEFAULT_MIN_BASKETS}.",
+        },
+        "between": {"type": "string", "enum": list(BETWEEN), "description": "time_between only: what is timed, see operation."},
+        "end_date_field": {"type": "string", "description": "time_between dates only: the column with the end; empty means still open."},
+        "unit": {"type": "string", "enum": list(TIME_UNITS), "description": "time_between only: day (default) or hour."},
+        "starting_from": {
+            "type": "string",
+            "description": (
+                f"{used_by('starting_from')}: ISO date; show only periods, or for time_between only starts, on or after it. Use this, not a filter on "
+                "date_field: a date filter hides the history these need, and is rejected. For trend it goes with compare_year."
+            ),
+        },
+        "starting_to": {"type": "string", "description": f"{used_by('starting_to')}: ISO date; show only periods or starts on or before it."},
+        "compare_year": {"type": "boolean", "description": "trend only: compare each period with the same one a year earlier."},
+        "per": {
+            "type": "object",
+            "description": "what_if only: what the metric is divided by to get its rate, such as sum of visits; unset, the rate is the amount per row.",
+            "properties": {"func": {"type": "string", "enum": ["sum", "count"]}, "field_id": {"type": "string"}},
+            "required": ["func", "field_id"],
+        },
+        "changes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": MAX_SCENARIO_CHANGES,
+            "description": "what_if only: the changes to try, all applied together.",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "driver": {"type": "string", "enum": list(DRIVERS), "description": "volume: how many (orders, visits). rate: how much for each (price, conversion)."},
+                    "percent": {"type": "number", "description": "10 for 10% more, -5 for 5% less."},
+                    "value": {"type": "string", "description": "The value of dimension_field it is about; leave it out to change all of them."},
+                },
+                "required": ["driver", "percent"],
+            },
+        },
         "left_table_id": {"type": "string", "description": "reconciliation_lookup only."},
         "right_table_id": {"type": "string", "description": "reconciliation_lookup only."},
         "left_key": {"type": "string", "description": "reconciliation_lookup only."},
@@ -319,16 +365,7 @@ RUN_QUERY_TOOL = ToolDefinition(
         "evidence_id. Use only the table and column names the dataset lists. Raw SQL is not accepted. "
         "Values of individual records (detail queries, a grouping or filter that picks out single people or orders) "
         "are withheld from you by the data policy; the person still sees them through placeholders, as the result's note explains.\n"
-        "Each operation accepts only its own parameters, plus filters, limit, purpose and period; anything else is rejected:\n"
-        "- aggregate: table_id, metrics, group_by, order_by\n"
-        "- detail: table_id, select_fields, order_by\n"
-        "- compare_periods: table_id, date_field, metric, current_start, current_end, previous_start, previous_end, group_by\n"
-        "- contribution_breakdown: table_id, metric, dimension_field\n"
-        "- distribution: table_id, field_id, buckets\n"
-        "- reconciliation_lookup: left_table_id, right_table_id, left_key, right_key, left_amount_field, right_amount_field\n"
-        "- trend: table_id, date_field, metric, grain, window\n"
-        "- percentiles: table_id, field_id, percentiles, group_by\n"
-        "- outliers: table_id, field_id, group_by\n"
+        f"Each operation accepts only its own parameters, plus {COMMON_PARAMETERS}; anything else is rejected:\n{PARAMETER_LIST}\n"
         "sum and avg need a numeric column. count counts the rows where field_id is not null; field_id '*' counts all rows.\n"
         "When an approved metric fits, use it instead of func and field_id: "
         '{"alias": "net_sales", "metric_id": "<metric_id>"}. It is computed exactly as approved, including its filters; '
@@ -349,7 +386,11 @@ RUN_QUERY_TOOL = ToolDefinition(
         "Example, revenue by customer segment when segment lives in another table: "
         '{"operation": "aggregate", "purpose": "Revenue by customer segment", "table_id": "orders", '
         '"lookups": [{"table_id": "customers", "on": "customer_id", "key": "customer_id"}], '
-        '"metrics": [{"alias": "revenue", "func": "sum", "field_id": "amount"}], "group_by": ["customers.segment"]}'
+        '"metrics": [{"alias": "revenue", "func": "sum", "field_id": "amount"}], "group_by": ["customers.segment"]}\n'
+        "Example, whether the new checkout converts more visitors than the old one: "
+        '{"operation": "compare_groups", "purpose": "Conversion of the new checkout against the old", "table_id": "visits", '
+        '"group_field": "checkout", "groups": ["old", "new"], "entity_field": "visitor_id", '
+        '"success": [{"field_id": "event", "op": "eq", "value": "purchase"}]}'
     ),
     parameters_schema=RUN_QUERY_SCHEMA,
     strict=False,
