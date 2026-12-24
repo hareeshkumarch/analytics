@@ -281,6 +281,13 @@ class TestTrend(unittest.TestCase):
             _, payload = _run(_box(td, {"sales": sales}), self.QUERY)
             self.assertEqual([r[4] for r in payload["rows"]], [None, 0.5, 2.0])
 
+    def test_a_trend_can_start_from_a_date_while_earlier_periods_feed_its_average(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out, payload = _run(_toolbox(td), {**self.QUERY, "starting_from": "2026-03-01"})
+            self.assertFalse(out.is_error, payload)
+            self.assertEqual([(r[0][:7], r[1], r[2]) for r in payload["rows"]], [("2026-03", 300.0, 250.0), ("2026-04", 1000.0, 650.0)])
+            self.assertNotIn("running_total", payload["columns"])
+
     def test_a_long_daily_trend_keeps_the_most_recent_days(self) -> None:
         first = date(2023, 1, 1)
         days = [first + timedelta(days=i) for i in range(1100)]
@@ -294,6 +301,9 @@ class TestTrend(unittest.TestCase):
             self.assertEqual(payload["rows"][-1][1:], [1099.0, 1098.5, 1.0, 1 / 1098, 1099 * 1100 / 2])
             self.assertIn("most recent 50 periods", payload["note"])
             self.assertEqual(out.evidence["rows"][-1][0][:10], days[-1].isoformat())
+            _, early = _run(_box(td, {"sales": sales}), {**self.QUERY, "grain": "day", "starting_from": "2023-03-01", "limit": 3})
+            self.assertEqual([r[0][:10] for r in early["rows"]], ["2023-03-01", "2023-03-02", "2023-03-03"])
+            self.assertIn("first 3 periods from starting_from", early["note"])
 
     def test_text_dates_are_read_in_the_business_time_zone_and_unreadable_ones_counted(self) -> None:
         sales = pa.table(
@@ -369,6 +379,23 @@ class TestComparePeriods(unittest.TestCase):
             _, every = _run(_box(td, {"sales": sales}, raw_record_egress=True), {**query, "limit": 50})
             self.assertEqual([r[0] for r in every["rows"]], ["A2", "A3", "A1", "A4", "A5"])
             self.assertEqual(every["rows"][-1], ["A5", 0.0, 7.0])
+
+    def test_distinct_counts_compare_without_counting_anyone_twice(self) -> None:
+        sales = pa.table(
+            {
+                "customer": ["A", "A", "B", "A", "C", "C"],
+                "sold_on": [date(2026, 3, 1), date(2026, 3, 9), date(2026, 3, 20), date(2025, 3, 2), date(2025, 3, 4), date(2025, 3, 30)],
+                "amount": [1.0] * 6,
+            }
+        )
+        query = {
+            "operation": "compare_periods", "date_field": "sold_on", "metric": {"alias": "buyers", "func": "count_distinct", "field_id": "customer"},
+            "current_start": "2026-03-01", "current_end": "2026-03-31", "previous_start": "2025-03-01", "previous_end": "2025-03-31",
+        }
+        with tempfile.TemporaryDirectory() as td:
+            out, payload = _run(_box(td, {"sales": sales}), query)
+            self.assertFalse(out.is_error, payload)
+            self.assertEqual(payload["rows"], [[2, 2]])
 
 
 class TestReconciliationLookup(unittest.TestCase):

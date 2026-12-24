@@ -490,7 +490,8 @@ class TestCompareYear(SkillCase):
         self.assertIsNone(found[0]["year_ago"])
         self.assertIsNotNone(found[4]["year_ago"])
         self.assertIn("starting_from", self.refused(table, "day", **ask, filters=[{"field_id": "day", "op": "gte", "value": "2026-01-01"}]))
-        self.refused(table, "starting_from", **{**ask, "compare_year": False}, starting_from="2026-01-01")
+        later = cells(self.ask(table, **{**ask, "compare_year": False}, starting_from="2026-01-01"))
+        self.assertTrue(later and all(str(row["period"]) >= "2026-01-01" for row in later))
 
 
 class TestTextDates(SkillCase):

@@ -333,7 +333,7 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
             "type": "string",
             "description": (
                 f"{used_by('starting_from')}: ISO date; show only periods, or for time_between and lifetime_value only starts, on or after it. Use this, not a filter on "
-                "date_field: a date filter hides the history these need, and is rejected. For trend it goes with compare_year."
+                "date_field: a date filter hides the history these need, and is rejected. For trend, earlier periods still feed the moving average and the year comparison."
             ),
         },
         "starting_to": {"type": "string", "description": f"{used_by('starting_to')}: ISO date; show only periods or starts on or before it."},

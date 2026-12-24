@@ -82,13 +82,13 @@ export function useFileSource(maxBytes: number | undefined) {
     setDraft((d) => ({ ...d, name, nameEdited: true }));
   }
 
-  async function build(def: ConnectorDef): Promise<SourcePayload> {
+  async function build(def: ConnectorDef, tableName = draft.name.trim()): Promise<SourcePayload> {
     if (!detected) throw new Error(draft.mode === "paste" ? "Paste CSV text first." : "Choose a supported file first.");
     const blob = activeFile ?? new Blob([activeText], { type: "text/csv" });
     const { upload_id } = await uploadFile(ws.id, blob);
     const base = toPayload(def, {});
     const format = detected.family === "uploaded_file" ? { format: detected.format } : {};
-    return { ...base, family: detected.family, config: { ...base.config, ...format, upload_id, table_name: draft.name.trim() } };
+    return { ...base, family: detected.family, config: { ...base.config, ...format, upload_id, table_name: tableName } };
   }
 
   return {

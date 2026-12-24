@@ -6,6 +6,8 @@ import ssl
 import struct
 import sys
 import tempfile
+import tracemalloc
+import zipfile
 import unittest
 from pathlib import Path
 from typing import Any
@@ -28,11 +30,11 @@ from app.adapters.connectors.sqlite_connector import UploadedSqliteConnector
 from app.adapters.parsers.csv_parser import CsvFileParser
 from app.adapters.parsers.json_parser import JsonFileParser
 from app.adapters.parsers.parquet_parser import ParquetFileParser
-from app.adapters.parsers.xlsx_parser import XlsxFileParser
+from app.adapters.parsers.xlsx_parser import MAX_MERGED_RANGES, XlsxFileParser
 from app.adapters.storage.local_fs import LocalArtifactStore
 from app.application.ports.clock import SystemClock
 from app.application.ports.connectors import ExtractionRequest
-from app.domain.errors import SecurityPolicyError, ValidationError
+from app.domain.errors import LimitExceededError, SecurityPolicyError, ValidationError
 from app.domain.limits import DEFAULT_DATA_LIMITS
 
 
@@ -83,6 +85,52 @@ class TestParsersAndConnectors(unittest.TestCase):
         wb.save(buf)
         parsed = XlsxFileParser().parse(buf.getvalue(), "sheet1", DEFAULT_DATA_LIMITS)
         self.assertEqual(parsed[0].arrow_table["calc"].to_pylist(), [None])
+
+    def test_xlsx_merged_cells_carry_their_value_into_every_row_they_cover(self) -> None:
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["region", "month", "sales"])
+        ws.append(["North", "Jan", 10])
+        ws.append([None, "Feb", 20])
+        ws.append(["South", "Jan", 30])
+        ws.append([None, None, 40])
+        ws.merge_cells("A2:A3")
+        ws.merge_cells("A4:A5")
+        ws.merge_cells("B4:B5")
+        buf = io.BytesIO()
+        wb.save(buf)
+        table = XlsxFileParser().parse(buf.getvalue(), "sheet1", DEFAULT_DATA_LIMITS)[0].arrow_table
+        self.assertEqual(table["region"].to_pylist(), ["North", "North", "South", "South"])
+        self.assertEqual(table["month"].to_pylist(), ["Jan", "Feb", "Jan", "Jan"])
+
+    def test_xlsx_huge_or_many_merged_ranges_stay_small_in_memory(self) -> None:
+        def workbook(*ranges: str) -> bytes:
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.append(["region", "sales"])
+            ws.append(["North", 10])
+            ws.append([None, 20])
+            plain = io.BytesIO()
+            wb.save(plain)
+            merges = f'<mergeCells count="{len(ranges)}">{"".join(f"<mergeCell ref={chr(34)}{r}{chr(34)}/>" for r in ranges)}</mergeCells>'
+            out = io.BytesIO()
+            with zipfile.ZipFile(io.BytesIO(plain.getvalue())) as source, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
+                for item in source.infolist():
+                    data = source.read(item.filename)
+                    if item.filename == "xl/worksheets/sheet1.xml":
+                        data = data.replace(b"</sheetData>", b"</sheetData>" + merges.encode())
+                    target.writestr(item, data)
+            return out.getvalue()
+
+        tracemalloc.start()
+        table = XlsxFileParser().parse(workbook("A2:A1048576", "C1:XFD1048576"), "sheet1", DEFAULT_DATA_LIMITS)[0].arrow_table
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        self.assertLess(peak, 20_000_000)
+        self.assertEqual(table["region"].to_pylist(), ["North", "North"])
+        many = [f"A{row}:B{row}" for row in range(10, 10 + MAX_MERGED_RANGES + 1)]
+        with self.assertRaises(LimitExceededError):
+            XlsxFileParser().parse(workbook(*many), "sheet1", DEFAULT_DATA_LIMITS)
 
     def test_json_nested_array_requires_explicit_mapping(self) -> None:
         raw = json.dumps([{"id": 1, "items": [{"sku": "X"}]}]).encode("utf-8")
