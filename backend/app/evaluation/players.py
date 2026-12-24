@@ -16,6 +16,7 @@ from app.evaluation.grading import MONTHS, normal, period_numbers
 QUESTION_OPEN, QUESTION_CLOSE = "<question>\n", "\n</question>"
 RESULT_OPEN = '<result id="'
 PERCENT_SIGNS = ("%", "％", "٪")
+POINT_WORDS = ("percentage point", "point", "pp ", "pp.", "pp,")
 PLAYER_PROVIDER = ProviderId.OPENAI
 MAX_MONTH_DAY = 31
 YEAR_DIGITS = 4
@@ -75,6 +76,7 @@ class Mark:
     percent: bool
     in_word: bool
     dated: bool
+    cited: tuple[str, ...]
 
 
 def _beside_month(text: str, before: str, after: str) -> bool:
@@ -85,6 +87,18 @@ def _beside_month(text: str, before: str, after: str) -> bool:
     return any(word in MONTHS for word in words)
 
 
+def _citations(text: str) -> list[str]:
+    names = []
+    at = text.find("[E")
+    while at >= 0:
+        inside, closed, _ = text[at + 1 :].partition("]")
+        parts = inside.split(", ")
+        if closed and all(part[:1] == "E" and part[1:].isdecimal() for part in parts):
+            names += parts
+        at = text.find("[E", at + 1)
+    return names
+
+
 def _marked_numbers(reply: str) -> list[Mark]:
     marks = []
     at = reply.find("[#")
@@ -92,7 +106,12 @@ def _marked_numbers(reply: str) -> list[Mark]:
         number, colon, rest = reply[at + 2 :].partition(": ")
         text, closed, after = rest.partition("]")
         if colon and closed and number.isdecimal():
-            marks.append(Mark(int(number), text, after[:1] in PERCENT_SIGNS, reply[at - 1 : at].isalpha(), _beside_month(text, reply[:at], after)))
+            line_end = reply.find("\n", at)
+            before = _citations(reply[reply.rfind("\n", 0, at) + 1 : at])
+            beyond = _citations(reply[at : line_end if line_end >= 0 else len(reply)])
+            cited = (*beyond[:1], *reversed(before), *beyond[1:])
+            percent = after[:1] in PERCENT_SIGNS or after.lstrip().startswith(POINT_WORDS)
+            marks.append(Mark(int(number), text, percent, reply[at - 1 : at].isalpha(), _beside_month(text, reply[:at], after), cited))
         at = reply.find("[#", at + 2)
     return marks
 
@@ -135,7 +154,8 @@ def _source(mark: Mark, listed: list[Listed], context: set[Decimal]) -> dict[str
     if mark.dated:
         return {"source": "period", "cells": []}
     figure = stated_figure(mark.text + ("%" if mark.percent else ""))
-    for result in listed:
+    near = {name: rank for rank, name in enumerate(dict.fromkeys(mark.cited))}
+    for result in sorted(listed, key=lambda result: near.get(result.name, len(near))):
         for index, row in enumerate(result.rows):
             for column, value in zip(result.columns, row):
                 number = normal(value)

@@ -164,7 +164,7 @@ def stated_figures(markdown: str) -> list[str]:
 
 
 def cited_figures(markdown: str) -> Iterator[tuple[StatedFigure, tuple[str, ...]]]:
-    for segment in segments(markdown):
+    for segment in (piece for line in markdown.split("\n") for piece in segments(line[line_body_start(line) :])):
         ids = tuple(i for token in tokens_of(segment, "citation") for i in token.ids)
         for figure in _figures(without_citations(segment, " ")):
             yield figure, ids

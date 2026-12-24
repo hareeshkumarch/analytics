@@ -352,6 +352,8 @@ class AnswerCheck:
                 doubts += [_doubt(draft, passage, n, entries[n], in_context) for n in passage.figures]
         if any(doubts) and not final:
             raise CheckNotPossible("; ".join(filter(None, doubts)))
+        if report["answered"] == "not_in_data":
+            problems[:0] = _stand_ins(draft, entries)
         met = {int(entry["criterion"]) for entry in report["criteria"] if entry["met"]}
         return CheckedAnswer(
             problems=tuple(problems[:MAX_PROBLEMS]),
@@ -385,6 +387,19 @@ class AnswerCheck:
         if figure.is_among(known) or (source == "name" and figure.in_word and not entry["power_of_ten"]):
             return ""
         return f"Neither the results nor the question mention {figure.text}."
+
+
+def _stand_ins(draft: Draft, entries: dict[int, dict[str, Any]]) -> list[Problem]:
+    given = [draft.figures[number - 1].text for number, entry in sorted(entries.items()) if entry["source"] in (*_FROM_CELLS, "row_count")]
+    if not given or not draft.passages:
+        return []
+    return [
+        Problem(
+            draft.passages[0].quote,
+            f"The data can't answer what was asked, yet the reply gives {', '.join(given)} from other results, which reads as the answer. "
+            "Say what is missing and offer the closest question the data can answer, without its figures; the person can ask it next.",
+        )
+    ]
 
 
 def _linked(draft: Draft, number: int, entry: dict[str, Any]) -> AnswerFigure | None:

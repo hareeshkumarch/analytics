@@ -242,6 +242,15 @@ class TestNumbersAgainstTheirCells(_Evidence):
         self.assertEqual(self.problems("We have more than 4 regions {regions}.", said("row_count", "E2", reads="at_least"), evidence=cut), [])
         self.assertIn("only part of the rows", self.problems("Regions sold 589,671 {regions}.", said("sum", "E2.all.current_value"), evidence=cut)[0])
 
+    def test_a_stand_in_figure_is_sent_back_when_the_data_cannot_answer(self) -> None:
+        text = "The data has no margin. Net sales were 589,671 units in November {total}."
+        found = self.problems(text, said("cell", CURRENT), answered="not_in_data")
+        self.assertEqual(len(found), 1)
+        self.assertIn("589,671", found[0])
+        self.assertIn("offer the closest question", found[0])
+        self.assertEqual(self.problems("The data has no margin, so it can't be worked out.", answered="not_in_data"), [])
+        self.assertEqual(self.problems(text, said("cell", CURRENT)), [])
+
     def test_a_figure_from_an_earlier_answer_needs_a_result_of_its_own(self) -> None:
         turns = [{"question": "And October?", "answer": "It was 601,279."}]
         text = "In October it was 601,279."
