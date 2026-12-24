@@ -10,7 +10,7 @@ import { OPERATION_LABELS } from "@/features/ask/askTypes";
 import { columnCurrency, columnTitle, dateFormats, dateUnit } from "@/lib/chart";
 import { capitalized, isNumberText, isWholeNumberText } from "@/lib/scan";
 import { useReturnFocus } from "@/lib/focus";
-import { workspacePath } from "@/lib/workspace";
+import { relativeTime, workspacePath } from "@/lib/workspace";
 import { zoneName } from "@/lib/workspaceSettings";
 import { moneyLocale } from "@/lib/money";
 
@@ -37,6 +37,8 @@ export interface EvidenceRecord {
   method?: string;
   cautions?: string[];
   inputs?: { evidence_id: string; row: number; column: string; value: string }[];
+  read_at?: string;
+  live_reads?: string[];
   constants?: { position: number; value: string; label: string }[];
 }
 
@@ -152,6 +154,9 @@ export function EvidencePanel({
                   {(ev.row_count ?? 0).toLocaleString()} row{ev.row_count === 1 ? "" : "s"}
                   {shown < ev.row_count ? `, first ${shown} shown` : ""}
                   {ev.truncated ? ", limited by the row cap" : ""}
+                  {ev.read_at && (
+                    <span title={new Date(ev.read_at).toLocaleString()}> · read live {relativeTime(ev.read_at)}</span>
+                  )}
                 </p>
               )}
             </div>
@@ -265,6 +270,16 @@ export function EvidencePanel({
                     </HScroll>
                   </div>
                 </Details>
+
+                {ev.live_reads && ev.live_reads.length > 0 && (
+                  <Details summary="What was read from your database (SQL)">
+                    <HScroll bar fadeFrom="from-panel" className="rounded-lg border border-border bg-panel" label="Statements run in your database">
+                      <pre className="px-3.5 py-3 font-mono text-xs leading-relaxed text-ink">
+                        <code>{ev.live_reads.join("\n\n")}</code>
+                      </pre>
+                    </HScroll>
+                  </Details>
+                )}
 
                 <Details summary="Technical identifiers">
                   <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">

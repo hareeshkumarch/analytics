@@ -8,12 +8,13 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { HScroll } from "@/components/HScroll";
 import { RichSelect } from "@/components/RichSelect";
 import { Icon } from "@/components/Icon";
-import { Notice, Spinner, btn, coarseTallCls, cx, dangerConfirmBtnCls } from "@/components/ui";
+import { Badge, Notice, Spinner, btn, coarseTallCls, cx, dangerConfirmBtnCls } from "@/components/ui";
 import { ApiError, errorMessage } from "@/lib/api/client";
 import { useSemantics } from "@/lib/api/semantics";
 import { deleteSnapshot } from "@/lib/api/snapshots";
+import { checkLiveTables } from "@/lib/api/connectors";
 import { familyLabel } from "@/lib/connectors";
-import { SnapshotSummary, dataThrough, datasetLabel, formatBytes, relativeTime, useWorkspace } from "@/lib/workspace";
+import { SnapshotSummary, dataThrough, datasetLabel, formatBytes, relativeTime, rowCount, useWorkspace } from "@/lib/workspace";
 import { DefinitionsTab } from "@/features/data/DefinitionsTab";
 import { DiagnosticsTab } from "@/features/data/DiagnosticsTab";
 import { NotesTab } from "@/features/data/NotesTab";
@@ -68,6 +69,26 @@ export function DatasetPanel({
   const [confirmDelete, setConfirmDelete] = useState<"idle" | "confirm" | "force">("idle");
   const [forceReason, setForceReason] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const live = snapshot.live;
+  const [checking, setChecking] = useState(false);
+  const [checked, setChecked] = useState<{ changes: string[]; newVersion: string | null } | null>(null);
+  const [checkError, setCheckError] = useState<string | null>(null);
+
+  async function checkTables() {
+    setChecking(true);
+    setChecked(null);
+    setCheckError(null);
+    try {
+      const found = await checkLiveTables(ws.id, snapshot.snapshot_id);
+      setChecked({ changes: found.changes, newVersion: found.snapshot?.snapshot_id ?? null });
+      if (found.snapshot) await queryClient.invalidateQueries({ queryKey: ["snapshots", ws.id] });
+    } catch (err) {
+      setCheckError(errorMessage(err, "Couldn't check the tables."));
+    } finally {
+      setChecking(false);
+    }
+  }
 
   async function removeDataset(force = false) {
     setDeleting(true);
@@ -125,12 +146,15 @@ export function DatasetPanel({
     tabRefs.current[next]?.focus();
   }
 
+  const removal = live
+    ? "Nothing in your database changes. The saved login goes with the last live version."
+    : "Its imported data is removed.";
   const meta = [
     familyLabel(snapshot.source_family),
     snapshot.version > 1 ? `version ${snapshot.version}` : null,
-    `${snapshot.total_rows.toLocaleString()} rows`,
-    snapshot.total_normalized_bytes != null ? formatBytes(snapshot.total_normalized_bytes) : null,
-    `imported ${relativeTime(snapshot.created_at)}`,
+    rowCount(snapshot),
+    !live && snapshot.total_normalized_bytes != null ? formatBytes(snapshot.total_normalized_bytes) : null,
+    `${live ? "connected" : "imported"} ${relativeTime(snapshot.created_at)}`,
     snapshot.data_through ? dataThrough(snapshot.data_through) : null,
   ].filter(Boolean);
 
@@ -155,7 +179,7 @@ export function DatasetPanel({
             </section>
             <section aria-labelledby={`${base}-import`} className="space-y-2">
               <h4 id={`${base}-import`} className="text-sm font-semibold text-ink">
-                About the import
+                {live ? "About the connection" : "About the import"}
               </h4>
               <DiagnosticsTab snapshot={snapshot} />
             </section>
@@ -173,7 +197,14 @@ export function DatasetPanel({
             <h3 ref={headingRef} tabIndex={-1} data-route-focus="" className="break-words text-lg font-semibold leading-snug text-ink">
               {datasetLabel(snapshot)}
             </h3>
-            <p className="mt-0.5 text-xs text-secondary">{meta.join(" · ")}</p>
+            <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-secondary">
+              {live && (
+                <Badge tone="info" dot>
+                  Live
+                </Badge>
+              )}
+              {meta.join(" · ")}
+            </p>
           </div>
         </div>
         <div ref={actionsWrapRef} className="flex shrink-0 flex-wrap items-center justify-end gap-2">
@@ -198,9 +229,15 @@ export function DatasetPanel({
               Review and approve
             </button>
           )}
+          {live && (
+            <button type="button" onClick={() => void checkTables()} disabled={checking} className={btn.secondary}>
+              {checking && <Spinner />}
+              {checking ? "Checking…" : "Check tables"}
+            </button>
+          )}
           {onReimport && (
             <button type="button" onClick={onReimport} className={btn.secondary}>
-              Import new version
+              {live ? "Connect again" : "Import new version"}
             </button>
           )}
           <button
@@ -216,6 +253,43 @@ export function DatasetPanel({
           </button>
         </div>
       </div>
+
+      {live?.can_write && (
+        <Notice tone="warn" title="This login can also change data">
+          Stitch only ever reads, but a read-only login is safer. Choose Connect again to use another one.
+        </Notice>
+      )}
+      {checkError && (
+        <Notice tone="err" title="Couldn't check the tables">
+          {checkError}
+        </Notice>
+      )}
+      {checked && (
+        <Notice
+          tone={checked.changes.length ? "warn" : "ok"}
+          title={checked.changes.length ? "The tables have changed" : "The tables are as they were"}
+          action={
+            checked.newVersion && (
+              <button type="button" className={btn.secondary} onClick={() => onOpenVersion(checked.newVersion!)}>
+                Review the new version
+              </button>
+            )
+          }
+        >
+          {checked.changes.length ? (
+            <>
+              <ul className="list-disc space-y-1 pl-4">
+                {checked.changes.map((change) => (
+                  <li key={change}>{change}</li>
+                ))}
+              </ul>
+              <p className="mt-1">Approve the new version to ask about the tables as they are now.</p>
+            </>
+          ) : (
+            "Nothing this dataset uses has changed in the database."
+          )}
+        </Notice>
+      )}
 
       {snapshot.unavailable_tables?.length ? (
         <Notice tone="err" title="Stored files are missing">
@@ -255,8 +329,8 @@ export function DatasetPanel({
           }
         >
           {confirmDelete === "force"
-            ? `${forceReason ?? "Existing answers or pins use this version."} Deleting removes the imported data; past answers stay readable.`
-            : "Its imported data is removed; past answers stay readable."}
+            ? `${forceReason ?? "Existing answers or pins use this version."} ${removal} Past answers stay readable.`
+            : `${removal} Past answers stay readable.`}
         </Notice>
       )}
 

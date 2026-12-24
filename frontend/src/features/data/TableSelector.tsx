@@ -33,7 +33,7 @@ export function TableSelector({
 
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-3">
-      <legend className="sr-only">Tables to import</legend>
+      <legend className="sr-only">Tables to use</legend>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-body">
           {selected.length} of {tables.length} table{tables.length === 1 ? "" : "s"} selected

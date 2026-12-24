@@ -71,6 +71,7 @@ export function DataView() {
         label: datasetLabel(snapshot),
         values: Object.fromEntries(Object.entries(saved.values).map(([k, v]) => [k, typeof v === "number" ? String(v) : v])),
         selectedTables: saved.selected_tables,
+        live: Boolean(snapshot.live),
         nonce: (prev?.nonce ?? 0) + 1,
       }));
   }
@@ -108,7 +109,7 @@ export function DataView() {
           onImported={(id) => {
             closeSources();
             select(id, "definitions", true);
-            toast("Imported. Check what Ask can count, then approve it.");
+            toast("Added. Check what Ask can count, then approve it.");
           }}
           offerSample={!snapshots.some(isSampleDataset)}
         />

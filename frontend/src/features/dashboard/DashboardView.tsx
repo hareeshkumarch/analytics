@@ -123,7 +123,7 @@ export function DashboardView({ dashboardId = DEFAULT_DASHBOARD }: { dashboardId
   const [stepping, setStepping] = useState(false);
   const pinsQuery = useDashboardPins(dashboardId, savedTabs.length > 1 && !draft ? savedTab.tab_id : null, {
     enabled: !dashboardQuery.isPending,
-    refetchInterval: (data) => (!live && (data?.pins ?? []).some((pin) => pin.card_building || isUpdating(pin)) ? 5000 : false),
+    refetchInterval: (data) => nextLook(data?.pins ?? [], live),
   });
 
   const [sortParam, setSort] = useUrlState<Sort>("sort", "auto", isSort);

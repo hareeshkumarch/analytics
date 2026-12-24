@@ -4,7 +4,7 @@ import { dropPrefix } from "@/lib/scan";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, errorHint, errorMessage } from "@/lib/api/client";
-import { DiscoveredTable, ExtractResult, ImportLineage, discoverSource, extractSource, probeSource } from "@/lib/api/connectors";
+import { DiscoveredTable, ExtractResult, ImportLineage, connectLive, discoverSource, extractSource, probeSource } from "@/lib/api/connectors";
 import { semanticsKey } from "@/lib/api/semantics";
 import type { SourcePayload } from "@/lib/connectors";
 import { useWorkspace } from "@/lib/workspace";
@@ -91,7 +91,7 @@ export function useSourceFlow(onImported: (result: ExtractResult) => void) {
     }
   }
 
-  async function importTables(tableName: string | undefined, lineage: ImportLineage) {
+  async function addTables(live: boolean, tableName: string | undefined, lineage: ImportLineage) {
     const base = payloadRef.current;
     if (!base || !selected.length) return;
     const ctrl = start("importing");
@@ -99,7 +99,7 @@ export function useSourceFlow(onImported: (result: ExtractResult) => void) {
     const payload = tableName ? { ...base, config: { ...base.config, table_name: tableName } } : base;
     try {
       const selectedTables = tableName ? [tableName] : selected;
-      const res = await extractSource(ws.id, { ...payload, ...lineage, selected_tables: selectedTables }, ctrl.signal);
+      const res = await (live ? connectLive : extractSource)(ws.id, { ...payload, ...lineage, selected_tables: selectedTables }, ctrl.signal);
       payloadRef.current = null;
       qc.setQueryData(semanticsKey(ws.id, res.snapshot.snapshot_id), res.semantics);
       await qc.invalidateQueries({ queryKey: ["snapshots", ws.id] });
@@ -110,7 +110,7 @@ export function useSourceFlow(onImported: (result: ExtractResult) => void) {
       onImported(res);
     } catch (err) {
       if (ctrl.signal.aborted) return;
-      setError(toFlowError(err, "The import failed."));
+      setError(toFlowError(err, live ? "The database couldn't be connected." : "The import failed."));
       setPhase("tables");
     } finally {
       finish(ctrl);
@@ -129,5 +129,5 @@ export function useSourceFlow(onImported: (result: ExtractResult) => void) {
   }
 
   const busy = phase === "probing" || phase === "discovering" || phase === "importing";
-  return { phase, busy, tables, selected, setSelected, error, result, connect, importTables, back };
+  return { phase, busy, tables, selected, setSelected, error, result, connect, addTables, back };
 }

@@ -129,6 +129,8 @@ export function PinCard({
     }
   }
 
+  const live = Boolean(pin.snapshot?.live);
+
   async function rerun(askAgain = false) {
     setBusy(true);
     onError(null);
@@ -141,10 +143,10 @@ export function PinCard({
         editPins((pins) =>
           pins.map((p) => (p.pin_id === pin.pin_id ? { ...p, latest_run_id: res.refresh_run_id, latest_run_status: res.status || "queued" } : p)),
         );
-        toast(`Re-running "${pin.title}" against the latest imported snapshot.`);
+        toast(`Re-running "${pin.title}" ${live ? "against the live database" : "against the latest imported snapshot"}.`);
         await qc.invalidateQueries({ queryKey: ["runs", ws.id] });
       } else {
-        toast(`"${pin.title}" now shows the latest imported data.`);
+        toast(`"${pin.title}" now shows ${live ? "what the database holds" : "the latest imported data"}.`);
       }
     } catch (err) {
       if (!(err instanceof ApiError && err.code === "card_refused")) onError(errorMessage(err, "Couldn't re-run this question."));
@@ -217,7 +219,7 @@ export function PinCard({
   const rerunTitle = !canRefresh
     ? "Dataset was deleted"
     : card?.repeatable
-      ? "Run this card's saved queries on your newest import"
+      ? `Run this card's saved queries on ${live ? "the live database" : "your newest import"}`
       : newer
         ? "Ask again with the newest import"
         : "Ask the same question again";
@@ -256,7 +258,7 @@ export function PinCard({
       ? [
           {
             label: "Auto re-run on new data",
-            hint: "Uses your newest imported snapshot, not live sources",
+            hint: live ? "Runs when a new version of this dataset is approved; live cards also read again when opened" : "Uses your newest imported snapshot, not live sources",
             checked: Boolean(pin.auto_refresh),
             separatorAbove: true,
             onSelect: () =>
@@ -282,10 +284,10 @@ export function PinCard({
       : []),
     ...(canRefresh && kpi && !kpi.is_change ? [{ label: "Compare with…", onSelect: openForm("compare") }] : []),
     ...(canRefresh && schedule !== "daily"
-      ? [{ label: "Re-run every day", onSelect: () => void updatePin({ schedule: "daily" }, "Scheduled daily against latest imported data.") }]
+      ? [{ label: "Re-run every day", onSelect: () => void updatePin({ schedule: "daily" }, `Scheduled daily against ${live ? "the live database" : "latest imported data"}.`) }]
       : []),
     ...(canRefresh && schedule !== "weekly"
-      ? [{ label: "Re-run every week", onSelect: () => void updatePin({ schedule: "weekly" }, "Scheduled weekly against latest imported data.") }]
+      ? [{ label: "Re-run every week", onSelect: () => void updatePin({ schedule: "weekly" }, `Scheduled weekly against ${live ? "the live database" : "latest imported data"}.`) }]
       : []),
     ...(schedule ? [{ label: "Stop scheduled re-runs", onSelect: () => void updatePin({ schedule: "off" }, "Scheduled re-runs turned off.") }] : []),
     ...(!pin.shown_part || pin.headline_value != null || pin.alert
@@ -443,7 +445,7 @@ export function PinCard({
       {(schedule || pin.auto_refresh || (pin.alert && !alertHit) || datesFixed || asksAgain) && (
         <div
           className="flex flex-wrap items-center gap-1.5"
-          title={schedule || pin.auto_refresh ? "Re-runs query your latest imported snapshot; they don't pull from external sources." : undefined}
+          title={!live && (schedule || pin.auto_refresh) ? "Re-runs query your latest imported snapshot; they don't pull from external sources." : undefined}
         >
           {schedule && (
             <Badge tone="neutral">
@@ -467,7 +469,7 @@ export function PinCard({
           {snap ? <DatasetSource snapshot={snap} /> : run ? <span>Removed dataset</span> : null}
           {(snap || run) && <span aria-hidden="true">·</span>}
           <span>
-            {updatedAt ? `updated ${relativeTime(updatedAt)} · ` : ""}
+            {live && result ? `read ${relativeTime(result.executed_at)} · ` : updatedAt ? `updated ${relativeTime(updatedAt)} · ` : ""}
             pinned {relativeTime(pin.created_at)}
           </span>
         </p>
