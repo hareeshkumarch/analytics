@@ -1,7 +1,7 @@
 # Evaluation & Verification Matrix
 
 ## Trap-warehouse evaluation (`backend/app/evaluation/`)
-The evaluation asks 71 questions of a seeded, frozen warehouse and grades every answer by code. Nothing is scored by spotting words.
+The evaluation asks 81 questions of a seeded, frozen warehouse and grades every answer by code. Nothing is scored by spotting words.
 
 **The warehouse** (`warehouse.py`, seed 20261223, about 330,000 rows, fingerprint checked by a test) is imported through the app's own DuckDB upload:
 
@@ -24,7 +24,7 @@ The evaluation asks 71 questions of a seeded, frozen warehouse and grades every 
 | `sales_weeks` | 128 | Contracts follow product demos four weeks later: 0.89 at that delay, -0.03 in the same week |
 | `quotes` | 3,000 | Discounts and partners go to large deals, which are lost more often: discounted quotes win 6 points less often overall and 14 points more often at the same deal size, and the 13 points partners seem to lose come down to 1 |
 
-**The cases** (`cases.py`) cover every trap, single-step and multi-step, plus filters that match nothing and questions the data can't answer. Six are conversations of two to four turns: a drill-down, a correction ("Sorry, I meant completed orders only"), and follow-ups that have to carry the earlier condition. Nineteen are rewordings of eighteen questions (`variant_of`); the report gives their pass rate and names any question whose answer changes with its wording. In the scripted seat a rewording replays its original's play, so it checks the pipeline and grading; only the bridge and model seats show whether the wording is read the same way. Each reference answer is computed in Python from the generated rows, independently of the query engine.
+**The cases** (`cases.py`) cover every trap, single-step and multi-step, plus filters that match nothing and questions the data can't answer. Six are conversations of two to four turns: a drill-down, a correction ("Sorry, I meant completed orders only"), and follow-ups that have to carry the earlier condition. Twenty-nine are rewordings of twenty-eight questions (`variant_of`); the report gives their pass rate and names any question whose answer changes with its wording. In the scripted seat a rewording replays its original's play, so it checks the pipeline and grading; only the bridge and model seats show whether the wording is read the same way. Each reference answer is computed in Python from the generated rows, independently of the query engine.
 
 **The skill cases** (`skill_cases.py`, `skill_plays.py`) ask sixteen questions that need the skills in [analyst-skills.md](analyst-skills.md), each built so that the obvious method gives a wrong figure or a wrong verdict. `test_evaluation_skills.py` plays fifteen of those obvious methods and checks that every one fails its case; the sixteenth, a real difference, checks that the test can also say yes. A question about one line of a ranked result sets `among_others`: the result may hold other lines, but the reply has to state the expected figure.
 

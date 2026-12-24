@@ -46,6 +46,25 @@ QUESTIONS = {
     "six_months": "In the order lines, how much does a customer bring in on average over the first six months after their first order?",
 }
 REWORDED = {
+    "ab_seconds": "Did the new checkout really speed people up, and by how many seconds? Go by the average time of each visitor.",
+    "ab_too_few": "Is the express checkout quicker than the old one, going by each visitor's average time, or is it too early to tell?",
+    "spurious_ads": "Is our ad money what moves signups from week to week, or are both simply going up over time?",
+    "segments": (
+        "Split the buyers in the order lines into groups by how recent, how frequent and how large their buying is, with scores from 1 to 5. How many buyers "
+        "does each group hold?"
+    ),
+    "pair": (
+        "How strongly do the descaler and the espresso machine go together in the order lines, compared with what you would see if people picked "
+        "products independently of each other?"
+    ),
+    "second_order": "Going by the order lines, after how many days has half of our customers come back for another order, with those who have not yet returned included?",
+    "new_and_lost": (
+        "Going by the order lines, how many first-time buyers did we get in each month from February to April 2026, and how many of the previous month's "
+        "buyers stayed away?"
+    ),
+    "more_chat": "Suppose chat tickets went up by half while the other channels stayed as they are. What share of all tickets would be solved at first contact?",
+    "same_month": "How did order line revenue do year on year in each month from April to June 2026? June is cut short, so keep that comparison like for like.",
+    "partners": "Are partners worse at closing quotes than our own direct sales, once you allow for the size of the deals they bring?",
     "ab_share_of_visits": "Is the new checkout truly better than the old one at turning visits into purchases, going by each visitor's own purchase share?",
     "repairs": "What is the median time to close a repair job in days, not ignoring the open ones, and what are the closed and open counts?",
     "top_customers": "How concentrated was 2025 revenue from completed orders: what part came from our biggest 10% of customers?",
