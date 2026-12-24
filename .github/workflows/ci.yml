@@ -89,6 +89,7 @@ jobs:
           make eval EVAL_ARGS="--seat replay --trials 1 --warehouse subscriptions --replay eval/recordings/subscriptions_blind_agent.jsonl"
       - name: The same cases asked live of a PostgreSQL database, both warehouses
         run: |
+          export APP_MASTER_KEY="$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
           make eval EVAL_ARGS="--seat scripted --trials 1 --live postgresql://postgres:postgres@localhost:5432/warehouse"
           make eval EVAL_ARGS="--seat scripted --trials 1 --warehouse subscriptions --live postgresql://postgres:postgres@localhost:5432/warehouse"
       - name: Break each part of the app on purpose and check the suite notices
