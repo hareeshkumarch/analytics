@@ -32,7 +32,7 @@ import { DashboardEditor } from "@/features/dashboard/DashboardEditor";
 import { CardGrid, DashboardSection, DashboardTabs, TabPanel, kindIn, useElementWidth, type CardLook } from "@/features/dashboard/DashboardGrid";
 import { DashboardNameDialog, DeleteDashboardDialog, HistoryDialog, type NameMode } from "@/features/dashboard/DashboardDialogs";
 import { PinCard } from "@/features/dashboard/PinCard";
-import { isUpdating, shownSnapshotId } from "@/features/dashboard/cards";
+import { isUpdating, nextLook, shownSnapshotId } from "@/features/dashboard/cards";
 import { beginDraft, useDraftStore } from "@/features/dashboard/draft";
 import { breakpointFor, itemsOf, layoutOf, readingOrder, type Item } from "@/features/dashboard/layout";
 
