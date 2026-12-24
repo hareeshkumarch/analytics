@@ -24,16 +24,18 @@ from app.domain.periods import (
 from app.domain.polarity import Polarity
 from app.domain.query_dates import query_date_ranges
 from app.domain.query_ir import (
-    MAX_QUERY_ROWS,
-    AggregateFunction,
-    AggregateMetricSpec,
     AggregateQueryIR,
     ComparePeriodsQueryIR,
     ContributionBreakdownQueryIR,
-    FilterOperator,
-    FilterPredicate,
     QueryIR,
     TrendQueryIR,
+)
+from app.domain.query_parts import (
+    MAX_QUERY_ROWS,
+    AggregateFunction,
+    AggregateMetricSpec,
+    FilterOperator,
+    FilterPredicate,
 )
 
 if TYPE_CHECKING:

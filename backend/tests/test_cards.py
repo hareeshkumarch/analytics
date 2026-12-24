@@ -14,7 +14,7 @@ from app.application.services.card_spec import build_card_spec
 from app.bootstrap.container import build_container
 from app.domain.cards import CardSpec
 from app.domain.errors import CardRefusedError
-from app.domain.query_ir import FilterOperator, FilterPredicate
+from app.domain.query_parts import FilterOperator, FilterPredicate
 from tests.support import answer_from, publish_tables
 
 ASKED_AT = "2026-12-22T06:00:00+00:00"

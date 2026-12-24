@@ -12,7 +12,8 @@ from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.application.ports.providers import ToolCallResult
 from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
 from app.bootstrap.container import build_container
-from app.domain.query_ir import Lookup, QueryIRParseError, parse_query_ir, query_ir_to_dict
+from app.domain.query_ir import parse_query_ir, query_ir_to_dict
+from app.domain.query_parts import Lookup, QueryIRParseError
 
 SEGMENTS = ("retail", "corporate", "public")
 CUSTOMERS = pa.table(

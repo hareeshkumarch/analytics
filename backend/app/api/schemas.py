@@ -22,10 +22,7 @@ from app.domain.limits import (
 from app.domain.models import ConnectorFamily, RunMode
 from app.domain.polarity import Polarity
 from app.domain.providers import ProviderId, RoutingPreset
-from app.domain.query_ir import (
-    FilterOperator,
-    FilterPredicate,
-)
+from app.domain.query_parts import FilterOperator, FilterPredicate
 
 def _plain_id(prefix: str, extra: str, *, lower_only: bool = False, most: int | None = None) -> AfterValidator:
     def check(value: str) -> str:

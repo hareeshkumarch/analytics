@@ -28,6 +28,13 @@ describe("describeColumns", () => {
     expect(revenue.format(1234567.5)).toBe(inr.format(1234567.5));
   });
 
+  it("shows fractions as percentages where the query says so", () => {
+    const shares = { ...evidence([["North", 0.4251], ["South", null]]), percent_columns: ["revenue"] };
+    const [, share] = describeColumns(shares);
+    expect(share.format(0.4251)).toBe(new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 }).format(0.4251));
+    expect(share.format(null)).toBe("—");
+  });
+
   it("totals only the columns the query says add up", () => {
     const [, average] = describeColumns(evidence([["North", 120], ["South", 80]], { revenue: "INR" }, []));
     expect(average.summable).toBe(false);

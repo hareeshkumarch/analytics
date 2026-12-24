@@ -16,7 +16,8 @@ from app.application.services.tool_definitions import RUN_QUERY_TOOL
 from app.application.services.analytics_tools import AnalyticsToolbox, ToolBudget
 from app.application.services.charts import build_answer_charts
 from app.bootstrap.container import build_container
-from app.domain.query_ir import QueryIRParseError, parse_query_ir
+from app.domain.query_ir import parse_query_ir
+from app.domain.query_parts import QueryIRParseError
 
 ROWS = [
     (date(2026, 1, 5), "north", 40.0), (date(2026, 1, 20), "south", 60.0),

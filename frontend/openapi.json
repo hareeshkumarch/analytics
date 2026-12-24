@@ -1053,6 +1053,14 @@
             "title": "Evidence Id",
             "type": "string"
           },
+          "percent_columns": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Percent Columns",
+            "type": "array"
+          },
           "row_count": {
             "title": "Row Count",
             "type": "integer"
@@ -1143,6 +1151,11 @@
           "evidence_id": {
             "title": "Evidence Id",
             "type": "string"
+          },
+          "percent": {
+            "default": false,
+            "title": "Percent",
+            "type": "boolean"
           },
           "rows": {
             "items": {

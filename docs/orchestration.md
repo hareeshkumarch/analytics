@@ -201,6 +201,9 @@ after the step before, so a purchase before the first view never counts; with `w
 within that many days of the first step. Text timestamps are compared as instants, so offsets such as `+05:30` and `Z`
 order correctly. Each step returns `entities`, `conversion_from_start` and `conversion_from_previous`.
 
+Tests of a difference, correlation, concentration, customer segments, baskets, durations, new and returning customers, scenarios
+and year-ago trends are described in [analyst-skills.md](analyst-skills.md).
+
 Each import records `data_through`, the newest date in any date column of the data. The dataset page, the Ask
 dataset line and every dashboard card show it next to the dataset ("data through 10 Oct 2026"), so a figure is never
 read as newer than its data.

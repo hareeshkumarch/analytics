@@ -3,17 +3,20 @@ from dataclasses import replace
 from typing import Any, Sequence
 
 from app.domain.query_ir import (
-    AggregateFunction,
-    AggregateMetricSpec,
+    SERIES_IRS,
     AggregateQueryIR,
     ComparePeriodsQueryIR,
     ContributionBreakdownQueryIR,
+    QueryIR,
+)
+from app.domain.query_parts import (
+    AggregateFunction,
+    AggregateMetricSpec,
     FilterOperator,
     FilterPredicate,
-    QueryIR,
     QueryIRParseError,
-    SERIES_IRS,
 )
+from app.domain.skill_ir import CompareGroupsQueryIR, ConcentrationQueryIR, CorrelationQueryIR, RfmSegmentsQueryIR, WhatIfQueryIR
 
 ROW_COUNT_FIELD = "*"
 AGGREGATE_NAMES = ("COUNT", "SUM", "AVG", "MIN", "MAX")
@@ -242,9 +245,9 @@ def resolve_metric_refs(ir: QueryIR, semantics: dict[str, Any] | None) -> tuple[
         )
     filters = tuple(ir.filters) + tuple(f for f in extra if f not in ir.filters)
     ids = list(dict.fromkeys(used))
-    if isinstance(ir, AggregateQueryIR):
+    if isinstance(ir, (AggregateQueryIR, CorrelationQueryIR)):
         return replace(ir, metrics=tuple(resolved), filters=filters), ids
-    if isinstance(ir, (ComparePeriodsQueryIR, ContributionBreakdownQueryIR, *SERIES_IRS)):
+    if isinstance(ir, (ComparePeriodsQueryIR, ContributionBreakdownQueryIR, *SERIES_IRS, CompareGroupsQueryIR, ConcentrationQueryIR, RfmSegmentsQueryIR, WhatIfQueryIR)):
         return replace(ir, metric=resolved[0], filters=filters), ids
     return ir, ids
 

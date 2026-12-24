@@ -238,6 +238,7 @@ class ChartSpec:
     rows: tuple[tuple[str | float | None, ...], ...]
     truncated: bool = False
     currency: str | None = None
+    percent: bool = False
 
 
 @dataclass(frozen=True, slots=True)

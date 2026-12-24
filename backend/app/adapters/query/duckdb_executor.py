@@ -5,7 +5,8 @@ import time
 from typing import Any
 
 from app.application.ports.query import CompiledQuery, QueryResult
-from app.adapters.query.sqlglot_compiler import JOIN_FANOUT_START, UNREADABLE_DATES_START
+from app.adapters.query.sql_text import GUARD_START, UNREADABLE_DATES_START
+from app.adapters.query.sqlglot_compiler import JOIN_FANOUT_START
 from app.domain.errors import JoinFanoutError, QueryTimeoutError, QueryValidationError
 from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE, normalize_timezone
 from app.domain.limits import DEFAULT_DATA_LIMITS
@@ -87,6 +88,9 @@ class DuckDbQueryExecutor:
                 fanout = str(exc).partition(JOIN_FANOUT_START)
                 if fanout[1]:
                     raise JoinFanoutError(fanout[2], failed_fields=("lookups",)) from exc
+                guarded = str(exc).partition(GUARD_START)
+                if guarded[1]:
+                    raise QueryValidationError(guarded[2]) from exc
                 own = str(exc).partition(UNREADABLE_DATES_START)
                 if not own[1]:
                     raise

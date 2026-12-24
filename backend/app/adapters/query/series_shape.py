@@ -1,27 +1,19 @@
-import hashlib
-import json
 from dataclasses import replace
 from datetime import date
-from decimal import Decimal
 from typing import Any
 
+from app.adapters.query.result_rows import finite, with_rows
+from app.adapters.query.skill_shape import shape_skill
 from app.application.ports.query import QueryResult
 from app.domain.errors import QueryValidationError
+from app.domain.query_ir import AnomaliesQueryIR, ForecastQueryIR, QueryIR
 from app.domain.series import SEASONS, MIN_FORECAST_HISTORY, anomalies, forecast, next_period
-
-
-def _number(value: Any) -> float | None:
-    return float(value) if isinstance(value, (int, float, Decimal)) and not isinstance(value, bool) else None
-
-
-def _hashed(result: QueryResult, columns: tuple[str, ...], rows: list[tuple[Any, ...]]) -> QueryResult:
-    digest = hashlib.sha256(json.dumps({"columns": columns, "rows": rows}, default=str).encode("utf-8")).hexdigest()
-    return replace(result, columns=columns, rows=tuple(rows), row_count=len(rows), result_hash=digest)
+from app.domain.skill_ir import TableQuery
 
 
 def _forecast(result: QueryResult, horizon: int, grain: str) -> QueryResult:
     periods = [row[0] for row in result.rows]
-    values = [_number(row[1]) for row in result.rows]
+    values = [finite(row[1]) for row in result.rows]
     if len(values) < MIN_FORECAST_HISTORY or any(v is None for v in values) or not isinstance(periods[-1], date):
         raise QueryValidationError(
             f"A forecast needs at least {MIN_FORECAST_HISTORY} periods with a value in each; this series has {len(values)}"
@@ -45,18 +37,23 @@ def _forecast(result: QueryResult, horizon: int, grain: str) -> QueryResult:
                 ahead.backtest_error,
             )
         )
-    return _hashed(result, columns, rows)
+    return with_rows(result, columns, rows)
 
 
 def _anomalies(result: QueryResult) -> QueryResult:
-    found = anomalies([_number(row[1]) for row in result.rows])
+    found = anomalies([finite(row[1]) for row in result.rows])
     columns = (result.columns[0], result.columns[1], "expected", "score", "unusual")
     rows = [(row[0], row[1], item.expected, item.score, item.unusual) for row, item in zip(result.rows, found, strict=True)]
-    return _hashed(result, columns, rows)
+    return with_rows(result, columns, rows)
 
 
-def shaped(result: QueryResult, shape: tuple[str, int, str] | None) -> QueryResult:
-    if shape is None:
-        return result
-    operation, horizon, grain = shape
-    return _forecast(result, horizon, grain) if operation == "forecast" else _anomalies(result)
+def shaped(result: QueryResult, ir: QueryIR) -> QueryResult:
+    if isinstance(ir, ForecastQueryIR):
+        return _forecast(result, ir.horizon, ir.grain)
+    if isinstance(ir, AnomaliesQueryIR):
+        return _anomalies(result)
+    return shape_skill(result, ir) if isinstance(ir, TableQuery) else result
+
+
+def shape_key(ir: QueryIR) -> QueryIR | None:
+    return replace(ir, purpose="", period=None) if isinstance(ir, (ForecastQueryIR, AnomaliesQueryIR, TableQuery)) else None

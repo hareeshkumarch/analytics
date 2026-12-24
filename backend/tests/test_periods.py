@@ -14,7 +14,8 @@ from app.domain.periods import (
     year_earlier,
 )
 from app.domain.query_dates import query_date_ranges, with_date_range
-from app.domain.query_ir import QueryIRParseError, parse_query_ir
+from app.domain.query_ir import parse_query_ir
+from app.domain.query_parts import QueryIRParseError
 from app.domain.timezone import business_date
 
 TODAY = date(2026, 12, 22)

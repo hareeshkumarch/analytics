@@ -36,7 +36,8 @@ from app.application.services.orchestration_service import InvestigationOrchestr
 from app.bootstrap.container import build_container
 from app.domain.models import RunMode
 from app.domain.providers import ModelProfile, ProviderId, ProviderProfile
-from app.domain.query_ir import QueryIRParseError, parse_query_ir
+from app.domain.query_ir import parse_query_ir
+from app.domain.query_parts import QueryIRParseError
 from tests.support import played_check
 
 QUERY = {

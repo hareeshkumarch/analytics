@@ -18,10 +18,10 @@ from app.application.services.tool_evidence import json_number
 from app.application.services.dataset_notes import new_note_id
 from app.application.services.profiling import detect_currency, profile_arrow_table
 from app.application.services.semantic_metrics import new_metric_id, readable_expression
-from app.domain.query_ir import (
+from app.domain.query_ir import AggregateQueryIR
+from app.domain.query_parts import (
     AggregateFunction,
     AggregateMetricSpec,
-    AggregateQueryIR,
     FilterOperator,
     FilterPredicate,
 )

@@ -15,11 +15,12 @@ from app.domain.errors import NotFoundError, QueryValidationError
 from app.domain.models import ColumnSchema, TableSchema
 from app.domain.limits import DEFAULT_GLOBAL_LIMITS
 from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE
-from app.domain.query_ir import Lookup, QueryIR, ReconciliationLookupQueryIR
+from app.domain.query_ir import QueryIR, ReconciliationLookupQueryIR
+from app.domain.query_parts import Lookup
 
 from app.adapters.query.duckdb_executor import EXECUTOR_VERSION, DuckDbQueryExecutor
 from app.adapters.query.result_cache import SingleFlightCache
-from app.adapters.query.series_shape import shaped
+from app.adapters.query.series_shape import shape_key, shaped
 
 SHARED_RESULT_CACHE: SingleFlightCache[QueryResult] = SingleFlightCache()
 SHARED_FACTS_CACHE: SingleFlightCache[dict[str, str]] = SingleFlightCache()
@@ -214,7 +215,7 @@ class SnapshotQueryEngine:
             EXECUTOR_VERSION,
             compiled.sql,
             tuple(repr(p) for p in compiled.parameters),
-            compiled.shape,
+            shape_key(ir),
         )
 
         def execute() -> QueryResult:
@@ -227,7 +228,7 @@ class SnapshotQueryEngine:
                     timeout_seconds=timeout_seconds,
                     business_timezone=business_timezone,
                 ),
-                compiled.shape,
+                ir,
             )
 
         result, hit = self._results.get_or_compute(key, execute)

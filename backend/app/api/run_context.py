@@ -17,6 +17,7 @@ SHOWN_EVIDENCE_KEYS = (
     "truncated",
     "rows_withheld",
     "currencies",
+    "percent_columns",
     "snapshot_id",
 )
 

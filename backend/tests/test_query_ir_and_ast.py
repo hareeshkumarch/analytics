@@ -8,13 +8,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler, validate_sql_ast
 from app.domain.errors import QueryValidationError, SecurityPolicyError
 from app.domain.models import ColumnSchema, TableSchema
-from app.domain.query_ir import (
+from app.domain.query_ir import AggregateQueryIR, ReconciliationLookupQueryIR
+from app.domain.query_parts import (
     AggregateFunction,
     AggregateMetricSpec,
-    AggregateQueryIR,
     FilterOperator,
     FilterPredicate,
-    ReconciliationLookupQueryIR,
 )
 
 

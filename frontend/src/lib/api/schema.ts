@@ -1468,6 +1468,11 @@ export interface components {
             };
             /** Evidence Id */
             evidence_id: string;
+            /**
+             * Percent Columns
+             * @default []
+             */
+            percent_columns?: string[];
             /** Row Count */
             row_count: number;
             /** Rows */
@@ -1502,6 +1507,11 @@ export interface components {
             currency?: string | null;
             /** Evidence Id */
             evidence_id: string;
+            /**
+             * Percent
+             * @default false
+             */
+            percent?: boolean;
             /** Rows */
             rows: (string | number | null)[][];
             /** Title */

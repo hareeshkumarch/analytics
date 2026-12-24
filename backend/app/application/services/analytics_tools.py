@@ -97,29 +97,33 @@ from app.domain.limits import (
     ROW_LEVEL_SHEET_REPEATS,
 )
 from app.domain.query_ir import (
-    MAX_QUERY_ROWS,
     SERIES_IRS,
-    AggregateFunction,
-    AggregateMetricSpec,
     AggregateQueryIR,
     ComparePeriodsQueryIR,
     DistributionQueryIR,
-    FilterOperator,
-    FilterPredicate,
-    Lookup,
     OutliersQueryIR,
     PercentilesQueryIR,
     QueryIR,
-    QueryIRParseError,
     ReconciliationLookupQueryIR,
     parse_query_ir,
 )
+from app.domain.query_parts import (
+    MAX_QUERY_ROWS,
+    AggregateFunction,
+    AggregateMetricSpec,
+    FilterOperator,
+    FilterPredicate,
+    Lookup,
+    QueryIRParseError,
+)
+from app.domain.skills import SKILLS
 from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE, business_date
 
 logger = logging.getLogger(__name__)
 _tracer = trace.get_tracer("stitch.query")
 _RANGES = frozenset({FilterOperator.GT, FilterOperator.GTE, FilterOperator.LT, FilterOperator.LTE})
 _PICKS = frozenset({FilterOperator.EQ, FilterOperator.IN})
+_SHOWN_VALUES = ("dimension_field", "group_field", "item_field")
 
 
 
@@ -893,12 +897,12 @@ class AnalyticsToolbox:
         self, ir: Any, table_id: str, metrics: tuple[AggregateMetricSpec, ...], semantic_version_id: str, timeout_seconds: int
     ) -> str:
         lookups: tuple[Lookup, ...] = ir.lookups
-        groups = [*(getattr(ir, "group_by", ()) or ()), *([ir.dimension_field] if getattr(ir, "dimension_field", "") else [])]
+        groups = [*(getattr(ir, "group_by", ()) or ()), *(column for key in _SHOWN_VALUES if (column := getattr(ir, key, "")))]
         for column in groups:
             if self._names_one(table_id, column, lookups):
                 return f"grouping by {column!r} gives about one row per value, so each group is an individual record."
         measured = {m.field_id for m in metrics} | ({ir.field_id} if isinstance(ir, (DistributionQueryIR, PercentilesQueryIR, OutliersQueryIR)) else set())
-        named = [f.field_id for f in ir.filters if f.op in _PICKS and self._names_one(table_id, f.field_id, lookups)]
+        named = [f.field_id for f in (*ir.filters, *getattr(ir, "success", ())) if f.op in _PICKS and self._names_one(table_id, f.field_id, lookups)]
         ranged = dict.fromkeys(f.field_id for f in ir.filters if f.op in _RANGES and f.field_id not in measured)
         for column in ranged:
             if self._names_one(table_id, column, lookups):
@@ -1055,7 +1059,9 @@ class AnalyticsToolbox:
             },
             status=status,
         )
-        notes: list[str] = []
+        if ir.operation in SKILLS:
+            payload["reads"] = SKILLS[ir.operation].reads
+        notes: list[str] = [] if withheld else list(result.notes)
         if withheld:
             payload["rows_withheld"] = True
             notes.append(
