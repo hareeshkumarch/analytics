@@ -581,7 +581,7 @@ def _json_value(value: Any) -> Any:
     if isinstance(value, Lookup):
         return {"table_id": value.table_id, "on": value.on, "key": value.key}
     if isinstance(value, ScenarioChange):
-        return {"driver": value.driver, "percent": value.percent, **({"value": value.value} if value.value else {})}
+        return {"driver": value.driver, "percent": value.percent, **({"value": value.value} if value.value else {}), **({"field_id": value.field_id} if value.field_id else {})}
     if isinstance(value, TimeFrame):
         return {"kind": value.kind, "unit": value.unit, "count": value.count, **({"column": value.column} if value.column else {})}
     if isinstance(value, tuple):

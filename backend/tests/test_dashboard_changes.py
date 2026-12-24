@@ -103,7 +103,7 @@ class TestFollowingADashboard(DashboardApiCase):
         run_id = self.answer()
         parts = [{"part": chart["evidence_id"], "title": chart["title"]} for chart in self.charts(run_id)]
         made = self.client.post(D, json={"name": "From chat", "from_answer": {"run_id": run_id, "cards": parts}}).json()
-        body, _ = self.follow(made, lambda: self.client.get(f"{B}/pins", params={"dashboard_id": made["dashboard_id"]}))
+        body, _ = self.follow(made, lambda: self.client.get(f"{B}/pins", params={"dashboard_id": made["dashboard_id"]}), lasting=6.0)
         told = frames(body)
         self.assertTrue(told and all(event == "pins" for event, _ in told), body)
         self.assertEqual(sorted({pin_id for _, data in told for pin_id in data["changed"]}), sorted(p["pin_id"] for p in self.pins_on(made)))

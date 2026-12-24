@@ -360,7 +360,11 @@ RUN_QUERY_SCHEMA: dict[str, Any] = {
                 "properties": {
                     "driver": {"type": "string", "enum": list(DRIVERS), "description": "volume: how many (orders, visits). rate: how much for each (price, conversion)."},
                     "percent": {"type": "number", "description": "10 for 10% more, -5 for 5% less."},
-                    "value": {"type": "string", "description": "The value of dimension_field it is about; leave it out to change all of them."},
+                    "value": {"type": "string", "description": "The value it is about; leave it out to change all of them."},
+                    "field_id": {
+                        "type": "string",
+                        "description": "The column that holds value, when it is not dimension_field. Changes can name different columns, such as web orders up and prices in the North down, and are worked out together in the rows they share.",
+                    },
                 },
                 "required": ["driver", "percent"],
             },

@@ -13,7 +13,9 @@ Stitch is an AI analytics workspace: import files or databases, approve the metr
 - #141: distinct counts in period comparisons; trend `starting_from` and `starting_to` on their own; merged spreadsheet cells, kept as bounds; times with offsets; re-uploaded workbooks keep their table names (#150).
 - #174: `compare_groups` with `per` tests a ratio of two totals, such as revenue per session, with the delta method over entities (part of #155; its eval case is still to add).
 - #176: a CI job, `journey`, starts the real app with the scripted seat and walks one person's path in a browser at desktop and phone size: sign up, import, approve, ask, follow up, export, pin, edit a dashboard, add a viewer and open the dashboard as that viewer. Screenshots are kept on each run. Viewers no longer see editing that the server refuses (part of #152).
-- #170 and #173: this file.
+- #177: `season_pattern` tests whether a weekly or yearly pattern is real, with the trend taken out and neighbouring periods that move together allowed for (#156).
+- #179: `what_if` changes in more than one column at once, multiplied where they meet, with one breakdown per column (#154).
+- #170, #173 and #178: this file.
 
 ## Not yet proven
 
@@ -22,10 +24,7 @@ Stitch is an AI analytics workspace: import files or databases, approve the metr
 
 ## Open pull requests
 
-| Branch | Pull request | What it holds | Issues | State |
-|---|---|---|---|---|
-| `claude/season-test` | #177 | `season_pattern`: is a weekly or yearly pattern real, with the trend out and neighbouring periods allowed for | #156 | Tests, four eval cases and the blind replays pass; CI running |
-| `claude/what-if-columns` | none yet | `what_if` changes in more than one column at once, multiplied where they meet, one breakdown per column | #154 | Built with tests and an eval case; opens once #177 is in |
+None from the main thread.
 
 Not started: #157 (large files), #158 and #159 (checker calibration, shadow replay), #163 (checks against real services), #164 (verified example questions). #153 still wants tests for a missing and a swapped quarter.
 

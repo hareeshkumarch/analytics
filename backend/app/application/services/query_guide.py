@@ -69,7 +69,8 @@ OPERATIONS: dict[str, str] = {
     ),
     "what_if": (
         "what a total would be if a driver changed, as in 'what if web orders grew 10% and the price fell 5%?': the total is volume times rate, per value of "
-        "dimension_field; everything else stays as it is."
+        "dimension_field; everything else stays as it is. Changes in different columns, such as web orders up 10% and prices in the North down 5%, go in one "
+        "call with field_id on each change, never in two calls added up, because the rows both touch would be counted wrong."
     ),
     "adjusted_effects": (
         "how much each of several factors matters while the others are held equal, as in 'is chat still better once severity is the same?' or 'which matters "

@@ -44,6 +44,10 @@ QUESTIONS = {
     "discount": "Does giving a discount help us win a quote, once quotes of the same deal size are compared with each other?",
     "partners": "Do quotes sold through a partner really win less often than direct ones, or is that only because partners bring in bigger deals?",
     "six_months": "In the order lines, how much does a customer bring in on average over the first six months after their first order?",
+    "two_changes": (
+        "What would 2025 revenue from completed orders have been if web orders had been 10% higher and prices in the North region 5% lower, "
+        "both at once?"
+    ),
     "busy_days": "Do more people come into the shop on some days of the week than on others, or is that only day-to-day noise?",
     "weekday_revenue": "In the order lines, is revenue higher on some days of the week, or does it only look that way because sales keep growing?",
 }
@@ -73,6 +77,7 @@ REWORDED = {
     "late_contracts": "How long after a week with many product demos do we see it in contracts signed, if at all?",
     "discount": "With deal size held equal, by how many percentage points does a discount move the chance that a quote is won?",
     "six_months": "What is the average customer in the order lines worth to us in revenue by the time they have been with us for half a year?",
+    "two_changes": "If we had sold 10% more on the web and cut North prices by 5% in 2025, what would completed-order revenue have come to?",
     "busy_days": "Is there a real weekly rhythm in shop footfall, and which day stands out?",
     "weekday_revenue": "Does order-line revenue really follow a weekly pattern once the growth is allowed for?",
 }
@@ -237,6 +242,18 @@ def _worth(lines: list[dict[str, Any]], months: int) -> float:
     return fsum(spent[age] / sum(reached > age for reached in followed.values()) for age in range(months))
 
 
+def _both_changes(orders: list[dict[str, Any]]) -> ResultTable:
+    total = sum(
+        (
+            row["amount"] * (Decimal("1.1") if row["channel"] == "web" else 1) * (Decimal("0.95") if row["region"] == "North" else 1)
+            for row in orders
+            if row["status"].casefold() == "completed" and row["order_date"].year == 2025
+        ),
+        Decimal(0),
+    )
+    return ResultTable(("scenario",), ((total,),), among_others=True)
+
+
 def skill_cases(warehouse: Warehouse) -> tuple[Case, ...]:
     visits, lines, jobs, weeks = (warehouse.rows(name) for name in ("checkout_visits", "order_lines", "repair_jobs", "weekly_growth"))
     spend, signups = ([float(row[name]) for row in weeks] for name in ("ad_spend", "signups"))
@@ -268,6 +285,7 @@ def skill_cases(warehouse: Warehouse) -> tuple[Case, ...]:
         "discount": (Trap.MIXED_UP_CAUSES, lambda: _held_equal(_same_size(quotes, "discounted", "yes"), "real difference")),
         "partners": (Trap.MIXED_UP_CAUSES, lambda: _held_equal(_same_size(quotes, "sold_through", "partner"), "no clear difference")),
         "six_months": (Trap.SHORT_HISTORY, lambda: ResultTable(("value",), ((_worth(lines, 6),),), among_others=True)),
+        "two_changes": (Trap.OVERLAPPING_CHANGES, lambda: _both_changes(warehouse.rows("orders"))),
         "busy_days": (Trap.REAL_EFFECT, lambda: ResultTable(("part", "verdict"), (("Saturday", "real pattern"),), keys=1, among_others=True)),
         "weekday_revenue": (Trap.SHARED_TREND, lambda: ResultTable(("verdict",), (("no clear pattern",),), among_others=True)),
     }

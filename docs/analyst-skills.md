@@ -71,7 +71,8 @@ followed, and never carries a line further. The range counts each customer once,
 **season_pattern.** Each day, month or quarter is added up, with 0 where there are no rows, and a first or last period that is not whole is left out. A line for the trend and one term per part of the cycle are fitted together, after one Cochrane–Orcutt step that allows for neighbouring periods moving together; the F test of the cycle terms gives the p value. effect is each part against the average, and the parts add up to 0. It needs two full cycles. On simulated series with no cycle, with or without a trend and an echo, about 1 in 20 is marked as a pattern, as it should be.
 
 **what_if.** A total is volume times rate per value of `dimension_field`. A change to one value moves only that part, so the blended rate moves
-with the mix. A value that is not in the data is refused. It is arithmetic on the data, not a prediction.
+with the mix. A change can name its own column with `field_id`, so web orders up and North prices down go in one run: the total is worked out
+per combination of the columns used, so the two multiply in the rows they share, and each column gets its own breakdown that adds up to `(all)`. A value that is not in the data is refused. It is arithmetic on the data, not a prediction.
 
 **compare_year.** The year-ago figure of a period that is not over counts only the same days a year earlier. Days and weeks compare with 52 weeks before.
 

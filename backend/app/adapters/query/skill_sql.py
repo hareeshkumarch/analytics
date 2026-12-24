@@ -480,7 +480,9 @@ def _what_if(ir: WhatIfQueryIR, scope: SkillScope, limit: int) -> str:
     require_total(ir.metric, "what_if")
     if ir.per is None and ir.metric.func == AggregateFunction.COUNT and any(c.driver == "rate" for c in ir.changes):
         raise QueryValidationError("A plain count has no rate to change: change its volume, or set per to what it is divided by", failed_fields=("changes", "per"))
-    part = f"CAST({scope.field(ir.dimension_field)} AS VARCHAR)" if ir.dimension_field else "NULL"
+    used = ir.changed_columns
+    parts = [f"CAST({scope.field(column)} AS VARCHAR) AS d{at}" for at, column in enumerate(used)] or ["NULL AS d0"]
+    keys = ", ".join(f"d{at}" for at in range(len(parts)))
     amount = total(ir.metric, scope.measure(ir.metric, "metric"))
     volume = total(ir.per, scope.measure(ir.per, "per")) if ir.per else "COUNT(*)"
     where_sql = scope.where(ir.filters)
@@ -493,25 +495,32 @@ def _what_if(ir: WhatIfQueryIR, scope: SkillScope, limit: int) -> str:
             grown = repr(1 + change.percent / 100)
             if change.value:
                 scope.params.append(change.value)
-            terms.append(f"CASE WHEN part = ? THEN {grown} ELSE 1.0 END" if change.value else grown)
+            terms.append(f"CASE WHEN d{used.index(ir.column_of(change))} = ? THEN {grown} ELSE 1.0 END" if change.value else grown)
         return " * ".join(terms) or "1.0"
 
+    sums = "SUM(amount) AS amount, SUM(volume) AS volume, SUM(new_amount) AS new_amount, SUM(new_volume) AS new_volume"
+    breakdowns = "".join(
+        f" UNION ALL SELECT {at + 1}, {sql_text(column)}, COALESCE(d{at}, '(blank)'), {sums} FROM __moved GROUP BY d{at}" for at, column in enumerate(used)
+    )
     ctes = [
-        f"__parts AS (SELECT {part} AS part, COALESCE({amount}, 0) AS amount, COALESCE({volume}, 0) AS volume FROM {scope.source}{where_sql} GROUP BY 1)",
-        f"__factors AS (SELECT part, amount, volume, {factor('volume')} AS more, {factor('rate')} AS better FROM __parts)",
-        "__moved AS (SELECT part, amount, volume, CAST(amount AS DOUBLE) * CAST(more AS DOUBLE) * CAST(better AS DOUBLE) AS new_amount, "
+        f"__parts AS (SELECT {', '.join(parts)}, COALESCE({amount}, 0) AS amount, COALESCE({volume}, 0) AS volume FROM {scope.source}{where_sql} GROUP BY {keys})",
+        f"__factors AS (SELECT {keys}, amount, volume, {factor('volume')} AS more, {factor('rate')} AS better FROM __parts)",
+        f"__moved AS (SELECT {keys}, amount, volume, CAST(amount AS DOUBLE) * CAST(more AS DOUBLE) * CAST(better AS DOUBLE) AS new_amount, "
         "CAST(volume AS DOUBLE) * CAST(more AS DOUBLE) AS new_volume FROM __factors)",
-        "__rows AS (SELECT 0 AS place, '(all)' AS part, SUM(amount) AS amount, SUM(volume) AS volume, SUM(new_amount) AS new_amount, "
-        "SUM(new_volume) AS new_volume FROM __moved"
-        + (" UNION ALL SELECT 1, COALESCE(part, '(blank)'), amount, volume, new_amount, new_volume FROM __moved)" if ir.dimension_field else ")"),
+        f"__rows AS (SELECT 0 AS place, '(all)' AS breakdown, '(all)' AS part, {sums} FROM __moved{breakdowns})",
     ]
     guards = []
-    for value in dict.fromkeys(c.value for c in ir.changes if c.value):
+    for column, value in dict.fromkeys((ir.column_of(c), c.value) for c in ir.changes if c.value):
         scope.params.append(value)
-        guards.append(stop_when("(SELECT COUNT(*) FROM __parts WHERE part = ?) = 0", f"no row has {value!r} in {ir.dimension_field}, so nothing would change. Use a value as the dataset spells it."))
-    name = quote_ident(ir.dimension_field or "part")
+        guards.append(
+            stop_when(
+                f"(SELECT COUNT(*) FROM __parts WHERE d{used.index(column)} = ?) = 0",
+                f"no row has {value!r} in {column}, so nothing would change. Use a value as the dataset spells it.",
+            )
+        )
+    shown = "breakdown AS \"column\", part" if len(used) > 1 else f"part AS {quote_ident(used[0] if used else 'part')}"
     return (
-        f"WITH {', '.join(ctes)} SELECT part AS {name}, amount AS baseline, new_amount AS scenario, new_amount - amount AS change, "
+        f"WITH {', '.join(ctes)} SELECT {shown}, amount AS baseline, new_amount AS scenario, new_amount - amount AS change, "
         "(new_amount - amount) / NULLIF(ABS(CAST(amount AS DOUBLE)), 0) AS growth, volume AS baseline_volume, new_volume AS scenario_volume, "
         "CAST(amount AS DOUBLE) / NULLIF(volume, 0) AS baseline_rate, new_amount / NULLIF(new_volume, 0) AS scenario_rate "
         f"FROM __rows WHERE {' AND '.join(guards) or 'TRUE'} ORDER BY place, ABS(new_amount - amount) DESC, amount DESC, part LIMIT {limit}"

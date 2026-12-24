@@ -496,6 +496,38 @@ class TestWhatIf(SkillCase):
         self.assertAlmostEqual(found[0]["baseline_rate"], 560 / 75)
         self.assertAlmostEqual(found[0]["scenario_rate"], 710 / 125)
 
+    def test_changes_in_two_columns_multiply_where_they_meet(self) -> None:
+        table = pa.table(
+            {
+                "channel": ["web", "web", "store", "store", "web"],
+                "region": ["North", "South", "North", "South", None],
+                "amount": [100.0, 200.0, 300.0, 400.0, 50.0],
+            }
+        )
+        changes = [{"driver": "volume", "field_id": "channel", "value": "web", "percent": 10}, {"driver": "rate", "field_id": "region", "value": "North", "percent": -5}]
+        result = self.ask({"t": table}, operation="what_if", metric=SUM_AMOUNT, changes=changes)
+        found = cells(result)
+        by = {(row["column"], row["part"]): row for row in found}
+        expected = {
+            ("web", "North"): 100 * 1.1 * 0.95,
+            ("web", "South"): 200 * 1.1,
+            ("store", "North"): 300 * 0.95,
+            ("store", "South"): 400.0,
+            ("web", None): 50 * 1.1,
+        }
+        whole = sum(expected.values())
+        self.assertEqual(found[0]["column"], "(all)")
+        self.assertAlmostEqual(by[("(all)", "(all)")]["scenario"], whole)
+        two_runs_added = 1050 + 0.1 * (100 + 200 + 50) - 0.05 * (100 + 300)
+        self.assertNotAlmostEqual(two_runs_added, whole)
+        self.assertAlmostEqual(by[("channel", "web")]["scenario"], expected[("web", "North")] + expected[("web", "South")] + expected[("web", None)])
+        self.assertAlmostEqual(by[("region", "North")]["scenario"], expected[("web", "North")] + expected[("store", "North")])
+        self.assertAlmostEqual(by[("region", "(blank)")]["scenario"], expected[("web", None)])
+        for column in ("channel", "region"):
+            self.assertAlmostEqual(sum(row["scenario"] for row in found if row["column"] == column), whole)
+        self.refused({"t": table}, "", operation="what_if", metric=SUM_AMOUNT, changes=[*changes[:1], {"driver": "rate", "field_id": "region", "value": "East", "percent": 5}])
+        self.refused({"t": table}, "changes", operation="what_if", metric=SUM_AMOUNT, changes=[{"driver": "rate", "field_id": "region", "percent": 5}])
+
     def test_wrong_requests(self) -> None:
         ask = {"operation": "what_if", "metric": SUM_AMOUNT, "dimension_field": "channel"}
         self.assertIn("'Web'", self.refused({"t": self.TABLE}, "", **ask, changes=[{"driver": "volume", "value": "Web", "percent": 5}]))
