@@ -4,7 +4,7 @@ from collections import Counter
 from pathlib import Path
 
 from app.evaluation import suite
-from app.evaluation.cases import Trap
+from app.evaluation.case_types import Trap
 from app.evaluation.players import ScriptedSeat
 from app.evaluation.subscriptions import SubscriptionShape, build_subscription_cases, build_subscriptions, subscription_plays
 

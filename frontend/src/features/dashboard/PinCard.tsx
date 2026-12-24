@@ -18,7 +18,7 @@ import { EvidenceContext } from "@/components/SafeMarkdown";
 import { Icon } from "@/components/Icon";
 import { Badge, Notice, Skeleton, Spinner, btn, btnSm, cardCls, cx, dangerConfirmBtnCls, figureCls, iconBtnLgCls, inputCls } from "@/components/ui";
 import { AlertForm } from "@/features/dashboard/AlertForm";
-import { CardTables, FigureButton, RerunFigures, RerunNotes } from "@/features/dashboard/CardFigures";
+import { CardTables, FigureButton, RerunFigures, CardNotes } from "@/features/dashboard/CardFigures";
 import { CardKpi } from "@/features/dashboard/CardKpi";
 import { CompareForm } from "@/features/dashboard/CompareForm";
 import { MovePinDialog } from "@/features/dashboard/DashboardDialogs";
@@ -412,7 +412,11 @@ export function PinCard({
       <EvidenceContext.Provider value={figureSource ? (evidenceId) => openFrom(figureSource)(evidenceId, null) : null}>
         <CardTables tables={result?.tables ?? []} contextTitle={pin.title} fill={fill} />
       </EvidenceContext.Provider>
-      {rerunFigures && <RerunNotes notes={rerunFigures.notes} writtenAt={run?.created_at ?? null} writtenText={text} />}
+      <CardNotes
+        notes={result?.notes ?? []}
+        writtenAt={run?.created_at ?? null}
+        writtenText={rerunFigures ? text : ""}
+      />
       {card?.error && (
         <Notice
           tone="warn"

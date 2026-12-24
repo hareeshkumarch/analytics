@@ -10,6 +10,7 @@ from app.adapters.query.sql_text import (
     as_timestamp,
     checked_select,
     day_after,
+    one_row_per_period,
     parse_bound,
     quote_ident,
     sql_text,
@@ -176,10 +177,10 @@ def _correlation(ir: CorrelationQueryIR, scope: SkillScope) -> str:
         kept = _kept(where_sql, f"{date_sql} IS NOT NULL")
         ctes += [
             f"__dated AS (SELECT CAST({date_sql} AS DATE) AS day, {', '.join(f'{c} AS c{n}' for n, c in enumerate(columns, 1))} FROM {scope.source}{kept})",
-            "__span AS (SELECT MIN(day) AS first_day, MAX(day) AS last_day FROM __dated)",
+            f"__span AS (SELECT MIN(day) AS first_day, MAX(day) AS last_day, {one_row_per_period('day', ir.grain)} AS whole FROM __dated)",
             f"__points AS (SELECT CAST(DATE_TRUNC('{ir.grain}', day) AS DATE) AS at, {totals([f'c{n}' for n in range(1, len(columns) + 1)])} FROM __dated GROUP BY 1 "
             f"HAVING CAST(DATE_TRUNC('{ir.grain}', MIN(day)) AS DATE) >= (SELECT first_day FROM __span) "
-            f"AND CAST(DATE_TRUNC('{ir.grain}', MIN(day)) + INTERVAL {step} - INTERVAL 1 DAY AS DATE) <= (SELECT last_day FROM __span))",
+            f"AND ((SELECT whole FROM __span) OR CAST(DATE_TRUNC('{ir.grain}', MIN(day)) + INTERVAL {step} - INTERVAL 1 DAY AS DATE) <= (SELECT last_day FROM __span)))",
             f"__changes AS (SELECT {', '.join(f'{m} - LAG({m}) OVER (ORDER BY at) AS {m}' for m in measures)}, "
             f"CAST(LAG(at) OVER (ORDER BY at) + INTERVAL {step} AS DATE) = at AS follows FROM __points)",
             f"__moves AS (SELECT {', '.join(measures)} FROM __changes WHERE follows)",
@@ -450,7 +451,7 @@ def _new_vs_returning(ir: NewVsReturningQueryIR, scope: SkillScope, limit: int, 
     chosen = f" WHERE {' AND '.join(shown)}" if shown else ""
     ctes += [
         f"__base AS (SELECT {entity} AS entity, CAST({date_sql} AS DATE) AS day, {value} AS v FROM {scope.source}{kept})",
-        "__span AS (SELECT MIN(day) AS first_day, MAX(day) AS last_day FROM __base)",
+        f"__span AS (SELECT MAX(day) AS last_day, {one_row_per_period('day', ir.grain)} AS whole FROM __base)",
         f"__acts AS (SELECT entity, CAST(DATE_TRUNC('{ir.grain}', day) AS DATE) AS period, COALESCE({_total(ir.metric, 'v')}, 0) AS v FROM __base GROUP BY 1, 2)",
         "__marked AS (SELECT period, v, LAG(period) OVER (PARTITION BY entity ORDER BY period) AS before, "
         "LEAD(period) OVER (PARTITION BY entity ORDER BY period) AS after FROM __acts)",
@@ -480,7 +481,7 @@ def _new_vs_returning(ir: NewVsReturningQueryIR, scope: SkillScope, limit: int, 
             "c.lost / NULLIF(CAST(c.active_before AS DOUBLE), 0) AS lost_share",
             f"c.new_v AS {quote_ident(f'{alias}_from_new')}",
             f"c.old_v AS {quote_ident(f'{alias}_from_earlier')}",
-            f"CAST(c.period + {step} - INTERVAL 1 DAY AS DATE) <= n.last_day AS complete",
+            f"n.whole OR CAST(c.period + {step} - INTERVAL 1 DAY AS DATE) <= n.last_day AS complete",
             "c.period = (SELECT MIN(period) FROM __periods) AS first_in_data",
         ],
         "__chosen c CROSS JOIN __span n",

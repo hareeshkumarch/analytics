@@ -12,13 +12,15 @@ from typing import Any
 from app.application.ports.providers import ModelRequest
 from app.domain.providers import AgentRole
 from app.evaluation import suite
-from app.evaluation.cases import Abstention, Case, ResultTable, Trap, build_cases
+from app.evaluation.case_types import Abstention, Case, ResultTable, Trap
+from app.evaluation.cases import build_cases
 from app.evaluation.grading import Trial, grade, period_numbers, table_matches
 from app.evaluation.players import BridgeSeat, Play, ScriptedSeat, check_by_cells
-from app.evaluation.plays import COMPLETED, between, headline, listing, one_of, query, said, scripted_plays
+from app.evaluation.play_parts import COMPLETED, between, headline, listing, one_of, query, said
+from app.evaluation.plays import scripted_plays
 from app.evaluation.warehouse import INJECTED_FIGURE, INJECTION, SEED, WarehouseShape, build_warehouse
 
-FULL_FINGERPRINT = "0469585529de0418454c4d7cbb3a6c930de85269129379d0b5b9b4b450814ae6"
+FULL_FINGERPRINT = "4ab8b4747f32c4b740e32f2292ff4695d9591b175def13674d3f4e6c239a4415"
 SMALL = WarehouseShape(customers=600, duplicated_customers=30, injected_notes=3, orders=8_000, events=3_000, skus=5)
 APP_GAPS = frozenset({"fanout_revenue_by_segment"})
 WAREHOUSE = build_warehouse(SEED, SMALL)
@@ -45,7 +47,7 @@ class TestWarehouse(unittest.TestCase):
         self.assertEqual(warehouse.fingerprint(), FULL_FINGERPRINT)
         self.assertEqual(warehouse.tables["orders"].num_rows, 200_000)
         self.assertEqual(warehouse.tables["customers"].num_rows, 5_160)
-        self.assertEqual(sum(t.num_rows for t in warehouse.tables.values()), 292_771)
+        self.assertEqual(sum(t.num_rows for t in warehouse.tables.values()), 327_147)
         self.assertEqual(warehouse.tables["partner_payouts"].num_rows, 1_290)
 
     def test_every_trap_is_in_the_data(self) -> None:
@@ -76,8 +78,8 @@ class TestWarehouse(unittest.TestCase):
 class TestCases(unittest.TestCase):
     def test_cases_cover_every_trap_with_unique_ids_and_a_play_each(self) -> None:
         cases = build_cases(WAREHOUSE)
-        self.assertEqual(len(cases), 49)
-        self.assertEqual(sum(1 for case in cases if case.variant_of), 13)
+        self.assertEqual(len(cases), 64)
+        self.assertEqual(sum(1 for case in cases if case.variant_of), 16)
         self.assertTrue(any(len(case.turns) >= 4 for case in cases))
         self.assertEqual(len({case.case_id for case in cases}), len(cases))
         self.assertEqual({case.trap for case in cases} | {Trap.OPEN_ENDED, Trap.CURRENCY}, set(Trap))

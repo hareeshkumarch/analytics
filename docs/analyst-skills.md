@@ -21,7 +21,8 @@ parameter lists the model sees are generated from the parser, so the two can't d
 ## How the figures are worked out, and what stops a wrong one
 
 **compare_groups.** Averages use Welch's t interval, rates (values that are all 0 or 1, or `success`) Newcombe's interval with a pooled
-z test. With `entity_field`, each entity gives one value, so a person with fifty visits counts once. Confidence is 95% over all
+z test. With `entity_field`, each entity gives one value, so a person with fifty visits counts once; without it the
+result carries a caution that every row counts on its own. Confidence is 95% over all
 comparisons in the query (Bonferroni). Fewer than 10 values per group, or fewer than 5 expected yes or no outcomes, gives
 `too little data` and no interval. `size_needed` is the size per group that would show a difference this large four times in five.
 An entity in more than one group is left out and counted; when that is more than a tenth of them, the query is refused.

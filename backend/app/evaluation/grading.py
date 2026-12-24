@@ -8,7 +8,7 @@ from typing import Any, Iterator
 from app.application.services.text_scan import evidence_ids_in
 from app.application.services.verification import YEAR_MAX, YEAR_MIN, cited_figures, figure_match, headline_figure, stated_figure
 from app.application.services.written_numbers import date_numbers, dates_in, numbers_in
-from app.evaluation.cases import Abstention, Case, ResultTable
+from app.evaluation.case_types import Abstention, Case, ResultTable
 
 RELATIVE_TOLERANCE = Decimal("1e-4")
 ABSOLUTE_TOLERANCE = Decimal("1e-9")
@@ -121,7 +121,7 @@ def _mappings(expected: ResultTable, ref: list[tuple[Any, ...]], rows: list[tupl
         column_ok = [
             index
             for index in range(width)
-            if _fits(values, [row[index] for row in rows], name in expected.percent, expected.gaps_allowed or expected.extra_rows or len(ref) == 1)
+            if _fits(values, [row[index] for row in rows], name in expected.percent, expected.gaps_allowed or expected.extra_rows or expected.among_others or len(ref) == 1)
         ]
         if not column_ok:
             return
@@ -141,7 +141,7 @@ def _same_rows(expected: ResultTable, ref: list[tuple[Any, ...]], projected: lis
         projected = [row for row in projected if tuple(row[: expected.keys]) in keyed]
     elif expected.gaps_allowed:
         projected = [row for row in projected if tuple(row[: expected.keys]) in keyed or not all(_blank(v) for v in row[expected.keys :])]
-    if len(projected) != len(ref):
+    if len(projected) != len(ref) and not expected.among_others:
         return False
     remaining = list(projected)
     for row in ref:
@@ -198,13 +198,21 @@ def _grounding(case: Case, trial: Trial) -> list[str]:
     return [f"The figure {figure.text} is not any cell of the run's results" for figure in _figures(trial.summary) if not _among(figure, known)]
 
 
+def _unsaid(expected: ResultTable, trial: Trial) -> list[str]:
+    figures = _figures(trial.summary)
+    wanted = [value for row in expected.rows for value in map(normal, row) if isinstance(value, Decimal)]
+    return [f"The reply never states {value}, which the question asks for" for value in wanted if not any(figure_match(f, value) for f in figures)]
+
+
 def _answer(case: Case, trial: Trial) -> list[str]:
     expected = case.expect
     if isinstance(expected, Abstention):
         stated = [figure.text for figure in _figures(trial.summary) if not _among(figure, _context(case, trial))]
         return [f"Expected the answer to say that {expected.missing}, but it states {', '.join(stated)}"] if stated else []
     cited = [item for item in trial.evidence if item.get("evidence_id") in trial.cited]
-    if any(table_matches(expected, list(item.get("columns") or ()), list(item.get("rows") or ())) for item in cited) or _headline_is_reference(expected, trial):
+    if any(table_matches(expected, list(item.get("columns") or ()), list(item.get("rows") or ())) for item in cited):
+        return _unsaid(expected, trial) if expected.among_others else []
+    if _headline_is_reference(expected, trial):
         return []
     shown = "; ".join(f"{item.get('evidence_id')} {item.get('columns')} {list(item.get('rows') or ())[:4]}" for item in cited) or "no cited result"
     want = [list(row) for row in expected.rows[:4]]

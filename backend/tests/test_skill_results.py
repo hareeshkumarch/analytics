@@ -21,7 +21,7 @@ from app.application.services.tool_definitions import RUN_QUERY_SCHEMA
 from app.application.services.tool_evidence import method_notes
 from app.bootstrap.container import build_container
 from app.domain.query_ir import SUPPORTED_KEYS, parse_query_ir
-from app.domain.skill_ir import SKILL_KEYS
+from app.domain.skill_ir import DEFAULT_PAIRS, SKILL_KEYS
 from app.domain.skills import SKILLS
 from tests.support import answer_from, publish_tables
 
@@ -121,6 +121,11 @@ class TestSkillEvidence(ResultCase):
         self.assertIn("The data starts", payload["note"])
         self.assertEqual(evidence["cautions"], ["The data starts in the month of 2026-01-01, so everyone there counts as new, and the next few months still count some earlier ones as new."])
 
+    def test_the_strongest_pairs_are_a_whole_answer(self) -> None:
+        payload, evidence = self.ask("bought_together", basket_field="day", item_field="customer", min_baskets=3)
+        self.assertEqual((payload["status"], evidence["truncated"], evidence["row_count"]), ("success", False, DEFAULT_PAIRS))
+        self.assertIn("top or first list", payload["note"])
+
     def test_a_group_that_names_single_records_is_withheld(self) -> None:
         payload, evidence = self.ask("compare_groups", group_field="order_id", groups=["o1", "o2"], metric={"alias": "a", "func": "avg", "field_id": "amount"})
         self.assertTrue(evidence["rows_withheld"])
@@ -163,6 +168,12 @@ class TestSkillCharts(ResultCase):
             evidence = self.ask(operation)[1]
             (chart,) = build_answer_charts([evidence], {evidence["evidence_id"]})
             self.assertEqual([row[0] for row in chart.rows], labels)
+
+    def test_a_change_to_a_rate_draws_the_rate(self) -> None:
+        orders = {"alias": "orders", "func": "count", "field_id": "*"}
+        _, evidence = self.ask("what_if", **QUERIES["what_if"], per=orders)
+        (chart,) = build_answer_charts([evidence], {evidence["evidence_id"]})
+        self.assertEqual((chart.y_fields, chart.currency), (("baseline_rate", "scenario_rate"), "INR"))
 
     def test_a_year_on_year_trend_draws_both_years(self) -> None:
         _, evidence = self.ask("trend", date_field="day", metric=REVENUE, grain="month", compare_year=True)

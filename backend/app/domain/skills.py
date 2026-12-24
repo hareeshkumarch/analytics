@@ -14,6 +14,7 @@ class SkillFacts:
     money: tuple[str, ...] = ()
     percent: tuple[str, ...] = ()
     additive: tuple[str, ...] = ()
+    ranked: bool = False
 
 
 SKILLS: dict[str, SkillFacts] = {
@@ -71,6 +72,7 @@ SKILLS: dict[str, SkillFacts] = {
     "bought_together": SkillFacts(
         keys=("item", "other_item"),
         percent=("share_of_item_baskets", "share_of_other_baskets"),
+        ranked=True,
         assumes=(
             "Items that sell a lot turn up together anyway, so pairs are ranked by how far they beat chance, at the low end of a 99.7% range. "
             "It does not show that one sale causes the other."

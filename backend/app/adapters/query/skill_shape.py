@@ -73,6 +73,11 @@ def _compare_groups(result: QueryResult, ir: CompareGroupsQueryIR) -> QueryResul
         for row in rows
         if row[-1] == TOO_THIN
     ]
+    if not ir.entity_field:
+        notes.append(
+            "Every row counts on its own. If one person or item has several rows, the finding looks surer than it is: "
+            "run it again with entity_field set, so each counts once."
+        )
     mixed = int(result.rows[0][5]) if result.rows else 0
     if mixed:
         notes.append(f"{mixed:,} {ir.entity_field} values were in more than one of the groups and are left out.")

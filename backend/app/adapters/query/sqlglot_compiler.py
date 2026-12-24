@@ -10,6 +10,7 @@ from app.adapters.query.sql_text import (
     as_timestamp,
     checked_select,
     day_after,
+    one_row_per_period,
     parse_bound,
     quote_ident,
     sql_text,
@@ -440,12 +441,13 @@ class SqlGlotQueryCompiler:
             return f"{where_sql} AND {date_sql} IS NOT NULL" if where_sql else f" WHERE {date_sql} IS NOT NULL"
 
         return [
-            f"__through AS (SELECT MAX(CAST({date_sql} AS DATE)) AS day, MIN({period}) AS first_period, MAX({period}) AS last_period FROM {source}{dated()})",
+            f"__through AS (SELECT MAX(CAST({date_sql} AS DATE)) AS day, MIN({period}) AS first_period, MAX({period}) AS last_period, "
+            f"{one_row_per_period(f'CAST({date_sql} AS DATE)', ir.grain)} AS whole FROM {source}{dated()})",
             f"__before AS (SELECT {period} AS period, {agg} AS v FROM {source}{dated()} AND ({period} <> "
             f"(SELECT CAST(last_period - INTERVAL {back} AS DATE) FROM __through) OR CAST({date_sql} AS DATE) <= (SELECT CAST(day - INTERVAL {back} AS DATE) FROM __through)) "
             "GROUP BY 1)",
             f"__year AS (SELECT p.period, CASE WHEN CAST(p.period - INTERVAL {back} AS DATE) < t.first_period THEN NULL WHEN b.period IS NULL THEN {empty} ELSE b.v END AS year_ago, "
-            f"CAST(p.period + INTERVAL {GRAIN_STEP[ir.grain]} - INTERVAL 1 DAY AS DATE) <= t.day AS complete "
+            f"t.whole OR CAST(p.period + INTERVAL {GRAIN_STEP[ir.grain]} - INTERVAL 1 DAY AS DATE) <= t.day AS complete "
             f"FROM __periods p CROSS JOIN __through t LEFT JOIN __before b ON b.period = CAST(p.period - INTERVAL {back} AS DATE))",
         ]
 
