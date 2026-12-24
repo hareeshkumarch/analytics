@@ -1,0 +1,277 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+SETTINGS=.env.production
+DATABASE=analytics_poc
+RESTORING=analytics_restoring
+BACKUPS=backups/server
+KEEP_BACKUPS=${KEEP_BACKUPS:-14}
+REQUIRED=(STITCH_DOMAIN POSTGRES_PASSWORD REDIS_PASSWORD APP_MASTER_KEY GRAFANA_ADMIN_PASSWORD)
+SECRETS=(POSTGRES_PASSWORD REDIS_PASSWORD GRAFANA_ADMIN_PASSWORD)
+SHORTEST_SECRET=24
+FERNET_KEY_LENGTH=44
+
+usage() {
+  cat <<'TEXT'
+Usage: ./stitch <command>
+
+  setup DOMAIN      write .env.production with new random secrets
+  start             check the settings, build, and start Stitch with HTTPS
+  owner EMAIL       create the first account, which owns the workspace
+  password EMAIL    set a new password for an account
+  status            show every container and its health
+  logs [SERVICE]    follow the logs
+  stop              stop Stitch and keep its data
+  backup            save the database and files under backups/server
+  restore FOLDER    replace the current data with a backup (add --yes to skip the question)
+  update            back up, fetch the newest version, and start it
+  monitoring        also start Prometheus and Grafana on this server only
+
+The steps from an empty server are in docs/deploy.md.
+TEXT
+}
+
+fail() {
+  echo "$*" >&2
+  exit 1
+}
+
+compose() {
+  docker compose --env-file "$SETTINGS" -f docker-compose.yml -f docker-compose.production.yml "$@"
+}
+
+setting() {
+  local line value=""
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      "$1="*) value="${line#*=}" ;;
+    esac
+  done < "$SETTINGS"
+  value="${value%$'\r'}"
+  value="${value#[\"\']}"
+  printf '%s' "${value%[\"\']}"
+}
+
+random_secret() {
+  od -An -v -tx1 -N32 /dev/urandom | tr -d ' \n'
+}
+
+random_fernet_key() {
+  head -c 32 /dev/urandom | base64 | tr '+/' '-_'
+}
+
+domain_problem() {
+  case "$1" in
+    "") echo "is empty" ;;
+    *example.com) echo "is still the example address" ;;
+    *[!a-zA-Z0-9.-]*) echo "must be a plain name such as stitch.yourcompany.com, with no https:// or path" ;;
+    *.*) ;;
+    *) echo "must be a full name such as stitch.yourcompany.com" ;;
+  esac
+}
+
+setup() {
+  local domain="${1:-}" problem
+  [ -n "$domain" ] || fail "Usage: ./stitch setup stitch.yourcompany.com"
+  problem="$(domain_problem "$domain")"
+  [ -z "$problem" ] || fail "The domain $problem."
+  [ ! -e "$SETTINGS" ] || fail "$SETTINGS already exists. Edit it instead: new secrets would lock Stitch out of its own database."
+  cat > "$SETTINGS" <<TEXT
+STITCH_DOMAIN=$domain
+POSTGRES_PASSWORD=$(random_secret)
+REDIS_PASSWORD=$(random_secret)
+APP_MASTER_KEY=$(random_fernet_key)
+GRAFANA_ADMIN_PASSWORD=$(random_secret)
+
+OPENAI_API_KEY=
+ANTHROPIC_API_KEY=
+GEMINI_API_KEY=
+GROQ_API_KEY=
+XAI_API_KEY=
+MOONSHOT_API_KEY=
+NVIDIA_NIM_API_KEY=
+TEXT
+  echo "Wrote $SETTINGS for $domain, readable only by you."
+  echo "Keep a copy of it somewhere safe: without APP_MASTER_KEY, saved provider keys can't be read again."
+}
+
+check_settings() {
+  local name value part problem problems=()
+  command -v docker > /dev/null || fail "Docker isn't installed. See docs/deploy.md."
+  docker info > /dev/null 2>&1 || fail "Docker isn't running, or this account can't use it. See docs/deploy.md."
+  [ -f "$SETTINGS" ] || fail "$SETTINGS is missing. Create it with: ./stitch setup stitch.yourcompany.com"
+  chmod 600 "$SETTINGS"
+  for name in "${REQUIRED[@]}"; do
+    value="$(setting "$name")"
+    case "$value" in
+      "") problems+=("$name is empty") ;;
+      REPLACE_*) problems+=("$name is still a placeholder") ;;
+    esac
+  done
+  for name in "${SECRETS[@]}"; do
+    value="$(setting "$name")"
+    [ -z "$value" ] || [ "${#value}" -ge "$SHORTEST_SECRET" ] || problems+=("$name is shorter than $SHORTEST_SECRET characters")
+    case "$value" in
+      *[!a-zA-Z0-9_-]*) problems+=("$name may only hold letters, digits, - and _, because it goes into an address") ;;
+    esac
+  done
+  value="$(setting APP_MASTER_KEY)"
+  while [ -n "$value" ]; do
+    part="${value%%,*}"
+    [ "${#part}" -eq "$FERNET_KEY_LENGTH" ] || problems+=("APP_MASTER_KEY needs keys of $FERNET_KEY_LENGTH characters")
+    [ "$part" = "$value" ] && break
+    value="${value#*,}"
+  done
+  value="$(setting STITCH_DOMAIN)"
+  problem="$(domain_problem "$value")"
+  [ -z "$value" ] || [ -z "$problem" ] || problems+=("STITCH_DOMAIN $problem")
+  if [ "${#problems[@]}" -gt 0 ]; then
+    echo "Stitch did not start. Fix these lines in $SETTINGS:" >&2
+    printf '  - %s\n' "${problems[@]}" >&2
+    exit 1
+  fi
+  compose config --quiet
+}
+
+answers_over_https() {
+  local domain="$1" authority=() found
+  case "$domain" in
+    *.localhost)
+      found="$(mktemp)"
+      compose exec -T edge cat /data/caddy/pki/authorities/local/root.crt > "$found" 2> /dev/null || true
+      authority=(--cacert "$found")
+      ;;
+  esac
+  curl --silent --fail --output /dev/null --max-time 5 "${authority[@]}" \
+    --resolve "$domain:443:127.0.0.1" "https://$domain/api/v1/ready"
+}
+
+start() {
+  local domain tries
+  check_settings
+  domain="$(setting STITCH_DOMAIN)"
+  compose build
+  compose up --detach --wait --wait-timeout 300 --remove-orphans || {
+    compose ps --all
+    fail "Stitch did not become healthy. Look at: ./stitch logs"
+  }
+  for tries in {1..30}; do
+    if answers_over_https "$domain"; then
+      echo "Stitch is running at https://$domain"
+      echo "First time here? Create your account with: ./stitch owner you@yourcompany.com"
+      return
+    fi
+    [ "$tries" -eq 30 ] || sleep 3
+  done
+  echo "Stitch is running, but https://$domain doesn't answer yet." >&2
+  echo "Check that the domain points to this server and that ports 80 and 443 are open, then see: ./stitch logs edge" >&2
+  exit 1
+}
+
+account() {
+  local terminal=()
+  [ -n "${2:-}" ] || fail "Usage: ./stitch $1 you@yourcompany.com"
+  [ -t 0 ] || terminal=(--no-TTY)
+  compose exec "${terminal[@]}" api python -m app.jobs.accounts "$1" "$2"
+}
+
+save_backup() {
+  local folder partial
+  folder="$BACKUPS/$1$(date -u +%Y%m%d-%H%M%S)"
+  partial="$folder.partial"
+  mkdir -p "$partial"
+  compose exec -T postgres pg_dump -U postgres -Fc "$DATABASE" > "$partial/db.dump"
+  compose exec -T api tar -czf - -C /data/artifacts . > "$partial/artifacts.tar.gz"
+  git rev-parse HEAD > "$partial/version"
+  (cd "$partial" && sha256sum db.dump artifacts.tar.gz version > SHA256SUMS)
+  mv "$partial" "$folder"
+  echo "$folder"
+}
+
+forget_old_backups() {
+  local kept=("$BACKUPS"/daily-*[0-9]) extra
+  [ "$KEEP_BACKUPS" -gt 0 ] || return 0
+  extra=$((${#kept[@]} - KEEP_BACKUPS))
+  while [ "$extra" -gt 0 ]; do
+    extra=$((extra - 1))
+    if [ -f "${kept[$extra]}/SHA256SUMS" ]; then
+      rm -r -- "${kept[$extra]:?}"
+    fi
+  done
+}
+
+backup() {
+  local folder
+  folder="$(save_backup daily-)"
+  forget_old_backups
+  echo "Backup saved in $folder"
+}
+
+in_database() {
+  compose exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 --quiet "$@"
+}
+
+restore() {
+  local folder="${1:-}" answer="" before
+  [ -n "$folder" ] || fail "Usage: ./stitch restore backups/server/FOLDER"
+  [ -f "$folder/SHA256SUMS" ] || fail "$folder is not a complete backup."
+  (cd "$folder" && sha256sum --check --quiet SHA256SUMS) || fail "$folder is damaged. Nothing was changed."
+  if [ "${2:-}" != "--yes" ]; then
+    read -r -p "Replace everything in this Stitch with $folder? Type yes: " answer
+    [ "$answer" = "yes" ] || fail "Nothing was changed."
+  fi
+  check_settings
+  before="$(save_backup before-restore-)"
+  echo "The data from before this restore is in $before"
+  in_database -c "DROP DATABASE IF EXISTS $RESTORING" -c "CREATE DATABASE $RESTORING"
+  compose exec -T postgres pg_restore -U postgres -d "$RESTORING" --no-owner --exit-on-error < "$folder/db.dump"
+  compose stop edge web worker api
+  in_database -c "DROP DATABASE $DATABASE WITH (FORCE)" -c "ALTER DATABASE $RESTORING RENAME TO $DATABASE"
+  compose run --rm --no-deps -T api sh -c 'find /data/artifacts -mindepth 1 -delete && tar -xzf - -C /data/artifacts' < "$folder/artifacts.tar.gz"
+  compose exec -T redis redis-cli FLUSHALL > /dev/null
+  start
+  compose exec -T api python -m app.jobs.reconcile
+  echo "Restored $folder"
+}
+
+update() {
+  local folder
+  [ -z "$(git status --porcelain --untracked-files=no)" ] || fail "Files of this copy were edited. Undo that first: git status"
+  folder="$(save_backup before-update-)"
+  echo "The data from before this update is in $folder"
+  git pull --ff-only
+  exec ./stitch start
+}
+
+monitoring() {
+  check_settings
+  compose --profile monitoring up --detach prometheus grafana
+  echo "Grafana is on 127.0.0.1:3001 of this server, user admin, password GRAFANA_ADMIN_PASSWORD in $SETTINGS."
+}
+
+main() {
+  local command="${1:-}"
+  [ "$#" -eq 0 ] || shift
+  case "$command" in
+    setup) setup "$@" ;;
+    start) start ;;
+    owner | password) account "$command" "$@" ;;
+    status) compose ps --all ;;
+    logs) compose logs --follow --tail 200 "$@" ;;
+    stop) compose down ;;
+    backup) backup ;;
+    restore) restore "$@" ;;
+    update) update ;;
+    monitoring) monitoring ;;
+    "" | help | --help) usage ;;
+    *)
+      usage >&2
+      exit 1
+      ;;
+  esac
+}
+
+main "$@"
+exit
