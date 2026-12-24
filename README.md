@@ -56,6 +56,9 @@ cd frontend && npm run test:unit && npm run test:e2e  # unit and browser tests
 
 ## Still open
 
+Where work stands and how to carry it on: [docs/handoff.md](docs/handoff.md).
+
+
 - **A run against real models.** The trap suite runs in CI with a scripted analyst and has been run with an agent in the model's seat; the `model` seat and a nightly run need a provider key.
 - **A server and a domain.** The production setup is ready ([`docs/deploy.md`](docs/deploy.md)); where it runs is for the owner to choose.
 - **Single sign-on.** Accounts use email and password; SSO needs an identity provider to connect.
