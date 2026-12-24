@@ -44,6 +44,10 @@ QUESTIONS = {
     "discount": "Does giving a discount help us win a quote, once quotes of the same deal size are compared with each other?",
     "partners": "Do quotes sold through a partner really win less often than direct ones, or is that only because partners bring in bigger deals?",
     "six_months": "In the order lines, how much does a customer bring in on average over the first six months after their first order?",
+    "buys_per_visit": (
+        "Counting all checkout visits together, does the new checkout get more purchases per visit than the old one, or could the gap be "
+        "chance once we allow for visitors who come back many times?"
+    ),
     "two_changes": (
         "What would 2025 revenue from completed orders have been if web orders had been 10% higher and prices in the North region 5% lower, "
         "both at once?"
@@ -77,6 +81,7 @@ REWORDED = {
     "late_contracts": "How long after a week with many product demos do we see it in contracts signed, if at all?",
     "discount": "With deal size held equal, by how many percentage points does a discount move the chance that a quote is won?",
     "six_months": "What is the average customer in the order lines worth to us in revenue by the time they have been with us for half a year?",
+    "buys_per_visit": "Is the new checkout's purchases-per-visit figure really above the old one's, with each visitor counted once?",
     "two_changes": "If we had sold 10% more on the web and cut North prices by 5% in 2025, what would completed-order revenue have come to?",
     "busy_days": "Is there a real weekly rhythm in shop footfall, and which day stands out?",
     "weekday_revenue": "Does order-line revenue really follow a weekly pattern once the growth is allowed for?",
@@ -242,6 +247,15 @@ def _worth(lines: list[dict[str, Any]], months: int) -> float:
     return fsum(spent[age] / sum(reached > age for reached in followed.values()) for age in range(months))
 
 
+def _per_visit(visits: list[dict[str, Any]]) -> ResultTable:
+    totals: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for row in visits:
+        totals[row["checkout_version"]][0] += row["bought"]
+        totals[row["checkout_version"]][1] += 1
+    rate = {version: bought / visits for version, (bought, visits) in totals.items()}
+    return ResultTable(("value", "baseline_value", "verdict"), ((rate["new"], rate["old"], "no clear difference"),), among_others=True)
+
+
 def _both_changes(orders: list[dict[str, Any]]) -> ResultTable:
     total = sum(
         (
@@ -285,6 +299,7 @@ def skill_cases(warehouse: Warehouse) -> tuple[Case, ...]:
         "discount": (Trap.MIXED_UP_CAUSES, lambda: _held_equal(_same_size(quotes, "discounted", "yes"), "real difference")),
         "partners": (Trap.MIXED_UP_CAUSES, lambda: _held_equal(_same_size(quotes, "sold_through", "partner"), "no clear difference")),
         "six_months": (Trap.SHORT_HISTORY, lambda: ResultTable(("value",), ((_worth(lines, 6),),), among_others=True)),
+        "buys_per_visit": (Trap.REPEATED_PEOPLE, lambda: _per_visit(visits)),
         "two_changes": (Trap.OVERLAPPING_CHANGES, lambda: _both_changes(warehouse.rows("orders"))),
         "busy_days": (Trap.REAL_EFFECT, lambda: ResultTable(("part", "verdict"), (("Saturday", "real pattern"),), keys=1, among_others=True)),
         "weekday_revenue": (Trap.SHARED_TREND, lambda: ResultTable(("verdict",), (("no clear pattern",),), among_others=True)),

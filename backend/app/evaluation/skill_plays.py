@@ -240,6 +240,17 @@ def skill_plays() -> dict[str, Play]:
         ),
         QUESTIONS["discount"]: _quotes("Win rate with and without a discount, deal size held equal", "discounted", "yes"),
         QUESTIONS["partners"]: _quotes("Win rate through partners against direct, deal size held equal", "sold_through", "partner"),
+        QUESTIONS["buys_per_visit"]: _asked(
+            operation="compare_groups",
+            purpose="Purchases per visit, new checkout against old, each visitor counted once",
+            table_id="checkout_visits",
+            group_field="checkout_version",
+            groups=["old", "new"],
+            entity_field="visitor_id",
+            metric={"alias": "purchases", "func": "sum", "field_id": "bought"},
+            per={"func": "count", "field_id": "*"},
+            writer=_verdict("Purchases per visit, new against old"),
+        ),
         QUESTIONS["two_changes"]: _asked(
             operation="what_if",
             purpose="2025 revenue from completed orders with web orders up 10% and North prices down 5%, together",

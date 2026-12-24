@@ -78,8 +78,8 @@ class TestWarehouse(unittest.TestCase):
 class TestCases(unittest.TestCase):
     def test_cases_cover_every_trap_with_unique_ids_and_a_play_each(self) -> None:
         cases = build_cases(WAREHOUSE)
-        self.assertEqual(len(cases), 92)
-        self.assertEqual(sum(1 for case in cases if case.variant_of), 37)
+        self.assertEqual(len(cases), 94)
+        self.assertEqual(sum(1 for case in cases if case.variant_of), 38)
         self.assertTrue(any(len(case.turns) >= 4 for case in cases))
         self.assertEqual(len({case.case_id for case in cases}), len(cases))
         self.assertEqual({case.trap for case in cases} | {Trap.OPEN_ENDED, Trap.CURRENCY}, set(Trap))
