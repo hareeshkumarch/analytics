@@ -236,7 +236,7 @@ def _reads_as_number(value: str) -> bool:
     return True
 
 
-def _period_bounds(start: str, end: str, period: str) -> tuple[datetime, str, datetime]:
+def period_bounds(start: str, end: str, period: str) -> tuple[datetime, str, datetime]:
     start_value = parse_bound(start, f"{period}_start")
     end_value = parse_bound(end, f"{period}_end")
     start_dt = start_value if isinstance(start_value, datetime) else datetime.combine(start_value, time.min)
@@ -489,6 +489,19 @@ class SqlGlotQueryCompiler:
             return f"COUNT(DISTINCT {col_sql}) AS {safe_alias}"
         return f"{func.value.upper()}({col_sql}) AS {safe_alias}"
 
+    def reads_only_filtered_rows(self, ir: QueryIR, schemas: dict[str, TableSchema], sql: str) -> bool:
+        filters = getattr(ir, "filters", ())
+        if not filters or isinstance(ir, ReconciliationLookupQueryIR):
+            return False
+        source, known, _ = self._source(ir, schemas)
+        where = self._compile_filters(ir.table_id, filters, known, [])
+        reads = sql.split(source)
+        return all(
+            before.endswith(" FROM ") and after.startswith(where) and not after.startswith(f"{where} OR ")
+            for before, after in zip(reads, reads[1:])
+            if not after.startswith(" AS (")
+        )
+
     def compile(
         self,
         ir: QueryIR,
@@ -560,8 +573,8 @@ class SqlGlotQueryCompiler:
             check_dates = bool(ctes)
             metric_col = self._metric_sql(ir.table_id, ir.metric, schemas, "metric")
             agg_fn = ir.metric.func.value.upper()
-            current_start, current_op, current_end = _period_bounds(ir.current_start, ir.current_end, "current")
-            previous_start, previous_op, previous_end = _period_bounds(ir.previous_start, ir.previous_end, "previous")
+            current_start, current_op, current_end = period_bounds(ir.current_start, ir.current_end, "current")
+            previous_start, previous_op, previous_end = period_bounds(ir.previous_start, ir.previous_end, "previous")
             in_current = f"{date_sql} >= ? AND {date_sql} {current_op} ?"
             in_previous = f"{date_sql} >= ? AND {date_sql} {previous_op} ?"
             bounds = [current_start, current_end, previous_start, previous_end]

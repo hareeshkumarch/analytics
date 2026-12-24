@@ -30,6 +30,10 @@ def _quote_pg_ident(ident: str) -> str:
 
 
 VERIFYING_SSLMODES = frozenset({"verify-ca", "verify-full"})
+LOCK_WAIT_SECONDS = 5
+UNANSWERED_SECONDS = 15
+KEEPALIVES = {"keepalives": 1, "keepalives_idle": 5, "keepalives_interval": 5, "keepalives_count": 3}
+
 
 class PostgresConnector:
     family = ConnectorFamily.POSTGRESQL
@@ -48,7 +52,31 @@ class PostgresConnector:
             resumable_cursor=False,
         )
 
-    def _connect(self, config: dict[str, Any], credentials: dict[str, str]) -> Any:
+    def connect_live(self, config: dict[str, Any], credentials: dict[str, str], timeout_seconds: int) -> Any:
+        import psycopg
+
+        options = {
+            "default_transaction_read_only": "on",
+            "statement_timeout": timeout_seconds * 1000,
+            "lock_timeout": LOCK_WAIT_SECONDS * 1000,
+            "idle_in_transaction_session_timeout": timeout_seconds * 1000,
+            "DateStyle": "ISO",
+            "extra_float_digits": 1,
+        }
+        conn = self._connect(
+            config,
+            credentials,
+            options=" ".join(f"-c {name}={value}" for name, value in options.items()),
+            application_name="stitch-live",
+            client_encoding="UTF8",
+            tcp_user_timeout=UNANSWERED_SECONDS * 1000,
+            **KEEPALIVES,
+        )
+        conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
+        conn.read_only = True
+        return conn
+
+    def _connect(self, config: dict[str, Any], credentials: dict[str, str], **extra: Any) -> Any:
         import psycopg
 
         host = str(config.get("host", ""))
@@ -74,6 +102,7 @@ class PostgresConnector:
             "sslmode": sslmode,
             "connect_timeout": DEFAULT_DATA_LIMITS.connector_connect_timeout_seconds,
             "options": f"-c statement_timeout={DEFAULT_DATA_LIMITS.database_read_timeout_seconds * 1000}",
+            **extra,
         }
         pem = ca_pem_from(credentials)
         if sslmode in VERIFYING_SSLMODES and pem is not None:

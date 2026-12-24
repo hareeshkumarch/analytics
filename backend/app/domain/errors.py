@@ -95,6 +95,16 @@ class TransactionLostError(ConnectorError):
     retryable = True
 
 
+class LiveSourceError(ConnectorError):
+    code = "live_source_unavailable"
+    retryable = True
+
+
+class LiveSchemaChangedError(DomainError):
+    code = "live_schema_changed"
+    http_status = 409
+
+
 class QueryValidationError(DomainError):
     code = "query_validation_error"
     http_status = 400

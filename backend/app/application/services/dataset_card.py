@@ -10,9 +10,14 @@ from app.application.services.semantic_metrics import (
     metric_parts,
     readable_expression,
 )
+from app.domain.live import is_live
 from app.domain.timezone import business_date
 
 CARD_CHARS = 18_000
+LIVE_NOTE = (
+    "This dataset is read live: every query reads the database at that moment, so two queries can differ slightly if rows arrive between them. "
+    "Take figures that must add up to each other from one query."
+)
 _KINDS = (
     ("timestamp", "date and time"),
     ("date", "date"),
@@ -70,8 +75,9 @@ def _counted(count: int, noun: str) -> str:
 
 def _heading(table: dict[str, Any], copies: int = 0) -> str:
     rows, columns = int(table.get("row_count") or 0), len(table.get("columns", []))
+    counted = f"about {_counted(rows, 'row')}" if "row_count_estimated" in table else _counted(rows, "row")
     copied = f" ({copies:,} {'is an exact copy' if copies == 1 else 'are exact copies'} of another row)" if copies else ""
-    return f"Table {_quoted(table['name'])}, {_counted(rows, 'row')}{copied}, {_counted(columns, 'column')}"
+    return f"Table {_quoted(table['name'])}, {counted}{copied}, {_counted(columns, 'column')}"
 
 
 def _copies(engine: SnapshotQueryPort, snapshot: dict[str, Any], table: dict[str, Any]) -> int:
@@ -102,6 +108,8 @@ def dataset_card(
 
     if len(tables) > 1:
         opening = f"{opening}\nThe dataset has {len(tables)} tables."
+    if is_live(snapshot):
+        opening = f"{opening}\n{LIVE_NOTE}"
     metrics = (semantics or {}).get("metrics") or []
     agreed = "Metrics the business agreed on" if (semantics or {}).get("approved") else "Suggested metrics, not confirmed by the person yet"
     notes = [str(n) for n in snapshot.get("dataset_notes") or [] if str(n).strip()]

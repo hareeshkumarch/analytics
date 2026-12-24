@@ -67,3 +67,7 @@ class SnapshotExtractor(Protocol):
         request: ExtractionRequest,
         is_cancelled: Callable[[], bool],
     ) -> tuple[Iterable[ExtractionBatch], SnapshotManifest]: ...
+
+
+class LiveConnector(Protocol):
+    def connect_live(self, config: dict[str, Any], credentials: dict[str, str], timeout_seconds: int) -> Any: ...

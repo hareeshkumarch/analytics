@@ -213,6 +213,7 @@ class ColumnDetailOut(ApiResponse):
 class TableDetailOut(ApiResponse):
     name: str
     row_count: int
+    row_count_estimated: bool | None = None
     normalized_bytes: int | None = None
     columns: list[ColumnDetailOut]
 
@@ -221,6 +222,11 @@ class ReimportOut(ApiResponse):
     connector_id: str | None
     values: dict[str, str | bool | int | float]
     selected_tables: list[str]
+
+
+class LiveOut(ApiResponse):
+    connected_at: str
+    can_write: bool = False
 
 
 class SnapshotOut(ApiResponse):
@@ -241,6 +247,18 @@ class SnapshotOut(ApiResponse):
     reimport: ReimportOut | None = None
     unavailable_tables: list[str] | None = None
     data_through: str | None = None
+    live: LiveOut | None = None
+
+
+class LiveConnectedOut(ApiResponse):
+    snapshot: SnapshotOut
+    semantics: dict[str, Any]
+
+
+class LiveCheckOut(ApiResponse):
+    changes: list[str]
+    snapshot: SnapshotOut | None
+    semantics: dict[str, Any] | None
 
 
 class SnapshotListOut(ApiResponse):

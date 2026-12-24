@@ -22,6 +22,9 @@ from app.adapters.persistence.repositories.snapshots import PgSnapshotRepository
 from app.adapters.persistence.repositories.tasks import PgTaskRepository
 from app.adapters.persistence.repositories.tool_executions import PgToolExecutionLedger
 from app.adapters.persistence.repositories.workspace_settings import PgWorkspaceSettings
+from app.adapters.live.connections import StoredConnections
+from app.adapters.live.engine import LiveQueryEngine
+from app.adapters.query.dataset_engine import DatasetQueryEngine
 from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.application.services.ops_controls import OpsSwitches
@@ -244,7 +247,10 @@ def _execute_persisted_run(run_id: str, lease: _LeaseKeeper) -> dict[str, str]:
 
         orchestrator = InvestigationOrchestrator(
             container,
-            query_engine=SnapshotQueryEngine(container.artifacts, SqlGlotQueryCompiler()),
+            query_engine=DatasetQueryEngine(
+                SnapshotQueryEngine(container.artifacts, SqlGlotQueryCompiler()),
+                LiveQueryEngine(StoredConnections(credentials, container.connectors)),
+            ),
         )
         orchestration_state = runs.get_orchestration_state(run_id)
         read_only = bool(orchestration_state.get("read_only"))
