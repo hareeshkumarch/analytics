@@ -48,6 +48,13 @@ def _compare_groups(result: QueryResult, ir: CompareGroupsQueryIR) -> QueryResul
             f"No row has {', '.join(repr(m) for m in missing)} in {ir.group_field!r} with these filters. Use values as the dataset spells them.",
             failed_fields=("groups",),
         )
+    if ir.per is not None:
+        empty = [group for group in ir.groups if finite(found[group][2]) is None]
+        if empty:
+            raise QueryValidationError(
+                f"{', '.join(repr(g) for g in empty)} {'has' if len(empty) == 1 else 'have'} no {ir.per.field_id} to divide by, so there is no ratio to compare",
+                failed_fields=("per",),
+            )
     samples = {group: Sample(int(row[1]), finite(row[2]) or 0.0, finite(row[3]) or 0.0) for group, row in found.items()}
     rates = all(bool(found[group][4]) for group in ir.groups)
     baseline, tests = ir.groups[0], len(ir.groups) - 1
@@ -79,6 +86,12 @@ def _compare_groups(result: QueryResult, ir: CompareGroupsQueryIR) -> QueryResul
     ]
     if not ir.entity_field:
         notes.append(OWN_ROWS)
+    if ir.per is not None:
+        notes.append(
+            f"value is the ratio of totals: all of the metric over all of {ir.per.field_id} in the group. Its range comes from each "
+            f"{ir.entity_field}'s own totals, so a few heavy {ir.entity_field} values can't make a difference look surer than it is. "
+            f"The average of each {ir.entity_field}'s own ratio would answer another question; say which one this is."
+        )
     mixed = int(result.rows[0][5]) if result.rows else 0
     if mixed:
         notes.append(f"{mixed:,} {ir.entity_field} values were in more than one of the groups and are left out.")

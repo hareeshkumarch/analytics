@@ -69,6 +69,7 @@ class CompareGroupsQueryIR(TableQuery):
     metric: AggregateMetricSpec | None = None
     success: tuple[FilterPredicate, ...] = ()
     entity_field: str = ""
+    per: AggregateMetricSpec | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,8 +239,24 @@ def _outcome(payload: dict[str, Any], operation: str) -> tuple[AggregateMetricSp
     return _added_up(payload, named, per_entity if entity else (AggregateFunction.AVG,)), success, entity
 
 
+def _denominator(payload: dict[str, Any]) -> AggregateMetricSpec | None:
+    raw = payload.get("per")
+    if not raw:
+        return None
+    per = metric_spec({"alias": "per", **raw} if isinstance(raw, dict) else raw, "per")
+    if per.metric_id or per.func not in _ADDS_UP:
+        raise QueryIRParseError("per is an object with func sum or count and a field_id", failed_fields=("per",))
+    return per
+
+
 def _compare_groups(payload: dict[str, Any]) -> CompareGroupsQueryIR:
     metric, success, entity = _outcome(payload, "compare_groups")
+    per = _denominator(payload)
+    if per is not None and (not entity or metric is None or metric.func not in _ADDS_UP):
+        raise QueryIRParseError(
+            "per compares a ratio of two totals per group, such as revenue per session: it needs entity_field and a metric with func sum or count",
+            failed_fields=("per", "entity_field", "metric"),
+        )
     return CompareGroupsQueryIR(
         **_common(payload, MAX_QUERY_ROWS),
         group_field=ident(payload, "group_field"),
@@ -247,6 +264,7 @@ def _compare_groups(payload: dict[str, Any]) -> CompareGroupsQueryIR:
         metric=metric,
         success=success,
         entity_field=entity,
+        per=per,
     )
 
 
@@ -405,12 +423,7 @@ def _what_if(payload: dict[str, Any]) -> WhatIfQueryIR:
     dimension = ident(payload, "dimension_field", required=False)
     if any(c.value for c in changes) and not dimension:
         raise QueryIRParseError("A change for one value needs dimension_field, the column that holds it", failed_fields=("dimension_field",))
-    per = None
-    raw_per = payload.get("per")
-    if raw_per:
-        per = metric_spec({"alias": "per", **raw_per} if isinstance(raw_per, dict) else raw_per, "per")
-        if per.metric_id or per.func not in _ADDS_UP:
-            raise QueryIRParseError("per is an object with func sum or count and a field_id", failed_fields=("per",))
+    per = _denominator(payload)
     metric = _added_up(payload, "what_if with per" if per else "what_if", _ADDS_UP if per else (*_ADDS_UP, AggregateFunction.AVG))
     if metric.func == AggregateFunction.COUNT and not metric.metric_id and not per and any(c.driver == "rate" for c in changes):
         raise QueryIRParseError("A plain count has no rate to change: change its volume, or set per to what it is divided by", failed_fields=("changes", "per"))
@@ -454,7 +467,7 @@ SKILL_PARSERS: dict[str, Callable[[dict[str, Any]], SkillQueryIR]] = {
 
 _TABLE_KEYS = frozenset({"table_id", "lookups", "distinct_rows"})
 SKILL_KEYS: dict[str, frozenset[str]] = {
-    "compare_groups": _TABLE_KEYS | {"group_field", "groups", "metric", "success", "entity_field"},
+    "compare_groups": _TABLE_KEYS | {"group_field", "groups", "metric", "success", "entity_field", "per"},
     "correlation": _TABLE_KEYS | {"metrics", "date_field", "grain", "entity_field", "max_delay"},
     "concentration": _TABLE_KEYS | {"entity_field", "metric", "top_shares"},
     "rfm_segments": _TABLE_KEYS | {"entity_field", "date_field", "metric", "order_field", "as_of"},
