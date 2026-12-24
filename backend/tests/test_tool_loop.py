@@ -281,7 +281,7 @@ class TestToolLoop(unittest.TestCase):
             tool_events = [e for e in events if e.type.value == "tool.result"]
             self.assertEqual(sorted((e.payload["tool"], e.payload["ok"]) for e in tool_events), [("run_query_ir", False), ("run_query_ir", True)])
             self.assertEqual((ans.summary_markdown, ans.outcome), ("North leads.", "success"))
-            ev = tool_events[1].payload["evidence_id"]
+            ev = next(e.payload["evidence_id"] for e in tool_events if e.payload["ok"])
             self.assertEqual(ans.claims[0].evidence_ids, (ev,))
             self.assertEqual(len(ans.charts), 1)
             chart = ans.charts[0]
