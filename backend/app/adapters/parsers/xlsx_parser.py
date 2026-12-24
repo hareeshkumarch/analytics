@@ -1,6 +1,6 @@
 import io
 import zipfile
-from typing import Any
+from typing import Any, NamedTuple
 
 import openpyxl
 from openpyxl.utils.cell import range_boundaries
@@ -53,40 +53,44 @@ def _validate_xlsx_zip_safety(raw_bytes: bytes, limits: DataLimits) -> None:
 
 
 MERGE_CELL_TAG = f"{{{SHEET_MAIN_NS}}}mergeCell"
+MAX_MERGED_RANGES = 100_000
+
+
+class MergedRange(NamedTuple):
+    first_row: int
+    first_col: int
+    last_row: int
+    last_col: int
 
 
 class MergedCells:
-    def __init__(self, archive: zipfile.ZipFile, path: str) -> None:
-        self._spans: dict[tuple[int, int], tuple[int, int]] = {}
-        self._values: dict[tuple[int, int], Any] = {}
+    def __init__(self, archive: zipfile.ZipFile, path: str, max_columns: int) -> None:
+        self._waiting: list[MergedRange] = []
         if path in archive.namelist():
             with archive.open(path) as sheet:
                 for _, element in iterparse(sheet):
                     if element.tag == MERGE_CELL_TAG:
-                        self._add(element.get("ref", ""))
+                        first_col, first_row, last_col, last_row = range_boundaries(element.get("ref", ""))
+                        if first_col <= max_columns:
+                            self._waiting.append(MergedRange(first_row, first_col, last_row, min(last_col, max_columns)))
+                        if len(self._waiting) > MAX_MERGED_RANGES:
+                            raise LimitExceededError(f"Sheet has more than {MAX_MERGED_RANGES:,} merged cell ranges")
                     element.clear()
-        self._starts = set(self._spans.values())
-        self._widths: dict[int, int] = {}
-        for row, col in self._spans:
-            self._widths[row] = max(self._widths.get(row, 0), col)
-
-    def _add(self, ref: str) -> None:
-        first_col, first_row, last_col, last_row = range_boundaries(ref)
-        for row in range(first_row, last_row + 1):
-            for col in range(first_col, last_col + 1):
-                if (row, col) != (first_row, first_col):
-                    self._spans[(row, col)] = (first_row, first_col)
+        self._waiting.sort(reverse=True)
+        self._open: dict[MergedRange, Any] = {}
 
     def fill(self, row_number: int, row: tuple[Any, ...]) -> tuple[Any, ...]:
-        if not self._spans:
+        while self._waiting and self._waiting[-1].first_row <= row_number:
+            merged = self._waiting.pop()
+            self._open[merged] = row[merged.first_col - 1] if merged.first_col <= len(row) else None
+        self._open = {merged: value for merged, value in self._open.items() if merged.last_row >= row_number and value is not None}
+        if not self._open:
             return row
-        cells = [*row, *[None] * (self._widths.get(row_number, 0) - len(row))]
-        for index, value in enumerate(cells):
-            place = (row_number, index + 1)
-            if place in self._starts:
-                self._values[place] = value
-            elif value is None and place in self._spans:
-                cells[index] = self._values.get(self._spans[place])
+        cells = [*row, *[None] * (max(merged.last_col for merged in self._open) - len(row))]
+        for merged, value in self._open.items():
+            for col in range(merged.first_col, merged.last_col + 1):
+                if cells[col - 1] is None:
+                    cells[col - 1] = value
         return tuple(cells)
 
 
@@ -125,7 +129,7 @@ class XlsxFileParser:
                 if selected_sheets is not None and sheet_name not in selected_sheets:
                     continue
                 ws = wb[sheet_name]
-                merged = MergedCells(archive, ws._worksheet_path)
+                merged = MergedCells(archive, ws._worksheet_path, limits.max_columns_per_dataset)
                 numbered = ((n, merged.fill(n, r)) for n, r in enumerate(ws.iter_rows(values_only=True), start=1))
                 header_row = next(((n, r) for n, r in numbered if _content_width(r)), None)
                 if header_row is None:
