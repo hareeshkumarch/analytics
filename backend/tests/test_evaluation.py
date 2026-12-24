@@ -76,12 +76,14 @@ class TestWarehouse(unittest.TestCase):
 class TestCases(unittest.TestCase):
     def test_cases_cover_every_trap_with_unique_ids_and_a_play_each(self) -> None:
         cases = build_cases(WAREHOUSE)
-        self.assertEqual(len(cases), 31)
+        self.assertEqual(len(cases), 48)
+        self.assertEqual(sum(1 for case in cases if case.variant_of), 13)
+        self.assertTrue(any(len(case.turns) >= 4 for case in cases))
         self.assertEqual(len({case.case_id for case in cases}), len(cases))
         self.assertEqual({case.trap for case in cases}, set(Trap))
         self.assertTrue(any(case.multi_step for case in cases))
         self.assertTrue(any(len(case.turns) > 1 for case in cases))
-        self.assertEqual({turn for case in cases for turn in case.turns} - set(scripted_plays()), set())
+        self.assertEqual({turn for case in cases for turn in case.turns} - set(scripted_plays(cases)), set())
 
     def test_copied_payouts_count_once_in_the_reference(self) -> None:
         payouts = WAREHOUSE.rows("partner_payouts")
@@ -195,10 +197,32 @@ class TestPassRates(unittest.TestCase):
         self.assertEqual(rates["flaky"], ["b"])
         self.assertEqual(suite.regressions({"totals": rates}, {"totals": {"passed_every_trial": ["a", "c"]}}), ["c"])
 
+    def test_a_wording_that_changes_the_answer_is_named(self) -> None:
+        def record(case_id: str, passed: bool) -> suite.TrialRecord:
+            return suite.TrialRecord(case_id, "enum_case", 1, passed, {}, [], "completed", "success", 1, 3, [], 0.1, [], "")
+
+        cases = (
+            CASES["enum_churned_customers"],
+            CASES["enum_churned_customers__reworded1"],
+            CASES["null_event_times"],
+            CASES["null_event_times__reworded1"],
+        )
+        found = suite.wording_rates(
+            cases,
+            [
+                record("enum_churned_customers", True),
+                record("enum_churned_customers__reworded1", False),
+                record("null_event_times", True),
+                record("null_event_times__reworded1", True),
+            ],
+        )
+        self.assertEqual((found["groups"], found["reworded"]["cases"], found["reworded"]["pass_hat_k"]), (2, 2, 0.5))
+        self.assertEqual(found["unsteady"], ["enum_churned_customers"])
+
 
 class TestScriptedSeat(unittest.TestCase):
     def test_correct_play_passes_every_trial_through_the_app(self) -> None:
-        found = _run(scripted_plays(), sorted(set(CASES) - APP_GAPS), trials=2)
+        found = _run(scripted_plays(tuple(CASES.values())), sorted(set(CASES) - APP_GAPS), trials=2)
         failing = {case_id: records[0].reasons for case_id, records in found.items() if not all(r.passed for r in records)}
         self.assertEqual(failing, {})
         self.assertTrue(all(len(records) == 2 for records in found.values()))
