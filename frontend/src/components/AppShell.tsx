@@ -11,7 +11,7 @@ import { HScroll } from "@/components/HScroll";
 import { LogoMark, Wordmark } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Toaster } from "@/components/Toaster";
-import { Notice, Spinner, btn, coarseTallCls, cx, monoLabelCls, navActiveCls, navIdleCls, pageWidthCls, shellPadCls } from "@/components/ui";
+import { Notice, Spinner, btn, coarseTallCls, cx, navActiveCls, navIdleCls, pageWidthCls, shellPadCls } from "@/components/ui";
 import { useUnsavedDraftWarning } from "@/features/dashboard/draft";
 import { dashboardHref, useDashboards } from "@/lib/api/dashboards";
 import { useHealth, useReady, useServerDown } from "@/lib/workspace";
@@ -69,7 +69,7 @@ function DashboardLinks({ pathname, className }: { pathname: string | null; clas
   const dashboards = useDashboards();
   if (dashboards.length < 2) return null;
   return (
-    <ul aria-label="Dashboards" className={cx("mb-1 flex max-h-[38vh] flex-col gap-0.5 overflow-y-auto", className)}>
+    <ul aria-label="Dashboards" className={cx("flex max-h-[38vh] flex-col gap-1 overflow-y-auto", className)}>
       {dashboards.map((dashboard) => {
         const href = dashboardHref(dashboard);
         const active = pathname === href;
@@ -80,7 +80,7 @@ function DashboardLinks({ pathname, className }: { pathname: string | null; clas
               title={dashboard.name}
               aria-current={active ? "page" : undefined}
               className={cx(
-                "flex h-7 items-center rounded-md pl-[34px] pr-2 text-sm transition-colors [@media(pointer:coarse)]:h-11",
+                "flex h-8 items-center rounded-md pl-[34px] pr-2 text-sm transition-colors [@media(pointer:coarse)]:h-11",
                 active ? `${navActiveCls} font-medium` : `text-secondary hover:text-ink ${navIdleCls}`,
               )}
             >
@@ -259,12 +259,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </Link>
 
-          {!collapsed && (
-            <p aria-hidden="true" className={cx(monoLabelCls, "mb-2 mt-3 px-2", labelFade)}>
-              Workspace
-            </p>
-          )}
-          <nav aria-label="Primary Navigation" className={cx("flex flex-col gap-0.5", collapsed && "mt-3")}>
+          <nav aria-label="Primary Navigation" className="mt-5 flex flex-col gap-2">
             {NAV.map((item) => {
               const active = isActive(item.href);
               return (
@@ -273,7 +268,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     href={item.href}
                     aria-label={collapsed ? item.label : undefined}
                     aria-current={active ? "page" : undefined}
-                    className={`group relative flex h-8 items-center gap-2.5 rounded-md text-base transition-colors [@media(pointer:coarse)]:h-11 ${
+                    className={`group relative flex h-9 items-center gap-2.5 rounded-md text-base transition-colors [@media(pointer:coarse)]:h-11 ${
                       collapsed ? "justify-center" : "px-2"
                     } ${
                       active ? `${navActiveCls} font-semibold` : `font-medium text-ink ${navIdleCls}`
@@ -291,7 +286,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
 
-          <div className="mt-auto space-y-2">
+          <div className="mt-auto space-y-2.5">
             {collapsed ? (
               <div className="flex justify-center">
                 <ThemeToggle compact side="right" tip={(label) => <RailTip show>{label}</RailTip>} />
@@ -305,7 +300,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={toggle}
               aria-expanded={!collapsed}
               aria-label={collapsed ? `Expand sidebar (${isMac ? "⌘ B" : "Ctrl B"})` : `Collapse sidebar (${isMac ? "⌘ B" : "Ctrl B"})`}
-              className={`group relative flex h-8 w-full items-center gap-2.5 rounded-md text-base text-secondary transition-colors hover:text-ink [@media(pointer:coarse)]:h-11 ${navIdleCls} ${
+              className={`group relative flex h-9 w-full items-center gap-2.5 rounded-md text-base text-secondary transition-colors hover:text-ink [@media(pointer:coarse)]:h-11 ${navIdleCls} ${
                 collapsed ? "justify-center" : "px-2"
               }`}
             >
