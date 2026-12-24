@@ -34,6 +34,9 @@ class Trap(str, Enum):
     HIDDEN_HISTORY = "hidden_history"
     MOVED_MIX = "moved_mix"
     PART_PERIOD = "part_period"
+    LATE_EFFECT = "late_effect"
+    MIXED_UP_CAUSES = "mixed_up_causes"
+    SHORT_HISTORY = "short_history"
 
 
 @dataclass(frozen=True, slots=True)

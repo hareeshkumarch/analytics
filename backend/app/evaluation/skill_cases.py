@@ -1,7 +1,7 @@
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from itertools import combinations
 from math import ceil, fsum, sqrt
@@ -9,7 +9,7 @@ from statistics import NormalDist, correlation, fmean, variance
 from typing import Any
 
 from app.evaluation.case_types import Case, ResultTable, Trap
-from app.evaluation.skill_tables import LAST_DAY, PAIR
+from app.evaluation.skill_tables import CONTRACT_DELAY, LAST_DAY, PAIR
 from app.evaluation.warehouse import Warehouse
 
 ODDS = NormalDist().inv_cdf(0.975)
@@ -40,11 +40,18 @@ QUESTIONS = {
         "How does revenue from order lines in April, May and June 2026 compare with the same months of 2025? Compare June fairly, because the data stops "
         "part-way through it."
     ),
+    "late_contracts": "Do weeks with more product demos lead to more signed contracts a few weeks later, and how many weeks does it take?",
+    "discount": "Does giving a discount help us win a quote, once quotes of the same deal size are compared with each other?",
+    "partners": "Do quotes sold through a partner really win less often than direct ones, or is that only because partners bring in bigger deals?",
+    "six_months": "In the order lines, how much does a customer bring in on average over the first six months after their first order?",
 }
 REWORDED = {
     "ab_share_of_visits": "Is the new checkout truly better than the old one at turning visits into purchases, going by each visitor's own purchase share?",
     "repairs": "What is the median time to close a repair job in days, not ignoring the open ones, and what are the closed and open counts?",
     "top_customers": "How concentrated was 2025 revenue from completed orders: what part came from our biggest 10% of customers?",
+    "late_contracts": "How long after a week with many product demos do we see it in contracts signed, if at all?",
+    "discount": "With deal size held equal, by how many percentage points does a discount move the chance that a quote is won?",
+    "six_months": "What is the average customer in the order lines worth to us in revenue by the time they have been with us for half a year?",
 }
 
 
@@ -171,9 +178,46 @@ def _more_chat(tickets: list[dict[str, Any]]) -> ResultTable:
     return ResultTable(("rate",), ((sum(w * solved for w, solved in weights) / sum(w for w, _ in weights),),), percent=("rate",), among_others=True)
 
 
+def _delayed(first: list[float], second: list[float], delay: int) -> float:
+    return correlation(_changes(first)[:-delay], _changes(second)[delay:])
+
+
+def _same_size(quotes: list[dict[str, Any]], column: str, value: str) -> float:
+    groups: dict[str, dict[bool, list[int]]] = defaultdict(lambda: defaultdict(list))
+    for row in quotes:
+        groups[row["deal_size"]][row[column] == value].append(row["won"])
+    weights = [(len(found[True]) * len(found[False]) / (len(found[True]) + len(found[False])), fmean(found[True]) - fmean(found[False])) for found in groups.values()]
+    return fsum(weight * gap for weight, gap in weights) / fsum(weight for weight, _ in weights)
+
+
+def _held_equal(difference: float, verdict: str) -> ResultTable:
+    return ResultTable(("difference", "verdict"), ((difference, verdict),), percent=("difference",), among_others=True)
+
+
+def _months_between(start: date, end: date) -> int:
+    ends_month = (end + timedelta(days=1)).month != end.month
+    return (end.year - start.year) * 12 + end.month - start.month - (end.day < start.day and not ends_month)
+
+
+def _worth(lines: list[dict[str, Any]], months: int) -> float:
+    first: dict[str, date] = {}
+    for row in lines:
+        first[row["customer_id"]] = min(row["ordered_on"], first.get(row["customer_id"], date.max))
+    followed = {who: _months_between(day, LAST_DAY + timedelta(days=1)) for who, day in first.items()}
+    spent: dict[int, float] = defaultdict(float)
+    for row in lines:
+        who = row["customer_id"]
+        age = _months_between(first[who], row["ordered_on"])
+        if age < followed[who]:
+            spent[age] += row["amount"]
+    return fsum(spent[age] / sum(reached > age for reached in followed.values()) for age in range(months))
+
+
 def skill_cases(warehouse: Warehouse) -> tuple[Case, ...]:
     visits, lines, jobs, weeks = (warehouse.rows(name) for name in ("checkout_visits", "order_lines", "repair_jobs", "weekly_growth"))
     spend, signups = ([float(row[name]) for row in weeks] for name in ("ad_spend", "signups"))
+    demos, contracts = ([float(row[name]) for row in warehouse.rows("sales_weeks")] for name in ("product_demos", "contracts_signed"))
+    quotes = warehouse.rows("quotes")
     until = max(day for row in jobs for day in (row["opened_on"], row["closed_on"]) if day is not None)
     repairs = [(((row["closed_on"] or until) - row["opened_on"]).days, row["closed_on"] is not None) for row in jobs]
     closed = sum(done for _, done in repairs)
@@ -193,6 +237,13 @@ def skill_cases(warehouse: Warehouse) -> tuple[Case, ...]:
         "new_and_lost": (Trap.HIDDEN_HISTORY, lambda: _new_and_lost(lines)),
         "more_chat": (Trap.MOVED_MIX, lambda: _more_chat(warehouse.rows("support_tickets"))),
         "same_month": (Trap.PART_PERIOD, lambda: _same_months(lines)),
+        "late_contracts": (
+            Trap.LATE_EFFECT,
+            lambda: ResultTable(("correlation", "verdict"), ((_delayed(demos, contracts, CONTRACT_DELAY), "strong, same direction"),), among_others=True),
+        ),
+        "discount": (Trap.MIXED_UP_CAUSES, lambda: _held_equal(_same_size(quotes, "discounted", "yes"), "real difference")),
+        "partners": (Trap.MIXED_UP_CAUSES, lambda: _held_equal(_same_size(quotes, "sold_through", "partner"), "no clear difference")),
+        "six_months": (Trap.SHORT_HISTORY, lambda: ResultTable(("value",), ((_worth(lines, 6),),), among_others=True)),
     }
     cases = [Case(f"skill_{name}", trap, (QUESTIONS[name],), expect(), False) for name, (trap, expect) in build.items()]
     by_id = {case.case_id: case for case in cases}
