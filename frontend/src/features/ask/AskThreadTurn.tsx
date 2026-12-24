@@ -358,7 +358,12 @@ export function AskThreadTurn({
                 <span aria-hidden="true">·</span>
               </>
             )}
-            {s.createdAt && <span>{relativeTime(s.createdAt)}</span>}
+            {s.createdAt && (
+              <span>
+                {dataset?.live && "read live "}
+                {relativeTime(s.createdAt)}
+              </span>
+            )}
           </span>
           <span aria-hidden="true" className="h-px min-w-6 flex-1 bg-border max-sm:hidden" />
           {s.status === "completed" ? (
