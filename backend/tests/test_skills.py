@@ -1,3 +1,4 @@
+import hashlib
 import random
 import tempfile
 import unittest
@@ -28,19 +29,21 @@ class SkillCase(unittest.TestCase):
         self.artifacts = build_container(artifact_root=folder.name).artifacts
 
     def ask(self, tables: dict[str, pa.Table], **query: Any) -> QueryResult:
-        details = []
+        details, artifacts = [], {}
         for name, table in tables.items():
             sink = pa.BufferOutputStream()
             with pa_ipc.new_stream(sink, table.schema) as writer:
                 writer.write_table(table)
-            job = f"job_{id(table)}"
-            staged = self.artifacts.stage_bytes(job, f"{name}.arrow", sink.getvalue().to_pybytes(), "application/octet-stream")
-            self.artifacts.publish_staged(job, staged, f"art_{id(table)}")
+            content = sink.getvalue().to_pybytes()
+            digest = hashlib.sha256(content).hexdigest()[:16]
+            artifacts[name] = f"art_{digest}"
+            staged = self.artifacts.stage_bytes(f"job_{digest}", f"{name}.arrow", content, "application/octet-stream")
+            self.artifacts.publish_staged(f"job_{digest}", staged, artifacts[name])
             columns = [{"name": f.name, "type": str(f.type), "nullable": True} for f in table.schema]
             details.append({"name": name, "row_count": table.num_rows, "columns": columns})
         snapshot = {
-            "snapshot_id": f"snap_{'_'.join(str(id(t)) for t in tables.values())}",
-            "table_artifacts": {name: f"art_{id(table)}" for name, table in tables.items()},
+            "snapshot_id": f"snap_{'_'.join(artifacts.values())}",
+            "table_artifacts": artifacts,
             "table_details": details,
         }
         engine = SnapshotQueryEngine(self.artifacts, SqlGlotQueryCompiler())
