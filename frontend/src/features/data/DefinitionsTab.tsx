@@ -10,6 +10,7 @@ import { DataTable, cellCls, rowCls } from "@/features/data/DataTable";
 import { describeMetric, needsFormula } from "@/features/data/describeMetric";
 import { RISE_OPTIONS, riseLabel } from "@/features/data/polarity";
 import { toast } from "@/lib/toast";
+import { useCanEdit } from "@/lib/workspace";
 
 interface DraftMetric {
   display_name: string;
@@ -21,6 +22,7 @@ interface DraftMetric {
 export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string; tables?: TableDetail[] }) {
   const semantics = useSemantics(snapshotId);
   const approve = useApproveSemantics(snapshotId);
+  const canEdit = useCanEdit();
   const updateSemantics = useUpdateSemantics(snapshotId);
   const data = semantics.data;
 
@@ -142,7 +144,7 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
             </>
           ) : (
             <>
-              {(count > 0 || tables.length > 0) && (
+              {canEdit && (count > 0 || tables.length > 0) && (
                 <button type="button" className={btn.secondary} onClick={startEditing} disabled={approve.isPending || semantics.isFetching}>
                   Edit definitions
                 </button>
@@ -152,18 +154,20 @@ export function DefinitionsTab({ snapshotId, tables = [] }: { snapshotId: string
                   Approved
                 </Badge>
               ) : (
-                <button
-                  type="button"
-                  data-approve-definitions=""
-                  className={btn.primary}
-                  disabled={approve.isPending || semantics.isFetching}
-                  onClick={() => {
-                    if (!approve.isPending) approve.mutate(data.version);
-                  }}
-                >
-                  {approve.isPending && <Spinner />}
-                  {approve.isPending ? "Approving…" : "Approve definitions"}
-                </button>
+                canEdit && (
+                  <button
+                    type="button"
+                    data-approve-definitions=""
+                    className={btn.primary}
+                    disabled={approve.isPending || semantics.isFetching}
+                    onClick={() => {
+                      if (!approve.isPending) approve.mutate(data.version);
+                    }}
+                  >
+                    {approve.isPending && <Spinner />}
+                    {approve.isPending ? "Approving…" : "Approve definitions"}
+                  </button>
+                )
               )}
             </>
           )}

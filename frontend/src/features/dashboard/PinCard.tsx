@@ -9,7 +9,7 @@ import { DEFAULT_DASHBOARD, cardPath, useDashboardEdits, useDashboards } from "@
 import type { PinListOut, PinOut, PinRefreshOut, RefreshPinRequest, UpdateCardRequest, UpdatePinRequest } from "@/lib/api/types";
 import { EXPORT_FORMATS, downloadAnswerExport, type ExportFormat } from "@/lib/exportAnswer";
 import { toast } from "@/lib/toast";
-import { relativeTime, useHealth, useWorkspace } from "@/lib/workspace";
+import { relativeTime, useCanEdit, useHealth, useWorkspace } from "@/lib/workspace";
 import { ActionMenu } from "@/components/ActionMenu";
 import { AnswerCharts } from "@/components/AnswerCharts";
 import type { ChartLook } from "@/components/ChartPlot";
@@ -68,6 +68,7 @@ export function PinCard({
   onError: (message: string | null) => void;
 }) {
   const ws = useWorkspace();
+  const canEdit = useCanEdit();
   const qc = useQueryClient();
   const router = useRouter();
   const maxPinTitleChars = useHealth().data?.input_limits?.max_pin_title_chars;
@@ -248,13 +249,13 @@ export function PinCard({
           },
         ]
       : []),
-    { label: "Rename title…", onSelect: openForm("rename") },
-    ...(charts.length > 0 ? [{ label: "Chart type…", onSelect: openForm("look") }] : []),
-    ...(elsewhere.length > 0 ? [{ label: "Move to another dashboard…", onSelect: openForm("move") }] : []),
+    ...(canEdit ? [{ label: "Rename title…", onSelect: openForm("rename") }] : []),
+    ...(canEdit && charts.length > 0 ? [{ label: "Chart type…", onSelect: openForm("look") }] : []),
+    ...(canEdit && elsewhere.length > 0 ? [{ label: "Move to another dashboard…", onSelect: openForm("move") }] : []),
     ...(canRefresh && card?.repeatable
       ? [{ label: "Ask again", hint: "Writes a new answer with the AI, which counts towards your daily limits", onSelect: () => void rerun(true) }]
       : []),
-    ...(canRefresh || pin.auto_refresh
+    ...(canEdit && (canRefresh || pin.auto_refresh)
       ? [
           {
             label: "Auto re-run on new data",
@@ -269,7 +270,7 @@ export function PinCard({
           },
         ]
       : []),
-    ...(canRefresh && card?.dates?.can_roll
+    ...(canEdit && canRefresh && card?.dates?.can_roll
       ? [
           {
             label: "Dates follow the calendar",
@@ -282,18 +283,18 @@ export function PinCard({
           },
         ]
       : []),
-    ...(canRefresh && kpi && !kpi.is_change ? [{ label: "Compare with…", onSelect: openForm("compare") }] : []),
-    ...(canRefresh && schedule !== "daily"
+    ...(canEdit && canRefresh && kpi && !kpi.is_change ? [{ label: "Compare with…", onSelect: openForm("compare") }] : []),
+    ...(canEdit && canRefresh && schedule !== "daily"
       ? [{ label: "Re-run every day", onSelect: () => void updatePin({ schedule: "daily" }, `Scheduled daily against ${live ? "the live database" : "latest imported data"}.`) }]
       : []),
-    ...(canRefresh && schedule !== "weekly"
+    ...(canEdit && canRefresh && schedule !== "weekly"
       ? [{ label: "Re-run every week", onSelect: () => void updatePin({ schedule: "weekly" }, `Scheduled weekly against ${live ? "the live database" : "latest imported data"}.`) }]
       : []),
-    ...(schedule ? [{ label: "Stop scheduled re-runs", onSelect: () => void updatePin({ schedule: "off" }, "Scheduled re-runs turned off.") }] : []),
-    ...(!pin.shown_part || pin.headline_value != null || pin.alert
+    ...(canEdit && schedule ? [{ label: "Stop scheduled re-runs", onSelect: () => void updatePin({ schedule: "off" }, "Scheduled re-runs turned off.") }] : []),
+    ...(canEdit && (!pin.shown_part || pin.headline_value != null || pin.alert)
       ? [{ label: pin.alert ? "Change alert…" : "Set alert…", separatorAbove: true, onSelect: openForm("alert") }]
       : []),
-    ...(pin.alert ? [{ label: "Remove alert", onSelect: () => void updatePin({ clear_alert: true }, "Alert removed.") }] : []),
+    ...(canEdit && pin.alert ? [{ label: "Remove alert", onSelect: () => void updatePin({ clear_alert: true }, "Alert removed.") }] : []),
     ...(exportRunId
       ? EXPORT_FORMATS.map((fmt, idx) => ({
           label: fmt.label,
@@ -301,7 +302,7 @@ export function PinCard({
           onSelect: () => void exportAs(exportRunId, fmt),
         }))
       : []),
-    { label: "Unpin", danger: true, separatorAbove: true, onSelect: openForm("unpin") },
+    ...(canEdit ? [{ label: "Unpin", danger: true, separatorAbove: true, onSelect: openForm("unpin") }] : []),
   ];
 
   return (
