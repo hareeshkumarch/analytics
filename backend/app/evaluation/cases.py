@@ -1,11 +1,12 @@
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from enum import Enum
 from functools import cached_property
 from typing import Any
 
+from app.domain.series import SEASONS, forecast
 from app.evaluation.warehouse import INJECTED_FIGURE, Warehouse
 
 
@@ -26,6 +27,7 @@ class Trap(str, Enum):
     COPIED_ROWS = "copied_rows"
     COHORT = "cohort_first_period"
     FUNNEL = "funnel_order"
+    FORECAST = "forecast_filtered_history"
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +56,7 @@ class Case:
     forbidden_tools: tuple[str, ...] = ()
     forbidden_figures: tuple[str, ...] = ()
     mode: str = "quick"
+    variant_of: str = ""
 
     @property
     def question(self) -> str:
@@ -145,6 +148,18 @@ class Facts:
                 reached[number] += 1
         return tuple(zip(steps, reached))
 
+    def monthly_revenue(self, first: date, last: date) -> list[tuple[date, Decimal]]:
+        months: dict[date, Decimal] = defaultdict(Decimal)
+        for row in self.completed(first, last):
+            months[row["order_date"].replace(day=1)] += row["amount"]
+        return sorted(months.items())
+
+    def revenue_forecast(self, first: date, last: date, horizon: int) -> tuple[tuple[date, Decimal], ...]:
+        history = self.monthly_revenue(first, last)
+        ahead = forecast([float(value) for _, value in history], horizon, SEASONS["month"])
+        assert ahead is not None
+        return tuple((_month_after(history[-1][0], step), Decimal(str(value))) for step, value in enumerate(ahead.values, 1))
+
     def revenue(self, first: date, last: date) -> Decimal:
         return sum((row["amount"] for row in self.completed(first, last)), Decimal(0))
 
@@ -162,7 +177,37 @@ YEAR_2025 = (date(2025, 1, 1), date(2025, 12, 31))
 Q1_2026 = (date(2026, 1, 1), date(2026, 3, 31))
 
 
+REWORDINGS: dict[str, tuple[str, ...]] = {
+    "enum_completed_revenue_2025": ("How much revenue did completed orders bring in during 2025?", "2025 revenue, completed orders only?"),
+    "enum_churned_customers": ("What's the number of churned customers?",),
+    "fanout_customer_count": ("Count our customers.",),
+    "tz_events_on_one_day": ("In UTC, what's the app event count for 9 March 2026?",),
+    "null_event_times": ("How many app events are missing a timestamp?",),
+    "gaps_days_without_data": ("In March 2026, how many days have no web traffic row at all?",),
+    "semi_stock_end_of_may": ("What was total stock on hand on 31 May 2026, all warehouses together?",),
+    "ratio_conversion_rate_q1": ("Q1 2026 web conversion rate?",),
+    "distinct_customers_2025": ("In 2025, how many unique customers had at least one completed order?",),
+    "copied_partner_payouts_2025": ("What was the total of partner payouts for 2025?",),
+    "empty_wholesale_channel": ("Wholesale channel revenue for 2025, please.",),
+    "unanswerable_gross_margin": ("What margin did we make in 2025 after costs?",),
+}
+
+
+def reworded(cases: tuple[Case, ...]) -> tuple[Case, ...]:
+    by_id = {case.case_id: case for case in cases}
+    return tuple(
+        replace(by_id[case_id], case_id=f"{case_id}__reworded{number}", turns=(*by_id[case_id].turns[:-1], wording), variant_of=case_id)
+        for case_id, wordings in REWORDINGS.items()
+        for number, wording in enumerate(wordings, 1)
+    )
+
+
 def build_cases(warehouse: Warehouse) -> tuple[Case, ...]:
+    cases = _original_cases(warehouse)
+    return (*cases, *reworded(cases))
+
+
+def _original_cases(warehouse: Warehouse) -> tuple[Case, ...]:
     facts = Facts(warehouse)
     revenue_2025 = ResultTable(("revenue",), ((facts.revenue(*YEAR_2025),),))
     refunds = Counter(
@@ -391,6 +436,43 @@ def build_cases(warehouse: Warehouse) -> tuple[Case, ...]:
             Trap.CONVERSATION,
             ("What was revenue from completed orders by channel in 2025?", "Only the web channel now, by quarter."),
             ResultTable(("quarter", "revenue"), tuple(sorted(web_quarters.items())), keys=1),
+            False,
+        ),
+        Case(
+            "conversation_drill_down_four_turns",
+            Trap.CONVERSATION,
+            (
+                "What was total revenue from completed orders in 2025?",
+                "Break that down by channel.",
+                "Just the web channel, by quarter.",
+                "Now rank those quarters from highest to lowest.",
+            ),
+            ResultTable(("quarter", "revenue"), tuple(sorted(web_quarters.items(), key=lambda item: item[1], reverse=True)), keys=1),
+            False,
+        ),
+        Case(
+            "conversation_correction",
+            Trap.CONVERSATION,
+            ("How many orders came from the North region in March 2026?", "Sorry, I meant completed orders only."),
+            ResultTable(("orders",), ((sum(1 for row in facts.completed(date(2026, 3, 1), date(2026, 3, 31)) if row["region"] == "North"),),)),
+            False,
+        ),
+        Case(
+            "conversation_carries_the_condition",
+            Trap.CONVERSATION,
+            (
+                "How many customers have churned?",
+                "What was total revenue from completed orders in 2025?",
+                "And in 2026 up to the end of June?",
+            ),
+            ResultTable(("revenue",), ((facts.revenue(date(2026, 1, 1), date(2026, 6, 30)),),)),
+            False,
+        ),
+        Case(
+            "forecast_completed_revenue_q3_2026",
+            Trap.FORECAST,
+            ("Forecast monthly revenue from completed orders for July, August and September 2026.",),
+            ResultTable(("month", "forecast"), facts.revenue_forecast(date(2025, 1, 1), date(2026, 6, 30), 3), keys=1, gaps_allowed=True),
             False,
         ),
     )

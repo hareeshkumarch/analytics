@@ -25,7 +25,7 @@ from app.evaluation.players import PLAYER_PROVIDER, BridgeSeat, ScriptedSeat, Se
 from app.evaluation.plays import scripted_plays
 from app.evaluation.warehouse import SEED, Warehouse, build_warehouse
 
-REPORT_SCHEMA_VERSION = 2
+REPORT_SCHEMA_VERSION = 3
 TRIALS = 3
 WORKSPACE = "ws_eval"
 BASE = f"/api/v1/workspaces/{WORKSPACE}"
@@ -171,6 +171,21 @@ def _p95(values: list[float]) -> float:
     return ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)] if ordered else 0.0
 
 
+def wording_rates(cases: tuple[Case, ...], records: list[TrialRecord]) -> dict[str, Any]:
+    groups: dict[str, set[str]] = {}
+    for case in cases:
+        if case.variant_of:
+            groups.setdefault(case.variant_of, {case.variant_of}).add(case.case_id)
+    steady = {
+        original: {all(r.passed for r in records if r.case_id == case_id) for case_id in members} for original, members in groups.items()
+    }
+    return {
+        "groups": len(groups),
+        "reworded": pass_rates([r for r in records if any(r.case_id in members - {original} for original, members in groups.items())]),
+        "unsteady": sorted(original for original, outcomes in steady.items() if len(outcomes) > 1),
+    }
+
+
 def build_report(warehouse: Warehouse, cases: tuple[Case, ...], records: list[TrialRecord], seat: str, trials: int) -> dict[str, Any]:
     by_trap = {
         trap.value: pass_rates([r for r in records if r.trap == trap.value]) for trap in Trap if any(r.trap == trap.value for r in records)
@@ -185,7 +200,11 @@ def build_report(warehouse: Warehouse, cases: tuple[Case, ...], records: list[Tr
         "prompt_versions": {t.template_id: t.version for t in ALL_TEMPLATES},
         "totals": pass_rates(records),
         "traps": by_trap,
-        "cases": {case.case_id: {"trap": case.trap.value, "turns": list(case.turns), "multi_step": case.multi_step} for case in cases},
+        "wordings": wording_rates(cases, records),
+        "cases": {
+            case.case_id: {"trap": case.trap.value, "turns": list(case.turns), "multi_step": case.multi_step, "variant_of": case.variant_of or None}
+            for case in cases
+        },
         "results": [asdict(record) for record in records],
     }
 
@@ -232,6 +251,15 @@ def render_markdown(report: dict[str, Any], regressed: list[str]) -> str:
         "",
         f"Tokens {totals['tokens']} · cost ${totals['cost_usd']} · per passed trial ${totals['cost_per_passed_trial_usd'] or 'n/a'} · p95 latency {totals['latency_p95_s']}s",
         "",
+        *(
+            [
+                f"Reworded questions: {report['wordings']['reworded']['pass_hat_k']:.0%} pass^k over {report['wordings']['reworded']['cases']} rewordings "
+                f"of {report['wordings']['groups']} questions · answer changes with the wording: {', '.join(report['wordings']['unsteady']) or 'none'}",
+                "",
+            ]
+            if report["wordings"]["groups"]
+            else []
+        ),
         *(f"**Regression:** {case} passed every trial in the baseline and no longer does." for case in regressed),
         *([""] if regressed else []),
         "| Trap | Cases | pass^k | pass@k |",
@@ -249,14 +277,14 @@ def render_markdown(report: dict[str, Any], regressed: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _seat(name: str, bridge: Path | None) -> Seat | None:
+def _seat(name: str, bridge: Path | None, cases: tuple[Case, ...]) -> Seat | None:
     if name == "model":
         return None
     if name == "bridge":
         if bridge is None:
             raise SystemExit("--bridge needs a folder for the seat's asks and answers")
         return BridgeSeat(bridge)
-    return ScriptedSeat(scripted_plays())
+    return ScriptedSeat(scripted_plays(cases))
 
 
 @contextmanager
@@ -321,7 +349,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.seat == "bridge":
             stack.enter_context(patient_runs(BRIDGE_ACTIVE_SECONDS))
         td = stack.enter_context(tempfile.TemporaryDirectory())
-        client = stack.enter_context(_client(_seat(args.seat, args.bridge), Path(td)))
+        client = stack.enter_context(_client(_seat(args.seat, args.bridge, cases), Path(td)))
         if args.seat == "model" and args.model:
             route_model(client, args.model)
         records = run_suite(client, warehouse, cases, Path(td), args.trials, args.parallel)
