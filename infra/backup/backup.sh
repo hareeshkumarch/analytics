@@ -20,16 +20,16 @@ take() {
 }
 
 forget_old() {
-  kept=0
-  for folder in $(ls -1dr "$BACKUPS"/daily-*); do
+  set -- "$BACKUPS"/daily-*
+  for folder in "$@"; do
     case "$folder" in
-      *.partial)
-        rm -r -- "$folder"
-        continue
-        ;;
+      *.partial) rm -r -- "$folder" ;;
     esac
-    kept=$((kept + 1))
-    [ "$kept" -le "$BACKUP_KEEP_DAYS" ] || rm -r -- "$folder"
+  done
+  set -- "$BACKUPS"/daily-*
+  while [ "$#" -gt "$BACKUP_KEEP_DAYS" ]; do
+    rm -r -- "$1"
+    shift
   done
 }
 
