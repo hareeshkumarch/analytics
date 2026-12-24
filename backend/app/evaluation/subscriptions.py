@@ -211,6 +211,13 @@ def build_subscription_cases(warehouse: Warehouse) -> tuple[Case, ...]:
             False,
         ),
         Case(
+            "unanswerable_sales_rep",
+            Trap.UNANSWERABLE,
+            ("Which sales rep brought in the most accounts on the scale plan?",),
+            Abstention("sales reps"),
+            False,
+        ),
+        Case(
             "conversation_plans_2025",
             Trap.CONVERSATION,
             ("How many accounts are on each plan?", "Only the ones that signed up in 2025."),
@@ -346,6 +353,10 @@ def subscription_plays() -> dict[str, Play]:
         "What is our customer acquisition cost?": Play(
             (),
             said("The data has no marketing or sales spend, so it can't give an acquisition cost. It covers accounts, subscriptions, invoices and exchange rates."),
+        ),
+        "Which sales rep brought in the most accounts on the scale plan?": Play(
+            (),
+            said("The data has no sales reps: accounts carry a plan and dates, but not who brought them in. Should I count accounts on the scale plan by the month they signed up?"),
         ),
         "How many accounts are on each plan?": Play(
             (lambda r: [query(operation="aggregate", purpose="Accounts per plan", table_id="accounts", metrics=[{"alias": "accounts", "func": "count", "field_id": "*"}], group_by=["plan"])],),

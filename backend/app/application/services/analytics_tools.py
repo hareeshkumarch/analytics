@@ -22,6 +22,7 @@ from app.application.services.dashboard_desk import (
     READ_DASHBOARD_TOOL,
     DashboardDesk,
 )
+from app.application.services.mix_effect import mix_caution
 from app.application.services.sealed_values import shown_value
 from app.application.services.semantic_metrics import (
     resolve_metric_refs,
@@ -1065,6 +1066,10 @@ class AnalyticsToolbox:
         if ir.operation in SKILLS:
             payload["reads"] = SKILLS[ir.operation].reads
         notes: list[str] = [] if withheld else list(result.notes)
+        mix = "" if withheld else mix_caution(self.engine, self.snapshot, ir, result, semantic_version_id, spec.timeout_seconds, self.business_timezone)
+        if mix:
+            evidence["cautions"] = [*(evidence.get("cautions") or ()), mix]
+            notes.append(mix)
         if withheld:
             payload["rows_withheld"] = True
             notes.append(

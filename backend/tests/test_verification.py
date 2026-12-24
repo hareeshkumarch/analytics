@@ -5,7 +5,7 @@ from decimal import Decimal
 from app.application.ports.providers import ModelRequest, ModelResponse
 from app.application.services.orchestration_service import InvestigationOrchestrator
 from app.application.services.text_scan import evidence_ids_in
-from app.application.services.verification import restate_figure
+from app.application.services.verification import cited_figures, restate_figure
 from app.bootstrap.container import build_container
 from app.domain.models import RunMode
 from app.domain.providers import ModelProfile, ProviderId, ProviderProfile
@@ -28,6 +28,13 @@ class TestRestatedFigures(unittest.TestCase):
             with self.subTest(style=style, value=value, power=power):
                 self.assertEqual(restate_figure(style, Decimal(value), power=power), expected)
         self.assertEqual(restate_figure("12.4%", Decimal("3.14159"), signed=True), "+3.1%")
+
+
+class TestCitedFigures(unittest.TestCase):
+    def test_list_numbers_are_not_figures(self) -> None:
+        text = "Q3 was highest at **28.9** [ev_0123456789ab].\n\n1. Q3: 28,927,257.11 [ev_0123456789ab]\n2. Q1: 28,875,639.25 [ev_0123456789ac]"
+        found = [(figure.text, ids) for figure, ids in cited_figures(text)]
+        self.assertEqual(found, [("28.9", ("ev_0123456789ab",)), ("28,927,257.11", ("ev_0123456789ab",)), ("28,875,639.25", ("ev_0123456789ac",))])
 
 
 class CitingGateway(ToolCallingGateway):
