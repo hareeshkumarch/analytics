@@ -26,6 +26,16 @@ from app.domain.errors import (
 )
 
 
+def _definitions(row: SemanticVersionRow) -> dict[str, Any]:
+    return {
+        **row.definitions_json,
+        "semantic_version_id": row.semantic_version_id,
+        "snapshot_id": row.snapshot_id,
+        "version": row.version,
+        "approved": row.approved,
+    }
+
+
 class PgSnapshotRepository:
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._sf = session_factory
@@ -201,7 +211,10 @@ class PgSnapshotRepository:
             latest_semantics: dict[str, SemanticVersionRow] = {}
             for sem_row in db.scalars(
                 select(SemanticVersionRow)
-                .where(SemanticVersionRow.snapshot_id.in_([s.snapshot_id for s in snaps]))
+                .where(
+                    SemanticVersionRow.workspace_id == workspace_id,
+                    SemanticVersionRow.snapshot_id.in_([s.snapshot_id for s in snaps]),
+                )
                 .order_by(SemanticVersionRow.version.desc())
             ):
                 latest_semantics.setdefault(sem_row.snapshot_id, sem_row)
@@ -264,14 +277,22 @@ class PgSnapshotRepository:
                 .where(SemanticVersionRow.snapshot_id == snapshot_id)
                 .order_by(SemanticVersionRow.version.desc())
             ).first()
-            if not sem:
+            return _definitions(sem) if sem else None
+
+    def get_semantic_version(
+        self, workspace_id: str, snapshot_id: str, semantic_version_id: str
+    ) -> dict[str, Any] | None:
+        with self._sf() as db:
+            row = db.scalar(
+                select(SemanticVersionRow).where(
+                    SemanticVersionRow.workspace_id == workspace_id,
+                    SemanticVersionRow.snapshot_id == snapshot_id,
+                    SemanticVersionRow.semantic_version_id == semantic_version_id,
+                )
+            )
+            if row is None or (row.definitions_json.get("approved") and not row.approved):
                 return None
-            res = dict(sem.definitions_json)
-            res["semantic_version_id"] = sem.semantic_version_id
-            res["snapshot_id"] = sem.snapshot_id
-            res["version"] = sem.version
-            res["approved"] = sem.approved
-            return res
+            return _definitions(row)
 
     def approve_semantics(self, snapshot_id: str, expected_version: int) -> dict[str, Any]:
         try:
@@ -296,13 +317,7 @@ class PgSnapshotRepository:
                     )
                     db.add(approved)
                     db.flush()
-                    return {
-                        **approved.definitions_json,
-                        "semantic_version_id": approved.semantic_version_id,
-                        "snapshot_id": snapshot_id,
-                        "version": approved.version,
-                        "approved": True,
-                    }
+                    return _definitions(approved)
         except IntegrityError as exc:
             raise VersionConflictError("Semantic version conflict") from exc
 
@@ -363,12 +378,6 @@ class PgSnapshotRepository:
                     )
                     db.add(edited)
                     db.flush()
-                    return {
-                        **next_defs,
-                        "semantic_version_id": edited.semantic_version_id,
-                        "snapshot_id": snapshot_id,
-                        "version": edited.version,
-                        "approved": False,
-                    }
+                    return _definitions(edited)
         except IntegrityError as exc:
             raise VersionConflictError("Semantic version conflict") from exc

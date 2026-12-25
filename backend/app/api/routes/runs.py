@@ -12,17 +12,20 @@ from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.application.runtime_settings import ExecutionMode, uses_celery
+from app.application.runtime_settings import ExecutionMode, metric_runs_enabled, uses_celery
+from app.application.services.metric_plan import MetricSelection, plan_metric
 from app.application.runtime_settings import execution_mode as execution_mode_setting
 from app.domain.events import RunEvent
 from app.api.schemas import (
     AddRunMessageRequest,
     ClarifyRunRequest,
     CreateRunRequest,
+    MetricRunRequest,
 )
 from app.domain.errors import (
     BudgetExhaustedError,
     IdempotencyKeyTaken,
+    VersionConflictError,
     ValidationError,
 )
 from app.domain.limits import (
@@ -30,12 +33,14 @@ from app.domain.limits import (
     MAX_ADDED_MESSAGES,
 )
 from app.domain.models import RunStatus
-from app.domain.roles import Role
+from app.domain.run_slots import RunSlots
+from app.application.services.run_access import RunActor
 
 from app.api import support
 from app.api.support import all_workspaces_daily_quota, start_of_business_day, workspace_daily_quota
 from app.api.support import TERMINAL_RUN_STATUSES, SSE_HEARTBEAT_SECONDS, SSE_WORKER_POLL_SECONDS, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_LIST_ANSWER_KEYS
 from app.api.context import ApiContext
+from app.api.run_visibility import require_shareable, visible, visible_run
 from app.jobs.outbox import dispatch_pending
 from app.api.responses import AddedRunMessageOut, CreateRunOut, RunOut, RunPageOut
 from app.api.run_context import changed_assumption, on_screen
@@ -80,7 +85,7 @@ def register(ctx: ApiContext) -> APIRouter:
         request: Request,
         idempotency_key: str | None = Header(default=None),
     ) -> JSONResponse:
-        return await start_run(workspace_id, payload, idempotency_key, read_only=getattr(request.state, "member_role", None) == Role.VIEWER)
+        return await start_run(workspace_id, payload, idempotency_key, actor=getattr(request.state, "run_actor", None))
 
     async def start_run(
         workspace_id: str,
@@ -88,11 +93,17 @@ def register(ctx: ApiContext) -> APIRouter:
         idempotency_key: str | None = None,
         *,
         context_turns: list[dict[str, str]] | None = None,
-        read_only: bool = False,
+        actor: RunActor | None = None,
+        metric: MetricSelection | None = None,
     ) -> JSONResponse:
         canonical_dict = payload.model_dump(mode="json")
+        if metric:
+            canonical_dict["metric"] = metric.model_dump(mode="json")
         payload_hash = hashlib.sha256(json.dumps(canonical_dict, sort_keys=True).encode("utf-8")).hexdigest()
-        idem_key = hashlib.sha256(f"{workspace_id}\0{idempotency_key}".encode()).hexdigest() if idempotency_key else None
+        scope = f"{workspace_id}\0{actor.user_id}\0create_run" if actor else workspace_id
+        if metric:
+            scope = f"{scope}\0metric"
+        idem_key = hashlib.sha256(f"{scope}\0{idempotency_key}".encode()).hexdigest() if idempotency_key else None
         previous = None
         if idem_key:
             try:
@@ -117,41 +128,25 @@ def register(ctx: ApiContext) -> APIRouter:
         except SQLAlchemyError as exc:
             logger.exception("Could not count queued runs in DB")
             raise _db_unavailable("check the run queue") from exc
-        if queued_count >= DEFAULT_GLOBAL_LIMITS.max_queued_runs:
-            raise BudgetExhaustedError(
-                f"Global queue limit ({DEFAULT_GLOBAL_LIMITS.max_queued_runs} queued runs) reached."
-            )
         daily_runs, daily_cost = workspace_daily_quota()
         total_runs, total_cost = all_workspaces_daily_quota()
-        if any(limit is not None for limit in (daily_runs, daily_cost, total_runs, total_cost)):
+        tz = await asyncio.to_thread(app.state.repo_workspace_settings.get_business_timezone, workspace_id)
+        since = start_of_business_day(tz)
+        slots = RunSlots(since, daily_runs, total_runs, DEFAULT_GLOBAL_LIMITS.max_queued_runs)
+        slots.check_queue(queued_count)
+        if daily_cost is not None or total_cost is not None:
             try:
-                tz = await asyncio.to_thread(app.state.repo_workspace_settings.get_business_timezone, workspace_id)
-                since = start_of_business_day(tz)
                 today = await asyncio.to_thread(app.state.repo_runs.run_ids_since, workspace_id, since)
                 everywhere = await asyncio.to_thread(app.state.repo_runs.run_ids_since, None, since)
-                totals = (
-                    await asyncio.to_thread(app.state.container.budget_ledger.get_runs_totals, everywhere)
-                    if daily_cost is not None or total_cost is not None
-                    else {}
-                )
+                totals = await asyncio.to_thread(app.state.container.budget_ledger.get_runs_totals, everywhere)
             except SQLAlchemyError as exc:
                 logger.exception("Could not check the workspace quota")
                 raise _db_unavailable("check the workspace quota") from exc
-            if daily_runs is not None and len(today) >= daily_runs:
-                raise BudgetExhaustedError(
-                    f"This workspace reached its daily limit of {daily_runs} questions.",
-                    remediation="Try again tomorrow or raise WORKSPACE_DAILY_RUN_LIMIT.",
-                )
             costs = {run: Decimal(str(t.get("total_cost_usd") or 0)) for run, t in totals.items()}
             if daily_cost is not None and sum((costs.get(run, Decimal(0)) for run in today), Decimal(0)) >= daily_cost:
                 raise BudgetExhaustedError(
                     f"This workspace reached its daily spending limit of ${daily_cost}.",
                     remediation="Try again tomorrow or raise WORKSPACE_DAILY_COST_LIMIT_USD.",
-                )
-            if total_runs is not None and len(everywhere) >= total_runs:
-                raise BudgetExhaustedError(
-                    f"All workspaces together reached the daily limit of {total_runs} questions.",
-                    remediation="Try again tomorrow or raise GLOBAL_DAILY_RUN_LIMIT.",
                 )
             if total_cost is not None and sum(costs.values(), Decimal(0)) >= total_cost:
                 raise BudgetExhaustedError(
@@ -164,13 +159,26 @@ def register(ctx: ApiContext) -> APIRouter:
             parent = await asyncio.to_thread(app.state.repo_runs.get_run, payload.follow_up_of)
             if not parent or parent["workspace_id"] != workspace_id:
                 raise HTTPException(status_code=404, detail="The run to follow up on was not found")
+            require_shareable(parent)
+        selected_snapshot = payload.snapshot_id or (parent["snapshot_id"] if parent else None)
+        selected_version = payload.semantic_version_id
+        if parent and selected_snapshot == parent["snapshot_id"] and not selected_version:
+            selected_version = parent["semantic_version_id"]
         snapshot_id, semantic_version_id = await asyncio.to_thread(
-            _resolve_binding,
-            workspace_id,
-            payload.snapshot_id or (parent["snapshot_id"] if parent else None),
-            payload.semantic_version_id,
+            _resolve_binding, workspace_id, selected_snapshot, selected_version
         )
-        context: dict[str, Any] = {"read_only": True} if read_only else {}
+        context: dict[str, Any] = actor.context() if actor else {}
+        if metric:
+            if selected_version and selected_version != semantic_version_id:
+                raise VersionConflictError("Select an approved version for this metric.")
+            snapshot, definitions = await asyncio.to_thread(
+                ctx.run_datasets.load, workspace_id, snapshot_id, semantic_version_id, include_notes=False
+            )
+            plan = await asyncio.to_thread(
+                plan_metric, metric, snapshot, definitions, actor.user_id if actor else None, app.state.container.metric_scope
+            )
+            context.update(metric=canonical_dict["metric"], metric_fingerprint=plan.fingerprint)
+            payload = payload.model_copy(update={"question": plan.label})
         if payload.about is not None:
             context["on_screen"] = await asyncio.to_thread(on_screen, app.state, workspace_id, payload.about)
         if payload.flip is not None and parent is not None:
@@ -202,6 +210,7 @@ def register(ctx: ApiContext) -> APIRouter:
                 payload_hash=payload_hash,
                 response=resp_body,
                 idempotency_max_age_hours=DEFAULT_GLOBAL_LIMITS.idempotency_key_retention_hours,
+                slots=slots,
             )
         except IdempotencyKeyTaken:
             try:
@@ -261,13 +270,20 @@ def register(ctx: ApiContext) -> APIRouter:
 
     @router.get("/api/v1/workspaces/{workspace_id}/runs", response_model=RunPageOut, response_model_exclude_unset=True)
     def list_runs(
+        request: Request,
         workspace_id: str,
         limit: int = Query(RUN_PAGE_DEFAULT, ge=1, le=RUN_PAGE_MAX),
         before: str | None = Query(None, max_length=200),
     ) -> dict[str, Any]:
         before_at, before_run_id = _parse_run_cursor(before) if before else (None, None)
         try:
-            runs = app.state.repo_runs.list_runs(workspace_id, limit=limit + 1, before=before_at, before_run_id=before_run_id)
+            runs: list[dict[str, Any]] = []
+            while len(runs) <= limit:
+                batch = app.state.repo_runs.list_runs(workspace_id, limit=limit + 1, before=before_at, before_run_id=before_run_id)
+                runs.extend(run for run in batch if visible(ctx, request, run))
+                if len(batch) <= limit:
+                    break
+                before_at, before_run_id = _parse_run_cursor(_run_cursor(batch[-1]))
             page = [
                 {**run, "answer": {k: run["answer"][k] for k in RUN_LIST_ANSWER_KEYS if k in run["answer"]}}
                 for run in runs[:limit]
@@ -278,23 +294,12 @@ def register(ctx: ApiContext) -> APIRouter:
             raise _db_unavailable("load the run history") from exc
 
     @router.get("/api/v1/workspaces/{workspace_id}/runs/{run_id}", response_model=RunOut, response_model_exclude_unset=True)
-    def get_run(workspace_id: str, run_id: str) -> dict[str, Any]:
-        run_rec = app.state.repo_runs.get_run(run_id)
-        if run_rec:
-            app.state.runs[run_id] = run_rec
-        else:
-            run_rec = app.state.runs.get(run_id)
-        if not run_rec or run_rec["workspace_id"] != workspace_id:
-            raise HTTPException(status_code=404, detail="Run not found")
-        return run_rec
+    def get_run(workspace_id: str, run_id: str, request: Request) -> dict[str, Any]:
+        return visible_run(ctx, request, workspace_id, run_id)
 
     @router.get("/api/v1/workspaces/{workspace_id}/runs/{run_id}/evidence")
-    def list_run_evidence(workspace_id: str, run_id: str) -> dict[str, Any]:
-        run_rec = app.state.runs.get(run_id)
-        if not run_rec and hasattr(app.state, "repo_runs"):
-            run_rec = app.state.repo_runs.get_run(run_id)
-        if not run_rec or run_rec["workspace_id"] != workspace_id:
-            raise HTTPException(status_code=404, detail="Run not found")
+    def list_run_evidence(workspace_id: str, run_id: str, request: Request) -> dict[str, Any]:
+        visible_run(ctx, request, workspace_id, run_id)
         items = app.state.repo_evidence.list_run(run_id)
         if not items:
             items = list(app.state.evidence.get(run_id, {}).values())
@@ -304,12 +309,8 @@ def register(ctx: ApiContext) -> APIRouter:
         }
 
     @router.get("/api/v1/workspaces/{workspace_id}/runs/{run_id}/evidence/{evidence_id}")
-    def get_run_evidence(workspace_id: str, run_id: str, evidence_id: str) -> dict[str, Any]:
-        run_rec = app.state.runs.get(run_id)
-        if not run_rec and hasattr(app.state, "repo_runs"):
-            run_rec = app.state.repo_runs.get_run(run_id)
-        if not run_rec or run_rec["workspace_id"] != workspace_id:
-            raise HTTPException(status_code=404, detail="Run not found")
+    def get_run_evidence(workspace_id: str, run_id: str, evidence_id: str, request: Request) -> dict[str, Any]:
+        visible_run(ctx, request, workspace_id, run_id)
         item = app.state.repo_evidence.get(run_id, evidence_id)
         if item is None:
             item = app.state.evidence.get(run_id, {}).get(evidence_id)
@@ -321,16 +322,11 @@ def register(ctx: ApiContext) -> APIRouter:
     async def stream_run_events(
         workspace_id: str,
         run_id: str,
+        request: Request,
         last_event_id: str | None = Header(default=None),
         after: int = 0,
     ) -> StreamingResponse:
-        run_rec = await asyncio.to_thread(app.state.repo_runs.get_run, run_id)
-        if run_rec:
-            app.state.runs[run_id] = run_rec
-        else:
-            run_rec = app.state.runs.get(run_id)
-        if not run_rec or run_rec["workspace_id"] != workspace_id:
-            raise HTTPException(status_code=404, detail="Run not found")
+        run_rec = await asyncio.to_thread(visible_run, ctx, request, workspace_id, run_id)
         cursor = int(last_event_id) if (last_event_id and last_event_id.isdigit()) else after
 
         def _frame(evt: dict[str, Any]) -> str:
@@ -497,14 +493,8 @@ def register(ctx: ApiContext) -> APIRouter:
         return {"run_id": run_id, "message_id": message_id}
 
     @router.post("/api/v1/workspaces/{workspace_id}/runs/{run_id}/cancel")
-    async def cancel_run(workspace_id: str, run_id: str) -> dict[str, Any]:
-        run_rec = await asyncio.to_thread(app.state.repo_runs.get_run, run_id)
-        if run_rec:
-            app.state.runs[run_id] = run_rec
-        else:
-            run_rec = app.state.runs.get(run_id)
-        if not run_rec or run_rec["workspace_id"] != workspace_id:
-            raise HTTPException(status_code=404, detail="Run not found")
+    async def cancel_run(workspace_id: str, run_id: str, request: Request) -> dict[str, Any]:
+        run_rec = await asyncio.to_thread(visible_run, ctx, request, workspace_id, run_id)
         status, stop_task = await asyncio.to_thread(_cancel_locked, run_id, run_rec)
         bg = app.state.bg_tasks.get(run_id)
         if stop_task and bg and not bg.done():
@@ -550,6 +540,27 @@ def register(ctx: ApiContext) -> APIRouter:
         for store in (app.state.runs, app.state.answers, app.state.events, app.state.evidence, app.state.run_event_locks):
             store.pop(run_id, None)
         return {"run_id": run_id, "deleted": True}
+
+    if metric_runs_enabled():
+        @router.post("/api/v1/workspaces/{workspace_id}/metric-runs", status_code=202, response_model=CreateRunOut)
+        async def create_metric_run(
+            workspace_id: str,
+            payload: MetricRunRequest,
+            request: Request,
+            idempotency_key: str | None = Header(default=None),
+        ) -> JSONResponse:
+            return await start_run(
+                workspace_id,
+                CreateRunRequest(
+                    question="Approved metric",
+                    snapshot_id=payload.snapshot_id,
+                    semantic_version_id=payload.semantic_version_id,
+                    execute_inline=payload.execute_inline,
+                ),
+                idempotency_key,
+                actor=getattr(request.state, "run_actor", None),
+                metric=MetricSelection(metric_id=payload.metric_id, period=payload.period),
+            )
 
     ctx.create_run = start_run
     return router

@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.api import support
 from app.api.context import ApiContext
+from app.api.run_visibility import require_shareable
 from app.api.responses import DashboardDocumentStateOut, DashboardListOut, DashboardOut, DashboardVersionListOut
 from app.api.schemas import (
     CreateDashboardRequest,
@@ -62,6 +63,7 @@ def register(ctx: ApiContext) -> APIRouter:
         run = app.state.repo_runs.get_run(chosen.run_id)
         if not run or run.get("workspace_id") != workspace_id:
             raise HTTPException(status_code=404, detail="Run not found in this workspace")
+        require_shareable(run)
         if run.get("status") != RunStatus.COMPLETED.value:
             raise HTTPException(status_code=409, detail="Only a finished answer can become a dashboard")
         pins: list[dict[str, Any]] = []

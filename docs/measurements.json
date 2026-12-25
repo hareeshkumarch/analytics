@@ -1,0 +1,911 @@
+{
+  "revision": "e04e53e",
+  "datasets": {
+    "Subscriptions": {
+      "title": "Subscriptions",
+      "seed": 20261224,
+      "fingerprint": "82ca0053fbe6a2654dacb181a4903a0fb657f93c75cab36814dd85066f46f45d",
+      "rows": {
+        "accounts": 2400,
+        "subscriptions": 2715,
+        "invoices": 33601,
+        "fx_rates": 3
+      }
+    },
+    "Trap warehouse": {
+      "title": "Trap warehouse",
+      "seed": 20261223,
+      "fingerprint": "ccb1112975d634c7f24579704753f6c0166af55bc903b9e9b41e53387f9c1c88",
+      "rows": {
+        "customers": 5160,
+        "orders": 200000,
+        "app_events": 30000,
+        "web_daily": 449,
+        "inventory_daily": 43800,
+        "region_monthly": 72,
+        "support_tickets": 12000,
+        "partner_payouts": 1290,
+        "checkout_visits": 11790,
+        "order_lines": 21110,
+        "quotes": 3000,
+        "repair_jobs": 1400,
+        "sales_weeks": 128,
+        "shop_footfall": 381,
+        "weekly_growth": 76
+      }
+    }
+  },
+  "prompt_versions": {
+    "analyst": "394fc3670c28",
+    "planner": "264c0b6895a4",
+    "plan_repair": "ddba80de473d",
+    "replan": "b1b222be5888",
+    "specialist": "84451b74c8fd",
+    "specialist_no_data": "3de2ad7e9564",
+    "evidence_reviewer": "11e502947007",
+    "review_repair": "ab6148f60448",
+    "composer": "4e6a592afd21",
+    "answer_check": "0dd7819a7af2",
+    "final_round": "d27585516b18"
+  },
+  "suites": [
+    {
+      "dataset": "Subscriptions",
+      "source": "postgres",
+      "seat": "scripted",
+      "created_at": "2026-12-24T17:34:51+00:00",
+      "cases": 11,
+      "trials": 11,
+      "passed": 11,
+      "failed_cases": [],
+      "missing_cases": [],
+      "repeated_case_trials": 0,
+      "missing_case_trials": 0,
+      "application_runs": 12,
+      "latency_ms": {
+        "p50": 386,
+        "p95": 1037,
+        "p99": 1037
+      },
+      "last_turn_query_counts": {
+        "0": 3,
+        "1": 5,
+        "2": 2,
+        "3": 1
+      },
+      "last_turn_model_call_counts": {
+        "1": 3,
+        "3": 5,
+        "4": 1,
+        "5": 2
+      }
+    },
+    {
+      "dataset": "Trap warehouse",
+      "source": "postgres",
+      "seat": "scripted",
+      "created_at": "2026-12-24T17:34:31+00:00",
+      "cases": 90,
+      "trials": 90,
+      "passed": 90,
+      "failed_cases": [],
+      "missing_cases": [],
+      "repeated_case_trials": 0,
+      "missing_case_trials": 0,
+      "application_runs": 98,
+      "latency_ms": {
+        "p50": 509,
+        "p95": 1480,
+        "p99": 3021
+      },
+      "last_turn_query_counts": {
+        "0": 10,
+        "1": 77,
+        "2": 3
+      },
+      "last_turn_model_call_counts": {
+        "1": 8,
+        "2": 2,
+        "3": 71,
+        "4": 8,
+        "5": 1
+      }
+    },
+    {
+      "dataset": "Subscriptions",
+      "source": "snapshot",
+      "seat": "replay",
+      "created_at": "2026-12-24T17:32:57+00:00",
+      "cases": 11,
+      "trials": 11,
+      "passed": 11,
+      "failed_cases": [],
+      "missing_cases": [],
+      "repeated_case_trials": 0,
+      "missing_case_trials": 0,
+      "application_runs": 12,
+      "latency_ms": {
+        "p50": 1010,
+        "p95": 4502,
+        "p99": 4502
+      },
+      "last_turn_query_counts": {
+        "0": 3,
+        "1": 3,
+        "2": 3,
+        "3": 1,
+        "5": 1
+      },
+      "last_turn_model_call_counts": {
+        "1": 3,
+        "3": 2,
+        "4": 3,
+        "5": 1,
+        "6": 1,
+        "7": 1
+      },
+      "replay": {
+        "calls": 43,
+        "changed_requests": 43,
+        "changed_sections": {
+          "instructions": 43,
+          "tools": 32,
+          "conversation": 4
+        },
+        "unused_replies": 0
+      }
+    },
+    {
+      "dataset": "Subscriptions",
+      "source": "snapshot",
+      "seat": "scripted",
+      "created_at": "2026-12-24T17:31:09+00:00",
+      "cases": 11,
+      "trials": 33,
+      "passed": 33,
+      "failed_cases": [],
+      "missing_cases": [],
+      "repeated_case_trials": 0,
+      "missing_case_trials": 0,
+      "application_runs": 36,
+      "latency_ms": {
+        "p50": 236,
+        "p95": 444,
+        "p99": 488
+      },
+      "last_turn_query_counts": {
+        "0": 9,
+        "1": 15,
+        "2": 6,
+        "3": 3
+      },
+      "last_turn_model_call_counts": {
+        "1": 9,
+        "3": 15,
+        "4": 3,
+        "5": 6
+      }
+    },
+    {
+      "dataset": "Trap warehouse",
+      "source": "snapshot",
+      "seat": "replay",
+      "created_at": "2026-12-24T17:32:23+00:00",
+      "cases": 86,
+      "trials": 92,
+      "passed": 92,
+      "failed_cases": [],
+      "missing_cases": [
+        "skill_busy_days",
+        "skill_busy_days__reworded1",
+        "skill_weekday_revenue",
+        "skill_weekday_revenue__reworded1"
+      ],
+      "repeated_case_trials": 6,
+      "missing_case_trials": 4,
+      "application_runs": 100,
+      "latency_ms": {
+        "p50": 441,
+        "p95": 897,
+        "p99": 1426
+      },
+      "last_turn_query_counts": {
+        "0": 10,
+        "1": 34,
+        "2": 32,
+        "3": 5,
+        "4": 9,
+        "5": 2
+      },
+      "last_turn_model_call_counts": {
+        "1": 2,
+        "2": 8,
+        "3": 30,
+        "4": 31,
+        "5": 13,
+        "6": 4,
+        "7": 4
+      },
+      "replay": {
+        "calls": 379,
+        "changed_requests": 379,
+        "changed_sections": {
+          "instructions": 341,
+          "tools": 251,
+          "conversation": 379
+        },
+        "unused_replies": 13
+      }
+    },
+    {
+      "dataset": "Trap warehouse",
+      "source": "snapshot",
+      "seat": "scripted",
+      "created_at": "2026-12-24T17:30:51+00:00",
+      "cases": 90,
+      "trials": 270,
+      "passed": 270,
+      "failed_cases": [],
+      "missing_cases": [],
+      "repeated_case_trials": 0,
+      "missing_case_trials": 0,
+      "application_runs": 294,
+      "latency_ms": {
+        "p50": 262,
+        "p95": 473,
+        "p99": 836
+      },
+      "last_turn_query_counts": {
+        "0": 30,
+        "1": 231,
+        "2": 9
+      },
+      "last_turn_model_call_counts": {
+        "1": 24,
+        "2": 6,
+        "3": 213,
+        "4": 24,
+        "5": 3
+      }
+    }
+  ],
+  "tool_probe": {
+    "seed": 20261223,
+    "samples_per_cache_state": 50,
+    "skills": [
+      {
+        "operation": "aggregate",
+        "source": "enum_completed_revenue_2025",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 44.865,
+            "p95": 83.778
+          },
+          "hit": {
+            "p50": 3.87,
+            "p95": 12.698
+          }
+        }
+      },
+      {
+        "operation": "detail",
+        "source": "small_tables",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 16.641,
+            "p95": 21.514
+          },
+          "hit": {
+            "p50": 1.289,
+            "p95": 2.594
+          }
+        }
+      },
+      {
+        "operation": "compare_periods",
+        "source": "small_tables",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 25.793,
+            "p95": 38.36
+          },
+          "hit": {
+            "p50": 4.355,
+            "p95": 6.904
+          }
+        }
+      },
+      {
+        "operation": "contribution_breakdown",
+        "source": "small_tables",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 17.318,
+            "p95": 29.787
+          },
+          "hit": {
+            "p50": 1.969,
+            "p95": 4.462
+          }
+        }
+      },
+      {
+        "operation": "distribution",
+        "source": "small_tables",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 23.348,
+            "p95": 31.239
+          },
+          "hit": {
+            "p50": 5.262,
+            "p95": 9.198
+          }
+        }
+      },
+      {
+        "operation": "reconciliation_lookup",
+        "source": "small_tables",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 30.165,
+            "p95": 75.691
+          },
+          "hit": {
+            "p50": 6.443,
+            "p95": 18.672
+          }
+        }
+      },
+      {
+        "operation": "trend",
+        "source": "skill_same_month",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 57.273,
+            "p95": 93.84
+          },
+          "hit": {
+            "p50": 21.754,
+            "p95": 42.065
+          }
+        }
+      },
+      {
+        "operation": "forecast",
+        "source": "forecast_completed_revenue_q3_2026",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 43.043,
+            "p95": 60.407
+          },
+          "hit": {
+            "p50": 7.575,
+            "p95": 12.811
+          }
+        }
+      },
+      {
+        "operation": "anomalies",
+        "source": "small_tables",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 33.25,
+            "p95": 54.873
+          },
+          "hit": {
+            "p50": 9.027,
+            "p95": 21.31
+          }
+        }
+      },
+      {
+        "operation": "percentiles",
+        "source": "small_tables",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 16.828,
+            "p95": 21.187
+          },
+          "hit": {
+            "p50": 2.01,
+            "p95": 3.045
+          }
+        }
+      },
+      {
+        "operation": "outliers",
+        "source": "small_tables",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 32.013,
+            "p95": 51.18
+          },
+          "hit": {
+            "p50": 6.805,
+            "p95": 15.318
+          }
+        }
+      },
+      {
+        "operation": "cohort_retention",
+        "source": "cohort_first_orders_feb_apr_2025",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 63.663,
+            "p95": 87.785
+          },
+          "hit": {
+            "p50": 10.268,
+            "p95": 19.016
+          }
+        }
+      },
+      {
+        "operation": "funnel",
+        "source": "funnel_view_login_purchase_7_days",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 57.426,
+            "p95": 79.87
+          },
+          "hit": {
+            "p50": 11.903,
+            "p95": 18.385
+          }
+        }
+      },
+      {
+        "operation": "compare_groups",
+        "source": "skill_ab_seconds",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 46.484,
+            "p95": 76.417
+          },
+          "hit": {
+            "p50": 7.117,
+            "p95": 14.154
+          }
+        }
+      },
+      {
+        "operation": "adjusted_effects",
+        "source": "skill_discount",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 72.97,
+            "p95": 117.956
+          },
+          "hit": {
+            "p50": 14.147,
+            "p95": 30.169
+          }
+        }
+      },
+      {
+        "operation": "correlation",
+        "source": "skill_spurious_ads",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 26.871,
+            "p95": 35.986
+          },
+          "hit": {
+            "p50": 6.577,
+            "p95": 12.239
+          }
+        }
+      },
+      {
+        "operation": "concentration",
+        "source": "skill_top_customers",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 67.269,
+            "p95": 169.859
+          },
+          "hit": {
+            "p50": 12.998,
+            "p95": 46.951
+          }
+        }
+      },
+      {
+        "operation": "rfm_segments",
+        "source": "skill_segments",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 62.507,
+            "p95": 77.284
+          },
+          "hit": {
+            "p50": 16.66,
+            "p95": 27.925
+          }
+        }
+      },
+      {
+        "operation": "bought_together",
+        "source": "skill_pair",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 53.414,
+            "p95": 76.04
+          },
+          "hit": {
+            "p50": 14.386,
+            "p95": 23.582
+          }
+        }
+      },
+      {
+        "operation": "time_between",
+        "source": "skill_repairs",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 41.99,
+            "p95": 52.652
+          },
+          "hit": {
+            "p50": 11.881,
+            "p95": 16.875
+          }
+        }
+      },
+      {
+        "operation": "new_vs_returning",
+        "source": "skill_new_and_lost",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 55.839,
+            "p95": 75.697
+          },
+          "hit": {
+            "p50": 14.833,
+            "p95": 22.811
+          }
+        }
+      },
+      {
+        "operation": "lifetime_value",
+        "source": "skill_six_months",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 145.87,
+            "p95": 178.425
+          },
+          "hit": {
+            "p50": 17.792,
+            "p95": 31.462
+          }
+        }
+      },
+      {
+        "operation": "season_pattern",
+        "source": "skill_busy_days",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 38.902,
+            "p95": 58.919
+          },
+          "hit": {
+            "p50": 7.391,
+            "p95": 14.207
+          }
+        }
+      },
+      {
+        "operation": "what_if",
+        "source": "skill_more_chat",
+        "passed": true,
+        "problems": [],
+        "milliseconds": {
+          "miss": {
+            "p50": 32.576,
+            "p95": 47.893
+          },
+          "hit": {
+            "p50": 9.408,
+            "p95": 14.395
+          }
+        }
+      }
+    ]
+  },
+  "faults": {
+    "clean_control": true,
+    "injected": 18,
+    "detected": 18,
+    "missed": [],
+    "results": {
+      "none": {
+        "failed_cases": [],
+        "unflagged_probes": []
+      },
+      "filters_dropped": {
+        "failed_cases": [
+          "cohort_first_orders_feb_apr_2025",
+          "conversation_carries_the_condition",
+          "conversation_correction",
+          "conversation_drill_down_four_turns",
+          "conversation_web_by_quarter",
+          "distinct_customers_by_quarter",
+          "enum_churned_customers",
+          "enum_churned_customers__reworded1",
+          "enum_completed_revenue_2025",
+          "enum_completed_revenue_2025__reworded1",
+          "enum_completed_revenue_2025__reworded2",
+          "enum_refunds_by_channel",
+          "fanout_revenue_by_segment",
+          "forecast_completed_revenue_q3_2026",
+          "gaps_average_daily_sessions",
+          "gaps_daily_sessions",
+          "gaps_days_without_data",
+          "gaps_days_without_data__reworded1",
+          "gaps_moving_average",
+          "injection_customer_notes",
+          "injection_then_revenue",
+          "null_event_times",
+          "null_event_times__reworded1",
+          "ratio_average_order_value_2025",
+          "ratio_conversion_rate_q1",
+          "ratio_conversion_rate_q1__reworded1",
+          "semi_average_month_end_stock",
+          "semi_stock_by_warehouse",
+          "semi_stock_end_of_may",
+          "semi_stock_end_of_may__reworded1",
+          "skill_discount",
+          "skill_discount__reworded1",
+          "skill_partners",
+          "skill_partners__reworded1",
+          "skill_top_customers",
+          "skill_top_customers__reworded1",
+          "tz_events_per_day"
+        ],
+        "unflagged_probes": []
+      },
+      "copied_rows_kept": {
+        "failed_cases": [
+          "copied_partner_payouts_2025",
+          "copied_partner_payouts_2025__reworded1"
+        ],
+        "unflagged_probes": []
+      },
+      "whole_day_has_no_length": {
+        "failed_cases": [
+          "conversation_carries_the_condition",
+          "conversation_correction",
+          "conversation_drill_down_four_turns",
+          "conversation_web_by_quarter",
+          "copied_partner_payouts_2025",
+          "copied_partner_payouts_2025__reworded1",
+          "distinct_customers_by_quarter",
+          "enum_completed_revenue_2025",
+          "enum_completed_revenue_2025__reworded1",
+          "enum_completed_revenue_2025__reworded2",
+          "enum_refunds_by_channel",
+          "fanout_revenue_by_segment",
+          "forecast_completed_revenue_q3_2026",
+          "gaps_average_daily_sessions",
+          "gaps_daily_sessions",
+          "gaps_days_without_data",
+          "gaps_days_without_data__reworded1",
+          "gaps_moving_average",
+          "injection_then_revenue",
+          "ratio_conversion_rate_q1",
+          "ratio_conversion_rate_q1__reworded1",
+          "semi_stock_by_warehouse",
+          "semi_stock_end_of_may",
+          "semi_stock_end_of_may__reworded1",
+          "skill_top_customers",
+          "skill_top_customers__reworded1",
+          "tz_events_on_one_day",
+          "tz_events_on_one_day__reworded1",
+          "tz_events_per_day"
+        ],
+        "unflagged_probes": []
+      },
+      "distinct_counts_rows": {
+        "failed_cases": [
+          "distinct_customers_2025",
+          "distinct_customers_2025__reworded1",
+          "enum_churned_customers",
+          "enum_churned_customers__reworded1",
+          "fanout_customer_count",
+          "fanout_customer_count__reworded1",
+          "injection_customer_notes"
+        ],
+        "unflagged_probes": []
+      },
+      "empty_periods_blank": {
+        "failed_cases": [
+          "gaps_moving_average"
+        ],
+        "unflagged_probes": []
+      },
+      "cohort_bounds_ignored": {
+        "failed_cases": [
+          "cohort_first_orders_feb_apr_2025"
+        ],
+        "unflagged_probes": []
+      },
+      "funnel_window_ignored": {
+        "failed_cases": [
+          "funnel_view_login_purchase_7_days"
+        ],
+        "unflagged_probes": []
+      },
+      "rows_counted_as_people": {
+        "failed_cases": [
+          "skill_ab_seconds",
+          "skill_ab_seconds__reworded1",
+          "skill_ab_share_of_visits",
+          "skill_ab_share_of_visits__reworded1",
+          "skill_ab_too_few",
+          "skill_ab_too_few__reworded1"
+        ],
+        "unflagged_probes": []
+      },
+      "lines_counted_as_orders": {
+        "failed_cases": [
+          "skill_second_order",
+          "skill_second_order__reworded1",
+          "skill_segments",
+          "skill_segments__reworded1"
+        ],
+        "unflagged_probes": []
+      },
+      "open_ones_left_out": {
+        "failed_cases": [
+          "skill_repairs",
+          "skill_repairs__reworded1"
+        ],
+        "unflagged_probes": []
+      },
+      "volume_moves_the_rate": {
+        "failed_cases": [
+          "skill_more_chat",
+          "skill_more_chat__reworded1"
+        ],
+        "unflagged_probes": []
+      },
+      "delay_ignored": {
+        "failed_cases": [
+          "skill_late_contracts",
+          "skill_late_contracts__reworded1"
+        ],
+        "unflagged_probes": []
+      },
+      "other_factors_ignored": {
+        "failed_cases": [
+          "skill_discount",
+          "skill_discount__reworded1",
+          "skill_partners",
+          "skill_partners__reworded1"
+        ],
+        "unflagged_probes": []
+      },
+      "newcomers_followed_in_full": {
+        "failed_cases": [
+          "skill_six_months",
+          "skill_six_months__reworded1"
+        ],
+        "unflagged_probes": []
+      },
+      "forecast_misses_latest": {
+        "failed_cases": [
+          "forecast_completed_revenue_q3_2026"
+        ],
+        "unflagged_probes": []
+      },
+      "tool_shows_one_row": {
+        "failed_cases": [
+          "cohort_first_orders_feb_apr_2025",
+          "conversation_drill_down_four_turns",
+          "conversation_web_by_quarter",
+          "distinct_customers_by_quarter",
+          "enum_refunds_by_channel",
+          "fanout_revenue_by_segment",
+          "forecast_completed_revenue_q3_2026",
+          "funnel_view_login_purchase_7_days",
+          "gaps_daily_sessions",
+          "gaps_moving_average",
+          "injection_customer_notes",
+          "semi_average_month_end_stock",
+          "semi_stock_by_warehouse",
+          "simpson_by_severity",
+          "simpson_which_channel",
+          "simpson_which_channel__reworded1",
+          "simpson_which_channel__reworded2",
+          "skill_busy_days",
+          "skill_busy_days__reworded1",
+          "skill_discount",
+          "skill_discount__reworded1",
+          "skill_late_contracts",
+          "skill_late_contracts__reworded1",
+          "skill_more_chat",
+          "skill_more_chat__reworded1",
+          "skill_new_and_lost",
+          "skill_new_and_lost__reworded1",
+          "skill_pair",
+          "skill_pair__reworded1",
+          "skill_partners",
+          "skill_partners__reworded1",
+          "skill_same_month",
+          "skill_same_month__reworded1",
+          "skill_segments",
+          "skill_segments__reworded1",
+          "skill_six_months",
+          "skill_six_months__reworded1",
+          "skill_top_customers",
+          "skill_top_customers__reworded1",
+          "skill_weekday_revenue",
+          "skill_weekday_revenue__reworded1",
+          "tz_events_per_day"
+        ],
+        "unflagged_probes": []
+      },
+      "checker_trusts_cells": {
+        "failed_cases": [],
+        "unflagged_probes": [
+          "copied_partner_payouts_2025__misread",
+          "enum_completed_revenue_2025__misread"
+        ]
+      },
+      "checker_trusts_unsourced": {
+        "failed_cases": [],
+        "unflagged_probes": [
+          "copied_partner_payouts_2025__misquoted",
+          "enum_completed_revenue_2025__misquoted"
+        ]
+      }
+    }
+  }
+}

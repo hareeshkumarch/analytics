@@ -37,6 +37,7 @@ class RunMode(str, Enum):
 
 
 class ExecutionRoute(str, Enum):
+    METRIC = "metric"
     DIRECT_QUERY = "direct_query"
     DEEP = "deep"
     STANDARD = "standard"

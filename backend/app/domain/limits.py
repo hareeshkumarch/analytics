@@ -187,6 +187,7 @@ class GlobalLimits:
     max_active_root_runs: int = 1
     max_queued_runs: int = 10
     query_timeout_seconds: int = 15
+    metric_timeout_seconds: int = 3
     max_attempts_per_logical_step: int = 3
     max_schema_repairs_per_step: int = 1
     max_proposed_tool_calls_per_response: int = 8
@@ -215,6 +216,7 @@ def global_limits_from_env() -> GlobalLimits:
         base,
         max_active_root_runs=_positive_int_env("MAX_ACTIVE_RUNS", base.max_active_root_runs),
         max_queued_runs=_positive_int_env("MAX_QUEUED_RUNS", base.max_queued_runs),
+        metric_timeout_seconds=_positive_int_env("METRIC_TIMEOUT_SECONDS", base.metric_timeout_seconds),
     )
 
 

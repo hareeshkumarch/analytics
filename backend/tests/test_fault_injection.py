@@ -2,6 +2,7 @@ import json
 import tempfile
 import time
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
@@ -70,7 +71,7 @@ class TestCommitLostWhileSavingTheAnswer(unittest.TestCase):
 
 class TestPoolExhaustion(unittest.TestCase):
     def test_requests_fail_fast_with_503_and_connections_are_returned(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
+        with tempfile.TemporaryDirectory() as td, ExitStack() as cleanup:
             engine = create_engine(
                 f"sqlite:///{Path(td) / 'pool.db'}",
                 connect_args={"check_same_thread": False},
@@ -79,15 +80,15 @@ class TestPoolExhaustion(unittest.TestCase):
                 max_overflow=0,
                 pool_timeout=0.5,
             )
+            cleanup.callback(engine.dispose)
             Base.metadata.create_all(engine)
             client = TestClient(create_app(build_container(artifact_root=td), session_factory=sessionmaker(bind=engine)))
             self.assertEqual(client.get("/api/v1/workspaces/ws1/runs").status_code, 200)
-            held = engine.connect()
-            started = time.monotonic()
-            busy = client.get("/api/v1/workspaces/ws1/runs")
-            self.assertEqual(busy.status_code, 503)
-            self.assertLess(time.monotonic() - started, 5)
-            held.close()
+            with engine.connect():
+                started = time.monotonic()
+                busy = client.get("/api/v1/workspaces/ws1/runs")
+                self.assertEqual(busy.status_code, 503)
+                self.assertLess(time.monotonic() - started, 5)
             self.assertEqual(client.get("/api/v1/workspaces/ws1/runs").status_code, 200)
             self.assertEqual(engine.pool.checkedout(), 0)
 

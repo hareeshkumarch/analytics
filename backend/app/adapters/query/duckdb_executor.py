@@ -1,5 +1,3 @@
-import hashlib
-import json
 import threading
 import time
 from typing import Any
@@ -8,6 +6,7 @@ from app.application.ports.query import CompiledQuery, QueryResult
 from app.adapters.query.sql_text import GUARD_START, UNREADABLE_DATES_START
 from app.adapters.query.sqlglot_compiler import JOIN_FANOUT_START
 from app.domain.errors import JoinFanoutError, QueryTimeoutError, QueryValidationError
+from app.domain.query_hashes import rows_hash
 from app.domain.timezone import DEFAULT_BUSINESS_TIMEZONE, normalize_timezone
 from app.domain.limits import DEFAULT_DATA_LIMITS
 
@@ -102,17 +101,13 @@ class DuckDbQueryExecutor:
             if elapsed_ms > timeout_seconds * 1000:
                 raise QueryTimeoutError("Query exceeded execution deadline")
 
-            result_hash = hashlib.sha256(
-                json.dumps({"columns": columns, "rows": rows}, default=str).encode("utf-8")
-            ).hexdigest()
-
             return QueryResult(
                 columns=columns,
                 rows=rows,
                 row_count=len(rows),
                 truncated=truncated,
                 query_ir_hash=compiled.query_ir_hash,
-                result_hash=result_hash,
+                result_hash=rows_hash(columns, rows),
                 execution_ms=elapsed_ms,
                 snapshot_id=snapshot_id,
                 semantic_version_id=semantic_version_id,

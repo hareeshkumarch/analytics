@@ -17,6 +17,7 @@ from app.adapters.query.dataset_engine import DatasetQueryEngine
 from app.adapters.query.snapshot_engine import SnapshotQueryEngine
 from app.adapters.query.sqlglot_compiler import SqlGlotQueryCompiler
 from app.application.services.routing_service import routing_policy_from_saved
+from app.application.services.run_datasets import RunDatasets
 from app.domain.errors import (
     DomainError,
     PersistenceUnavailableError,
@@ -71,6 +72,7 @@ class ApiContext:
         self.dashboard_changes = DashboardChanges()
         self.live_connections = StoredConnections(app.state.repo_creds, app.state.container.connectors)
         self.dataset_versions = DatasetVersions(self)
+        self.run_datasets = RunDatasets(app.state.repo_snapshots)
         self._bind_helpers()
 
     def _bind_helpers(self) -> None:
@@ -263,44 +265,10 @@ class ApiContext:
         def _resolve_binding(
             workspace_id: str, snapshot_id: str | None, semantic_version_id: str | None
         ) -> tuple[str, str]:
-            if snapshot_id:
-                snap = app.state.snapshots.get(snapshot_id)
-                if snap is None and hasattr(app.state, "repo_snapshots"):
-                    snap = app.state.repo_snapshots.get_snapshot(snapshot_id)
-                    if snap:
-                        app.state.snapshots[snapshot_id] = snap
-                if not snap or snap["workspace_id"] != workspace_id:
-                    raise HTTPException(status_code=404, detail="Snapshot not found in this workspace")
-                if snap.get("unavailable_tables"):
-                    raise HTTPException(
-                        status_code=409,
-                        detail=f"This dataset is missing files for {', '.join(snap['unavailable_tables'])} after a restore. Re-import it on the Data page.",
-                    )
-                sem = _semantics_for(snapshot_id)
-                if sem and not sem.get("approved"):
-                    raise HTTPException(
-                        status_code=409,
-                        detail="This dataset's definitions are not approved yet. Review and approve them on the Data page first.",
-                    )
-                return snapshot_id, str(sem.get("semantic_version_id") or semantic_version_id or "")
-
-            all_snaps = list(app.state.snapshots.values())
-            if hasattr(app.state, "repo_snapshots"):
-                db_snaps = app.state.repo_snapshots.list_snapshots(workspace_id)
-                existing_ids = {s["snapshot_id"] for s in all_snaps}
-                for d in db_snaps:
-                    if d["snapshot_id"] not in existing_ids:
-                        all_snaps.append(d)
-            owned = [s for s in all_snaps if s["workspace_id"] == workspace_id and not s.get("unavailable_tables")]
-            approved = [
-                s for s in owned if s.get("approved") or _semantics_for(s["snapshot_id"]).get("approved")
-            ]
-            if not approved:
-                return "", ""
-            chosen = max(approved, key=lambda s: str(s.get("created_at") or ""))
-            app.state.snapshots.setdefault(chosen["snapshot_id"], chosen)
-            sem_id = chosen.get("semantic_version_id") or str(_semantics_for(chosen["snapshot_id"]).get("semantic_version_id") or "")
-            return chosen["snapshot_id"], sem_id
+            try:
+                return self.run_datasets.resolve(workspace_id, snapshot_id, semantic_version_id)
+            except DomainError as exc:
+                raise HTTPException(status_code=exc.http_status, detail=str(exc)) from exc
 
         def _policy_for_workspace(workspace_id: str) -> RoutingPolicy:
             policy = app.state.routing_policies.get(workspace_id)

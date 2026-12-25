@@ -28,6 +28,10 @@ def uses_celery() -> bool:
     return execution_mode() == ExecutionMode.CELERY
 
 
+def metric_runs_enabled() -> bool:
+    return os.environ.get("METRIC_RUNS_ENABLED", "").strip().lower() in ("1", "true", "on", "yes")
+
+
 def follow_up_suggestions() -> bool:
     return os.environ.get("FOLLOW_UP_SUGGESTIONS", "1").strip().lower() not in ("0", "false", "off", "no")
 

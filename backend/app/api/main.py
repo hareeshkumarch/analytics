@@ -34,6 +34,7 @@ from app.adapters.persistence.repositories.tasks import PgTaskRepository
 from app.adapters.persistence.repositories.tool_executions import PgToolExecutionLedger
 from app.adapters.persistence.repositories.workspace_settings import PgWorkspaceSettings
 from app.application.services.ops_controls import OpsSwitches
+from app.application.services.run_access import RunActor
 from app.bootstrap.tracing import instrument_app
 from app.bootstrap.logging_setup import clean_request_id, configure_logging, request_id_var
 from app.bootstrap.container import AppContainer, build_container
@@ -291,7 +292,7 @@ def create_app(
                         "remediation": "Ask an owner of this workspace to change your role.",
                     },
                 )
-            request.state.member_role = role
+            request.state.run_actor = RunActor(user["user_id"], role)
         elif path.startswith(OPS_PATH) and request.method in STATE_CHANGING_METHODS:
             roles = await asyncio.to_thread(app.state.repo_accounts.roles, user["user_id"])
             if Role.OWNER.value not in roles.values():

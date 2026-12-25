@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
 import uuid
@@ -19,15 +20,22 @@ from app.adapters.persistence.orm_models import (
     RunEvidenceRow,
     RunRow,
     RunTaskRow,
+    SemanticVersionRow,
+    SnapshotManifestRow,
+    WorkspaceMemberRow,
     ToolExecutionRow,
 )
+from app.application.services.answer_delivery import verify_answer_cells
 from app.domain.errors import (
     IdempotencyKeyTaken,
+    SecurityPolicyError,
+    VersionConflictError,
 )
 from app.domain.events import EventType, RunEvent
 from app.domain.models import Answer, ExecutionRoute, RunStatus
 from app.domain.limits import PREVIEW_CHARS
 from app.domain.run_errors import RunError, RunErrorCode
+from app.domain.run_slots import RunSlots
 from app.adapters.persistence.repositories.pins import _delete_pins
 
 
@@ -243,6 +251,126 @@ class PgEvidenceRepository:
             return [dict(row.evidence_json) for row in rows]
 
 
+def _lock_admission(db: Session) -> None:
+    dialect = db.get_bind().dialect.name
+    if dialect == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext('stitch.run.admission'))"))
+    elif dialect == "sqlite":
+        db.execute(text("BEGIN IMMEDIATE"))
+
+
+def _check_slots(db: Session, workspace_id: str, slots: RunSlots) -> None:
+    queued = select(func.count()).select_from(RunRow).where(RunRow.status == RunStatus.QUEUED.value)
+    slots.check_queue(db.scalar(queued) or 0)
+    if slots.workspace_daily is not None or slots.global_daily is not None:
+        workspace, total = db.execute(
+            select(func.count().filter(RunRow.workspace_id == workspace_id), func.count())
+            .select_from(RunRow)
+            .where(RunRow.created_at >= slots.since)
+        ).one()
+        slots.check_daily(workspace, total)
+
+
+def _store_answer(row: RunRow, answer: Answer) -> None:
+    existing_ans = dict(row.answer_json or {})
+    existing_ans.update(
+        {
+            "answer_id": answer.answer_id,
+            "summary_markdown": answer.summary_markdown,
+            "sealed_markdown": answer.sealed_markdown,
+            "figures": [asdict(figure) for figure in answer.figures],
+            "limitations": list(answer.limitations),
+            "snapshot_id": answer.snapshot_id,
+            "semantic_version_id": answer.semantic_version_id,
+            "claims": [
+                {
+                    "claim_id": c.claim_id,
+                    "label": c.label,
+                    "statement": c.statement,
+                    "value": str(c.value) if c.value is not None else None,
+                    "unit": c.unit,
+                    "currency": c.currency,
+                    "evidence_ids": list(c.evidence_ids),
+                }
+                for c in answer.claims
+            ],
+            "charts": [asdict(chart) for chart in answer.charts],
+            "follow_ups": list(answer.follow_ups),
+            "assumptions": [asdict(assumption) for assumption in answer.assumptions],
+            "added_messages": list(answer.added_messages),
+            "outcome": answer.outcome,
+            "route": answer.route,
+            "criteria": [
+                {**asdict(criterion), "evidence_ids": list(criterion.evidence_ids)} for criterion in answer.criteria
+            ],
+        }
+    )
+    row.answer_json = existing_ans
+
+
+def _check_release(db: Session, row: RunRow, answer: Answer) -> SnapshotManifestRow | None:
+    state = row.orchestration_json or {}
+    actor_id = state.get("actor_id")
+    if "actor_id" in state and not db.get(WorkspaceMemberRow, (row.workspace_id, actor_id), with_for_update=True):
+        raise SecurityPolicyError("The person who started this run no longer has workspace access.")
+    if not (row.snapshot_id or row.semantic_version_id or answer.snapshot_id or answer.semantic_version_id):
+        return None
+    snapshot = db.get(SnapshotManifestRow, answer.snapshot_id, with_for_update=True)
+    version = db.get(SemanticVersionRow, answer.semantic_version_id, with_for_update=True)
+    if (
+        not snapshot
+        or snapshot.workspace_id != row.workspace_id
+        or snapshot.snapshot_id != row.snapshot_id
+        or snapshot.manifest_json.get("unavailable_tables")
+        or not version
+        or not version.approved
+        or version.workspace_id != row.workspace_id
+        or version.snapshot_id != row.snapshot_id
+        or version.semantic_version_id != row.semantic_version_id
+    ):
+        raise VersionConflictError("The saved dataset or approved definition is no longer available.")
+    return snapshot
+
+
+def _check_metric_release(db: Session, row: RunRow, answer: Answer, evidence: dict[str, Any]) -> None:
+    snapshot = _check_release(db, row, answer)
+    state = row.orchestration_json or {}
+    if (
+        not snapshot
+        or snapshot.source_id != evidence["source_id"]
+        or evidence["metric_ids"] != [state["metric"]["metric_id"]]
+    ):
+        raise VersionConflictError("The saved metric is no longer available for this run.")
+    verify_answer_cells(answer, [evidence])
+
+
+def _verify_saved_cells(db: Session, row: RunRow, answer: Answer) -> None:
+    if not answer.figures and not answer.sealed_markdown:
+        return
+    items = list(db.scalars(
+        select(RunEvidenceRow.evidence_json).where(
+            RunEvidenceRow.workspace_id == row.workspace_id,
+            RunEvidenceRow.run_id == row.run_id,
+        )
+    ))
+    shown = (row.orchestration_json or {}).get("on_screen") or {}
+    if shown.get("evidence"):
+        items.append(shown["evidence"])
+    verify_answer_cells(answer, items)
+
+
+def _answer_events(db: Session, row: RunRow, answer: Answer, finish: dict[str, Any]) -> tuple[RunEvent, ...]:
+    events = []
+    if row.status == RunStatus.COMPLETED.value:
+        events.append(_append_run_event(db, row, EventType.ANSWER_RESET, {}))
+        if answer.summary_markdown:
+            events.append(_append_run_event(db, row, EventType.ANSWER_DELTA, {
+                "text": answer.summary_markdown, "draft_id": "final_answer",
+            }))
+    events.append(_append_run_event(db, row, EventType.RUN_FINISHED, finish))
+    return tuple(events)
+
+
 class PgRunRepository:
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._sf = session_factory
@@ -265,6 +393,7 @@ class PgRunRepository:
         payload_hash: str = "",
         response: dict[str, Any] | None = None,
         idempotency_max_age_hours: int = 24,
+        slots: RunSlots | None = None,
     ) -> dict[str, Any]:
         orchestration: dict[str, Any] = {"clarification_revision": 0, **(context or {})}
         if context_turns:
@@ -273,6 +402,8 @@ class PgRunRepository:
             ]
         with self._sf() as db:
             with db.begin():
+                if slots is not None:
+                    _lock_admission(db)
                 now = datetime.now(timezone.utc)
                 if idempotency_key:
                     cutoff = now - timedelta(hours=idempotency_max_age_hours)
@@ -286,6 +417,8 @@ class PgRunRepository:
                         db.flush()
                     except IntegrityError as exc:
                         raise IdempotencyKeyTaken(idempotency_key) from exc
+                if slots is not None:
+                    _check_slots(db, workspace_id, slots)
                 ensure_conversation(db, workspace_id, conversation_id, title=question[:PREVIEW_CHARS])
                 row = RunRow(
                     run_id=run_id,
@@ -299,7 +432,7 @@ class PgRunRepository:
                     policy_hash=policy_hash,
                     last_event_sequence=1,
                     owner_generation=1,
-                    answer_json={"question": question},
+                    answer_json={"question": question, **({"route": ExecutionRoute.METRIC.value} if "metric" in orchestration else {})},
                     question=question,
                     orchestration_json=orchestration,
                     created_at=now,
@@ -631,7 +764,7 @@ class PgRunRepository:
                     return None
                 state = dict(row.orchestration_json or {})
                 added = list(state.get("added_messages") or [])
-                if state.get("inbox_closed") or len(added) >= limit:
+                if "metric" in state or state.get("inbox_closed") or len(added) >= limit:
                     return None
                 state["added_messages"] = [*added, {"message_id": message_id, "text": text}]
                 row.orchestration_json = state
@@ -800,51 +933,58 @@ class PgRunRepository:
                     row.status = "pending"
                     row.claimed_at = datetime.now(timezone.utc) + timedelta(seconds=wait)
 
+    def release_metric(self, answer: Answer, evidence: dict[str, Any], fence: int) -> tuple[RunEvent, ...]:
+        with self._sf.begin() as db:
+            if db.get_bind().dialect.name == "sqlite":
+                db.execute(text("BEGIN IMMEDIATE"))
+            row = db.get(RunRow, answer.run_id, with_for_update=True)
+            if not row or row.status != RunStatus.RUNNING.value or row.owner_generation != fence:
+                return ()
+            _check_metric_release(db, row, answer, evidence)
+            db.add(RunEvidenceRow(
+                evidence_record_id=f"evr_{uuid.uuid4().hex}",
+                run_id=row.run_id,
+                workspace_id=row.workspace_id,
+                task_id=answer.route,
+                evidence_id=evidence["evidence_id"],
+                evidence_json=evidence,
+            ))
+            _store_answer(row, answer)
+            row.status = RunStatus.COMPLETED.value
+            row.outcome = answer.outcome
+            row.lease_expires_at = None
+            return _answer_events(db, row, answer, {
+                "status": row.status, "outcome": row.outcome, "route": answer.route, "answer_id": answer.answer_id,
+            })
+
     def save_answer(
-        self, answer: Answer, final_status: str = "completed", fence: int | None = None, mark_finished: bool = True
+        self, answer: Answer, final_status: str = "completed", fence: int | None = None,
+        *, finish: dict[str, Any] | None = None, broadcast: Callable[[RunEvent], None] | None = None,
     ) -> bool:
-        with self._sf() as db:
-            with db.begin():
-                row = db.get(RunRow, answer.run_id, with_for_update=True)
-                if not row or row.status == RunStatus.CANCELLED.value:
+        committed: tuple[RunEvent, ...] = ()
+        with self._sf.begin() as db:
+            if db.get_bind().dialect.name == "sqlite":
+                db.execute(text("BEGIN IMMEDIATE"))
+            row = db.get(RunRow, answer.run_id, with_for_update=True)
+            if not row or row.status == RunStatus.CANCELLED.value:
+                return False
+            if fence is not None and row.owner_generation != fence:
+                return False
+            if finish is not None:
+                if row.status != RunStatus.RUNNING.value:
                     return False
-                if fence is not None and row.owner_generation != fence:
-                    return False
-                existing_ans = dict(row.answer_json or {})
-                existing_ans.update(
-                    {
-                        "answer_id": answer.answer_id,
-                        "summary_markdown": answer.summary_markdown,
-                        "sealed_markdown": answer.sealed_markdown,
-                        "figures": [asdict(figure) for figure in answer.figures],
-                        "limitations": list(answer.limitations),
-                        "snapshot_id": answer.snapshot_id,
-                        "semantic_version_id": answer.semantic_version_id,
-                        "claims": [
-                            {
-                                "claim_id": c.claim_id,
-                                "label": c.label,
-                                "statement": c.statement,
-                                "value": str(c.value) if c.value is not None else None,
-                                "unit": c.unit,
-                                "currency": c.currency,
-                                "evidence_ids": list(c.evidence_ids),
-                            }
-                            for c in answer.claims
-                        ],
-                        "charts": [asdict(chart) for chart in answer.charts],
-                        "follow_ups": list(answer.follow_ups),
-                        "assumptions": [asdict(assumption) for assumption in answer.assumptions],
-                        "added_messages": list(answer.added_messages),
-                        "outcome": answer.outcome,
-                        "route": answer.route,
-                        "criteria": [
-                            {**asdict(criterion), "evidence_ids": list(criterion.evidence_ids)} for criterion in answer.criteria
-                        ],
-                    }
-                )
-                row.answer_json = existing_ans
-                if mark_finished:
-                    row.status = final_status
-                    row.outcome = answer.outcome if final_status == "completed" else final_status
+                final_status = finish["status"]
+                _check_release(db, row, answer)
+                _verify_saved_cells(db, row, answer)
+            _store_answer(row, answer)
+            row.status = final_status
+            row.outcome = answer.outcome if final_status == RunStatus.COMPLETED.value else final_status
+            row.lease_expires_at = None
+            if finish is not None:
+                if error := RunError.read(finish):
+                    row.answer_json = {**(row.answer_json or {}), **error.payload()}
+                committed = _answer_events(db, row, answer, finish)
+        if broadcast:
+            for event in committed:
+                broadcast(event)
         return True

@@ -1,5 +1,3 @@
-import hashlib
-import json
 import math
 from collections.abc import Sequence
 from dataclasses import replace
@@ -7,6 +5,7 @@ from decimal import Decimal
 from typing import Any
 
 from app.application.ports.query import QueryResult
+from app.domain.query_hashes import rows_hash
 
 OWN_ROWS = (
     "Every row counts on its own. If one person or item has several rows, the finding looks surer than it is: "
@@ -22,7 +21,7 @@ def finite(value: Any) -> float | None:
 
 
 def with_rows(result: QueryResult, columns: tuple[str, ...], rows: Sequence[tuple[Any, ...]], notes: Sequence[str] = ()) -> QueryResult:
-    digest = hashlib.sha256(json.dumps({"columns": columns, "rows": rows}, default=str).encode("utf-8")).hexdigest()
+    digest = rows_hash(columns, rows)
     return replace(result, columns=columns, rows=tuple(rows), row_count=len(rows), result_hash=digest, notes=tuple(notes))
 
 

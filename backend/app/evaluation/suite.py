@@ -1,6 +1,5 @@
 import argparse
 import json
-import math
 import subprocess
 import sys
 import tempfile
@@ -23,6 +22,7 @@ from app.domain.limits import ERROR_DETAIL_CHARS, RunBudgetLimits
 from app.evaluation.case_types import Case, Trap
 from app.evaluation.cases import build_cases
 from app.evaluation.grading import Grade, Trial, cited_ids, grade
+from app.evaluation.latency import p95
 from app.evaluation.live_warehouse import SCHEMA as LIVE_SCHEMA
 from app.evaluation.live_warehouse import LiveSeat, connection_form, without_schema, write_postgres
 from app.evaluation.players import PLAYER_PROVIDER, BridgeSeat, Play, ScriptedSeat, Seat
@@ -197,15 +197,10 @@ def pass_rates(records: list[TrialRecord]) -> dict[str, Any]:
         "tokens": sum(r.tokens for r in records),
         "cost_usd": str(cost),
         "cost_per_passed_trial_usd": str((cost / passed).quantize(Decimal("0.000001"))) if passed else None,
-        "latency_p95_s": _p95([r.latency_s for r in records]),
+        "latency_p95_s": p95([r.latency_s for r in records]) if records else 0.0,
         "passed_every_trial": sorted(case for case, results in by_case.items() if all(results)),
         "flaky": sorted(case for case, results in by_case.items() if any(results) and not all(results)),
     }
-
-
-def _p95(values: list[float]) -> float:
-    ordered = sorted(values)
-    return ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)] if ordered else 0.0
 
 
 def wording_rates(cases: tuple[Case, ...], records: list[TrialRecord]) -> dict[str, Any]:

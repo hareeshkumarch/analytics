@@ -23,6 +23,7 @@ from app.domain.models import Answer, RunOutcome
 
 from app.api.support import EXPORT_ARTIFACT_PREFIX
 from app.api.context import ApiContext
+from app.api.run_visibility import require_shareable
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,8 @@ def register(ctx: ApiContext) -> APIRouter:
         run_rec = await asyncio.to_thread(app.state.repo_runs.get_run, run_id) if run_id else None
         if run_rec is not None and run_rec.get("workspace_id") != workspace_id:
             raise HTTPException(status_code=404, detail="Run not found in this workspace")
+        if run_rec is not None:
+            require_shareable(run_rec)
         card = await asyncio.to_thread(app.state.repo_cards.get_card, workspace_id, payload.card_id) if payload.card_id else None
         if payload.card_id and card is None:
             raise HTTPException(status_code=404, detail="Card not found")

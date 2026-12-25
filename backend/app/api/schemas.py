@@ -4,6 +4,7 @@ from decimal import Decimal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic import ValidationError as PydanticValidationError
 
+from app.application.services.metric_plan import MetricSelection
 from app.domain.cards import CompareMode
 from app.domain.roles import Role
 from app.domain.errors import ValidationError as DomainValidationError
@@ -152,6 +153,12 @@ OnScreen = Annotated[Union[AnswerResultOnScreen, DashboardCardOnScreen], Field(d
 class AssumptionFlip(StrictApiModel):
     assumption_id: str = Field(..., min_length=1, max_length=IDENTIFIER_CHARS)
     choice: int = Field(..., ge=0, lt=MAX_ASSUMPTION_CHOICES)
+
+
+class MetricRunRequest(MetricSelection):
+    snapshot_id: str = Field(min_length=1, max_length=IDENTIFIER_CHARS)
+    semantic_version_id: str | None = Field(default=None, min_length=1, max_length=IDENTIFIER_CHARS)
+    execute_inline: bool = False
 
 
 class CreateRunRequest(StrictApiModel):

@@ -7,6 +7,8 @@ import yaml
 
 from app.application.ports.tasks import TaskStore
 from app.application.ports.tools import ToolExecutionLedger
+from app.application.services.metric_plan import MetricAccess, MetricScope, workspace_scope
+from app.domain.query_parts import FilterPredicate
 from app.application.services.task_store import InMemoryTaskStore
 from app.application.services.tool_ledger import InMemoryToolExecutionLedger
 from app.adapters.connectors.file_connector import UploadedFileConnector
@@ -72,6 +74,10 @@ class AppContainer:
     tool_executions: ToolExecutionLedger
     task_store: TaskStore
     databases: DatabaseAccess
+    metric_scope: MetricScope = workspace_scope
+
+    def current_metric_scope(self, access: MetricAccess) -> tuple[FilterPredicate, ...]:
+        return self.metric_scope(access)
 
 
 def load_yaml_configs(config_dir: Path) -> tuple[dict[ProviderId, ProviderProfile], dict[str, ModelProfile], RoutingPolicy]:

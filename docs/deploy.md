@@ -1,177 +1,73 @@
-# Put Stitch on a server
+# Deploy, back up and restore Stitch
 
-These steps take a plain Linux server from nothing to Stitch at your own HTTPS address. Everything runs through one script, `./stitch`, from the folder you clone below.
+[Backend plan](README.md) · [Sources and access](data-and-access.md) · [Incident runbook](runbook.md)
 
-## What you need
+This guide covers the current Compose stack, including its API and workers. The [proposed routing budgets](performance.md) require future backend work. The settings below are available now.
 
-- **A server:** Ubuntu 24.04 or Debian 12, 2 CPUs, 4 GB of memory and 40 GB of disk. Idle, Stitch uses about 0.5 GB; building it and large datasets need the rest. More datasets or several questions at once need more.
-- **A domain name** you can point at the server, such as `stitch.yourcompany.com`.
-- **Open ports:** 80 and 443 to everyone, and 22 (SSH) to you. Nothing else needs to be reachable.
-- **A key from one AI provider:** OpenAI, Anthropic, Gemini, Groq, xAI, Moonshot or NVIDIA. Stitch starts without one, but it can't answer questions until it has one.
+## Choose the environment
 
-You pay your host for the server and your provider for the model calls. Stitch limits model spending to $25 and 200 questions a day by default; [Spending limits](#spending-limits) says how to change that.
+| Environment | Prerequisites | Entry point |
+|---|---|---|
+| Backend evaluation | A disposable test environment, Python 3.11–3.13 and [locked dev dependencies](../backend/requirements-dev.lock) | [Run the offline checks](evals.md#reproduce-the-offline-checks) without a domain, cloud account or provider key. |
+| Local development | Docker Engine or Desktop, Compose v2, Make and Python for the helper scripts | Copy `.env.example` to `.env` once. Configure `POSTGRES_PASSWORD` and a Fernet `APP_MASTER_KEY`. Run `make doctor`, `make dev` and `make smoke` from the repository root. |
+| Server | Linux, Git, curl, Docker with Compose 2.24.4 or later, persistent disk and a DNS name | Use [the deployment script](../stitch) and [production overlay](../docker-compose.production.yml). Keep this installation separate from development. |
 
-## Set it up
+The development stack serves the application on `127.0.0.1:8080` and the API on `127.0.0.1:8000`. Only use `SIGN_IN=off` on loopback. In Compose the migration job runs before the API and Celery worker. The API records jobs in PostgreSQL and dispatches them to Redis. A standalone test process can set `RUN_EXECUTION_MODE=inline`.
 
-1. **Point the domain at the server.** At your domain provider, add an `A` record for the name with the server's IPv4 address. Add an `AAAA` record only if the server has a working IPv6 address. Check it from your own computer; the answer must be the server's address:
+The application needs a provider credential to run current Quick and Deep model calls. The offline scripted evaluator supplies its own test provider. A provider-free Metric request is a proposed milestone.
 
-   ```bash
-   nslookup stitch.yourcompany.com
-   ```
+## Start a server
 
-2. **Open ports 80 and 443** in your host's firewall panel, if it has one.
-
-3. **Sign in to the server and install Docker, Git and curl:**
-
-   ```bash
-   sudo apt-get update && sudo apt-get install -y git curl
-   curl -fsSL https://get.docker.com | sudo sh
-   sudo usermod -aG docker "$USER"
-   ```
-
-   Sign out and in again so the last line takes effect. `docker compose version` must print 2.24.4 or newer.
-
-4. **Get Stitch:**
-
-   ```bash
-   git clone https://github.com/hareeshkumarch/analytics.git stitch
-   cd stitch
-   ```
-
-5. **Create the settings,** with your own domain:
-
-   ```bash
-   ./stitch setup stitch.yourcompany.com
-   ```
-
-   This writes `.env.production` with new random passwords. Copy that file to a password manager now. The backups don't contain it, and saved provider keys can't be read without its `APP_MASTER_KEY`.
-
-6. **Add your provider key.** Open the file with `nano .env.production` and fill in one line, such as `OPENAI_API_KEY=`. You can also skip this and add the key in the app later.
-
-7. **Start it.** The first start builds everything and takes several minutes:
-
-   ```bash
-   ./stitch start
-   ```
-
-   It refuses to start, and names the line to fix, while a required setting is missing. It gets the HTTPS certificate by itself and renews it.
-
-8. **Create your account.** Nobody can create the first account from the internet, so do it here. It asks for a password of at least 12 characters:
-
-   ```bash
-   ./stitch owner you@yourcompany.com
-   ```
-
-9. **Open `https://stitch.yourcompany.com`,** sign in, choose **Try with sample data** and ask a question. Add other people under Settings, People.
-
-After a reboot, Stitch starts again by itself.
-
-## Add or change a provider key
-
-In the app, open Settings, Providers and save the key there. It is stored encrypted.
-
-Or put it in `.env.production` and run `./stitch start` again.
-
-## Update to a new version
+1. Size the server for the data and concurrency you expect. The earlier deployment guide used 2 CPUs, 4 GB of memory and 40 GB of storage as a starting point. Allow space for image builds, staging, database growth and backup copies. Validate actual capacity with the [load protocol](performance.md#benchmark-and-capacity-protocol).
+2. Point the domain's A record at the server and configure AAAA only with working IPv6. Allow HTTP and HTTPS on 80 and 443. Restrict administrative access. Check `nslookup`, `docker info` and `docker compose version` on the target setup.
+3. In a fresh checkout on the server, run `./stitch setup analytics.example.com` with the actual domain. Save the generated `.env.production` separately in the installation's secret store. It contains credentials for the database, Redis, Grafana and the application key. Do not regenerate it for an existing installation.
+4. Configure an eligible provider key in that file or add a key after the first sign-in. Review private database destinations and daily limits. The production configuration requires sign-in and limits public ingress to the edge service.
+5. Run the following in the project root, using the actual owner email.
 
 ```bash
-./stitch update
+./stitch start
+./stitch owner owner@example.com
+./stitch status
 ```
 
-This saves a backup, fetches the newest version, applies database changes and starts it. Stitch is away for a minute or so at the end.
+Check HTTPS, readiness, sign-in and membership. Import a synthetic dataset, approve the metric definitions, run one bounded question and inspect the evidence. Check that the worker finishes and that a scheduled result can be read by an authorized person. If startup fails, use `./stitch logs edge`, `./stitch logs api` and [the incident guide](runbook.md).
 
-To go back, use the backup that the update made; its folder starts with `before-update`:
+Use `./stitch password EMAIL` to reset an account. Apply future environment changes with `./stitch start`. `./stitch stop` brings the stack down and retains its volumes. Changing `POSTGRES_PASSWORD` in the settings alone does not update an initialized database.
 
-```bash
-git checkout "$(cat backups/server/before-update-YYYYMMDD-HHMMSS/version)"
-./stitch restore backups/server/before-update-YYYYMMDD-HHMMSS
-```
+## Settings to verify before rollout
 
-Questions and changes made since that backup are lost. When you want newer versions again, run `git checkout main` and then `./stitch update`.
-
-## Backups
-
-Stitch saves a backup in `backups/server` every day at 02:00 UTC and keeps the last 14. Set `BACKUP_HOUR_UTC` or `BACKUP_KEEP_DAYS` in `.env.production` to change that, then run `./stitch start`. Make one yourself at any time with `./stitch backup`; those are kept until you delete them.
-
-If a daily backup fails, `./stitch status` shows `backup` as unhealthy, `./stitch logs backup` says why, and it tries again every 15 minutes.
-
-**Copy backups to another machine,** because these sit on the same disk as the data. From your own computer:
-
-```bash
-rsync -a you@SERVER:stitch/backups/server/ stitch-backups/
-```
-
-A backup holds the database and the data files. It does not hold `.env.production`.
-
-## Restore
-
-On the same server:
-
-```bash
-ls backups/server
-./stitch restore backups/server/daily-YYYYMMDD-HHMMSS
-```
-
-It checks the backup, asks you to type `yes`, saves the current data first, then replaces everything. If the current data is too damaged to save, add `--skip-safety-copy`.
-
-On a new server, follow [Set it up](#set-it-up) to step 7, but put your saved `.env.production` in place instead of running `./stitch setup`. Copy the backup folder into `backups/server`, then run the same restore command. Skip step 8, because your accounts come back with the backup.
-
-## Everyday commands
-
-| Command | What it does |
+| Setting | Current use |
 |---|---|
-| `./stitch status` | Shows every part and whether it is healthy |
-| `./stitch logs` | Follows the logs; add `api`, `worker`, `web` or `edge` for one part |
-| `./stitch stop` | Stops Stitch and keeps its data |
-| `./stitch start` | Starts it, or applies a change in `.env.production` |
-| `./stitch password EMAIL` | Sets a new password for someone who lost theirs |
-| `./stitch monitoring` | Also starts Prometheus and Grafana, reachable only from the server itself |
+| `WORKSPACE_DAILY_RUN_LIMIT` and `WORKSPACE_DAILY_COST_LIMIT_USD` | Default workspace allowances are 200 runs and USD 25 daily. Keep a separate provider-side limit for paid model tests. |
+| `GLOBAL_DAILY_RUN_LIMIT` and `GLOBAL_DAILY_COST_LIMIT_USD` | Apply the system-wide ceiling as well. A workspace quota alone cannot bound the whole deployment. |
+| `MAX_ACTIVE_RUNS` | Combined root-run concurrency needs testing with the worker, database connections and provider rates. The default is one. |
+| `PRIVATE_DATABASE_HOSTS`, `POSTGRES_PORTS`, `MYSQL_PORTS` | The production overlay defaults to no private database hosts. List only required destinations. The ordinary database ports are 5432 and 3306. |
+| `LIVE_QUERY_TIMEOUT_SECONDS` and `LIVE_QUERY_MAX_ROWS` | Current PostgreSQL read defaults are 30 seconds and 2,000,000 rows. Faster lanes require tighter per-request limits. |
+| `BACKUP_HOUR_UTC` and `BACKUP_KEEP_DAYS` | Daily server backups default to 02:00 UTC and 14 days of retention. Verify actual backup health and off-host retention. |
 
-To see Grafana from your own computer, run `ssh -L 3001:127.0.0.1:3001 you@SERVER` and open `http://127.0.0.1:3001`. The user is `admin` and the password is `GRAFANA_ADMIN_PASSWORD` in `.env.production`.
+## Backups and updates
 
-## Spending limits
+The server stores its database dump and artifact archive together under `backups/server/`. Retain the matching settings file separately. Copy backups to protected off-host storage and rehearse recovery on an isolated installation. Verify that the database, files, version and credential key correspond to the same installation.
 
-Add any of these to `.env.production`, then run `./stitch start`. The day starts at midnight in the workspace's time zone.
+- `./stitch backup` creates a manual backup. Verify its `SHA256SUMS` and record its timestamp, code version and location. Inspect `./stitch logs backup` for scheduled backup failures.
+- `./stitch update` requires tracked files to be clean. It makes a `before-update` backup, pulls a fast-forward update and restarts the stack. Schedule maintenance time and confirm readiness, migrations and a representative run afterwards.
+- Development uses `make backup-dev` and `make restore-dev BACKUP_DIR=./backups/<folder>`. Keep development and server backups in their respective workflows.
+
+## Restore or roll back
+
+**Restoring replaces the current database, files and queue state.** Changes after the selected backup will be lost. Verify the target installation, timestamp, outage approval and recovery point first. Keep the current backup and settings available for recovery.
+
+1. Use a compatible checkout. For an update rollback, identify the revision in the selected `before-update` folder's `version` file. On a replacement server, restore the original settings file and start the stack before restoring its data.
+2. Copy the backup directory into `backups/server/`. Run `./stitch restore backups/server/<folder>` with the selected folder name. The script validates checksums, requests confirmation and takes a safety copy by default. Keep that protection enabled.
+3. The script restores into a temporary database, replaces the application database and artifacts, clears the installation's Redis state, starts the services and runs reconciliation. Inspect the final output and service logs before reopening traffic.
+4. Verify a known historical answer, an authorized export, a live-source credential and a scheduled card. Confirm that approvals, evidence, queued runs and accounting agree. If the installation marks disagree, stop cleanup and investigate the database and artifact pairing.
+
+## Credential rotation
+
+Rotate exposed provider credentials at their source and replace the old values in Stitch. For a planned application-key change, save both keys securely, put the new key first in `APP_MASTER_KEY=new,old` and run `./stitch start`. Re-encrypt stored provider keys and live database credentials using the active production configuration.
 
 ```bash
-WORKSPACE_DAILY_RUN_LIMIT=200
-WORKSPACE_DAILY_COST_LIMIT_USD=25
+docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.production.yml exec api python -m app.jobs.rotate_credentials
 ```
 
-Set a limit in your provider's own console too.
-
-## Databases people connect
-
-On a server, Stitch refuses database hosts on private networks, so nobody can point it at its own database. Databases with a public address work as they are. To allow one on your private network, name it in `.env.production` and run `./stitch start`:
-
-```bash
-PRIVATE_DATABASE_HOSTS=db.internal.example
-POSTGRES_PORTS=5432
-```
-
-Give Stitch a login that can only read. A database read live keeps its login here, encrypted with `APP_MASTER_KEY`.
-
-## Change the master key
-
-1. Make a new key: `head -c 32 /dev/urandom | base64 | tr '+/' '-_'`
-2. In `.env.production`, put it before the old one: `APP_MASTER_KEY=new,old`
-3. Run `./stitch start`, then re-encrypt the saved provider keys and database logins:
-
-   ```bash
-   docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.production.yml exec api python -m app.jobs.rotate_credentials
-   ```
-
-4. Remove the old key and its comma, and run `./stitch start` again.
-
-Don't change `POSTGRES_PASSWORD` after the first start: the database keeps the one it was created with.
-
-## When something is wrong
-
-- **The address doesn't answer or shows a certificate error.** Check that `nslookup` gives this server's address and that ports 80 and 443 are open, then read `./stitch logs edge`. After several failed tries, the certificate service can make you wait an hour.
-- **A part is unhealthy.** Read `./stitch logs` for that part. [`runbook.md`](runbook.md) covers each kind of failure.
-- **The build stops with "Killed".** The server ran out of memory. Use one with 4 GB.
-- **The disk is full.** `docker image prune` removes builds of older versions. Old `manual`, `before-update` and `before-restore` backups are yours to delete.
-
-## Try it on your own computer first
-
-`./stitch setup stitch.localhost` and `./stitch start` run the same setup at `https://stitch.localhost` with a test certificate, which the browser warns about. `python3 scripts/server/rehearsal.py` runs every step of this page that needs no real domain, backup and restore included. It replaces the data of the Stitch it runs on, so never run it on your real server.
+Verify the operation and access with the new key before taking the old key out of the active configuration and restarting. Retain the necessary keys for historical backups under the recovery policy. Use `make rotate-keys` only for the corresponding development setup.

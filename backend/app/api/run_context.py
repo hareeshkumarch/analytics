@@ -2,6 +2,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from app.api.run_visibility import require_shareable
 from app.api.schemas import AnswerResultOnScreen, AssumptionFlip, OnScreen
 from app.application.services.card_spec import part_evidence_id
 from app.domain.limits import CARD_TITLE_CHARS
@@ -28,6 +29,8 @@ def _shown(evidence: dict[str, Any]) -> dict[str, Any]:
 
 def _answer_result(state: Any, workspace_id: str, about: AnswerResultOnScreen) -> dict[str, Any]:
     run = state.repo_runs.get_run(about.run_id)
+    if run and run["workspace_id"] == workspace_id:
+        require_shareable(run)
     evidence = state.repo_evidence.get(about.run_id, about.evidence_id) if run and run["workspace_id"] == workspace_id else None
     if evidence is None:
         raise HTTPException(status_code=404, detail="The result being asked about was not found")

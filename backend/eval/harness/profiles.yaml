@@ -1,0 +1,68 @@
+version: 1
+routes:
+  metric:
+    p95_ms: 2000
+    deadline_ms: 3000
+    model_attempts: 0
+    queries: 1
+    source_reads: 4
+    tool_calls: 0
+    tools: []
+  query:
+    p95_ms: 8000
+    deadline_ms: 12000
+    model_attempts: 3
+    queries: 1
+    source_reads: 6
+    tool_calls: 1
+    tools: [run_query_ir]
+  analyst:
+    p95_ms: 60000
+    deadline_ms: 90000
+    model_attempts: 10
+    queries: 8
+    source_reads: 32
+    tool_calls: 16
+    tools: [inspect_schema, run_query_ir, calculate, explain_change, state_assumptions, ask_user, read_dashboard, remember]
+  deep:
+    p95_ms: 300000
+    ack_p95_ms: 1000
+    deadline_ms: 660000
+    model_attempts: 36
+    queries: 16
+    source_reads: 80
+    tool_calls: 64
+    tools: [inspect_schema, run_query_ir, calculate, explain_change, state_assumptions, ask_user, read_dashboard]
+  dashboard:
+    p95_ms: 120000
+    ack_p95_ms: 1000
+    deadline_ms: 240000
+    model_attempts: 12
+    queries: 36
+    source_reads: 120
+    tool_calls: 32
+    tools: [inspect_schema, run_query_ir, calculate, propose_dashboard, read_dashboard, edit_dashboard, ask_user]
+  ask:
+    p95_ms: 3000
+    deadline_ms: 5000
+    model_attempts: 2
+    queries: 0
+    source_reads: 0
+    tool_calls: 1
+    tools: [ask_user]
+  reply:
+    p95_ms: 3000
+    deadline_ms: 5000
+    model_attempts: 2
+    queries: 0
+    source_reads: 0
+    tool_calls: 0
+    tools: []
+  reject:
+    p95_ms: 250
+    deadline_ms: 1000
+    model_attempts: 0
+    queries: 0
+    source_reads: 0
+    tool_calls: 0
+    tools: []

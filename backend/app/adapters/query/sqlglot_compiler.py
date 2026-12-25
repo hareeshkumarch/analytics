@@ -1,6 +1,4 @@
-import hashlib
-import json
-from dataclasses import asdict, replace
+from dataclasses import replace
 from datetime import date, datetime, time
 from typing import Any
 
@@ -20,6 +18,7 @@ from app.application.ports.query import CompiledQuery
 from app.domain.column_types import column_kind, plain_type
 from app.domain.errors import QueryValidationError, SecurityPolicyError
 from app.domain.models import TableSchema
+from app.domain.query_hashes import query_hash
 from app.domain.query_ir import (
     MAX_BUCKETS,
     AggregateQueryIR,
@@ -83,11 +82,6 @@ _FORBIDDEN_TABLES = {
     "duckdb_columns",
     "duckdb_settings",
 }
-
-
-def _hash_ir(ir: QueryIR) -> str:
-    payload = json.dumps(asdict(ir), sort_keys=True, default=str).encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()
 
 
 def _arrow_type(schema: TableSchema, field_id: str) -> str:
@@ -510,12 +504,12 @@ class SqlGlotQueryCompiler:
     ) -> CompiledQuery:
         if isinstance(ir, (ForecastQueryIR, AnomaliesQueryIR)):
             base = self.compile(series_trend(ir), schemas, max_rows)
-            return replace(base, query_ir_hash=_hash_ir(ir), operation=ir.operation, template_name=f"{ir.operation}_v1")
+            return replace(base, query_ir_hash=query_hash(ir), operation=ir.operation, template_name=f"{ir.operation}_v1")
         params: list[Any] = []
         source, schemas, joined = self._source(ir, schemas)
         row_limit = min(max(1, getattr(ir, "limit", max_rows)), max_rows)
         limit = row_limit + 1
-        ir_hash = _hash_ir(ir)
+        ir_hash = query_hash(ir)
 
         if isinstance(ir, TableQuery):
             skill = compile_skill(ir, self._skill_scope(ir, source, schemas, params, max_rows))

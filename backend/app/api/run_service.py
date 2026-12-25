@@ -13,7 +13,9 @@ from app.application.services.dashboard_desk import DashboardDesk
 from app.application.services.conversation import conversation_for
 from app.application.services.dataset_notes import note_keeper
 from app.application.services.artifact_lifecycle import SWEEP_INTERVAL_SECONDS, sweep_artifacts
-from app.application.services.orchestration_service import PRIOR_TURNS, InvestigationOrchestrator, context_turns_for
+from app.application.services.metric_run import compute_metric
+from app.application.services.orchestration_service import InvestigationOrchestrator
+from app.application.services.run_preparation import PreparedRun, prepare_run
 from app.bootstrap.logging_setup import run_id_var
 from app.domain.errors import ClarificationRequired
 from app.domain.models import RunMode, RunStatus
@@ -40,26 +42,17 @@ def register(ctx: ApiContext) -> None:
     _broadcast_persisted_event = ctx.broadcast_persisted_event
     _policy_for_workspace = ctx.policy_for_workspace
 
-    def _prepare_run(
-        run_id: str, workspace_id: str, snapshot_id: str, conversation_id: str
-    ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, dict[str, Any], list[dict[str, str]], str]:
-        app.state.repo_runs.update_status(run_id, RunStatus.RUNNING)
-        snapshot = app.state.snapshots.get(snapshot_id)
-        if snapshot is None and snapshot_id:
-            snapshot = app.state.repo_snapshots.get_snapshot(snapshot_id)
-            if snapshot is not None:
-                app.state.snapshots[snapshot_id] = snapshot
-        if snapshot is not None:
-            notes = app.state.repo_snapshots.list_dataset_notes(workspace_id, str(snapshot.get("source_id") or ""))
-            snapshot = {**snapshot, "dataset_notes": [n["text"] for n in notes]}
-        semantics = app.state.semantics.get(snapshot_id)
-        if semantics is None and snapshot_id:
-            semantics = app.state.repo_snapshots.get_semantics(snapshot_id)
-            if semantics is not None:
-                app.state.semantics[snapshot_id] = semantics
-        state = app.state.repo_runs.get_orchestration_state(run_id)
-        turns = context_turns_for(state) or app.state.repo_runs.conversation_turns(workspace_id, conversation_id, run_id, PRIOR_TURNS)
-        return snapshot, semantics, state, turns, app.state.repo_workspace_settings.get_business_timezone(workspace_id)
+    def _prepare_run(run: dict[str, Any]) -> PreparedRun:
+        app.state.repo_runs.update_status(run["run_id"], RunStatus.RUNNING)
+        return prepare_run(
+            run,
+            history=app.state.repo_runs,
+            engine=_get_query_engine(),
+            scope=app.state.container.current_metric_scope,
+            datasets=ctx.run_datasets,
+            current_role=app.state.repo_accounts.role,
+            business_timezone=app.state.repo_workspace_settings.get_business_timezone,
+        )
 
     async def _execute_run_record(run_rec: dict[str, Any]) -> None:
         current_task = asyncio.current_task()
@@ -79,11 +72,29 @@ def register(ctx: ApiContext) -> None:
                 if _is_cancelled():
                     return
                 run_rec["status"] = RunStatus.RUNNING.value
-                ready = await asyncio.to_thread(_prepare_run, run_id, workspace_id, snapshot_id, str(run_rec.get("conversation_id") or ""))
-                snapshot, semantics, orchestration_state, prior_turns, business_timezone = ready
-                read_only = bool(orchestration_state.get("read_only"))
+                ready = await asyncio.to_thread(_prepare_run, run_rec)
+                snapshot, orchestration_state = ready.snapshot, ready.state
+                if "metric" in orchestration_state:
+                    fence = await asyncio.to_thread(app.state.repo_runs.claim_run, run_id)
+                    if fence is None:
+                        return
+                    container = app.state.container
+                    metric = await asyncio.to_thread(
+                        compute_metric, run_id, ready, container.clock
+                    )
+                    committed = await asyncio.to_thread(app.state.repo_runs.release_metric, metric.answer, metric.evidence, fence)
+                    if committed:
+                        app.state.answers[run_id] = metric.answer
+                        run_rec.update(status=RunStatus.COMPLETED.value, outcome=metric.answer.outcome, answer_id=metric.answer.answer_id)
+                        for event in committed:
+                            _broadcast_persisted_event(event)
+                    else:
+                        latest = await asyncio.to_thread(app.state.repo_runs.get_run, run_id)
+                        if latest:
+                            run_rec.update(latest)
+                    return
 
-                orch = InvestigationOrchestrator(app.state.container, query_engine=_get_query_engine())
+                orch = InvestigationOrchestrator(app.state.container, query_engine=ready.gate)
                 policy = _policy_for_workspace(workspace_id)
                 final: dict[str, Any] = {}
                 held_finish: list[dict[str, Any]] = []
@@ -106,31 +117,32 @@ def register(ctx: ApiContext) -> None:
                     snapshot_id=snapshot_id,
                     semantic_version_id=semantic_version_id,
                     snapshot=snapshot,
-                    semantics=semantics,
+                    semantics=ready.semantics,
                     policy_override=policy,
                     emit_event=_emit,
                     should_cancel=_is_cancelled,
                     on_evidence=lambda ev: _store_evidence(run_id, ev),
-                    business_timezone=business_timezone,
+                    business_timezone=ready.business_timezone,
                     initial_tool_invocations=prior_tool_invocations,
                     initial_analytical_calls=prior_analytical_calls,
                     evidence_lookup=lambda evidence_id: app.state.repo_evidence.get(run_id, evidence_id),
                     task_history_loader=lambda task_id: _load_task_history(run_id, task_id),
                     clarification_answer=orchestration_state.get("clarification_answer"),
                     clarification_question=orchestration_state.get("last_clarification_prompt"),
-                    prior_turns=prior_turns,
+                    prior_turns=ready.prior_turns,
                     initial_plan=orchestration_state.get("plan"),
                     on_plan=lambda plan: app.state.repo_runs.save_plan(run_id, plan),
                     keep_note=note_keeper(app.state.repo_snapshots, workspace_id, str(snapshot.get("source_id") or ""))
-                    if snapshot is not None and not read_only
+                    if snapshot is not None and not ready.read_only
                     else None,
                     dashboards=None
-                    if read_only
+                    if ready.read_only
                     else DashboardDesk(workspace_id, app.state.repo_dashboards, app.state.repo_pins, checked_document, ctx.dashboard_changes.notify),
                     conversation=conversation_for(app.state.repo_runs, run_id, orchestration_state),
                 )
                 if _is_cancelled():
                     return
+                await asyncio.to_thread(ready.gate.check_access)
                 app.state.answers[run_id] = answer
                 final_status = str(final.get("status") or RunStatus.COMPLETED.value)
                 run_rec["status"] = final_status

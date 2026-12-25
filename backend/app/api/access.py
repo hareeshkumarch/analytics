@@ -2,7 +2,10 @@ from app.domain.roles import Role
 
 READING_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 OWNER_SECTIONS = frozenset({"settings", "routing", "providers", "members"})
-VIEWER_ACTIONS = frozenset({("runs", ""), ("runs", "cancel"), ("runs", "clarify"), ("exports", ""), ("cards", "execute"), ("pins", "refresh")})
+VIEWER_ACTIONS = frozenset({
+    ("runs", ""), ("metric-runs", ""), ("runs", "cancel"), ("runs", "clarify"),
+    ("exports", ""), ("cards", "execute"), ("pins", "refresh"),
+})
 
 
 def needed_role(method: str, rest: str) -> Role:

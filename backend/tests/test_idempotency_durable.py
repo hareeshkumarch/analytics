@@ -3,6 +3,7 @@ import tempfile
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -16,14 +17,18 @@ BODY = {"question": "q"}
 
 class TestDurableIdempotency(unittest.TestCase):
     def test_key_survives_restart_and_is_scoped_to_the_workspace(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            env = patch.dict(os.environ, {"TESTING": "0", "DATABASE_URL": f"sqlite:///{td}/app.db"})
-            env.start()
-            self.addCleanup(env.stop)
-            first = TestClient(hold_runs_in_queue(create_app(build_container(artifact_root=td))))
+        with tempfile.TemporaryDirectory() as td, ExitStack() as cleanup:
+            cleanup.enter_context(patch.dict(os.environ, {"TESTING": "0", "DATABASE_URL": f"sqlite:///{td}/app.db"}))
+
+            def start_client() -> TestClient:
+                app = hold_runs_in_queue(create_app(build_container(artifact_root=td)))
+                cleanup.callback(app.state.session_factory.kw["bind"].dispose)
+                return TestClient(app)
+
+            first = start_client()
             run_id = first.post("/api/v1/workspaces/ws1/runs", headers={"Idempotency-Key": "k"}, json=BODY).json()["run_id"]
 
-            restarted = TestClient(hold_runs_in_queue(create_app(build_container(artifact_root=td))))
+            restarted = start_client()
             again = restarted.post("/api/v1/workspaces/ws1/runs", headers={"Idempotency-Key": "k"}, json=BODY)
             self.assertEqual(again.json()["run_id"], run_id)
             conflict = restarted.post(
@@ -32,6 +37,25 @@ class TestDurableIdempotency(unittest.TestCase):
             self.assertEqual(conflict.status_code, 409)
             other_ws = restarted.post("/api/v1/workspaces/ws2/runs", headers={"Idempotency-Key": "k"}, json=BODY)
             self.assertNotEqual(other_ws.json()["run_id"], run_id)
+
+    @patch.dict(os.environ, WORKSPACE_DAILY_RUN_LIMIT="1", GLOBAL_DAILY_RUN_LIMIT="off")
+    def test_last_daily_slot_can_only_be_claimed_once(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            app = hold_runs_in_queue(create_app(build_container(artifact_root=td)))
+            create = app.state.repo_runs.create_run
+            barrier = threading.Barrier(2, timeout=10)
+
+            def simultaneous_create(**kwargs):
+                barrier.wait()
+                return create(**kwargs)
+
+            def post(key: str):
+                return TestClient(app).post("/api/v1/workspaces/ws1/runs", headers={"Idempotency-Key": key}, json=BODY)
+
+            with patch.object(app.state.repo_runs, "create_run", simultaneous_create), ThreadPoolExecutor(2) as pool:
+                responses = list(pool.map(post, ("first", "second")))
+            self.assertCountEqual([r.status_code for r in responses], [202, 429])
+            self.assertEqual(app.state.repo_runs.count_queued_runs(), 1)
 
     def test_concurrent_requests_with_one_key_start_one_run(self) -> None:
         with tempfile.TemporaryDirectory() as td:

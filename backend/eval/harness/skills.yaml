@@ -1,0 +1,105 @@
+aggregate:
+  case: enum_completed_revenue_2025
+  check: Apply every approved status spelling and keep the requested date scope.
+detail:
+  query:
+    table_id: ledger
+    select_fields: [id, amount]
+    order_by: [{field_id: amount, direction: desc}]
+    limit: 1
+  expected: [{id: F, amount: 80}]
+  withheld: true
+  check: Withhold individual rows from the model and retain the authorized evidence.
+compare_periods:
+  query:
+    table_id: ledger
+    date_field: day
+    metric: &total {alias: revenue, func: sum, field_id: amount}
+    current_start: '2026-02-01'
+    current_end: '2026-02-28'
+    previous_start: '2026-01-01'
+    previous_end: '2026-01-31'
+  expected: [{current_value: 100, previous_value: 60}]
+  check: Preserve the period order and both boundaries.
+contribution_breakdown:
+  query: {table_id: ledger, dimension_field: region, metric: *total, limit: 1}
+  expected: [{region: South, revenue: 110, share: 0.6875}]
+  check: The denominator includes groups omitted by the top-one limit.
+distribution:
+  query: {table_id: ledger, field_id: amount, buckets: 2}
+  expected: [{bucket: 1, row_count: 5, bucket_min: 10, bucket_max: 30}, {bucket: 2, row_count: 1, bucket_min: 80, bucket_max: 80}]
+  check: Keep the maximum in the last bucket.
+reconciliation_lookup:
+  query:
+    left_table_id: ledger
+    right_table_id: receipts
+    left_key: id
+    right_key: id
+    left_amount_field: amount
+    right_amount_field: amount
+    limit: 2
+  expected:
+    - {match_key: F, variance: 80, mismatched_keys: 3, keys_compared: 7}
+    - {match_key: G, variance: -40, mismatched_keys: 3, keys_compared: 7}
+  check: Include unmatched keys on both sides and count all discrepancies before truncation.
+trend:
+  case: skill_same_month
+  check: Compare equal portions of an unfinished month.
+forecast:
+  case: forecast_completed_revenue_q3_2026
+  check: Include the last observed month and align the requested horizon.
+anomalies:
+  query: {table_id: pulses, date_field: day, grain: day, metric: *total}
+  expected:
+    - {period: '2026-01-01', expected: null, unusual: false}
+    - {period: '2026-01-12', expected: 10, unusual: false}
+    - {period: '2026-01-13', expected: 10, unusual: true}
+  rows: 13
+  check: Distinguish warm-up from a change after a flat history.
+percentiles:
+  query: {table_id: ledger, field_id: amount, percentiles: [0.5, 0.9]}
+  expected: [{p50: 15, p90: 55, value_count: 6}]
+  check: Interpolate continuous quantiles at the correct positions.
+outliers:
+  query: {table_id: ledger, field_id: amount}
+  expected: [{q1: 10, q3: 27.5, outlier_count: 1, value_count: 6}]
+  check: Count values outside the interquartile fences.
+cohort_retention:
+  case: cohort_first_orders_feb_apr_2025
+  check: Establish first purchase before choosing cohort months.
+funnel:
+  case: funnel_view_login_purchase_7_days
+  check: Enforce step order and the time window from the first event.
+compare_groups:
+  case: skill_ab_seconds
+  check: Treat each visitor as one observation.
+adjusted_effects:
+  case: skill_discount
+  check: Hold deal size fixed before interpreting the difference.
+correlation:
+  case: skill_spurious_ads
+  check: Distinguish correlation in changes from shared growth in levels.
+concentration:
+  case: skill_top_customers
+  check: Use all customers for the denominator.
+rfm_segments:
+  case: skill_segments
+  check: Count orders instead of order lines.
+bought_together:
+  case: skill_pair
+  check: Calculate lift over the full eligible basket population.
+time_between:
+  case: skill_repairs
+  check: Include open repairs when estimating the median.
+new_vs_returning:
+  case: skill_new_and_lost
+  check: Keep history before the first displayed month.
+lifetime_value:
+  case: skill_six_months
+  check: Count each purchase age only for customers observed that long.
+season_pattern:
+  case: skill_busy_days
+  check: Identify the weekday effect after removing trend.
+what_if:
+  case: skill_more_chat
+  check: Change volume while preserving the within-channel rate.

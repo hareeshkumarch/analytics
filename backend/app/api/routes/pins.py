@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.schemas import (
@@ -22,11 +22,13 @@ from app.domain.models import RunMode, RunStatus
 
 from app.api.card_service import ShownAnswer, shown_answer
 from app.api.context import ApiContext
+from app.api.run_visibility import require_shareable
 from app.api.responses import PinListOut, PinOut, PinRefreshBatchOut, PinRefreshOut
 from app.api.routes.cards import public_card
 from app.api.support import RUN_LIST_ANSWER_KEYS
 from app.application.services.card_spec import as_moment
 from app.application.services.orchestration_service import PRIOR_TURNS
+from app.application.services.run_access import RunActor
 from app.application.services.verification import headline_value
 
 logger = logging.getLogger(__name__)
@@ -171,6 +173,7 @@ def register(ctx: ApiContext) -> APIRouter:
             run_rec = app.state.runs.get(payload.run_id)
         if not run_rec or run_rec.get("workspace_id") != workspace_id:
             raise HTTPException(status_code=404, detail="Run not found in this workspace")
+        require_shareable(run_rec)
         if run_rec.get("status") != RunStatus.COMPLETED.value:
             raise HTTPException(status_code=409, detail="Only completed runs can be pinned")
         part, charts = payload.part or "", (run_rec.get("answer") or {}).get("charts") or []
@@ -253,7 +256,9 @@ def register(ctx: ApiContext) -> APIRouter:
             logger.exception("Failed to update pin")
             raise _db_unavailable("update the pin") from exc
 
-    async def _start_refresh(workspace_id: str, pin: dict[str, Any], trigger: str, *, ask_again: bool = False) -> dict[str, Any]:
+    async def _start_refresh(
+        workspace_id: str, pin: dict[str, Any], trigger: str, *, actor: RunActor | None, ask_again: bool = False
+    ) -> dict[str, Any]:
         pin_id = pin["pin_id"]
         latest_id = pin.get("latest_run_id")
         latest = await asyncio.to_thread(app.state.repo_runs.get_run, latest_id) if latest_id else None
@@ -282,7 +287,8 @@ def register(ctx: ApiContext) -> APIRouter:
             else []
         )
         question = str((original_run or {}).get("question") or "").strip() or pin["question_text"]
-        pinned_snapshot = await asyncio.to_thread(_snapshot_record, (original_run or {}).get("snapshot_id"))
+        original_snapshot_id = (original_run or {}).get("snapshot_id")
+        pinned_snapshot = await asyncio.to_thread(_snapshot_record, original_snapshot_id)
         newest = (
             await asyncio.to_thread(_newest_approved_in_source, workspace_id, pinned_snapshot["source_id"])
             if pinned_snapshot
@@ -294,10 +300,12 @@ def register(ctx: ApiContext) -> APIRouter:
                 question=question,
                 mode=mode,
                 background_async=True,
-                snapshot_id=newest["snapshot_id"] if newest else None,
+                snapshot_id=newest["snapshot_id"] if newest else original_snapshot_id,
+                semantic_version_id=newest["semantic_version_id"] if newest else None,
             ),
             idempotency_key=None,
             context_turns=context_turns,
+            actor=actor,
         )
         run_data = json.loads(refreshed.body)
         await asyncio.to_thread(
@@ -305,7 +313,9 @@ def register(ctx: ApiContext) -> APIRouter:
         )
         return {"pin_id": pin_id, "refresh_run_id": run_data["run_id"], "status": run_data["status"], "already_running": False}
 
-    async def _refresh_each(workspace_id: str, pins: list[dict[str, Any]], trigger: str) -> dict[str, list[dict[str, Any]]]:
+    async def _refresh_each(
+        workspace_id: str, pins: list[dict[str, Any]], trigger: str, *, actor: RunActor | None = None
+    ) -> dict[str, list[dict[str, Any]]]:
         refreshed: list[dict[str, Any]] = []
         failed: list[dict[str, Any]] = []
         slots = asyncio.Semaphore(CARDS_AT_ONCE)
@@ -313,7 +323,7 @@ def register(ctx: ApiContext) -> APIRouter:
         async def refresh(pin: dict[str, Any]) -> None:
             async with slots:
                 try:
-                    refreshed.append(await _start_refresh(workspace_id, pin, trigger))
+                    refreshed.append(await _start_refresh(workspace_id, pin, trigger, actor=actor))
                 except HTTPException as exc:
                     failed.append({"pin_id": pin["pin_id"], "detail": str(exc.detail)})
                 except Exception as exc:  # noqa: BLE001
@@ -329,7 +339,7 @@ def register(ctx: ApiContext) -> APIRouter:
         return {"refreshed": refreshed, "failed": failed}
 
     @router.post("/api/v1/workspaces/{workspace_id}/pins/refresh", status_code=202, response_model=PinRefreshBatchOut)
-    async def refresh_pins(workspace_id: str, payload: RefreshPinsRequest) -> dict[str, Any]:
+    async def refresh_pins(workspace_id: str, payload: RefreshPinsRequest, request: Request) -> dict[str, Any]:
         wanted = set(payload.pin_ids) if payload.pin_ids is not None else None
         try:
             pins = await asyncio.to_thread(app.state.repo_pins.list_pins, workspace_id)
@@ -339,18 +349,23 @@ def register(ctx: ApiContext) -> APIRouter:
             logger.exception("Failed to load pins for a batch refresh")
             raise _db_unavailable("re-run pinned answers") from exc
         targets = [p for p in described if wanted is not None or p["newer_version"] is not None]
-        return await _refresh_each(workspace_id, targets, "manual")
+        return await _refresh_each(workspace_id, targets, "manual", actor=getattr(request.state, "run_actor", None))
 
-    async def _refresh_pin(workspace_id: str, pin_id: str, trigger: str, *, ask_again: bool = False) -> dict[str, Any]:
+    async def _refresh_pin(
+        workspace_id: str, pin_id: str, trigger: str, *, actor: RunActor | None = None, ask_again: bool = False
+    ) -> dict[str, Any]:
         pins = await asyncio.to_thread(app.state.repo_pins.list_pins, workspace_id)
         pin = next((p for p in pins if p["pin_id"] == pin_id), None)
         if not pin:
             raise HTTPException(status_code=404, detail="Pin not found")
-        return await _start_refresh(workspace_id, pin, trigger, ask_again=ask_again)
+        return await _start_refresh(workspace_id, pin, trigger, actor=actor, ask_again=ask_again)
 
     @router.post("/api/v1/workspaces/{workspace_id}/pins/{pin_id}/refresh", status_code=202, response_model=PinRefreshOut)
-    async def refresh_pin(workspace_id: str, pin_id: str, payload: RefreshPinRequest | None = None) -> dict[str, Any]:
-        return await _refresh_pin(workspace_id, pin_id, "manual", ask_again=bool(payload and payload.ask_again))
+    async def refresh_pin(workspace_id: str, pin_id: str, request: Request, payload: RefreshPinRequest | None = None) -> dict[str, Any]:
+        return await _refresh_pin(
+            workspace_id, pin_id, "manual", actor=getattr(request.state, "run_actor", None),
+            ask_again=bool(payload and payload.ask_again),
+        )
 
     async def _auto_refresh_pins(workspace_id: str, snapshot_id: str) -> list[str]:
         approved = await asyncio.to_thread(_snapshot_record, snapshot_id)

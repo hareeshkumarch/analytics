@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.adapters.persistence.crypto import CredentialCipher
 from app.adapters.persistence.database import create_session_factory, run_error
 from app.bootstrap.logging_setup import run_context
+from app.adapters.persistence.repositories.accounts import PgAccountRepository
 from app.adapters.persistence.repositories.budgets import PgBudgetLedger
 from app.adapters.persistence.repositories.credentials import PgCredentialRepository
 from app.adapters.persistence.repositories.dashboards import PgDashboardRepository
@@ -32,8 +33,11 @@ from app.api.schemas import checked_document
 from app.application.services.dashboard_desk import DashboardDesk
 from app.application.services.conversation import conversation_for
 from app.application.services.dataset_notes import note_keeper
-from app.application.services.orchestration_service import PRIOR_TURNS, InvestigationOrchestrator, context_turns_for
+from app.application.services.orchestration_service import InvestigationOrchestrator
 from app.application.services.routing_service import routing_policy_from_saved
+from app.application.services.run_datasets import RunDatasets
+from app.application.services.metric_run import compute_metric
+from app.application.services.run_preparation import prepare_run
 from app.bootstrap.container import AppContainer, build_container
 from app.domain.events import EventType, RunEvent
 from app.domain.errors import ClarificationRequired
@@ -163,13 +167,6 @@ def _execute_persisted_run(run_id: str, lease: _LeaseKeeper) -> dict[str, str]:
     workspace_id = str(run["workspace_id"])
     snapshot_id = str(run.get("snapshot_id") or "")
     semantic_version_id = str(run.get("semantic_version_id") or "")
-    snapshot = snapshots.get_snapshot(snapshot_id) if snapshot_id else None
-    if snapshot is not None:
-        notes = snapshots.list_dataset_notes(workspace_id, str(snapshot.get("source_id") or ""))
-        snapshot = {**snapshot, "dataset_notes": [n["text"] for n in notes]}
-    semantics = snapshots.get_semantics(snapshot_id) if snapshot_id else None
-    policy = _policy_for_run(routing, container, workspace_id)
-    _load_saved_credentials(container, credentials, workspace_id)
     fence = runs.claim_run(run_id)
     if fence is None:
         latest = runs.get_run(run_id) or run
@@ -225,6 +222,27 @@ def _execute_persisted_run(run_id: str, lease: _LeaseKeeper) -> dict[str, str]:
         )
 
     try:
+        ready = prepare_run(
+            run,
+            history=runs,
+            engine=DatasetQueryEngine(
+                SnapshotQueryEngine(container.artifacts, SqlGlotQueryCompiler()),
+                LiveQueryEngine(StoredConnections(credentials, container.connectors)),
+            ),
+            scope=container.current_metric_scope,
+            datasets=RunDatasets(snapshots),
+            current_role=PgAccountRepository(session_factory).role,
+            business_timezone=PgWorkspaceSettings(session_factory).get_business_timezone,
+        )
+        snapshot, orchestration_state = ready.snapshot, ready.state
+        if "metric" in orchestration_state:
+            metric = compute_metric(run_id, ready, container.clock)
+            if runs.release_metric(metric.answer, metric.evidence, fence):
+                return {"run_id": run_id, "status": RunStatus.COMPLETED.value, "answer_id": metric.answer.answer_id}
+            latest = runs.get_run(run_id) or {}
+            return {"run_id": run_id, "status": str(latest.get("status") or RunStatus.CANCELLED.value), "answer_id": ""}
+        policy = _policy_for_run(routing, container, workspace_id)
+        _load_saved_credentials(container, credentials, workspace_id)
         prior_events = events.list_after(run_id, 0)
         tool_events = [
             event
@@ -245,15 +263,7 @@ def _execute_persisted_run(run_id: str, lease: _LeaseKeeper) -> dict[str, str]:
             ]
             return task_trace, task_evidence
 
-        orchestrator = InvestigationOrchestrator(
-            container,
-            query_engine=DatasetQueryEngine(
-                SnapshotQueryEngine(container.artifacts, SqlGlotQueryCompiler()),
-                LiveQueryEngine(StoredConnections(credentials, container.connectors)),
-            ),
-        )
-        orchestration_state = runs.get_orchestration_state(run_id)
-        read_only = bool(orchestration_state.get("read_only"))
+        orchestrator = InvestigationOrchestrator(container, query_engine=ready.gate)
         answer = orchestrator.execute_local(
             run_id=run_id,
             workspace_id=workspace_id,
@@ -262,7 +272,7 @@ def _execute_persisted_run(run_id: str, lease: _LeaseKeeper) -> dict[str, str]:
             snapshot_id=snapshot_id,
             semantic_version_id=semantic_version_id,
             snapshot=snapshot,
-            semantics=semantics,
+            semantics=ready.semantics,
             policy_override=policy,
             emit_event=emit,
             should_cancel=is_cancelled,
@@ -273,19 +283,19 @@ def _execute_persisted_run(run_id: str, lease: _LeaseKeeper) -> dict[str, str]:
             task_history_loader=load_task_history,
             clarification_answer=orchestration_state.get("clarification_answer"),
             clarification_question=orchestration_state.get("last_clarification_prompt"),
-            prior_turns=context_turns_for(orchestration_state)
-            or runs.conversation_turns(workspace_id, str(run.get("conversation_id") or ""), run_id, PRIOR_TURNS),
+            prior_turns=ready.prior_turns,
             initial_plan=orchestration_state.get("plan"),
             on_plan=save_plan,
-            business_timezone=PgWorkspaceSettings(session_factory).get_business_timezone(workspace_id),
-            keep_note=note_keeper(snapshots, workspace_id, str(snapshot.get("source_id") or "")) if snapshot is not None and not read_only else None,
+            business_timezone=ready.business_timezone,
+            keep_note=note_keeper(snapshots, workspace_id, str(snapshot.get("source_id") or "")) if snapshot is not None and not ready.read_only else None,
             dashboards=None
-            if read_only
+            if ready.read_only
             else DashboardDesk(
                 workspace_id, PgDashboardRepository(session_factory), PgPinRepository(session_factory), checked_document, lambda _workspace_id: None
             ),
             conversation=conversation_for(runs, run_id, orchestration_state),
         )
+        ready.gate.check_access()
     except ClarificationRequired as exc:
         runs.pause_for_clarification(run_id, exc.prompt, fence=fence)
         latest = runs.get_run(run_id) or run

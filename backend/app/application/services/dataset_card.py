@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.application.ports.query import SnapshotQueryPort
+from app.application.services.run_data_gate import RunAccessDenied
 from app.application.services.semantic_metrics import (
     MetricDefinitionError,
     definition_filters,
@@ -83,6 +84,8 @@ def _heading(table: dict[str, Any], copies: int = 0) -> str:
 def _copies(engine: SnapshotQueryPort, snapshot: dict[str, Any], table: dict[str, Any]) -> int:
     try:
         return engine.copied_rows(snapshot, str(table["name"]))
+    except RunAccessDenied:
+        raise
     except Exception:  # noqa: BLE001
         return 0
 
@@ -90,6 +93,8 @@ def _copies(engine: SnapshotQueryPort, snapshot: dict[str, Any], table: dict[str
 def _facts(engine: SnapshotQueryPort, snapshot: dict[str, Any], table: dict[str, Any]) -> dict[str, str]:
     try:
         return engine.column_facts(snapshot, str(table["name"]))
+    except RunAccessDenied:
+        raise
     except Exception:  # noqa: BLE001
         return {}
 

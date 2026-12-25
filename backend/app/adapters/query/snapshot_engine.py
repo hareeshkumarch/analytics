@@ -214,6 +214,9 @@ class SnapshotQueryEngine:
         key = (
             snapshot_id,
             semantic_version_id,
+            snapshot.get("workspace_id"),
+            snapshot.get("source_id"),
+            snapshot.get("metric_fingerprint"),
             business_timezone,
             compiled.compiler_version,
             EXECUTOR_VERSION,

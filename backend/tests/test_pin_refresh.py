@@ -100,6 +100,19 @@ class TestPinsFollowNewData(unittest.TestCase):
         self.assertEqual(len(self.client.get(f"{B}/runs").json()["runs"]), before)
         self.assertEqual(self.client.get(f"{B}/pins").json()["pins"][0]["latest_run_status"], "running")
 
+    def test_a_pin_cannot_switch_sources_when_its_definitions_lose_approval(self) -> None:
+        orders = self._import("orders", "1,10\n")["snapshot"]
+        snapshot_id = orders["snapshot_id"]
+        pin = self._pin(snapshot_id, auto=False)
+        self._import("refunds", "1,5\n")
+        path = f"{B}/semantics/{snapshot_id}"
+        version = self.client.get(path).json()["version"]
+        draft = self.client.patch(path, json={"expected_version": version, "metrics": []})
+        self.assertFalse(draft.json()["approved"])
+        response = self.client.post(f"{B}/pins/{pin['pin_id']}/refresh", json={"ask_again": True})
+        self.assertEqual(response.status_code, 409)
+        self.assertIsNone(self.client.get(f"{B}/pins").json()["pins"][0]["latest_run_id"])
+
     def test_batch_refresh_reruns_only_pins_with_newer_data(self) -> None:
         orders_v1 = self._import("orders", "1,10\n")["snapshot"]
         refunds = self._import("refunds", "1,5\n")["snapshot"]
@@ -120,7 +133,8 @@ class TestPinsFollowNewData(unittest.TestCase):
 
     def test_a_pin_over_the_daily_limit_is_reported_while_the_others_start(self) -> None:
         orders_v1 = self._import("orders", "1,10\n")["snapshot"]
-        first, second = self._pin(orders_v1["snapshot_id"], auto=False), self._pin(orders_v1["snapshot_id"] + "x", auto=False)
+        refunds = self._import("refunds", "1,5\n")["snapshot"]
+        first, second = self._pin(orders_v1["snapshot_id"], auto=False), self._pin(refunds["snapshot_id"], auto=False)
         self._import("orders", "1,10\n2,20\n")
         with patch.dict(os.environ, {"WORKSPACE_DAILY_RUN_LIMIT": "3"}):
             res = self.client.post(f"{B}/pins/refresh", json={"pin_ids": [first["pin_id"], second["pin_id"]]})

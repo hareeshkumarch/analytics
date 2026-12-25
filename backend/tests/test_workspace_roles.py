@@ -1,3 +1,4 @@
+import asyncio
 import os
 import tempfile
 import unittest
@@ -7,8 +8,11 @@ from fastapi.testclient import TestClient
 
 from app.api.access import needed_role
 from app.api.main import create_app
+from app.application.services.run_access import RunActor, run_is_read_only
 from app.bootstrap.container import build_container
 from app.domain.roles import Role, allows
+from app.jobs import runner
+from tests.support import hold_runs_in_queue
 
 OWNER = {"email": "owner@example.com", "password": "a long enough passphrase"}
 EDITOR = {"email": "editor@example.com", "password": "another long passphrase"}
@@ -43,6 +47,11 @@ class TestRolePolicy(unittest.TestCase):
         self.assertTrue(allows(Role.EDITOR, Role.VIEWER))
         self.assertFalse(allows(Role.VIEWER, Role.EDITOR))
         self.assertFalse(allows(Role.EDITOR, Role.OWNER))
+
+    def test_a_role_change_cannot_expand_a_queued_runs_permissions(self) -> None:
+        for original, current in ((Role.VIEWER, Role.OWNER), (Role.EDITOR, Role.VIEWER)):
+            actor = RunActor("member", original)
+            self.assertTrue(run_is_read_only(actor.context(), "default", lambda *_: current))
 
 
 class TestWorkspaceRoles(unittest.TestCase):
@@ -115,6 +124,52 @@ class TestWorkspaceRoles(unittest.TestCase):
         asked = self.client.post(f"{BASE}/runs", json={"question": "What is total revenue?", "mode": "quick"})
         self.assertEqual(asked.status_code, 202, asked.text)
         self.assertNotIn("read_only", self.client.app.state.repo_runs.get_orchestration_state(asked.json()["run_id"]))
+
+    def test_idempotency_belongs_to_the_authenticated_member(self) -> None:
+        hold_runs_in_queue(self.client.app)
+        viewer = self.add(VIEWER, "viewer")
+
+        def submit() -> str:
+            response = self.client.post(
+                f"{BASE}/runs", json={"question": "Sales?"}, headers={"Idempotency-Key": "same"}
+            )
+            return response.json()["run_id"]
+
+        owner_run = submit()
+        self.as_person(VIEWER)
+        viewer_run = submit()
+        self.assertNotEqual(viewer_run, owner_run)
+        self.assertEqual(submit(), viewer_run)
+        state = self.client.app.state.repo_runs.get_orchestration_state(viewer_run)
+        self.assertEqual(state["actor_id"], viewer["user_id"])
+        self.assertTrue(state["read_only"])
+        self.assertNotIn(viewer["user_id"], self.client.get(f"{BASE}/runs/{viewer_run}").text)
+
+    def test_removed_member_cannot_start_queued_work(self) -> None:
+        app = self.client.app
+        execute = app.state.api_context.execute_run_record
+        hold_runs_in_queue(app)
+        self.client.post(f"{BASE}/samples/inr_acceptance/import")
+        member_id = self.add(EDITOR, "editor")["user_id"]
+        self.as_person(EDITOR)
+        inline, worker = [
+            self.client.post(f"{BASE}/runs", json={"question": "Sales?"}).json()["run_id"]
+            for _ in ("inline", "worker")
+        ]
+        self.as_person(OWNER)
+        self.assertEqual(self.client.delete(f"{BASE}/members/{member_id}").status_code, 204)
+        with (
+            patch.object(runner, "get_worker_session_factory", return_value=app.state.session_factory),
+            patch("app.application.services.run_datasets.RunDatasets.load") as load,
+        ):
+            asyncio.run(execute(app.state.runs[inline]))
+            runner.execute_persisted_run(worker)
+            load.assert_not_called()
+        for run_id in (inline, worker):
+            result = self.client.get(f"{BASE}/runs/{run_id}").json()
+            self.assertEqual(result["status"], "failed")
+            self.assertEqual(result["error_code"], "request_rejected")
+            self.assertIn("workspace access", result["error"])
 
     def test_an_editor_changes_data_but_not_settings(self) -> None:
         self.add(EDITOR, "editor")
